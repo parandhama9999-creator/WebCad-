@@ -1,0 +1,15 @@
+{
+  "name": "webcad-desktop",
+  "private": true,
+  "version": "1.0.0",
+  "description": "WebCAD desktop app (Rust + Tauri) with native file dialogs and DWG support",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "icons": "tauri icon app-icon.png"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0"
+  }
+}

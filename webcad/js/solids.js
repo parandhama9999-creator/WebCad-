@@ -1,0 +1,928 @@
+/* WebCAD — 3D solids: the "solid" and "helix" entities and the AutoCAD 3D modeling commands.
+ * BOX WEDGE CYLINDER CONE SPHERE TORUS PYRAMID  EXTRUDE REVOLVE SWEEP HELIX
+ * UNION SUBTRACT INTERSECT SLICE  3DMOVE 3DROTATE MIRROR3D  MASSPROP STLOUT FLATSHOT
+ * -VIEW / VSCURRENT / 3DORBIT / PLAN / PERSPECTIVE (with View3D).
+ * A solid stores its mesh (local coordinates) and an optional 4x4 matrix `m`, so MOVE / ROTATE / SCALE / MIRROR /
+ * COPY / ARRAY work on solids like on any other object. Booleans run in Rust on the desktop (mesh_boolean). */
+'use strict';
+
+const Solid3D = (() => {
+  const P = (x, y) => ({ x, y });
+  const W = () => window.WebCAD;
+  const isPt = (r) => r && typeof r.x === 'number';
+  const opt = (r) => (r && r.option) || null;
+  const req = (type, prompt, o = {}) => ({ type, prompt, ...o });
+  const I4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const SEG = () => (W() && W().S.facetres) || 64;
+
+  /* ---------------- matrices (4x4 column-major) ---------------- */
+  function mmul(A, B) { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += A[k * 4 + r] * B[c * 4 + k]; o[c * 4 + r] = s; } return o; }
+  const fromAffine2D = (m) => { const zs = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])); return [m[0], m[1], 0, 0, m[2], m[3], 0, 0, 0, 0, zs, 0, m[4], m[5], 0, 1]; };
+  const translate = (x, y, z) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
+  function rotateAxis(p, axis, ang) {   // about the line through p with unit direction axis
+    const [x, y, z] = axis, c = Math.cos(ang), s = Math.sin(ang), t = 1 - c;
+    const R = [t * x * x + c, t * x * y + s * z, t * x * z - s * y, 0, t * x * y - s * z, t * y * y + c, t * y * z + s * x, 0, t * x * z + s * y, t * y * z - s * x, t * z * z + c, 0, 0, 0, 0, 1];
+    return mmul(translate(p[0], p[1], p[2]), mmul(R, translate(-p[0], -p[1], -p[2])));
+  }
+  function mirrorPlane(p, n) {   // reflection in the plane through p with unit normal n
+    const [a, b, c] = n, d = -(a * p[0] + b * p[1] + c * p[2]);
+    return [1 - 2 * a * a, -2 * a * b, -2 * a * c, 0, -2 * a * b, 1 - 2 * b * b, -2 * b * c, 0, -2 * a * c, -2 * b * c, 1 - 2 * c * c, 0, -2 * a * d, -2 * b * d, -2 * c * d, 1];
+  }
+  const applyAffine = (m, m2d) => mmul(fromAffine2D(m2d), m || I4);
+  const isIdentity = (m) => !m || m.every((x, i) => Math.abs(x - I4[i]) < 1e-12);
+
+  /* ---------------- entity helpers ---------------- */
+  const q6 = (x) => Math.round(x * 1e6) / 1e6;
+  function solidEnt(mesh, kind, extra = {}) { return { type: 'solid', kind, mesh: { v: mesh.v.map(q6), t: mesh.t.slice() }, ...extra }; }
+  /* exact solid from the OpenCascade kernel, or null so the caller uses the mesh version */
+  const exact = (kind, mk, extra) => (window.Kernel ? Kernel.attempt(kind.toLowerCase(), () => Kernel.toEnt(mk(), kind, extra)) : null);
+  const exactAll = (es) => window.Kernel && Kernel.ok() && es.every((e) => Kernel.hasBrep(e));
+  /* model edges as segments [x1,y1,z1,x2,y2,z2,...] in world coordinates */
+  const ecache = new WeakMap();
+  function edgeSegs(e) {
+    let c = ecache.get(e);
+    if (c) return c;
+    if (e.edges && e.edges.length) {
+      const M = e.m || I4, s = e.edges;
+      c = new Float64Array(s.length);
+      for (let i = 0; i < s.length; i += 3) {
+        const x = s[i], y = s[i + 1], z = s[i + 2];
+        c[i] = M[0] * x + M[4] * y + M[8] * z + M[12]; c[i + 1] = M[1] * x + M[5] * y + M[9] * z + M[13]; c[i + 2] = M[2] * x + M[6] * y + M[10] * z + M[14];
+      }
+    } else {
+      const m = world(e), fe = CSG3.edges(m, 25, null);
+      c = new Float64Array(fe.length * 3);
+      for (let i = 0; i < fe.length; i++) { c[3 * i] = m.v[3 * fe[i]]; c[3 * i + 1] = m.v[3 * fe[i] + 1]; c[3 * i + 2] = m.v[3 * fe[i] + 2]; }
+    }
+    ecache.set(e, c);
+    return c;
+  }
+  const wcache = new WeakMap();
+  function world(e) {
+    let c = wcache.get(e);
+    if (c) return c;
+    c = isIdentity(e.m) ? e.mesh : CSG3.transform(e.mesh, e.m);
+    wcache.set(e, c);
+    return c;
+  }
+  const pcache = new WeakMap();
+  function prims2D(e) {
+    let c = pcache.get(e);
+    if (c) return c;
+    const out = [];
+    if (e.edges && e.edges.length) {
+      const s = edgeSegs(e);
+      for (let i = 0; i < s.length; i += 6) {
+        const pa = P(s[i], s[i + 1]), pb = P(s[i + 3], s[i + 4]);
+        if (Math.abs(pa.x - pb.x) + Math.abs(pa.y - pb.y) < 1e-9) continue;
+        out.push({ k: 'seg', a: pa, b: pb });
+      }
+    }
+    const m = world(e), ed = CSG3.edges(m, 25, [0, 0, 1]);   // sharp edges and the silhouette in the plan view
+    for (let i = 0; i < ed.length; i += 2) {
+      const a = ed[i], b = ed[i + 1];
+      const pa = P(m.v[3 * a], m.v[3 * a + 1]), pb = P(m.v[3 * b], m.v[3 * b + 1]);
+      if (Math.abs(pa.x - pb.x) + Math.abs(pa.y - pb.y) < 1e-9) continue;     // edge seen end-on
+      out.push({ k: 'seg', a: pa, b: pb });
+    }
+    if (!out.length && m.v.length) out.push({ k: 'seg', a: P(m.v[0], m.v[1]), b: P(m.v[0], m.v[1]) });
+    pcache.set(e, out);
+    return out;
+  }
+  function snaps2D(e) {
+    const out = [], seen = new Set();
+    for (const pr of prims2D(e)) for (const p of [pr.a, pr.b]) { const k = Math.round(p.x * 1e4) + ',' + Math.round(p.y * 1e4); if (!seen.has(k) && out.length < 600) { seen.add(k); out.push({ x: p.x, y: p.y, k: 'end' }); } }
+    for (const c of centers(e)) out.push({ x: c[0], y: c[1], k: 'cen' });
+    return out;
+  }
+  function centers(e) {
+    if (!e.cen) return [];
+    const M = e.m || I4;
+    return e.cen.map(([x, y, z]) => [M[0] * x + M[4] * y + M[8] * z + M[12], M[1] * x + M[5] * y + M[9] * z + M[13], M[2] * x + M[6] * y + M[10] * z + M[14]]);
+  }
+  /* helix entity */
+  function helixPath(e) {
+    const n = Math.max(16, Math.ceil(e.turns * 48)), out = [], s = e.ccw === false ? -1 : 1;
+    for (let i = 0; i <= n; i++) { const t = i / n, a = (e.a0 || 0) + s * t * e.turns * 2 * Math.PI, r = e.r1 + (e.r2 - e.r1) * t; out.push([e.cx + r * Math.cos(a), e.cy + r * Math.sin(a), (e.z || 0) + e.h * t]); }
+    return out;
+  }
+  function helixPrims(e) { const p = helixPath(e), out = []; for (let i = 0; i < p.length - 1; i++) out.push({ k: 'seg', a: P(p[i][0], p[i][1]), b: P(p[i + 1][0], p[i + 1][1]) }); return out; }
+  function helixTransform(e, m2d) {
+    const t = JSON.parse(JSON.stringify(e)), s = Math.sqrt(Math.abs(G.mDet(m2d))), c = G.ap(m2d, P(e.cx, e.cy));
+    const v = G.av(m2d, P(Math.cos(e.a0 || 0), Math.sin(e.a0 || 0)));
+    Object.assign(t, { cx: c.x, cy: c.y, r1: e.r1 * s, r2: e.r2 * s, h: e.h * s, a0: Math.atan2(v.y, v.x), z: (e.z || 0) * s });
+    if (G.mDet(m2d) < 0) t.ccw = e.ccw === false;
+    return t;
+  }
+
+  /* ---------------- profiles from 2D objects ---------------- */
+  function loopOf(e, seg = SEG()) {
+    const pts = [];
+    const arcPts = (c, r, a1, sweep, n) => { for (let i = 0; i < n; i++) { const a = a1 + sweep * i / n; pts.push([c.x + r * Math.cos(a), c.y + r * Math.sin(a)]); } };
+    switch (e.type) {
+      case 'circle': arcPts(P(e.cx, e.cy), e.r, 0, 2 * Math.PI, seg); return pts;
+      case 'ellipse': { if (e.a1 != null && Math.abs(G.arcSpan(e.a1, e.a2) - 2 * Math.PI) > 1e-6) return null; for (const p of Ent.ellipsePts(e, seg)) pts.push([p.x, p.y]); if (pts.length > 2 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 1e-9) pts.pop(); return pts; }
+      case 'pline': {
+        if (!e.closed && G.dist(e.pts[0], e.pts[e.pts.length - 1]) > 1e-6) return null;
+        for (const pr of Ent.prims(e)) {
+          if (pr.k === 'seg') pts.push([pr.a.x, pr.a.y]);
+          else if (pr.k === 'arc') { const s = G.arcSpan(pr.a1, pr.a2); const n = Math.max(4, Math.ceil(s / (2 * Math.PI) * seg)); const ccwArc = true; arcPts(pr.c, pr.r, pr.a1, s, n); void ccwArc; }
+        }
+        // bulge arcs may run clockwise: re-derive from the polyline order
+        return dedupe(orderPline(e, seg));
+      }
+      case 'spline': { if (!e.closed) return null; for (const p of Ent.splinePts(e)) pts.push([p.x, p.y]); return dedupe(pts); }
+      case 'region': return dedupe(e.loops[0].map((p) => [p.x, p.y]));
+      default: return null;
+    }
+  }
+  function orderPline(e, seg) {
+    const out = [], p = e.pts, bl = e.bulges || [], n = p.length, cnt = e.closed ? n : n - 1;
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    for (const q of p) { x1 = Math.min(x1, q.x); y1 = Math.min(y1, q.y); x2 = Math.max(x2, q.x); y2 = Math.max(y2, q.y); }
+    const tol = Math.max(1e-9, Math.hypot(x2 - x1, y2 - y1) * 2e-4);   // chord deviation allowed: tiny arcs get few segments
+    for (let i = 0; i < cnt; i++) {
+      const a = p[i], b = p[(i + 1) % n], bu = bl[i] || 0;
+      out.push([a.x, a.y]);
+      if (Math.abs(bu) > 1e-12) {
+        const arc = Ent.bulgeArc(a, b, bu), sweep = 4 * Math.atan(bu);
+        const dA = arc.r > tol ? 2 * Math.acos(Math.max(-1, 1 - tol / arc.r)) : Math.PI;
+        const steps = Math.max(2, Math.min(Math.max(4, Math.ceil(Math.abs(sweep) / (2 * Math.PI) * seg)), Math.ceil(Math.abs(sweep) / dA)));
+        const a0 = Math.atan2(a.y - arc.c.y, a.x - arc.c.x);
+        for (let k = 1; k < steps; k++) { const t = a0 + sweep * k / steps; out.push([arc.c.x + arc.r * Math.cos(t), arc.c.y + arc.r * Math.sin(t)]); }
+      }
+    }
+    return out;
+  }
+  function dedupe(pts) { const o = []; for (const p of pts) if (!o.length || Math.hypot(p[0] - o[o.length - 1][0], p[1] - o[o.length - 1][1]) > 1e-9) o.push(p); if (o.length > 2 && Math.hypot(o[0][0] - o[o.length - 1][0], o[0][1] - o[o.length - 1][1]) < 1e-9) o.pop(); return o; }
+  /* path (3D points) from a 2D object or helix */
+  function pathOf(e, seg = SEG()) {
+    if (e.type === 'helix') return { pts: helixPath(e), closed: false };
+    if (e.type === 'line') return { pts: [[e.x1, e.y1, 0], [e.x2, e.y2, 0]], closed: false };
+    if (e.type === 'circle') { const l = loopOf(e, seg); return { pts: l.map(([x, y]) => [x, y, 0]), closed: true }; }
+    if (e.type === 'arc') { const s = G.arcSpan(e.a1, e.a2), n = Math.max(8, Math.ceil(s / (2 * Math.PI) * seg)); return { pts: Array.from({ length: n + 1 }, (_, i) => { const a = e.a1 + s * i / n; return [e.cx + e.r * Math.cos(a), e.cy + e.r * Math.sin(a), 0]; }), closed: false }; }
+    if (e.type === 'pline') { const pts = orderPline(e, seg).map(([x, y]) => [x, y, 0]); if (!e.closed) { const l = e.pts[e.pts.length - 1]; pts.push([l.x, l.y, 0]); } return { pts: densify(pts, e.closed), closed: !!e.closed }; }
+    if (e.type === 'spline') { const pts = Ent.splinePts(e).map((p) => [p.x, p.y, 0]); return { pts, closed: !!e.closed }; }
+    if (e.type === 'ellipse') { const pts = Ent.ellipsePts(e, seg).map((p) => [p.x, p.y, 0]); return { pts, closed: true }; }
+    return null;
+  }
+  /* add points near sharp corners so sweeps turn cleanly */
+  function densify(pts, closed) {
+    const out = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      out.push(a);
+      if (!closed && i === pts.length - 1) break;
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      const n = Math.min(40, Math.max(1, Math.round(L / Math.max(1e-6, L / 3))));
+      for (let k = 1; k < n; k++) out.push(CSG3.vec.lerp(a, b, k / n));
+    }
+    return out;
+  }
+
+  /* ---------------- booleans (Rust on desktop, JS otherwise) ---------------- */
+  const desktop = () => !!(window.__TAURI__ && window.WebCADDesktop);
+  async function boolean(op, a, b) {
+    if (desktop()) {
+      try {
+        const r = await window.__TAURI__.core.invoke('mesh_boolean', { op, a: { v: a.v, t: a.t }, b: { v: b.v, t: b.t } });
+        const polys = []; let k = 0;
+        for (const n of r.n) { const v = []; for (let i = 0; i < n; i++) { v.push([r.v[3 * (k + i)], r.v[3 * (k + i) + 1], r.v[3 * (k + i) + 2]]); } polys.push({ v }); k += n; }
+        return CSG3.fromPolys(polys);
+      } catch (e) { console.warn('Rust boolean failed, using JS', e); }
+    }
+    return CSG3.boolean(op, a, b);
+  }
+  const unionAll = async (meshes) => { let m = meshes[0]; for (let i = 1; i < meshes.length; i++) m = await boolean('union', m, meshes[i]); return m; };
+  function solidsOf(api, ids) { return ids.map((id) => api.get(id)).filter((e) => e && e.type === 'solid'); }
+  function runAsync(label, fn) {
+    const w = W();
+    w.log(`${label}…`, 'muted');
+    document.body.style.cursor = 'progress';
+    setTimeout(async () => {
+      try {
+        const t0 = performance.now();
+        const res = await fn();
+        if (res) w.recordChange(() => res(w.api));
+        w.log(`${label} done (${Math.round(performance.now() - t0)} ms).`, 'muted');
+      } catch (e) { w.log(`${label} failed: ${e.message || e}`, 'err'); }
+      document.body.style.cursor = '';
+      w.refreshAll && w.refreshAll();
+    }, 10);
+  }
+  const keepProps = (src) => { const o = {}; for (const k of ['layer', 'color', 'lt', 'lw']) if (src[k] != null) o[k] = src[k]; return o; };
+
+  /* ---------------- modeling commands ---------------- */
+  const lastH = () => (W().S.lastHeight != null ? W().S.lastHeight : 10);
+  function* heightPrompt(api, base, mkPreview, label = 'Specify height') {
+    api.preview = (c) => { const h = c.h != null ? c.h : G.dist(base, c); return mkPreview(h || 1e-6); };
+    const h = yield req('distance', `${label} <${Ent.fmt(lastH())}>`, { base, zDir: true, default: lastH() });
+    if (typeof h !== 'number' || Math.abs(h) < 1e-9) return null;
+    W().S.lastHeight = h;
+    return h;
+  }
+  function* BOX(api) {
+    let p1 = yield req('point', 'Specify first corner or [Center]', { options: ['Center'] });
+    let center = null;
+    if (opt(p1) === 'Center') { center = yield req('point', 'Specify center'); if (!isPt(center)) return; p1 = center; }
+    if (!isPt(p1)) return;
+    const z0 = p1.z || 0;
+    const rectOf = (c) => (center ? [P(2 * center.x - c.x, 2 * center.y - c.y), c] : [p1, c]);
+    api.preview = (c) => { const [a, b] = rectOf(c); return [{ type: 'pline', closed: true, pts: [a, P(b.x, a.y), b, P(a.x, b.y)] }]; };
+    let p2 = yield req('point', 'Specify other corner or [Cube/Length]', { base: p1, options: ['Cube', 'Length'] });
+    let a, b, h;
+    if (opt(p2) === 'Cube' || opt(p2) === 'Length') {
+      const L = yield req('distance', 'Specify length', { base: p1 }); if (typeof L !== 'number') return;
+      let Wd = L;
+      if (opt(p2) === 'Length') { Wd = yield req('distance', 'Specify width', { base: p1 }); if (typeof Wd !== 'number') return; }
+      a = center ? P(center.x - L / 2, center.y - Wd / 2) : p1; b = P(a.x + L, a.y + Wd);
+      if (opt(p2) === 'Cube') h = L;
+    } else { if (!isPt(p2)) return; [a, b] = rectOf(p2); }
+    if (Math.abs(a.x - b.x) < 1e-9 || Math.abs(a.y - b.y) < 1e-9) { api.log('The box needs a length and a width.'); return; }
+    if (h == null) { h = yield* heightPrompt(api, b, (hh) => [solidEnt(CSG3.box(a.x, a.y, z0, b.x, b.y, z0 + hh), 'Box')]); if (h == null) return; }
+    api.add(exact('Box', () => Kernel.prim.box(a.x, a.y, z0, b.x, b.y, z0 + h)) || solidEnt(CSG3.box(a.x, a.y, z0, b.x, b.y, z0 + h), 'Box'));
+    api.log(`Box ${Ent.fmt(Math.abs(b.x - a.x))} × ${Ent.fmt(Math.abs(b.y - a.y))} × ${Ent.fmt(Math.abs(h))} created.`);
+  }
+  function* WEDGE(api) {
+    const p1 = yield req('point', 'Specify first corner'); if (!isPt(p1)) return;
+    const z0 = p1.z || 0;
+    api.preview = (c) => [{ type: 'pline', closed: true, pts: [p1, P(c.x, p1.y), c, P(p1.x, c.y)] }];
+    const p2 = yield req('point', 'Specify other corner', { base: p1 }); if (!isPt(p2)) return;
+    const mk = (h) => { const x0 = p1.x, x1 = p2.x; return x0 < x1 ? CSG3.wedge(x0, Math.min(p1.y, p2.y), z0, x1, Math.max(p1.y, p2.y), h) : CSG3.transform(CSG3.wedge(-x0, Math.min(p1.y, p2.y), z0, -x1, Math.max(p1.y, p2.y), h), mirrorPlane([0, 0, 0], [1, 0, 0])); };
+    const h = yield* heightPrompt(api, p2, (hh) => [solidEnt(mk(Math.abs(hh)), 'Wedge')]); if (h == null) return;
+    api.add(exact('Wedge', () => Kernel.prim.wedge(p1.x, Math.min(p1.y, p2.y), z0, p2.x, Math.max(p1.y, p2.y), Math.abs(h))) || solidEnt(mk(Math.abs(h)), 'Wedge'));
+  }
+  function* radiusPrompt(api, c, label = 'Specify base radius or [Diameter]', def) {
+    api.preview = (q) => [{ type: 'circle', cx: c.x, cy: c.y, r: Math.max(1e-6, G.dist(c, q)) }];
+    let r = yield req('distance', `${label}${def ? ` <${Ent.fmt(def)}>` : ''}`, { base: c, options: ['Diameter'], default: def });
+    if (opt(r) === 'Diameter') { api.preview = (q) => [{ type: 'circle', cx: c.x, cy: c.y, r: Math.max(1e-6, G.dist(c, q) / 2) }]; const d = yield req('distance', 'Specify diameter', { base: c }); r = typeof d === 'number' ? d / 2 : null; }
+    return typeof r === 'number' && r > 0 ? r : null;
+  }
+  function* CYLINDER(api) {
+    const c = yield req('point', 'Specify center point of base'); if (!isPt(c)) return;
+    const z0 = c.z || 0;
+    const r = yield* radiusPrompt(api, c, 'Specify base radius or [Diameter]', W().S.lastRadius); if (!r) return; W().S.lastRadius = r;
+    const mk = (h) => { const z = Math.min(z0, z0 + h); return solidEnt(CSG3.cylinder(c.x, c.y, z, r, Math.abs(h), SEG()), 'Cylinder', { cen: [[c.x, c.y, z0], [c.x, c.y, z0 + h]] }); };
+    const h = yield* heightPrompt(api, c, (hh) => [mk(hh)]); if (h == null) return;
+    api.add(exact('Cylinder', () => Kernel.prim.cylinder(c.x, c.y, Math.min(z0, z0 + h), r, Math.abs(h)), { cen: [[c.x, c.y, z0], [c.x, c.y, z0 + h]] }) || mk(h));
+    api.log(`Cylinder Ø${Ent.fmt(2 * r)} × ${Ent.fmt(Math.abs(h))} created.`);
+  }
+  function* CONE(api) {
+    const c = yield req('point', 'Specify center point of base'); if (!isPt(c)) return;
+    const z0 = c.z || 0;
+    const r = yield* radiusPrompt(api, c); if (!r) return;
+    let rt = 0;
+    const mk = (h) => solidEnt(h >= 0 ? CSG3.frustum(c.x, c.y, z0, r, rt, h, SEG()) : CSG3.frustum(c.x, c.y, z0 + h, rt, r, -h, SEG()), 'Cone', { cen: [[c.x, c.y, z0]] });
+    for (;;) {
+      api.preview = (q) => { const h = q.h != null ? q.h : G.dist(c, q); return [mk(h || 1e-6)]; };
+      const h = yield req('distance', `Specify height or [Top radius] <${Ent.fmt(lastH())}>`, { base: c, zDir: true, options: ['Top radius'], default: lastH() });
+      if (opt(h) === 'Top radius') { const v = yield req('distance', 'Specify top radius <0>', { base: c, default: 0 }); if (typeof v === 'number' && v >= 0) rt = v; continue; }
+      if (typeof h !== 'number' || Math.abs(h) < 1e-9) return;
+      W().S.lastHeight = h;
+      api.add(exact('Cone', () => (h >= 0 ? Kernel.prim.frustum(c.x, c.y, z0, r, rt, h) : Kernel.prim.frustum(c.x, c.y, z0 + h, rt, r, -h)), { cen: [[c.x, c.y, z0]] }) || mk(h));
+      return;
+    }
+  }
+  function* SPHERE(api) {
+    const c = yield req('point', 'Specify center point'); if (!isPt(c)) return;
+    const r = yield* radiusPrompt(api, c, 'Specify radius or [Diameter]'); if (!r) return;
+    api.add(exact('Sphere', () => Kernel.prim.sphere(c.x, c.y, c.z || 0, r), { cen: [[c.x, c.y, c.z || 0]] })
+      || solidEnt(CSG3.sphere(c.x, c.y, c.z || 0, r, SEG(), Math.max(12, SEG() / 2)), 'Sphere', { cen: [[c.x, c.y, c.z || 0]] }));
+  }
+  function* TORUS(api) {
+    const c = yield req('point', 'Specify center point'); if (!isPt(c)) return;
+    const R = yield* radiusPrompt(api, c, 'Specify radius or [Diameter]'); if (!R) return;
+    api.preview = (q) => [{ type: 'circle', cx: c.x, cy: c.y, r: R }, { type: 'circle', cx: c.x + R, cy: c.y, r: Math.max(1e-6, G.dist(P(c.x + R, c.y), q)) }];
+    const r = yield req('distance', 'Specify tube radius', { base: P(c.x + R, c.y) }); if (typeof r !== 'number' || r <= 0) return;
+    api.add(exact('Torus', () => Kernel.prim.torus(c.x, c.y, c.z || 0, R, r), { cen: [[c.x, c.y, c.z || 0]] })
+      || solidEnt(CSG3.torus(c.x, c.y, c.z || 0, R, r, SEG(), Math.max(12, SEG() / 3)), 'Torus', { cen: [[c.x, c.y, c.z || 0]] }));
+  }
+  function* PYRAMID(api) {
+    let sides = W().S.pyrSides || 4, inscribed = false;
+    let c;
+    for (;;) {
+      c = yield req('point', `Specify center point of base or [Sides] (${sides} sides)`, { options: ['Sides'] });
+      if (opt(c) === 'Sides') { const n = yield req('number', `Enter number of sides <${sides}>`, { default: sides }); if (typeof n === 'number' && n >= 3 && n <= 64) sides = W().S.pyrSides = Math.round(n); continue; }
+      break;
+    }
+    if (!isPt(c)) return;
+    const z0 = c.z || 0;
+    let r;
+    for (;;) {
+      api.preview = (q) => { const rr = G.dist(c, q), a = G.angle(c, q); return [{ type: 'pline', closed: true, pts: Array.from({ length: sides }, (_, i) => G.polar(c, a + i * G.TAU / sides, inscribed ? rr / Math.cos(Math.PI / sides) : rr)) }]; };
+      r = yield req('distance', `Specify base radius or [${inscribed ? 'Circumscribed' : 'Inscribed'}]`, { base: c, options: [inscribed ? 'Circumscribed' : 'Inscribed'] });
+      if (opt(r)) { inscribed = !inscribed; continue; }
+      break;
+    }
+    if (typeof r !== 'number' || r <= 0) return;
+    const R = inscribed ? r / Math.cos(Math.PI / sides) : r;
+    let rt = 0;
+    const mk = (h) => solidEnt(h >= 0 ? CSG3.pyramid(c.x, c.y, z0, R, sides, h, rt) : CSG3.pyramid(c.x, c.y, z0 + h, R, sides, -h, rt), 'Pyramid');
+    for (;;) {
+      api.preview = (q) => [mk((q.h != null ? q.h : G.dist(c, q)) || 1e-6)];
+      const h = yield req('distance', `Specify height or [Top radius] <${Ent.fmt(lastH())}>`, { base: c, zDir: true, options: ['Top radius'], default: lastH() });
+      if (opt(h) === 'Top radius') { const v = yield req('distance', 'Specify top radius <0>', { base: c, default: 0 }); if (typeof v === 'number' && v >= 0) rt = v; continue; }
+      if (typeof h !== 'number' || Math.abs(h) < 1e-9) return;
+      api.add(exact('Pyramid', () => (h >= 0 ? Kernel.prim.pyramid(c.x, c.y, z0, R, sides, h, rt) : Kernel.prim.pyramid(c.x, c.y, z0 + h, R, sides, -h, rt))) || mk(h));
+      return;
+    }
+  }
+  function profilesFrom(api, ids) {
+    const out = [], bad = [];
+    for (const id of ids) { const e = api.get(id); const l = e && loopOf(e); if (l && l.length >= 3) out.push({ id, e, loop: l }); else bad.push(e ? e.type : '?'); }
+    if (bad.length) api.log(`${bad.length} object(s) skipped: only closed objects (circles, closed polylines, ellipses, closed splines) can be used as profiles.`);
+    return out;
+  }
+  function* EXTRUDE(api) {
+    const ids = yield* Commands.selectObjects(api, 'Select objects to extrude');
+    if (!ids) return;
+    const profs = profilesFrom(api, ids); if (!profs.length) return;
+    let taper = 0;
+    for (;;) {
+      const mk = (h) => profs.map((p) => solidEnt(CSG3.extrude(p.loop, h >= 0 ? 0 : h, Math.abs(h), taper), 'Extrusion'));
+      const b0 = Ent.bbox(profs[0].e), base = P((b0.x1 + b0.x2) / 2, (b0.y1 + b0.y2) / 2);
+      api.preview = (c) => mk((c.h != null ? c.h : G.dist(base, c)) || 1e-6);
+      const h = yield req('distance', `Specify height of extrusion or [Direction/Path/Taper angle] <${Ent.fmt(lastH())}>`, { base, zDir: true, options: ['Direction', 'Path', 'Taper angle'], default: lastH() });
+      if (opt(h) === 'Taper angle') { const a = yield req('number', `Specify angle of taper <${taper}>`, { default: taper }); if (typeof a === 'number' && Math.abs(a) < 89) taper = a; continue; }
+      if (opt(h) === 'Path') { yield* sweepWith(api, profs); return; }
+      if (opt(h) === 'Direction') {
+        const p1 = yield req('point', 'Specify start point of direction'); if (!isPt(p1)) return;
+        const p2 = yield req('point', 'Specify end point of direction', { base: p1 }); if (!isPt(p2)) return;
+        const d = [p2.x - p1.x, p2.y - p1.y, (p2.z || 0) - (p1.z || 0)];
+        if (Math.hypot(...d) < 1e-9) return;
+        for (const p of profs) {
+          const ex = exact('Extrusion', () => Kernel.extrudeDir(profileFace(p.e), d));
+          api.add({ ...(ex || solidEnt(sweepStraight(p.loop.map(([x, y]) => [x, y]), d), 'Extrusion')), ...keepProps(p.e) });
+        }
+        removeProfiles(api, profs); return;
+      }
+      if (typeof h !== 'number' || Math.abs(h) < 1e-9) return;
+      W().S.lastHeight = h;
+      for (const p of profs) {
+        const ex = taper ? null : exact('Extrusion', () => (p.e.type === 'region' ? Kernel.extrudeRegion({ pts: p.e.loops[0] }, p.e.loops.slice(1).map((l) => ({ pts: l })), h) : Kernel.extrude(profileFace(p.e), h)));
+        api.add({ ...(ex || solidEnt(CSG3.extrude(p.loop, h >= 0 ? 0 : h, Math.abs(h), taper), 'Extrusion')), ...keepProps(p.e) });
+      }
+      removeProfiles(api, profs);
+      api.log(`${profs.length} solid(s) extruded.`);
+      return;
+    }
+  }
+  function sweepStraight(loop, d) {
+    const r0 = loop.map(([x, y]) => [x, y, 0]), r1 = loop.map(([x, y]) => [x + d[0], y + d[1], d[2]]);
+    return CSG3.loft([r0, r1], loop, false, false);
+  }
+  /* PRESSPULL: click inside a closed area (lines, arcs, circles… forming a boundary), then pull it up into a solid */
+  function* PRESSPULL(api) {
+    for (;;) {
+      const p = yield req('point', 'Click inside a bounded area to press or pull <exit>', { noSnap: true });
+      if (!isPt(p)) return;
+      const res = Commands.findBoundary(api, p);
+      if (res && res.error) { api.log(res.error); continue; }
+      if (!res) { api.log('No closed area there. Make sure the area is fully closed and on screen.'); continue; }
+      const ccw = (poly) => (G.polyArea(poly) < 0 ? poly.slice().reverse() : poly);
+      const loops = res.loops.map(ccw);
+      // a loop that traces one closed object exactly (circle, polyline, ellipse, spline) uses that object's exact curves
+      const closed = api.visibleEntities().map((e) => ({ e, poly: Ent.closedPolygon(e) })).filter((c) => c.poly && c.poly.length > 2);
+      const match = (poly) => {
+        const a = Math.abs(G.polyArea(poly)), b = Ent.bbox({ type: 'pline', closed: true, pts: poly });
+        const c = closed.find((k) => { const kb = Ent.bbox(k.e), s = Math.max(b.x2 - b.x1, b.y2 - b.y1) * 0.01 + 1e-9; return Math.abs(Math.abs(G.polyArea(k.poly)) - a) < a * 0.01 && Math.abs(kb.x1 - b.x1) < s && Math.abs(kb.y1 - b.y1) < s && Math.abs(kb.x2 - b.x2) < s && Math.abs(kb.y2 - b.y2) < s; });
+        return c ? { ent: c.e } : { pts: poly };
+      };
+      const outer = loops[0], holes = loops.slice(1), arr = (poly) => poly.map((q) => [q.x, q.y]);
+      let cx = 0, cy = 0; for (const q of outer) { cx += q.x; cy += q.y; }
+      const base = P(cx / outer.length, cy / outer.length);
+      const h = yield* heightPrompt(api, base, (hh) => [solidEnt(CSG3.extrude(arr(outer), hh >= 0 ? 0 : hh, Math.abs(hh)), 'Extrusion')], 'Specify extrusion height');
+      if (h == null) continue;
+      const ex = exact('Extrusion', () => Kernel.extrudeRegion(match(outer), holes.map(match), h));
+      if (ex) { api.add(ex); api.log(`Solid created${holes.length ? ` with ${holes.length} hole(s)` : ''}.`); continue; }
+      let m = CSG3.extrude(arr(outer), h >= 0 ? 0 : h, Math.abs(h));
+      for (const hl of holes) m = CSG3.boolean('subtract', m, CSG3.extrude(arr(hl), (h >= 0 ? 0 : h) - Math.abs(h) * 0.01, Math.abs(h) * 1.02));
+      api.add(solidEnt(m, 'Extrusion'));
+    }
+  }
+  function profileFace(e) { const f = Kernel.faceOf(e); if (!f) throw new Error('the profile cannot be made into a face'); return f; }
+  function removeProfiles(api, profs) { if ((W().S.delobj ?? 1) !== 0) for (const p of profs) api.remove(p.id); }
+  function* REVOLVE(api) {
+    const ids = yield* Commands.selectObjects(api, 'Select objects to revolve');
+    if (!ids) return;
+    const profs = profilesFrom(api, ids); if (!profs.length) return;
+    let a = yield req('point', 'Specify axis start point or define axis by [Object/X/Y]', { options: ['Object', 'X', 'Y'] });
+    let A, U;
+    if (opt(a) === 'X') { A = [0, 0]; U = [1, 0]; }
+    else if (opt(a) === 'Y') { A = [0, 0]; U = [0, 1]; }
+    else if (opt(a) === 'Object') {
+      const r = yield req('entity', 'Select an object (line) to use as the axis'); if (!r || !r.id) return;
+      const e = api.get(r.id); if (e.type !== 'line') { api.log('Select a line.'); return; }
+      A = [e.x1, e.y1]; U = [e.x2 - e.x1, e.y2 - e.y1];
+    } else {
+      if (!isPt(a)) return;
+      api.preview = (c) => [{ type: 'line', x1: a.x, y1: a.y, x2: c.x, y2: c.y }];
+      const b = yield req('point', 'Specify axis endpoint', { base: a }); if (!isPt(b)) return;
+      A = [a.x, a.y]; U = [b.x - a.x, b.y - a.y];
+    }
+    if (Math.hypot(...U) < 1e-9) return;
+    api.preview = null;
+    const ang = yield req('number', 'Specify angle of revolution <360>', { default: 360 });
+    const deg = typeof ang === 'number' ? ang : 360;
+    if (Math.abs(deg) < 1e-6) return;
+    // profiles must lie on one side of the axis
+    const n = [-U[1], U[0]];
+    for (const p of profs) {
+      const side = p.loop.map(([x, y]) => (x - A[0]) * n[0] + (y - A[1]) * n[1]);
+      if (side.some((v) => v < -1e-6) && side.some((v) => v > 1e-6)) { api.log('A profile crosses the axis of revolution; it was skipped.'); continue; }
+      const ex = exact('Revolve', () => Kernel.revolve(profileFace(p.e), A, U, Math.max(-360, Math.min(360, deg))));
+      api.add({ ...(ex || solidEnt(CSG3.revolve(p.loop, A, U, deg * Math.PI / 180 * (Math.abs(deg) >= 360 ? Math.sign(deg) : 1), Math.max(24, SEG())), 'Revolve')), ...keepProps(p.e) });
+    }
+    removeProfiles(api, profs);
+  }
+  function* sweepWith(api, profs) {
+    const r = yield req('entity', 'Select sweep path (line, arc, circle, polyline, spline or helix)'); if (!r || !r.id) return;
+    const pe = api.get(r.id), path = pathOf(pe);
+    if (!path) { api.log('That object cannot be used as a path.'); return; }
+    for (const p of profs) {
+      // profile centred on its centroid, perpendicular to the path start
+      let cx = 0, cy = 0; for (const [x, y] of p.loop) { cx += x; cy += y; } cx /= p.loop.length; cy /= p.loop.length;
+      const prof = p.loop.map(([x, y]) => [x - cx, y - cy]);
+      const ex = exact('Sweep', () => { const s = Kernel.sweep(p.e, pe); if (!s) throw new Error('unsupported profile or path'); return s; });
+      api.add({ ...(ex || solidEnt(CSG3.sweep(prof, path.pts, path.closed), 'Sweep')), ...keepProps(p.e) });
+    }
+    removeProfiles(api, profs);
+    if ((W().S.delobj ?? 1) !== 0 && pe.type !== 'helix') api.remove(r.id);
+    if (pe.type === 'helix' && (W().S.delobj ?? 1) !== 0) api.remove(r.id);
+  }
+  function* SWEEP(api) {
+    const ids = yield* Commands.selectObjects(api, 'Select objects to sweep');
+    if (!ids) return;
+    const profs = profilesFrom(api, ids); if (!profs.length) return;
+    yield* sweepWith(api, profs);
+  }
+  function* HELIX(api) {
+    const c = yield req('point', 'Specify center point of base'); if (!isPt(c)) return;
+    const r1 = yield* radiusPrompt(api, c, 'Specify base radius or [Diameter]', W().S.helixR || 10); if (!r1) return;
+    const r2 = yield* radiusPrompt(api, c, `Specify top radius or [Diameter]`, r1) || r1;
+    let turns = W().S.helixTurns || 3, ccw = true;
+    for (;;) {
+      const mk = (h) => ({ type: 'helix', cx: c.x, cy: c.y, z: c.z || 0, r1, r2, h, turns, ccw, a0: 0 });
+      api.preview = (q) => [mk((q.h != null ? q.h : G.dist(c, q)) || 1e-6)];
+      const h = yield req('distance', `Specify helix height or [Turns/turn Height/tWist] <${Ent.fmt(lastH())}>`, { base: c, zDir: true, options: ['Turns', 'turn Height', 'tWist'], default: lastH() });
+      if (opt(h) === 'Turns') { const v = yield req('number', `Enter number of turns <${turns}>`, { default: turns }); if (typeof v === 'number' && v > 0 && v <= 500) turns = W().S.helixTurns = v; continue; }
+      if (opt(h) === 'turn Height') { const v = yield req('distance', 'Specify distance between turns (pitch)', { base: c }); if (typeof v === 'number' && v > 0) { const hh = v * turns; W().S.helixR = r1; api.add(mk(hh)); } return; }
+      if (opt(h) === 'tWist') { const k = yield req('keyword', 'Enter twist direction [CW/CCW] <CCW>', { options: ['CW', 'CCW'], default: { option: 'CCW' } }); ccw = opt(k) !== 'CW'; continue; }
+      if (typeof h !== 'number' || Math.abs(h) < 1e-9) return;
+      W().S.helixR = r1; api.add(mk(h)); return;
+    }
+  }
+
+  /* ---------------- solid editing ---------------- */
+  function* booleanCmd(api, op) {
+    if (op === 'subtract') {
+      const a = yield* Commands.selectObjects(api, 'Select solids to subtract from'); if (!a) return;
+      const sa = a.filter((id) => api.get(id).type === 'solid'); if (!sa.length) { api.log('No solids selected.'); return; }
+      W().selection.clear();
+      const b = yield* Commands.selectObjects(api, 'Select solids to subtract'); if (!b) return;
+      const sb = b.filter((id) => api.get(id).type === 'solid' && !sa.includes(id)); if (!sb.length) { api.log('No solids to subtract.'); return; }
+      const ea = sa.map((id) => api.get(id)), eb = sb.map((id) => api.get(id));
+      runAsync('SUBTRACT', async () => {
+        const ex = exactAll([...ea, ...eb]) && exactBoolean('subtract', ea, eb);
+        if (ex) return (ap) => { [...sa, ...sb].forEach((id) => ap.remove(id)); if (ex.mesh.t.length) ap.add({ ...ex, ...keepProps(ea[0]) }); else ap.log('The result is empty.'); };
+        const A = await unionAll(ea.map(world)), B = await unionAll(eb.map(world));
+        const r = await boolean('subtract', A, B);
+        return (ap) => { [...sa, ...sb].forEach((id) => ap.remove(id)); if (r.t.length) ap.add({ ...solidEnt(r, 'Solid'), ...keepProps(ea[0]) }); else ap.log('The result is empty.'); };
+      });
+      return;
+    }
+    const ids = yield* Commands.selectObjects(api, op === 'union' ? 'Select solids to union' : 'Select solids to intersect');
+    if (!ids) return;
+    const ss = ids.filter((id) => api.get(id).type === 'solid');
+    if (ss.length < 2) { api.log('Select at least two solids.'); return; }
+    const es = ss.map((id) => api.get(id));
+    runAsync(op.toUpperCase(), async () => {
+      const ex = exactAll(es) && exactBoolean(op, es.slice(0, 1), es.slice(1));
+      if (ex) return (ap) => { ss.forEach((id) => ap.remove(id)); if (ex.mesh.t.length) ap.add({ ...ex, ...keepProps(es[0]) }); else ap.log('The solids do not overlap: the result is empty.'); };
+      let r = world(es[0]);
+      for (let i = 1; i < es.length; i++) r = await boolean(op, r, world(es[i]));
+      return (ap) => { ss.forEach((id) => ap.remove(id)); if (r.t.length) ap.add({ ...solidEnt(r, 'Solid'), ...keepProps(es[0]) }); else ap.log('The solids do not overlap: the result is empty.'); };
+    });
+  }
+  /* exact boolean: union of group A, then (op) each solid of B; returns a solid entity, or null to use meshes */
+  function exactBoolean(op, A, B) {
+    return Kernel.attempt(op, () => {
+      let r = Kernel.shapeOf(A[0]);
+      for (const e of A.slice(1)) r = Kernel.boolean('union', r, Kernel.shapeOf(e));
+      for (const e of B) r = Kernel.boolean(op, r, Kernel.shapeOf(e));
+      return Kernel.isEmpty(r) ? { mesh: { v: [], t: [] } } : Kernel.toEnt(r, 'Solid');
+    });
+  }
+  function halfSpace(p, n, L) {
+    // box covering the side of the plane (point p, normal n) where n points, size L
+    const N = CSG3.vec.norm(n), t1 = CSG3.vec.norm(Math.abs(N[2]) < 0.9 ? CSG3.vec.cross(N, [0, 0, 1]) : CSG3.vec.cross(N, [1, 0, 0])), t2 = CSG3.vec.cross(N, t1);
+    const box = CSG3.box(-L, -L, 0, L, L, L);
+    return CSG3.transform(box, [t1[0], t1[1], t1[2], 0, t2[0], t2[1], t2[2], 0, N[0], N[1], N[2], 0, p[0], p[1], p[2], 1]);
+  }
+  function* SLICE(api) {
+    const ids = yield* Commands.selectObjects(api, 'Select solids to slice'); if (!ids) return;
+    const ss = ids.filter((id) => api.get(id).type === 'solid'); if (!ss.length) { api.log('No solids selected.'); return; }
+    let k = yield req('point', 'Specify start point of slicing plane or [XY/YZ/ZX/3points] <3points>', { options: ['XY', 'YZ', 'ZX', '3points'], default: { option: '3points' } });
+    let p0, n;
+    const o = opt(k);
+    if (o === 'XY' || o === 'YZ' || o === 'ZX') {
+      const q = yield req('point', `Specify a point on the ${o}-plane <0,0,0>`, { default: P(0, 0) }); const qq = isPt(q) ? q : P(0, 0);
+      p0 = [qq.x, qq.y, qq.z || 0]; n = o === 'XY' ? [0, 0, 1] : o === 'YZ' ? [1, 0, 0] : [0, 1, 0];
+    } else {
+      const a = o === '3points' || !isPt(k) ? yield req('point', 'Specify first point on plane') : k; if (!isPt(a)) return;
+      api.preview = (c) => [{ type: 'line', x1: a.x, y1: a.y, x2: c.x, y2: c.y }];
+      const b = yield req('point', 'Specify second point on plane', { base: a }); if (!isPt(b)) return;
+      const c = yield req('point', 'Specify third point on plane <vertical plane through the first two points>', { base: b, default: null });
+      const A = [a.x, a.y, a.z || 0], B = [b.x, b.y, b.z || 0], C = isPt(c) ? [c.x, c.y, c.z || 0] : [a.x, a.y, (a.z || 0) + 1];
+      n = CSG3.vec.cross(CSG3.vec.sub(B, A), CSG3.vec.sub(C, A)); if (CSG3.vec.len(n) < 1e-9) { api.log('The points do not define a plane.'); return; }
+      p0 = A;
+    }
+    api.preview = null;
+    const s = yield req('point', 'Specify a point on desired side or [keep Both sides] <Both>', { options: ['Both'], default: { option: 'Both' } });
+    let sides = [1, -1];
+    if (isPt(s)) { const d = (s.x - p0[0]) * n[0] + (s.y - p0[1]) * n[1] + ((s.z || 0) - p0[2]) * n[2]; sides = [d >= 0 ? 1 : -1]; }
+    const es = ss.map((id) => api.get(id));
+    runAsync('SLICE', async () => {
+      const out = [];
+      for (const e of es) {
+        const ex = exactAll([e]) && Kernel.attempt('slice', () => sides.map((sg) => Kernel.halfSpaceCut(Kernel.shapeOf(e), p0, n.map((x) => x * sg))).filter((s) => !Kernel.isEmpty(s)).map((s) => Kernel.toEnt(s, 'Solid')));
+        if (ex) { ex.forEach((r) => out.push({ ...r, ...keepProps(e) })); continue; }
+        const m = world(e), mp = CSG3.massProps(m), bb = mp.bbox, L = 4 * Math.max(1, bb.x2 - bb.x1, bb.y2 - bb.y1, bb.z2 - bb.z1) + Math.hypot(p0[0] - bb.x1, p0[1] - bb.y1, p0[2] - bb.z1);
+        for (const sg of sides) { const r = await boolean('intersect', m, halfSpace(p0, n.map((x) => x * sg), L)); if (r.t.length) out.push({ ...solidEnt(r, 'Solid'), ...keepProps(e) }); }
+      }
+      return (ap) => { ss.forEach((id) => ap.remove(id)); out.forEach((e) => ap.add(e)); ap.log(`${out.length} solid(s) after slicing.`); };
+    });
+  }
+  /* 3D transforms: solids get the full matrix, 2D objects only what stays in the XY plane */
+  function apply3D(api, ids, M, planarOk) {
+    let skipped = 0;
+    for (const id of ids) {
+      const e = api.get(id); if (!e) continue;
+      if (e.type === 'solid') { api.replace(id, { ...e, m: mmul(M, e.m || I4) }); continue; }
+      if (planarOk) api.replace(id, Ent.transform(e, planarOk)); else skipped++;
+    }
+    if (skipped) api.log(`${skipped} 2D object(s) were left in place (they must stay in the XY plane).`);
+  }
+  function* MOVE3D(api) {
+    const ids = yield* Commands.selectObjects(api); if (!ids) return;
+    const b = yield req('point', 'Specify base point'); if (!isPt(b)) return;
+    const orig = ids.map((id) => api.get(id));
+    api.preview = (c) => orig.map((e) => (e.type === 'solid' ? { ...e, m: mmul(translate(c.x - b.x, c.y - b.y, (c.z || 0) - (b.z || 0)), e.m || I4) } : Ent.transform(e, G.mTranslate(c.x - b.x, c.y - b.y))));
+    const p = yield req('point', 'Specify second point (x,y,z or @dx,dy,dz)', { base: b }); if (!isPt(p)) return;
+    const dz = (p.z || 0) - (b.z || 0);
+    apply3D(api, ids, translate(p.x - b.x, p.y - b.y, dz), Math.abs(dz) < 1e-12 || true ? G.mTranslate(p.x - b.x, p.y - b.y) : null);
+    api.log(`${ids.length} object(s) moved.`);
+  }
+  function* ROTATE3D(api) {
+    const ids = yield* Commands.selectObjects(api); if (!ids) return;
+    const b = yield req('point', 'Specify base point'); if (!isPt(b)) return;
+    const k = yield req('keyword', 'Pick a rotation axis [X/Y/Z] <Z>', { options: ['X', 'Y', 'Z'], default: { option: 'Z' } });
+    const ax = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] }[opt(k) || 'Z'];
+    const orig = ids.map((id) => api.get(id));
+    const Mof = (deg) => rotateAxis([b.x, b.y, b.z || 0], ax, G.rad(deg));
+    api.preview = (c) => { const deg = G.deg(G.angle(b, c)); const M = Mof(deg); return orig.filter((e) => e.type === 'solid').map((e) => ({ ...e, m: mmul(M, e.m || I4) })); };
+    const a = yield req('angle', 'Specify angle start point or type an angle', { base: b }); if (typeof a !== 'number') return;
+    apply3D(api, ids, Mof(a), ax[2] === 1 ? G.mRotate(P(b.x, b.y), G.rad(a)) : null);
+    api.log(`${ids.length} object(s) rotated ${Ent.fmt(a)}° about ${opt(k) || 'Z'}.`);
+  }
+  function* MIRROR3D(api) {
+    const ids = yield* Commands.selectObjects(api); if (!ids) return;
+    const k = yield req('keyword', 'Specify mirror plane [XY/YZ/ZX] <ZX>', { options: ['XY', 'YZ', 'ZX'], default: { option: 'ZX' } });
+    const pl = opt(k) || 'ZX';
+    const q = yield req('point', `Specify point on ${pl} plane <0,0,0>`, { default: P(0, 0) }); const p = isPt(q) ? q : P(0, 0);
+    const n = pl === 'XY' ? [0, 0, 1] : pl === 'YZ' ? [1, 0, 0] : [0, 1, 0];
+    const M = mirrorPlane([p.x, p.y, p.z || 0], n);
+    const d = yield req('keyword', 'Delete source objects? [Yes/No] <No>', { options: ['Yes', 'No'], default: { option: 'No' } });
+    const del = opt(d) === 'Yes';
+    const m2 = pl === 'XY' ? null : pl === 'YZ' ? G.mMirror(P(p.x, p.y), P(p.x, p.y + 1)) : G.mMirror(P(p.x, p.y), P(p.x + 1, p.y));
+    for (const id of ids) {
+      const e = api.get(id); if (!e) continue;
+      let t = null;
+      if (e.type === 'solid') t = { ...e, m: mmul(M, e.m || I4) }; else if (m2) t = Ent.transform(e, m2);
+      if (!t) continue;
+      if (del) api.replace(id, t); else { delete t.id; api.add(t); }
+    }
+  }
+
+  /* ---------------- inquiry & output ---------------- */
+  function* MASSPROP(api) {
+    const ids = yield* Commands.selectObjects(api, 'Select solids'); if (!ids) return;
+    const es = solidsOf(api, ids); if (!es.length) { api.log('No solids selected.'); return; }
+    const f = (x) => Ent.fmt(x), w = W();
+    const rho = w.S.density || 7.85e-3;   // g/mm³ (steel)
+    const mat = materialName(rho);
+    let tot = 0;
+    const report = [];
+    for (const e of es) {
+      const mp = CSG3.massProps(world(e)), b = mp.bbox, I = mp.inertia;
+      const ex = exactAll([e]) && Kernel.attempt('mass properties', () => Kernel.massProps(Kernel.shapeOf(e)));
+      if (ex) { mp.area = ex.area; mp.centroid = ex.centroid; mp.volume = ex.volume; }
+      const V = mp.volume;
+      tot += V;
+      report.push({ name: e.kind || 'Solid', exact: !!ex, V, mp, b, I });
+      const lines = [
+        '----------------   SOLIDS   ----------------',
+        `Volume:                    ${f(V)} mm³`,
+        `Surface area:              ${f(mp.area)} mm²`,
+        `Mass (ρ = ${+(rho * 1000).toFixed(3)} g/cm³):        ${f(V * rho)} g`,
+        `Bounding box:          X: ${f(b.x1)}  --  ${f(b.x2)}`,
+        `                       Y: ${f(b.y1)}  --  ${f(b.y2)}`,
+        `                       Z: ${f(b.z1)}  --  ${f(b.z2)}`,
+        `Centroid:              X: ${f(mp.centroid[0])}   Y: ${f(mp.centroid[1])}   Z: ${f(mp.centroid[2])}`,
+        `Moments of inertia (about centroid, density 1):  X: ${f(I.Ixx)}  Y: ${f(I.Iyy)}  Z: ${f(I.Izz)}`,
+        `Products of inertia:   XY: ${f(I.Pxy)}  YZ: ${f(I.Pyz)}  ZX: ${f(I.Pzx)}`,
+        `Radii of gyration:     X: ${f(Math.sqrt(Math.abs(I.Ixx / V)))}  Y: ${f(Math.sqrt(Math.abs(I.Iyy / V)))}  Z: ${f(Math.sqrt(Math.abs(I.Izz / V)))}`,
+      ];
+      lines.forEach((l) => api.log(l));
+    }
+    if (es.length > 1) api.log(`Total volume: ${f(tot)} mm³   Total mass: ${fmtMass(tot * rho)}`);
+    api.log('Set the material with DENSITY.', 'muted');
+    showMassReport(report, rho, mat, tot);
+  }
+  const MATERIALS = { Steel: 7.85, Stainless: 8.0, Aluminium: 2.70, Brass: 8.50, Copper: 8.96, Titanium: 4.43, Castiron: 7.20, Plastic: 1.05, Nylon: 1.14 };
+  const materialName = (rho) => { const g = rho * 1000; const k = Object.keys(MATERIALS).find((m) => Math.abs(MATERIALS[m] - g) < 1e-9); return k ? `${k} ${g} g/cm³` : `${+g.toFixed(4)} g/cm³`; };
+  const fmtMass = (g) => (g >= 1000 ? `${Ent.fmt(g / 1000)} kg` : `${Ent.fmt(g)} g`);
+  function* DENSITY(api) {
+    const cur = (W().S.density || 7.85e-3) * 1000;
+    const names = Object.keys(MATERIALS);
+    const r = yield req('number', `Choose a material or type a density in g/cm³ <${materialName(cur / 1000)}>`, { options: names, default: cur });
+    const v = opt(r) ? MATERIALS[opt(r)] : (typeof r === 'number' ? r : null);
+    if (typeof v === 'number' && v > 0) { W().S.density = v / 1000; api.log(`Material: ${materialName(v / 1000)}. Run MASSPROP to see the mass.`); }
+  }
+  /* results window, so the figures don't scroll away in the command history */
+  function showMassReport(rows, rho, mat, tot) {
+    const f = (x) => Ent.fmt(x), esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    let box = document.getElementById('massReport');
+    if (!box) { box = document.createElement('div'); box.id = 'massReport'; document.body.appendChild(box); }
+    const one = (r, i) => `
+      <div class="mr-solid">
+        ${rows.length > 1 ? `<div class="mr-sub">${esc(r.name)} ${i + 1}</div>` : ''}
+        <div class="mr-mass">${esc(fmtMass(r.V * rho))}</div>
+        <table>
+          <tr><th>Volume</th><td>${f(r.V)} mm³ <span class="mr-dim">(${f(r.V / 1000)} cm³)</span></td></tr>
+          <tr><th>Surface area</th><td>${f(r.mp.area)} mm²</td></tr>
+          <tr><th>Centroid</th><td>X ${f(r.mp.centroid[0])} &nbsp; Y ${f(r.mp.centroid[1])} &nbsp; Z ${f(r.mp.centroid[2])}</td></tr>
+          <tr><th>Bounding box</th><td>${f(r.b.x2 - r.b.x1)} × ${f(r.b.y2 - r.b.y1)} × ${f(r.b.z2 - r.b.z1)} mm</td></tr>
+          <tr><th>Moments of inertia</th><td>Ixx ${f(r.I.Ixx * rho)} &nbsp; Iyy ${f(r.I.Iyy * rho)} &nbsp; Izz ${f(r.I.Izz * rho)} <span class="mr-dim">g·mm²</span></td></tr>
+          <tr><th>Radii of gyration</th><td>X ${f(Math.sqrt(Math.abs(r.I.Ixx / r.V)))} &nbsp; Y ${f(Math.sqrt(Math.abs(r.I.Iyy / r.V)))} &nbsp; Z ${f(Math.sqrt(Math.abs(r.I.Izz / r.V)))} mm</td></tr>
+        </table>
+        ${r.exact ? '' : '<div class="mr-dim">Approximate: this solid has no exact geometry (mesh).</div>'}
+      </div>`;
+    box.innerHTML = `
+      <div class="mr-head"><b>Mass Properties</b><button type="button" class="mr-x" title="Close">×</button></div>
+      <div class="mr-mat">Material: <b>${esc(mat)}</b></div>
+      ${rows.map(one).join('')}
+      ${rows.length > 1 ? `<div class="mr-total">Total: <b>${esc(fmtMass(tot * rho))}</b> &nbsp; ${f(tot)} mm³</div>` : ''}
+      <div class="mr-actions"><button type="button" data-a="mat">Change material</button><button type="button" data-a="copy">Copy</button><button type="button" data-a="close">Close</button></div>`;
+    box.hidden = false;
+    box.onclick = (ev) => {
+      const a = ev.target.closest('[data-a]'), x = ev.target.closest('.mr-x');
+      if (x || (a && a.dataset.a === 'close')) { box.hidden = true; return; }
+      if (!a) return;
+      if (a.dataset.a === 'mat') { box.hidden = true; W().startCommand('DENSITY'); }
+      if (a.dataset.a === 'copy') {
+        const txt = box.innerText.replace(/\n?(Change material|Copy|Close|×)\n?/g, '\n').trim();
+        (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => { a.textContent = 'Copied'; }, () => { a.textContent = 'Copy failed'; });
+      }
+    };
+  }
+  function* STLOUT(api) {
+    let ids = yield req('select', 'Select solids to export <all>');
+    let es = ids && ids.length ? solidsOf(api, ids) : api.allEntities().filter((e) => e.type === 'solid');
+    if (!es.length) { api.log('There are no solids to export.'); return; }
+    const data = CSG3.toSTL(es.map(world), W().fileName || 'WebCAD');
+    IO.download((W().fileName || 'drawing') + '.stl', new Blob([data], { type: 'model/stl' }), 'model/stl');
+    api.log(`STL: ${es.length} solid(s), ${es.reduce((s, e) => s + world(e).t.length / 3, 0)} triangles.`);
+  }
+  function* FLATSHOT(api) {
+    const es = api.visibleEntities().filter((e) => e.type === 'solid');
+    if (!es.length) { api.log('There are no solids to project.'); return; }
+    const k = yield req('keyword', 'Include obscured (hidden) lines? [Yes/No] <Yes>', { options: ['Yes', 'No'], default: { option: 'Yes' } });
+    const hidden = opt(k) !== 'No';
+    const vs = window.View3D ? View3D.state : { dir: [0, 0, 1], up: [0, 1, 0] };
+    const lines = flatLines(es.map(world), vs.dir, vs.up, hidden);
+    if (!lines.length) { api.log('Nothing to project.'); return; }
+    const L = api.allLayers();
+    if (!L.some((l) => l.name === 'FLATSHOT_VISIBLE')) L.push(W().newLayer('FLATSHOT_VISIBLE', 7));
+    if (hidden && !L.some((l) => l.name === 'FLATSHOT_HIDDEN')) L.push({ ...W().newLayer('FLATSHOT_HIDDEN', 8), lt: 'HIDDEN' });
+    let n = 1; while (api.blocks()['FLATSHOT-' + n]) n++;
+    const name = 'FLATSHOT-' + n;
+    api.defineBlock(name, { base: P(0, 0), ents: lines.map(([x1, y1, x2, y2, h]) => ({ type: 'line', x1, y1, x2, y2, layer: h ? 'FLATSHOT_HIDDEN' : 'FLATSHOT_VISIBLE' })) });
+    api.preview = (c) => [{ type: 'insert', name, x: c.x, y: c.y, sx: 1, sy: 1, rot: 0 }];
+    if (window.View3D && View3D.active()) api.log('Tip: switch to the Top view to place the 2D drawing.', 'muted');
+    const p = yield req('point', 'Specify insertion point'); if (!isPt(p)) return;
+    api.add({ type: 'insert', name, x: p.x, y: p.y, sx: 1, sy: 1, rot: 0, layer: '0' });
+    api.log(`Flat 2D view inserted as block ${name} (${lines.length} lines).`);
+  }
+  /* 2D projection of solids for direction dir with visible / hidden classification by ray casting */
+  function flatLines(meshes, dir, up, withHidden) {
+    const D = CSG3.vec.norm(dir), R = CSG3.vec.norm(CSG3.vec.cross(up, D)), U = CSG3.vec.cross(D, R);
+    const T = window.THREE;
+    let rc = null, objs = [];
+    if (T) {
+      rc = new T.Raycaster();
+      objs = meshes.map((m) => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(m.v, 3)); g.setIndex(m.t); g.computeBoundingSphere(); return new T.Mesh(g, new T.MeshBasicMaterial({ side: T.DoubleSide })); });
+    }
+    let size = 1; for (const m of meshes) { const b = CSG3.massProps(m).bbox; size = Math.max(size, b.x2 - b.x1, b.y2 - b.y1, b.z2 - b.z1); }
+    const eps = size * 1e-5, out = [];
+    const visible = (p) => {
+      if (!rc) return true;
+      rc.set(new T.Vector3(p[0] + D[0] * eps * 4, p[1] + D[1] * eps * 4, p[2] + D[2] * eps * 4), new T.Vector3(...D));
+      rc.near = 0; rc.far = size * 10;
+      return rc.intersectObjects(objs, false).length === 0;
+    };
+    const proj = (p) => [CSG3.vec.dot(p, R), CSG3.vec.dot(p, U)];
+    for (const m of meshes) {
+      const ed = CSG3.edges(m, 25, D);
+      for (let i = 0; i < ed.length; i += 2) {
+        const a = [m.v[3 * ed[i]], m.v[3 * ed[i] + 1], m.v[3 * ed[i] + 2]], b = [m.v[3 * ed[i + 1]], m.v[3 * ed[i + 1] + 1], m.v[3 * ed[i + 1] + 2]];
+        const pa = proj(a), pb = proj(b);
+        if (Math.hypot(pa[0] - pb[0], pa[1] - pb[1]) < size * 1e-7) continue;
+        const L = CSG3.vec.len(CSG3.vec.sub(b, a)), n = Math.max(1, Math.min(16, Math.ceil(L / (size / 60))));
+        let runStart = 0, runVis = null;
+        for (let k = 0; k <= n; k++) {
+          const vis = k < n ? visible(CSG3.vec.lerp(a, b, (k + 0.5) / n)) : null;
+          if (k === 0) { runVis = vis; continue; }
+          if (vis !== runVis) {
+            if (runVis || withHidden) { const s = CSG3.vec.lerp(a, b, runStart / n), e2 = CSG3.vec.lerp(a, b, k / n), ps = proj(s), pe = proj(e2); out.push([ps[0], ps[1], pe[0], pe[1], !runVis]); }
+            runStart = k; runVis = vis;
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  /* ---------------- views & visual styles ---------------- */
+  const VIEWKEYS = { TOP: 'Top', BOTTOM: 'Bottom', LEFT: 'Left', RIGHT: 'Right', FRONT: 'Front', BACK: 'Back', SWISO: 'SW Isometric', SEISO: 'SE Isometric', NEISO: 'NE Isometric', NWISO: 'NW Isometric' };
+  function* VIEWCMD(api) {
+    const k = yield req('keyword', 'Enter an option [Top/Bottom/Left/Right/Front/Back/SWiso/SEiso/NEiso/NWiso] <SEiso>', { options: ['Top', 'Bottom', 'Left', 'Right', 'Front', 'Back', 'SWiso', 'SEiso', 'NEiso', 'NWiso'], default: { option: 'SEiso' } });
+    const v = VIEWKEYS[String(opt(k) || 'SEiso').toUpperCase()];
+    if (v) View3D.setView(v, { fit: true });
+  }
+  function* VSCURRENT(api) {
+    const map = { '2dwireframe': '2D Wireframe', Wireframe: 'Wireframe', Hidden: 'Hidden', Realistic: 'Realistic', Conceptual: 'Conceptual', Shaded: 'Shaded', shaded_with_Edges: 'Shaded with edges', shades_of_Gray: 'Shades of Gray', Xray: 'X-ray' };
+    const k = yield req('keyword', 'Enter an option [2dwireframe/Wireframe/Hidden/Realistic/Conceptual/Shaded/shaded with Edges/shades of Gray/X-ray] <Conceptual>', { options: Object.keys(map), default: { option: 'Conceptual' } });
+    View3D.setStyle(map[opt(k)] || 'Conceptual');
+  }
+  function* PERSPECTIVE(api) {
+    const v = yield req('number', `Enter new value for PERSPECTIVE <${View3D.state.persp ? 1 : 0}>`, { default: View3D.state.persp ? 1 : 0 });
+    if (v === 0 || v === 1) View3D.setPersp(v === 1);
+  }
+  function* ORBIT3D(api) {
+    View3D.setOrbit(true);
+    api.log('Drag to orbit. Shift + middle button also orbits at any time. Press Esc or Enter to exit.');
+    yield req('keyword', 'Press ESC or ENTER to exit, or right-click', { options: [] });
+    View3D.setOrbit(false);
+  }
+
+  /* ---------------- fillet / chamfer / loft / shell commands ---------------- */
+  /* which edges / faces to work on (exact solids only) */
+  function* edgeChoice(label) {
+    const k = yield req('keyword', `${label} [All/Vertical/Top/Bottom] <All>`, { options: ['All', 'Vertical', 'Top', 'Bottom'], default: { option: 'All' } });
+    return String(opt(k) || 'All').toLowerCase();
+  }
+  function* FILLETEDGE(api) {
+    const r = yield req('distance', 'Specify fillet radius <1>', { default: 1 });
+    if (typeof r !== 'number' || r <= 0) return;
+    const ids = yield* Commands.selectObjects(api, 'Select solids to fillet');
+    if (!ids) return;
+    const ss = ids.filter((id) => api.get(id).type === 'solid');
+    if (!ss.length) { api.log('No solids selected.'); return; }
+    const precise = exactAll(ss.map((id) => api.get(id)));
+    const which = precise ? yield* edgeChoice('Edges to fillet') : 'all';
+    let seg = 8;
+    if (!precise) { const segs = yield req('number', 'Number of segments <8>', { default: 8 }); seg = typeof segs === 'number' && segs >= 2 ? Math.round(segs) : 8; }
+    let count = 0;
+    for (const id of ss) {
+      const e = api.get(id);
+      const ex = exactAll([e]) && exact('Solid', () => Kernel.fillet(Kernel.shapeOf(e), r, which));
+      if (ex) { api.replace(id, { ...ex, ...keepProps(e) }); count++; continue; }
+      const m = world(e);
+      const sharp = CSG3.findSharpEdges(m, 30);
+      if (!sharp.length) { api.log('No sharp edges found on a solid (it may already be smooth).'); continue; }
+      const result = CSG3.fillet(m, sharp, r, seg);
+      if (result.t.length) { api.replace(id, { ...solidEnt(result, 'Solid'), ...keepProps(e) }); count++; }
+    }
+    api.log(`${count} solid(s) filleted with radius ${Ent.fmt(r)}.`);
+  }
+  function* CHAMFEREDGE(api) {
+    const d1 = yield req('distance', 'Specify first chamfer distance <1>', { default: 1 });
+    if (typeof d1 !== 'number' || d1 <= 0) return;
+    const d2r = yield req('distance', `Specify second chamfer distance <${Ent.fmt(d1)}>`, { default: d1 });
+    const d2 = typeof d2r === 'number' && d2r > 0 ? d2r : d1;
+    const ids = yield* Commands.selectObjects(api, 'Select solids to chamfer');
+    if (!ids) return;
+    const ss = ids.filter((id) => api.get(id).type === 'solid');
+    if (!ss.length) { api.log('No solids selected.'); return; }
+    const which = exactAll(ss.map((id) => api.get(id))) ? yield* edgeChoice('Edges to chamfer') : 'all';
+    if (which && Math.abs(d1 - d2) > 1e-9 && exactAll(ss.map((id) => api.get(id)))) api.log('Exact chamfers use equal distances; the first distance is used.', 'muted');
+    let count = 0;
+    for (const id of ss) {
+      const e = api.get(id);
+      const ex = exactAll([e]) && exact('Solid', () => Kernel.chamfer(Kernel.shapeOf(e), d1, which));
+      if (ex) { api.replace(id, { ...ex, ...keepProps(e) }); count++; continue; }
+      const m = world(e);
+      const sharp = CSG3.findSharpEdges(m, 30);
+      if (!sharp.length) { api.log('No sharp edges found on a solid.'); continue; }
+      const result = CSG3.chamfer(m, sharp, d1, d2);
+      if (result.t.length) { api.replace(id, { ...solidEnt(result, 'Solid'), ...keepProps(e) }); count++; }
+    }
+    api.log(`${count} solid(s) chamfered (${Ent.fmt(d1)} × ${Ent.fmt(d2)}).`);
+  }
+  /* loop resampled to n points by arc length, counter-clockwise, starting nearest the +X direction from its centre */
+  function resampleLoop(loop, n, aligned) {
+    let pts = loop.slice();
+    if (!aligned) pts = resampleLoop(pts, n * 8, true);   // dense first, so the start can fall on an edge, not only a corner
+    if (CSG3.area2(pts) < 0) pts.reverse();
+    const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+    if (!aligned) {
+      let k0 = 0, best = Infinity;
+      pts.forEach((p, i) => { const a = Math.abs(Math.atan2(p[1] - cy, p[0] - cx)); if (a < best) { best = a; k0 = i; } });
+      pts = pts.slice(k0).concat(pts.slice(0, k0));
+    }
+    const segL = pts.map((p, i) => Math.hypot(pts[(i + 1) % pts.length][0] - p[0], pts[(i + 1) % pts.length][1] - p[1]));
+    const total = segL.reduce((s, v) => s + v, 0), out = [];
+    let i = 0, acc = 0;
+    for (let k = 0; k < n; k++) {
+      const d = total * k / n;
+      while (i < pts.length - 1 && acc + segL[i] < d) { acc += segL[i]; i++; }
+      const a = pts[i], c = pts[(i + 1) % pts.length], t = segL[i] ? (d - acc) / segL[i] : 0;
+      out.push([a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t]);
+    }
+    return out;
+  }
+  function* LOFTCMD(api) {
+    api.log('Select 2 or more closed profiles (circles, closed polylines, ellipses, closed splines) in order from bottom to top.');
+    const ids = yield* Commands.selectObjects(api, 'Select cross-section profiles');
+    if (!ids) return;
+    const profs = profilesFrom(api, ids);
+    if (profs.length < 2) { api.log('At least 2 closed profiles are needed for LOFT.'); return; }
+    // 2D profiles have no elevation: they are stacked this far apart, in the order selected
+    const d = yield req('distance', `Specify distance between sections <${Ent.fmt(lastH())}>`, { default: lastH() });
+    if (typeof d !== 'number' || Math.abs(d) < 1e-9) return;
+    W().S.lastHeight = d;
+    let ent = exact('Loft', () => Kernel.loftFaces(profs.map((p, i) => profileFace(p.e).translate([0, 0, i * d]))));
+    if (!ent) {
+      const N = 96, rings2 = profs.map((p) => resampleLoop(p.loop, N));
+      const rings = rings2.map((r, i) => r.map(([x, y]) => [x, y, i * d]));
+      if (d < 0) rings.reverse();
+      const mesh = CSG3.loft(rings, d < 0 ? rings2[rings2.length - 1] : rings2[0], false, false);
+      if (!mesh || !mesh.t.length) { api.log('Loft failed — profiles may be incompatible.'); return; }
+      ent = solidEnt(mesh, 'Loft');
+    }
+    api.add({ ...ent, ...keepProps(profs[0].e) });
+    removeProfiles(api, profs);
+    api.log(`Loft through ${profs.length} profiles created (sections ${Ent.fmt(d)} apart).`);
+  }
+  function* SHELLCMD(api) {
+    const ids = yield* Commands.selectObjects(api, 'Select solids to shell');
+    if (!ids) return;
+    const ss = ids.filter((id) => api.get(id).type === 'solid');
+    if (!ss.length) { api.log('No solids selected.'); return; }
+    const th = yield req('distance', 'Specify shell thickness <1>', { default: 1 });
+    if (typeof th !== 'number' || th <= 0) return;
+    let faces = 'none';
+    if (exactAll(ss.map((id) => api.get(id)))) {
+      const k = yield req('keyword', 'Remove face [Top/Bottom/None] <Top>', { options: ['Top', 'Bottom', 'None'], default: { option: 'Top' } });
+      faces = String(opt(k) || 'Top').toLowerCase();
+    }
+    let count = 0;
+    for (const id of ss) {
+      const e = api.get(id);
+      const ex = exactAll([e]) && exact('Solid', () => Kernel.shell(Kernel.shapeOf(e), th, faces));
+      if (ex) { api.replace(id, { ...ex, ...keepProps(e) }); count++; continue; }
+      const m = world(e);
+      const result = CSG3.shell(m, th, []);
+      if (result.t.length) { api.replace(id, { ...solidEnt(result, 'Solid'), ...keepProps(e) }); count++; }
+    }
+    api.log(`${count} solid(s) shelled with thickness ${Ent.fmt(th)}.`);
+  }
+
+  /* ---------------- register ---------------- */
+  const D = Commands.defs, A = Commands.aliases;
+  Object.assign(D, {
+    BOX: [BOX, 'Creates a 3D solid box'], WEDGE: [WEDGE, 'Creates a 3D solid wedge'], CYLINDER: [CYLINDER, 'Creates a 3D solid cylinder'], CONE: [CONE, 'Creates a 3D solid cone or frustum'],
+    SPHERE: [SPHERE, 'Creates a 3D solid sphere'], TORUS: [TORUS, 'Creates a donut-shaped 3D solid'], PYRAMID: [PYRAMID, 'Creates a 3D solid pyramid'],
+    EXTRUDE: [EXTRUDE, 'Extrudes closed 2D objects into 3D solids (height, direction, path, taper)'],
+    PRESSPULL: [PRESSPULL, 'Click inside any closed area and pull it into a 3D solid (inner closed shapes become holes)'], REVOLVE: [REVOLVE, 'Revolves closed 2D objects about an axis into 3D solids'],
+    SWEEP: [SWEEP, 'Sweeps closed 2D profiles along a path (line, arc, polyline, spline, helix)'], HELIX: [HELIX, 'Creates a 2D or 3D spiral (path for springs and threads)'],
+    UNION: [(api) => booleanCmd(api, 'union'), 'Combines solids into one'], SUBTRACT: [(api) => booleanCmd(api, 'subtract'), 'Subtracts solids from other solids'],
+    INTERSECT: [(api) => booleanCmd(api, 'intersect'), 'Keeps only the common volume of solids'], SLICE: [SLICE, 'Cuts solids with a plane'],
+    FILLETEDGE: [FILLETEDGE, 'Rounds (fillets) all sharp edges of a solid'], CHAMFEREDGE: [CHAMFEREDGE, 'Bevels (chamfers) all sharp edges of a solid'],
+    LOFT: [LOFTCMD, 'Creates a 3D solid by lofting through 2 or more cross-section profiles'], SHELL: [SHELLCMD, 'Hollows a 3D solid to a specified wall thickness'],
+    '3DMOVE': [MOVE3D, 'Moves objects in 3D (x,y,z)'], '3DROTATE': [ROTATE3D, 'Rotates objects about the X, Y or Z axis'], MIRROR3D: [MIRROR3D, 'Mirrors objects about the XY, YZ or ZX plane'],
+    MASSPROP: [MASSPROP, 'Volume, mass, centroid, moments of inertia of solids'], DENSITY: [DENSITY, 'Sets the density used by MASSPROP'],
+    STLOUT: [STLOUT, 'Exports solids to a binary STL file (3D printing)'], FLATSHOT: [FLATSHOT, 'Creates a 2D drawing (block) of the solids as seen in the current view, with hidden lines'],
+    '-VIEW': [VIEWCMD, 'Sets a standard 3D view (Top, Front, SE Isometric…)'], VSCURRENT: [VSCURRENT, 'Sets the visual style (Wireframe, Hidden, Shaded, Conceptual, Realistic…)'],
+    PERSPECTIVE: [PERSPECTIVE, 'Switches between parallel and perspective projection'], '3DORBIT': [ORBIT3D, 'Rotates the 3D view with the mouse'],
+    PLAN: [function* () { View3D.setStyle('2D Wireframe'); View3D.setView('Top'); }, 'Returns to the 2D plan view (Top, 2D Wireframe)'],
+  });
+  for (const [k, v] of Object.entries(VIEWKEYS)) D['VIEW' + k] = [function* () { View3D.setView(v, { fit: true }); }, `${v} view`];
+  Object.assign(A, { EXT: 'EXTRUDE', PP: 'PRESSPULL', REV: 'REVOLVE', UNI: 'UNION', SU: 'SUBTRACT', IN: 'INTERSECT', SL: 'SLICE', '3M': '3DMOVE', '3R': '3DROTATE', '3DO': '3DORBIT', ORBIT: '3DORBIT',
+    FIL: 'FILLETEDGE', CHA: 'CHAMFEREDGE', SH: 'SHELL',
+    VS: 'VSCURRENT', CYL: 'CYLINDER', PYR: 'PYRAMID', TOR: 'TORUS', V3D: '-VIEW', SEISO: 'VIEWSEISO', SWISO: 'VIEWSWISO', NEISO: 'VIEWNEISO', NWISO: 'VIEWNWISO', FSHOT: 'FLATSHOT' });
+
+  return { world, edgeSegs, prims2D, snaps2D, centers, applyAffine, solidEnt, helixPath, helixPrims, helixTransform, loopOf, pathOf, boolean, flatLines, mmul, rotateAxis, mirrorPlane, translate, I4 };
+})();
+window.Solid3D = Solid3D;

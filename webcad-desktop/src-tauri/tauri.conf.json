@@ -1,0 +1,62 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "WebCAD",
+  "version": "1.1.0",
+  "identifier": "app.webcad.desktop",
+  "build": {
+    "frontendDist": "../../webcad"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "WebCAD",
+        "width": 1600,
+        "height": 950,
+        "minWidth": 900,
+        "minHeight": 600,
+        "maximized": true,
+        "dragDropEnabled": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src 'self' https:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["msi", "nsis", "dmg", "deb", "rpm"],
+    "publisher": "WebCAD Project",
+    "category": "DeveloperTool",
+    "copyright": "Copyright 2024-2026 WebCAD Project. MIT License.",
+    "shortDescription": "Free AutoCAD-equivalent 2D/3D CAD application",
+    "longDescription": "WebCAD is a free, open-source CAD application with AutoCAD-compatible commands, ribbon interface, command line, layers, blocks, hatching, dimensions, 3D solid modeling, layouts and PDF plotting. Supports DXF, DWG and STL files. Includes a fastener and tooling library with 38 part types.",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "fileAssociations": [
+      { "ext": ["dxf"], "name": "DXF drawing", "description": "Drawing Exchange Format", "role": "Editor" },
+      { "ext": ["dwg"], "name": "DWG drawing", "description": "AutoCAD drawing", "role": "Editor" },
+      { "ext": ["stl"], "name": "STL model", "description": "3D printing mesh", "role": "Editor" }
+    ],
+    "windows": {
+      "certificateThumbprint": null,
+      "digestAlgorithm": "sha256",
+      "timestampUrl": "http://timestamp.digicert.com",
+      "tsp": false,
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "allowDowngrades": true,
+      "nsis": {
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "headerImage": null,
+        "sidebarImage": null,
+        "installMode": "both",
+        "languages": ["English"],
+        "startMenuFolder": "WebCAD",
+        "installerHooks": "nsis/installer.nsi"
+      }
+    }
+  }
+}

@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebCAD</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ============ Title bar: application menu, quick access toolbar, title, search ============ -->
+  <header id="titlebar">
+    <button id="appBtn" title="Application Menu">
+      <svg viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="4" fill="#1f6fd1"/><path d="M5 7l3 10 4-8 4 8 3-10" fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      <svg class="caret" viewBox="0 0 20 20"><path d="M5 8l5 5 5-5"/></svg>
+    </button>
+    <div id="qat">
+      <button data-cmd="NEW" data-name="New" data-tip="Creates a new drawing. (Ctrl+N)"><svg class="ico" viewBox="0 0 20 20"><path d="M5 2h7l4 4v12H5z"/><path d="M12 2v4h4"/></svg></button>
+      <button data-cmd="OPEN" data-name="Open" data-tip="Opens an existing drawing (.json or .dxf). (Ctrl+O)"><svg class="ico" viewBox="0 0 20 20"><path d="M2 5h6l2 2h8v10H2z"/><path class="a" d="M2 17l3-7h15l-3 7"/></svg></button>
+      <button data-cmd="SAVE" data-name="Save" data-tip="Saves the current drawing. (Ctrl+S)"><svg class="ico" viewBox="0 0 20 20"><path d="M3 3h11l3 3v11H3z"/><path class="a" d="M6 3v5h7V3"/><path d="M6 17v-5h8v5"/></svg></button>
+      <button data-cmd="SAVEAS" data-name="Save As" data-tip="Saves a copy of the drawing under a new name. (Ctrl+Shift+S)"><svg class="ico" viewBox="0 0 20 20"><path d="M3 3h11l3 3v4"/><path d="M3 3v14h6"/><path class="a" d="M6 3v5h7V3"/><path class="y" d="M11 17l1-3 5-5 2 2-5 5z"/></svg></button>
+      <button data-cmd="PLOT" data-name="Plot" data-tip="Plots the drawing to a printer or PDF. (Ctrl+P)"><svg class="ico" viewBox="0 0 20 20"><path d="M5 7V2.5h10V7"/><rect x="2" y="7" width="16" height="7" rx="1"/><path class="a" d="M5 12h10v5.5H5z"/></svg></button>
+      <span class="qsep"></span>
+      <button data-cmd="UNDO" data-name="Undo" data-tip="Reverses the most recent action. (Ctrl+Z)"><svg class="ico" viewBox="0 0 20 20"><path class="a" d="M7 4L3 8l4 4"/><path d="M3 8h9a5 5 0 010 10H8"/></svg></button>
+      <button data-cmd="REDO" data-name="Redo" data-tip="Reverses the previous UNDO. (Ctrl+Y)"><svg class="ico" viewBox="0 0 20 20"><path class="a" d="M13 4l4 4-4 4"/><path d="M17 8H8a5 5 0 000 10h4"/></svg></button>
+      <span class="qsep"></span>
+      <div class="workspace" title="Workspace">Drafting &amp; Annotation <svg class="ico chev" viewBox="0 0 20 20"><path d="M5 8l5 5 5-5"/></svg></div>
+    </div>
+    <div id="docTitle"></div>
+    <div id="searchBox">
+      <svg class="ico" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M12.5 12.5l5 5"/></svg>
+      <input id="search" placeholder="Type a keyword or phrase" autocomplete="off" spellcheck="false">
+      <div id="searchResults" class="popmenu"></div>
+    </div>
+    <button class="tb-ic" data-cmd="HELP" data-name="Help" data-tip="Lists all commands. (F1)"><svg class="ico" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><path class="a" d="M7.5 7.5a2.5 2.5 0 114 2c-1 .7-1.5 1.2-1.5 2.5"/><circle class="fa" cx="10" cy="14.8" r=".8"/></svg></button>
+  </header>
+
+  <!-- Application menu -->
+  <div id="appMenu">
+    <div class="am-left">
+      <div class="am-item" data-cmd="NEW"><svg class="ico big" viewBox="0 0 20 20"><path d="M5 2h7l4 4v12H5z"/><path d="M12 2v4h4"/><path class="a" d="M8 12h5M10.5 9.5v5"/></svg><span>New</span></div>
+      <div class="am-item" data-cmd="OPEN"><svg class="ico big" viewBox="0 0 20 20"><path d="M2 5h6l2 2h8v10H2z"/><path class="a" d="M2 17l3-7h15l-3 7"/></svg><span>Open</span></div>
+      <div class="am-item" data-cmd="SAVE"><svg class="ico big" viewBox="0 0 20 20"><path d="M3 3h11l3 3v11H3z"/><path class="a" d="M6 3v5h7V3"/><path d="M6 17v-5h8v5"/></svg><span>Save</span></div>
+      <div class="am-item" data-cmd="SAVEAS"><svg class="ico big" viewBox="0 0 20 20"><path d="M3 3h11l3 3v4"/><path d="M3 3v14h6"/><path class="a" d="M6 3v5h7V3"/><path class="y" d="M11 17l1-3 5-5 2 2-5 5z"/></svg><span>Save As</span></div>
+      <div class="am-item" data-cmd="OPEN"><svg class="ico big" viewBox="0 0 20 20"><path d="M5 2h7l4 4v12H5z"/><path d="M12 2v4h4"/><path class="a" d="M1 11h8M6.5 8.5L9 11l-2.5 2.5"/></svg><span>Import DXF</span></div>
+      <div class="am-item" data-cmd="SAVEDWG"><svg class="ico big" viewBox="0 0 20 20"><path d="M5 2h7l4 4v12H5z"/><text x="10.5" y="15.2" font-size="5.6" font-weight="700" text-anchor="middle" stroke="none" fill="currentColor">DWG</text></svg><span>Save as DWG</span></div>
+      <div class="am-item" data-cmd="DXFOUT"><svg class="ico big" viewBox="0 0 20 20"><path d="M5 2h7l4 4v12H5z"/><path class="a" d="M10 11h9M16.5 8.5L19 11l-2.5 2.5"/></svg><span>Export DXF</span></div>
+      <div class="am-item" data-cmd="STEPOUT"><svg class="ico big" viewBox="0 0 20 20"><path d="M5 2h7l4 4v12H5z"/><text x="10.5" y="15.2" font-size="5.6" font-weight="700" text-anchor="middle" stroke="none" class="tfa">STP</text></svg><span>Export STEP</span></div>
+      <div class="am-item" data-cmd="IGESOUT"><svg class="ico big" viewBox="0 0 20 20"><path d="M5 2h7l4 4v12H5z"/><text x="10.5" y="15.2" font-size="5.6" font-weight="700" text-anchor="middle" stroke="none" class="tfa">IGS</text></svg><span>Export IGES</span></div>
+      <div class="am-item" data-cmd="SVG"><svg class="ico big" viewBox="0 0 20 20"><path d="M5 2h7l4 4v12H5z"/><text x="10.5" y="15.2" font-size="5.6" font-weight="700" text-anchor="middle" stroke="none" class="tfa">SVG</text></svg><span>Export SVG</span></div>
+      <div class="am-item" data-cmd="PNG"><svg class="ico big" viewBox="0 0 20 20"><rect x="2" y="4" width="16" height="12" rx="1"/><path class="a" d="M2 14l5-5 4 4 2-2 5 5"/></svg><span>Export PNG</span></div>
+      <div class="am-item" data-cmd="PLOT"><svg class="ico big" viewBox="0 0 20 20"><path d="M5 7V2.5h10V7"/><rect x="2" y="7" width="16" height="7" rx="1"/><path class="a" d="M5 12h10v5.5H5z"/></svg><span>Print / Plot</span></div>
+      <div class="am-item" data-cmd="PURGE"><svg class="ico big" viewBox="0 0 20 20"><path d="M4 6h12M8 6V3.5h4V6M5.5 6l1 11h7l1-11"/><path class="a" d="M8.5 9.5l3 4M11.5 9.5l-3 4"/></svg><span>Drawing Utilities (Purge)</span></div>
+    </div>
+    <div class="am-right">
+      <div class="am-head">Recent Commands</div>
+      <div id="amRecent"></div>
+    </div>
+    <div class="am-foot"><button class="btn" data-cmd="OPTIONS">Options</button></div>
+  </div>
+
+  <!-- ============ Ribbon ============ -->
+  <section id="ribbon">
+    <div class="rtabs-row"><nav id="ribbonTabs"></nav><button id="ribbonMin" title="Minimize the ribbon"><svg class="ico" viewBox="0 0 20 20"><path d="M5 12l5-5 5 5"/></svg></button></div>
+    <div id="ribbonBody"></div>
+  </section>
+
+  <!-- ============ File tabs ============ -->
+  <div id="fileTabs">
+    <div class="ftab active"><svg class="ico" viewBox="0 0 20 20"><path d="M5 2h7l4 4v12H5z"/><path d="M12 2v4h4"/></svg><span id="fileTabName">Drawing1</span><button id="fileTabClose" title="Close">×</button></div>
+    <button id="fileTabNew" title="New drawing">+</button>
+  </div>
+
+  <!-- ============ Drawing area ============ -->
+  <main id="viewport">
+    <canvas id="cv"></canvas>
+    <div id="vpLabel" title="Viewport controls"><span>[–]</span><span>[Top]</span><span>[2D Wireframe]</span></div>
+
+    <div id="viewcube" title="ViewCube — click to zoom extents">
+      <svg viewBox="0 0 120 130">
+        <circle cx="60" cy="58" r="44" class="vc-ring"/>
+        <text x="60" y="11" class="vc-dir">N</text><text x="60" y="112" class="vc-dir">S</text>
+        <text x="111" y="62" class="vc-dir">E</text><text x="9" y="62" class="vc-dir">W</text>
+        <rect x="36" y="34" width="48" height="48" class="vc-face"/>
+        <text x="60" y="63" class="vc-label">TOP</text>
+        <path d="M18 18l7 0 0 7z" class="vc-home"/>
+      </svg>
+      <div class="vc-wcs">WCS ▾</div>
+    </div>
+
+    <div id="navbar">
+      <button data-cmd="PAN" data-name="Pan" data-tip="Moves the view (middle mouse drag also pans)."><svg class="ico" viewBox="0 0 20 20"><path d="M7 10V4.5a1.3 1.3 0 012.6 0V9M9.6 9V3.3a1.3 1.3 0 012.6 0V9M12.2 9V4.5a1.3 1.3 0 012.6 0V12a6 6 0 01-6 6h-.5a5 5 0 01-4-2L2 12.5a1.3 1.3 0 012-1.6L7 13"/></svg></button>
+      <button data-cmd="ZE" data-name="Zoom Extents" data-tip="Zooms to display all objects (double-click the wheel)."><svg class="ico" viewBox="0 0 20 20"><path d="M2 7V2h5M13 2h5v5M18 13v5h-5M7 18H2v-5"/><rect class="a" x="6" y="6" width="8" height="8"/></svg></button>
+      <button data-cmd="ZOOM:W" data-name="Zoom Window" data-tip="Zooms to a rectangular window."><svg class="ico" viewBox="0 0 20 20"><circle cx="8" cy="8" r="5.5"/><path d="M12 12l6 6"/><rect class="a" x="5.5" y="5.5" width="5" height="5"/></svg></button>
+      <button data-cmd="ZI" data-name="Zoom In" data-tip="Zooms in."><svg class="ico" viewBox="0 0 20 20"><circle cx="8" cy="8" r="5.5"/><path d="M12 12l6 6"/><path class="a" d="M5.5 8h5M8 5.5v5"/></svg></button>
+      <button data-cmd="ZO" data-name="Zoom Out" data-tip="Zooms out."><svg class="ico" viewBox="0 0 20 20"><circle cx="8" cy="8" r="5.5"/><path d="M12 12l6 6"/><path class="a" d="M5.5 8h5"/></svg></button>
+    </div>
+
+    <div id="tooltip"></div>
+
+    <!-- floating command line -->
+    <div id="cmdWrap">
+      <div id="cmdHistory" class="faded"></div>
+      <div id="acList" class="popmenu"></div>
+      <div id="cmdBar">
+        <button id="cmdClose" title="Close command line (Ctrl+9)">×</button>
+        <button id="cmdHistToggle" title="Command history (F2)"><svg class="ico" viewBox="0 0 20 20"><path d="M12.5 2.5a4.5 4.5 0 00-4.2 6.1L2.8 14.1a1.8 1.8 0 002.6 2.6l5.5-5.5a4.5 4.5 0 006.1-4.2l-2.7 2.7-2.6-.5-.5-2.6z"/></svg></button>
+        <button id="cmdRecent" title="Recent commands"><svg class="ico" viewBox="0 0 20 20"><path class="a" d="M4 6l4 4-4 4"/><path d="M10 15h6"/></svg><svg class="ico chev" viewBox="0 0 20 20"><path d="M5 12l5-5 5 5"/></svg></button>
+        <div id="cmdLineInner"><span id="prompt"></span><input id="cmd" autocomplete="off" spellcheck="false" placeholder="Type a command"></div>
+      </div>
+    </div>
+
+    <!-- Properties palette -->
+    <div id="palProps" class="palette" hidden>
+      <div class="pal-head"><span>PROPERTIES</span><button class="pal-close" title="Close">×</button></div>
+      <div class="pal-body" id="props"></div>
+    </div>
+
+    <!-- Layer Properties Manager -->
+    <div id="palLayers" class="palette wide" hidden>
+      <div class="pal-head"><span>LAYER PROPERTIES MANAGER</span><button class="pal-close" title="Close">×</button></div>
+      <div class="pal-body">
+        <div class="lm-toolbar">
+          <button id="lmNew" class="tbtn" title="New Layer"><svg class="ico" viewBox="0 0 20 20"><path d="M10 3l7 3.5-7 3.5-7-3.5z"/><path d="M3 11l7 3.5 7-3.5"/><path class="g" d="M15 13v6M12 16h6"/></svg> New Layer</button>
+          <button id="lmDelete" class="tbtn" title="Delete Layer"><svg class="ico" viewBox="0 0 20 20"><path d="M10 3l7 3.5-7 3.5-7-3.5z"/><path d="M3 11l7 3.5 7-3.5"/><path class="r" d="M12.5 13.5l5 5M17.5 13.5l-5 5"/></svg> Delete</button>
+          <button id="lmCurrent" class="tbtn" title="Set Current"><svg class="ico" viewBox="0 0 20 20"><path d="M10 3l7 3.5-7 3.5-7-3.5z"/><path d="M3 11l7 3.5 7-3.5"/><path class="g" d="M11.5 16l2 2 4.5-4.5"/></svg> Set Current</button>
+          <span class="spacer"></span>
+          <span class="muted small">Current layer: <b id="curLayerName"></b></span>
+        </div>
+        <div class="lm-table-wrap">
+          <table id="layerTable">
+            <thead><tr><th>S.</th><th>Name</th><th>On</th><th>Lock</th><th>Color</th><th>Linetype</th><th>Lineweight</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="lm-status muted small" id="lmCount"></div>
+      </div>
+    </div>
+
+    <!-- Drafting Settings -->
+    <div id="dlgSettings" class="palette dialog" hidden>
+      <div class="pal-head"><span>Drafting Settings</span><button class="pal-close" title="Close">×</button></div>
+      <div class="pal-body ds">
+        <fieldset><legend>Snap and Grid</legend>
+          <label class="chk"><input type="checkbox" data-set="snap"> Snap On (F9)</label>
+          <label>Snap spacing <input type="number" step="any" min="0" data-set="snapSize"></label>
+          <label class="chk"><input type="checkbox" data-set="grid"> Grid On (F7)</label>
+          <label>Grid spacing <input type="number" step="any" min="0" data-set="gridSize"></label>
+        </fieldset>
+        <fieldset><legend>Polar Tracking</legend>
+          <label class="chk"><input type="checkbox" data-set="polar"> Polar Tracking On (F10)</label>
+          <label>Increment angle <select data-set="polarInc"><option>90</option><option>45</option><option>30</option><option>22.5</option><option>18</option><option>15</option><option>10</option><option>5</option></select></label>
+          <label class="chk"><input type="checkbox" data-set="ortho"> Ortho Mode (F8)</label>
+        </fieldset>
+        <fieldset class="osn"><legend>Object Snap</legend>
+          <label class="chk"><input type="checkbox" data-set="osnap"> Object Snap On (F3)</label>
+          <div class="osnap-grid">
+            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10"/></svg><input type="checkbox" data-osnap="end"> Endpoint</label>
+            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><path d="M10 4l6.5 11h-13z"/></svg><input type="checkbox" data-osnap="mid"> Midpoint</label>
+            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><circle cx="10" cy="10" r="5.5"/></svg><input type="checkbox" data-osnap="cen"> Center</label>
+            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><path d="M10 3.5l6.5 6.5-6.5 6.5L3.5 10z"/></svg><input type="checkbox" data-osnap="quad"> Quadrant</label>
+            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg><input type="checkbox" data-osnap="int"> Intersection</label>
+            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><circle cx="10" cy="10" r="5.5"/><path d="M6 6l8 8M14 6l-8 8"/></svg><input type="checkbox" data-osnap="node"> Node</label>
+            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><rect x="4" y="4" width="6" height="6"/><rect x="10" y="10" width="6" height="6"/></svg><input type="checkbox" data-osnap="ins"> Insertion</label>
+            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><path d="M4 4v12h12M4 10h6v6"/></svg><input type="checkbox" data-osnap="per"> Perpendicular</label>
+            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><circle cx="10" cy="11" r="5"/><path d="M4 6h12"/></svg><input type="checkbox" data-osnap="tan"> Tangent</label>
+            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><path d="M4 4h12L4 16h12z"/></svg><input type="checkbox" data-osnap="nea"> Nearest</label>
+          </div>
+          <div class="row-btns"><button id="dsAll" class="btn">Select All</button><button id="dsNone" class="btn">Clear All</button></div>
+        </fieldset>
+        <fieldset><legend>Display &amp; Units</legend>
+          <label>Decimal places <input type="number" min="0" max="8" step="1" data-set="precision"></label>
+          <label>Crosshair size (%) <input type="number" min="1" max="100" step="1" data-set="crossSize"></label>
+          <label>Linetype scale <input type="number" step="any" min="0" data-set="ltScale"></label>
+          <label>Text height <input type="number" step="any" min="0" data-set="textHeight"></label>
+          <label>Dimension text height <input type="number" step="any" min="0" data-set="dimHeight"></label>
+          <label class="chk"><input type="checkbox" data-set="lwt"> Display lineweight</label>
+          <label class="chk"><input type="checkbox" data-set="dyn"> Dynamic input (F12)</label>
+        </fieldset>
+        <div class="dlg-buttons"><button id="dsOk" class="btn primary">OK</button><button id="dsCancel" class="btn">Cancel</button></div>
+      </div>
+    </div>
+    <!-- Hatch creation (contextual panel shown during HATCH) -->
+    <div id="palHatch" class="palette" hidden>
+      <div class="pal-head"><span>HATCH CREATION</span><button class="pal-close" title="Close">×</button></div>
+      <div class="pal-body ht">
+        <canvas id="htPreview" width="64" height="64"></canvas>
+        <div class="ht-fields">
+          <label>Pattern <select id="htPattern"></select></label>
+          <label>Scale <input id="htScale" type="number" step="any" min="0"></label>
+          <label>Angle <input id="htAngle" type="number" step="any"></label>
+        </div>
+        <div class="ht-btns">
+          <button id="htSelect" class="btn" title="Select closed objects as boundaries">Select objects</button>
+          <button id="htClose" class="btn primary" title="Finish (Enter)">Close Hatch Creation</button>
+        </div>
+        <div class="muted small ht-tip">Click inside closed areas to hatch them. Press Enter when done.</div>
+      </div>
+    </div>
+
+    <!-- in-place text editor -->
+    <div id="mtEditor" hidden>
+      <textarea spellcheck="false"></textarea>
+      <div class="mt-bar"><span class="muted small">Ctrl+Enter = OK · Esc = Cancel</span><button id="mtCancel" class="btn">Cancel</button><button id="mtOk" class="btn primary">OK</button></div>
+    </div>
+
+    <!-- Plot dialog -->
+    <div id="dlgPlot" class="palette dialog" hidden>
+      <div class="pal-head"><span>Plot — Model</span><button class="pal-close" title="Close">×</button></div>
+      <div class="pal-body pl">
+        <div class="pl-left">
+          <fieldset><legend>Printer / plotter</legend>
+            <div class="muted small">Vector PDF (exact scale) or your system printer.</div>
+          </fieldset>
+          <fieldset><legend>Paper</legend>
+            <label>Paper size <select id="plPaper"></select></label>
+            <div class="pl-orient"><label class="chk"><input type="radio" name="plOrient" value="landscape"> Landscape</label><label class="chk"><input type="radio" name="plOrient" value="portrait"> Portrait</label></div>
+          </fieldset>
+          <fieldset class="model-only"><legend>Plot area</legend>
+            <label>What to plot <select id="plArea"><option value="extents">Extents</option><option value="display">Display</option><option value="window">Window</option></select></label>
+            <button id="plWinBtn" class="btn" hidden>Window &lt; pick area</button>
+          </fieldset>
+          <fieldset class="model-only"><legend>Plot scale</legend>
+            <label class="chk"><input type="checkbox" id="plFit"> Fit to paper</label>
+            <label>Scale (1 mm : units) <select id="plScale"></select></label>
+            <label id="plCustomRow" hidden>1 mm on paper = <input id="plCustom" type="number" step="any" min="0"> units</label>
+            <label class="chk"><input type="checkbox" id="plCenter"> Center the plot</label>
+          </fieldset>
+          <fieldset><legend>Plot options</legend>
+            <label class="chk"><input type="checkbox" id="plMono"> Monochrome (all black)</label>
+            <label class="chk"><input type="checkbox" id="plGray"> Grayscale</label>
+            <label class="chk"><input type="checkbox" id="plLw"> Plot object lineweights</label>
+          </fieldset>
+        </div>
+        <div class="pl-right">
+          <canvas id="plotPreview"></canvas>
+          <div id="plInfo" class="muted small"></div>
+        </div>
+        <div class="dlg-buttons"><button id="plPublish" class="btn" title="All layouts into one multi-page PDF">Publish all layouts…</button><button id="plPrint" class="btn">Print…</button><button id="plPdf" class="btn primary">Save PDF</button><button id="plCancel" class="btn">Cancel</button></div>
+      </div>
+    </div>
+    <!-- Text style manager -->
+    <div id="dlgTextStyle" class="palette dialog sdlg" hidden>
+      <div class="pal-head"><span>Text Style</span><button class="pal-close">×</button></div>
+      <div class="pal-body sd">
+        <div class="slist" id="tsList"></div>
+        <div class="sform">
+          <label>Font <select id="tsFont"></select></label>
+          <label>Fixed height (0 = variable) <input id="tsHeight" type="number" step="any" min="0"></label>
+          <label>Width factor <input id="tsWidth" type="number" step="any" min="0.1"></label>
+          <div id="tsPreview" class="spreview">AaBbCc 123 Ø25 ±0.1 45°</div>
+        </div>
+        <div class="dlg-buttons"><button id="tsNew" class="btn">New…</button><button id="tsDel" class="btn">Delete</button><button id="tsCur" class="btn">Set Current</button><button id="tsClose" class="btn primary">Close</button></div>
+      </div>
+    </div>
+    <!-- Dimension style manager -->
+    <div id="dlgDimStyle" class="palette dialog sdlg" hidden>
+      <div class="pal-head"><span>Dimension Style Manager</span><button class="pal-close">×</button></div>
+      <div class="pal-body sd">
+        <div class="slist" id="dsList"></div>
+        <div class="sform" id="dsFields"></div>
+        <canvas id="dsPreview" class="dspreview"></canvas>
+        <div class="dlg-buttons"><button id="dsNew" class="btn">New…</button><button id="dsDel" class="btn">Delete</button><button id="dsCur" class="btn">Set Current</button><button id="dsClose" class="btn primary">Close</button></div>
+      </div>
+    </div>
+    <!-- Attribute editor -->
+    <div id="dlgAttr" class="palette dialog" hidden>
+      <div class="pal-head"><span>Enhanced Attribute Editor</span><button class="pal-close">×</button></div>
+      <div class="pal-body att">
+        <div id="attTitle" class="muted"></div>
+        <div id="attRows"></div>
+        <div class="dlg-buttons"><button id="attOk" class="btn primary">OK</button><button id="attCancel" class="btn">Cancel</button></div>
+      </div>
+    </div>
+    <!-- Quick select -->
+    <div id="dlgQS" class="palette dialog" hidden>
+      <div class="pal-head"><span>Quick Select</span><button class="pal-close">×</button></div>
+      <div class="pal-body qs">
+        <label>Object type <select id="qsType"></select></label>
+        <label>Property <select id="qsProp"><option value="layer">Layer</option><option value="color">Color</option><option value="lt">Linetype</option><option value="lw">Lineweight</option><option value="name">Block name</option></select></label>
+        <label>Operator <select id="qsOp"><option value="=">= Equals</option><option value="!=">&lt;&gt; Not equal</option></select></label>
+        <label>Value <select id="qsValue"></select></label>
+        <label class="chk"><input type="checkbox" id="qsWithin"> Search only within the current selection</label>
+        <div class="dlg-buttons"><button id="qsOk" class="btn primary">OK</button><button id="qsCancel" class="btn">Cancel</button></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ============ Layout tabs + status bar ============ -->
+  <footer id="bottombar">
+    <div id="layoutTabs">
+      <button class="ltab active">Model</button>
+      <button class="ltab" disabled>Layout1</button>
+      <button class="ltab" disabled>Layout2</button>
+      <button class="ltab plus" disabled>+</button>
+    </div>
+    <div id="status">
+      <span id="coords">0.00, 0.00, 0.00</span>
+      <button id="spaceBtn" class="st-model" title="Model space">MODEL</button>
+      <span id="vpScaleBox" hidden><button id="vpLock" class="st-btn" title="Lock / unlock the viewport display"><svg class="ico" viewBox="0 0 20 20"><rect x="4.5" y="9" width="11" height="8" rx="1.3"/><path d="M7 9V6.5a3 3 0 016 0V9"/></svg></button><select id="vpScale" title="Viewport scale"></select></span>
+      <button data-toggle="grid" data-name="Grid (F7)" data-tip="Displays a drawing grid. Right-click for settings."><svg class="ico" viewBox="0 0 20 20"><path d="M2 6.5h16M2 13.5h16M6.5 2v16M13.5 2v16"/><rect x="2" y="2" width="16" height="16"/></svg></button>
+      <button data-toggle="snap" data-name="Snap Mode (F9)" data-tip="Restricts cursor movement to grid increments. Right-click for settings."><svg class="ico" viewBox="0 0 20 20"><circle class="fa" cx="4" cy="4" r="1.2"/><circle class="fa" cx="10" cy="4" r="1.2"/><circle class="fa" cx="16" cy="4" r="1.2"/><circle class="fa" cx="4" cy="10" r="1.2"/><circle class="fa" cx="10" cy="10" r="1.2"/><circle class="fa" cx="16" cy="10" r="1.2"/><circle class="fa" cx="4" cy="16" r="1.2"/><circle class="fa" cx="10" cy="16" r="1.2"/><circle class="fa" cx="16" cy="16" r="1.2"/></svg></button>
+      <span class="ssep"></span>
+      <button data-toggle="dyn" data-name="Dynamic Input (F12)" data-tip="Displays prompts and values next to the cursor."><svg class="ico" viewBox="0 0 20 20"><path d="M3 3l5.5 13 1.8-5.2L15.5 9z"/><rect class="a" x="11" y="13" width="7.5" height="4.5" rx=".8"/></svg></button>
+      <button data-toggle="ortho" data-name="Ortho Mode (F8)" data-tip="Constrains cursor movement to horizontal or vertical."><svg class="ico" viewBox="0 0 20 20"><path d="M4 3v13h13"/><rect class="a" x="4" y="12" width="4" height="4"/></svg></button>
+      <button data-toggle="polar" data-name="Polar Tracking (F10)" data-tip="Guides the cursor to specified angle increments. Right-click for settings."><svg class="ico" viewBox="0 0 20 20"><path d="M3 17h15"/><path d="M3 17L16 4" stroke-dasharray="2 1.6"/><path class="a" d="M9 17a6 6 0 00-1.8-4.2"/></svg></button>
+      <button data-toggle="otrack" data-name="Object Snap Tracking (F11)" data-tip="Pause over snap points to acquire them, then track along horizontal/vertical/polar paths from them."><svg class="ico" viewBox="0 0 20 20"><rect x="3" y="3" width="6" height="6"/><path class="a" d="M6 9v9M9 6h9" stroke-dasharray="2 1.6"/></svg></button>
+      <button data-toggle="osnap" data-name="Object Snap (F3)" data-tip="Snaps the cursor to precise locations on objects. Right-click for settings."><svg class="ico" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10"/><path class="a" d="M10 1.5v5M10 13.5v5M1.5 10h5M13.5 10h5"/></svg></button><button class="st-arrow" id="osnapArrow" data-name="Object Snap modes" data-tip="Choose which object snaps are active."><svg class="ico" viewBox="0 0 20 20"><path d="M6 8l4 4 4-4"/></svg></button>
+      <button data-toggle="lwt" data-name="Lineweight" data-tip="Shows or hides lineweights."><svg class="ico" viewBox="0 0 20 20"><path d="M2 4.5h16" stroke-width="1"/><path d="M2 10h16" stroke-width="2.4"/><path d="M2 15.5h16" stroke-width="3.8"/></svg></button>
+      <span class="ssep"></span>
+      <button class="st-text st-btn" id="annoBtn" data-name="Annotation Scale" data-tip="Sets the annotation scale used for annotative text, dimensions and hatches in model space. Layout viewports use their own scale.">1:1</button>
+      <button class="st-btn" id="wsBtn" data-name="Workspace Switching" data-tip="Switch between the Drafting &amp; Annotation (2D) and 3D Modeling workspaces."><svg class="ico" viewBox="0 0 20 20"><path d="M10 2.5l1.3 2.2 2.5-.6.6 2.5 2.2 1.3-1.3 2.1 1.3 2.1-2.2 1.3-.6 2.5-2.5-.6L10 17.5l-1.3-2.2-2.5.6-.6-2.5-2.2-1.3L4.7 10 3.4 7.9l2.2-1.3.6-2.5 2.5.6z"/><circle class="a" cx="10" cy="10" r="2.6"/></svg></button><button class="st-btn" data-cmd="DSETTINGS" data-name="Drafting Settings" data-tip="Grid, snap, polar, object snap and display settings."><svg class="ico" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.6"/><path d="M10 1.8v2.4M10 15.8v2.4M1.8 10h2.4M15.8 10h2.4M4.2 4.2l1.7 1.7M14.1 14.1l1.7 1.7M4.2 15.8l1.7-1.7M14.1 5.9l1.7-1.7"/><circle cx="10" cy="10" r="5.6"/></svg></button>
+      <span class="st-text" id="unitsLabel" title="Units">Decimal</span>
+      <button class="st-btn" data-cmd="PROPERTIES" data-name="Properties (Ctrl+1)" data-tip="Shows or hides the Properties palette."><svg class="ico" viewBox="0 0 20 20"><rect x="3" y="2.5" width="14" height="15" rx="1"/><path class="a" d="M6 6.5h8M6 10h8M6 13.5h5"/></svg></button>
+      <button class="st-btn" data-cmd="CLEANSCREEN" data-name="Clean Screen (Ctrl+0)" data-tip="Maximizes the drawing area by hiding the ribbon and palettes."><svg class="ico" viewBox="0 0 20 20"><path d="M2 7V2h5M13 2h5v5M18 13v5h-5M7 18H2v-5"/></svg></button>
+    </div>
+  </footer>
+</div>
+
+<div id="ctxMenu" class="popmenu"></div>
+<div id="splitMenu" class="popmenu"></div>
+<div id="layerMenu" class="popmenu"></div>
+<div id="aciPicker" class="popmenu"></div>
+<div id="richTip"></div>
+<input type="file" id="fileInput" accept=".dwg,.dxf,.json,.step,.stp,.pdf" hidden>
+
+<script src="vendor/three.min.js"></script>
+<script src="js/csg.js"></script>
+<script src="js/geometry.js"></script>
+<script src="js/entities.js"></script>
+<script src="js/io.js"></script>
+<script src="js/dxf2000.js"></script>
+<script src="js/dwg.js"></script>
+<script src="js/desktop.js"></script>
+<script src="js/commands.js"></script>
+<script src="js/constraints.js"></script>
+<script src="js/acadplus.js"></script>
+<script src="js/smart.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/app.js"></script>
+<script src="js/kernel.js"></script>
+<script src="js/solids.js"></script>
+<script src="js/view3d.js"></script>
+<script src="js/automation.js"></script>
+<script src="js/fastlib.js"></script>
+<script src="js/fasteners.js"></script>
+<script src="js/fastlib3d.js"></script>
+<script src="js/step.js"></script>
+<script src="js/acadplus2.js"></script>
+<script src="js/acadplus3.js"></script>
+<script src="js/ai_providers.js"></script>
+<script src="js/text2dwg.js"></script>
+<script src="js/ai.js"></script>
+</body>
+</html>

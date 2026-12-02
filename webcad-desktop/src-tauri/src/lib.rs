@@ -1,0 +1,439 @@
+//! WebCAD desktop: the WebCAD interface in a native window, with native file dialogs,
+//! DWG open/save (via LibreDWG or the ODA File Converter), recent files and file associations.
+
+mod ai;
+mod csg;
+mod dwg;
+
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+#[derive(Default, Serialize, Deserialize, Clone)]
+struct Settings {
+    recent: Vec<String>,
+    converter_path: Option<String>,
+    /// Anthropic API key for the AI Assistant (stored in this user's settings file).
+    #[serde(default)]
+    ai_key: Option<String>,
+    /// API keys per AI provider ("openai", "gemini", …). The Anthropic key stays in `ai_key`.
+    #[serde(default)]
+    ai_keys: std::collections::BTreeMap<String, String>,
+    /// Extra AI servers (host names) the user saved as Custom servers.
+    #[serde(default)]
+    ai_hosts: Vec<String>,
+}
+
+struct AppState {
+    settings: Mutex<Settings>,
+    startup_file: Mutex<Option<String>>,
+    dirty: Mutex<bool>,
+    session_dir: Option<PathBuf>,
+}
+
+#[derive(Serialize)]
+struct RecoveryItem {
+    path: String,
+    name: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct BackupFile {
+    name: String,
+    doc: String,
+}
+
+fn backups_root(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_data_dir().ok().map(|d| d.join("backups"))
+}
+
+#[derive(Serialize)]
+struct OpenedFile {
+    path: String,
+    name: String,
+    ext: String,
+    text: String,
+    /// Raw DWG bytes for the built-in WebAssembly reader, when no external converter is installed.
+    dwg_b64: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ConverterInfo {
+    found: bool,
+    description: String,
+    can_write: bool,
+}
+
+fn settings_file(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join("settings.json"))
+}
+fn load_settings(app: &AppHandle) -> Settings {
+    settings_file(app)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+fn save_settings(app: &AppHandle, s: &Settings) {
+    if let Some(p) = settings_file(app) {
+        if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
+        let _ = std::fs::write(p, serde_json::to_string_pretty(s).unwrap_or_default());
+    }
+}
+fn remember(app: &AppHandle, state: &State<AppState>, path: &Path) {
+    let mut s = state.settings.lock().unwrap();
+    let p = path.to_string_lossy().to_string();
+    s.recent.retain(|x| x != &p);
+    s.recent.insert(0, p);
+    s.recent.truncate(12);
+    save_settings(app, &s);
+}
+fn converter(state: &State<AppState>) -> Option<dwg::Converter> {
+    let custom = state.settings.lock().unwrap().converter_path.clone();
+    dwg::detect(custom.as_deref().map(Path::new))
+}
+const NO_CONVERTER: &str = "No DWG converter was found. Install the free ODA File Converter (opendesign.com) or LibreDWG, then try again — or choose the converter program in Settings (DWGSETUP).";
+
+fn ext_of(p: &Path) -> String {
+    p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+fn read_drawing(state: &State<AppState>, path: &Path) -> Result<OpenedFile, String> {
+    let ext = ext_of(path);
+    let mut dwg_b64 = None;
+    let text = if ext == "dwg" {
+        match converter(state) {
+            Some(conv) => dwg::dwg_to_dxf(&conv, path)?,
+            None => {
+                let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+                dwg_b64 = Some(base64::engine::general_purpose::STANDARD.encode(bytes));
+                String::new()
+            }
+        }
+    } else {
+        dwg::read_text_lossy(path)?
+    };
+    Ok(OpenedFile {
+        path: path.to_string_lossy().to_string(),
+        name: path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+        ext,
+        text,
+        dwg_b64,
+    })
+}
+
+/// Open a drawing (.dwg/.dxf/.json). Shows the Open dialog when `path` is not given.
+#[tauri::command]
+async fn open_drawing(app: AppHandle, state: State<'_, AppState>, path: Option<String>) -> Result<Option<OpenedFile>, String> {
+    let path = match path {
+        Some(p) => PathBuf::from(p),
+        None => match app.dialog().file()
+            .add_filter("Drawings", &["dwg", "dxf", "json"])
+            .add_filter("AutoCAD DWG", &["dwg"])
+            .add_filter("DXF", &["dxf"])
+            .add_filter("WebCAD drawing", &["json"])
+            .blocking_pick_file()
+        {
+            Some(fp) => fp.into_path().map_err(|e| e.to_string())?,
+            None => return Ok(None),
+        },
+    };
+    let f = read_drawing(&state, &path)?;
+    remember(&app, &state, &path);
+    Ok(Some(f))
+}
+
+fn ask_save_path(app: &AppHandle, suggested: &str, ext: &str, label: &str) -> Result<Option<PathBuf>, String> {
+    match app.dialog().file().add_filter(label, &[ext]).set_file_name(suggested).blocking_save_file() {
+        Some(fp) => {
+            let mut p = fp.into_path().map_err(|e| e.to_string())?;
+            if ext_of(&p) != ext { p.set_extension(ext); }
+            Ok(Some(p))
+        }
+        None => Ok(None),
+    }
+}
+
+/// Save text (WebCAD .json, .dxf, .svg). Shows the Save dialog unless `path` is given.
+#[tauri::command]
+async fn save_text(app: AppHandle, state: State<'_, AppState>, path: Option<String>, suggested: String, ext: String, content: String) -> Result<Option<String>, String> {
+    let label = match ext.as_str() { "dxf" => "DXF", "svg" => "SVG image", "json" => "WebCAD drawing", _ => "File" };
+    let target = match path { Some(p) => PathBuf::from(p), None => match ask_save_path(&app, &suggested, &ext, label)? { Some(p) => p, None => return Ok(None) } };
+    std::fs::write(&target, content).map_err(|e| format!("{}: {e}", target.display()))?;
+    if ext == "json" || ext == "dxf" { remember(&app, &state, &target); }
+    Ok(Some(target.to_string_lossy().to_string()))
+}
+
+/// Save a DWG file: either DWG bytes from the built-in writer, or DXF for an installed converter.
+#[tauri::command]
+async fn save_dwg(app: AppHandle, state: State<'_, AppState>, path: Option<String>, suggested: String, dxf: Option<String>, data_b64: Option<String>) -> Result<Option<String>, String> {
+    let conv = if data_b64.is_some() { None } else {
+        let c = converter(&state).ok_or(NO_CONVERTER)?;
+        if !c.can_write() { return Err(format!("{} can only open DWG files.", c.describe())); }
+        Some(c)
+    };
+    let target = match path { Some(p) => PathBuf::from(p), None => match ask_save_path(&app, &suggested, "dwg", "AutoCAD DWG")? { Some(p) => p, None => return Ok(None) } };
+    if let Some(c) = conv {
+        dwg::dxf_to_dwg(&c, dxf.as_deref().unwrap_or_default(), &target)?;
+    } else {
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data_b64.unwrap_or_default()).map_err(|e| e.to_string())?;
+        std::fs::write(&target, bytes).map_err(|e| format!("{}: {e}", target.display()))?;
+    }
+    remember(&app, &state, &target);
+    Ok(Some(target.to_string_lossy().to_string()))
+}
+
+/// Save binary data (PDF, PNG) passed as base64.
+#[tauri::command]
+async fn save_binary(app: AppHandle, suggested: String, ext: String, data_b64: String) -> Result<Option<String>, String> {
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data_b64).map_err(|e| e.to_string())?;
+    let label = match ext.as_str() { "pdf" => "PDF", "png" => "PNG image", _ => "File" };
+    let target = match ask_save_path(&app, &suggested, &ext, label)? { Some(p) => p, None => return Ok(None) };
+    std::fs::write(&target, bytes).map_err(|e| format!("{}: {e}", target.display()))?;
+    Ok(Some(target.to_string_lossy().to_string()))
+}
+
+#[tauri::command]
+fn converter_status(state: State<AppState>) -> ConverterInfo {
+    match converter(&state) {
+        Some(c) => ConverterInfo { found: true, description: c.describe(), can_write: c.can_write() },
+        None => ConverterInfo { found: false, description: NO_CONVERTER.into(), can_write: false },
+    }
+}
+
+/// Let the user point WebCAD at ODAFileConverter or dwg2dxf.
+#[tauri::command]
+async fn choose_converter(app: AppHandle, state: State<'_, AppState>) -> Result<ConverterInfo, String> {
+    if let Some(fp) = app.dialog().file().set_title("Select ODAFileConverter or dwg2dxf").blocking_pick_file() {
+        let p = fp.into_path().map_err(|e| e.to_string())?;
+        let mut s = state.settings.lock().unwrap();
+        s.converter_path = Some(p.to_string_lossy().to_string());
+        save_settings(&app, &s);
+    }
+    Ok(converter_status(state))
+}
+
+#[tauri::command]
+fn recent_files(state: State<AppState>) -> Vec<String> {
+    state.settings.lock().unwrap().recent.iter().filter(|p| Path::new(p).exists()).cloned().collect()
+}
+
+/// Native yes/no question (used instead of the webview's confirm(), which behaves differently per platform).
+#[tauri::command]
+async fn ask_user(app: AppHandle, message: String, ok_label: String) -> bool {
+    app.dialog()
+        .message(message)
+        .title("WebCAD")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(ok_label, "Cancel".into()))
+        .blocking_show()
+}
+
+/// Store the API key for an AI provider (`provider` omitted = Anthropic, for older frontends).
+#[tauri::command]
+fn ai_set_key(app: AppHandle, state: State<AppState>, key: String, provider: Option<String>) -> Result<(), String> {
+    let key = key.trim().to_string();
+    if key.is_empty() { return Err("empty key".into()); }
+    let provider = provider.unwrap_or_else(|| "anthropic".into());
+    let mut s = state.settings.lock().unwrap();
+    if provider == "anthropic" { s.ai_key = Some(key); } else { s.ai_keys.insert(provider, key); }
+    save_settings(&app, &s);
+    Ok(())
+}
+
+/// Whether a key is saved (or set in the environment) for a provider; the key itself never leaves Rust.
+#[tauri::command]
+fn ai_key_status(state: State<AppState>, provider: String) -> bool {
+    ai_key_for(&state.settings.lock().unwrap(), &provider).is_some()
+}
+
+/// Allow AI requests to a custom server (OpenAI-compatible) the user entered in AI settings.
+#[tauri::command]
+fn ai_allow_host(app: AppHandle, state: State<AppState>, url: String) -> Result<(), String> {
+    let host = ai::host_of(&url).ok_or("Enter an http:// or https:// address.")?;
+    if ai::is_local(&host) || ai::KNOWN_HOSTS.contains(&host.as_str()) { return Ok(()); }
+    let mut s = state.settings.lock().unwrap();
+    if !s.ai_hosts.contains(&host) { s.ai_hosts.push(host); save_settings(&app, &s); }
+    Ok(())
+}
+
+fn ai_key_for(s: &Settings, provider: &str) -> Option<String> {
+    let env = |name: &str| std::env::var(name).ok().filter(|k| !k.is_empty());
+    let env_name = match provider {
+        "anthropic" => "ANTHROPIC_API_KEY", "openai" => "OPENAI_API_KEY", "gemini" => "GEMINI_API_KEY",
+        "openrouter" => "OPENROUTER_API_KEY", "mistral" => "MISTRAL_API_KEY", "groq" => "GROQ_API_KEY",
+        "deepseek" => "DEEPSEEK_API_KEY", "xai" => "XAI_API_KEY", _ => "",
+    };
+    let saved = if provider == "anthropic" { s.ai_key.clone() } else { s.ai_keys.get(provider).cloned() };
+    saved.filter(|k| !k.is_empty()).or_else(|| if env_name.is_empty() { None } else { env(env_name) })
+}
+
+/// Send a request body to an AI provider; the key is added here and never exposed to the page.
+#[tauri::command]
+async fn ai_call(state: State<'_, AppState>, provider: String, url: String, body: serde_json::Value) -> Result<serde_json::Value, String> {
+    let (key, hosts) = {
+        let s = state.settings.lock().unwrap();
+        (ai_key_for(&s, &provider), s.ai_hosts.clone())
+    };
+    ai::check_url(&url, &hosts)?;
+    let key = match key {
+        Some(k) => k,
+        None if ai::needs_key(&provider) => return Err(format!("No API key for {provider} yet. Open AI settings (⚙) and enter it.")),
+        None => String::new(),
+    };
+    ai::call(&provider, &url, &key, &body).await
+}
+
+/// Send a Messages API request body to Claude (kept for older frontends; ai_call is the general form).
+#[tauri::command]
+async fn ai_request(state: State<'_, AppState>, body: serde_json::Value) -> Result<serde_json::Value, String> {
+    let key = ai_key_for(&state.settings.lock().unwrap(), "anthropic")
+        .ok_or("No API key yet. Open AI settings (⚙) and enter your Anthropic API key (console.anthropic.com).")?;
+    ai::send(&key, &body).await
+}
+
+/// 3D solid boolean (union / subtract / intersect) on a worker thread; returns the result polygons.
+#[tauri::command]
+async fn mesh_boolean(op: String, a: csg::Mesh, b: csg::Mesh) -> Result<csg::Polys, String> {
+    tauri::async_runtime::spawn_blocking(move || csg::boolean(&op, &a, &b))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The frontend reports whether any open drawing has unsaved changes (used by the quit warning).
+#[tauri::command]
+fn set_dirty(state: State<AppState>, dirty: bool) {
+    *state.dirty.lock().unwrap() = dirty;
+}
+
+/// Back up an unsaved drawing into this session's backup folder.
+#[tauri::command]
+fn backup_write(state: State<AppState>, id: u64, name: String, content: String) -> Result<(), String> {
+    let dir = state.session_dir.as_ref().ok_or("no backup folder")?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let body = serde_json::to_string(&BackupFile { name, doc: content }).map_err(|e| e.to_string())?;
+    let tmp = dir.join(format!("{id}.tmp"));
+    std::fs::write(&tmp, body).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, dir.join(format!("{id}.json"))).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn backup_delete(state: State<AppState>, id: u64) {
+    if let Some(dir) = &state.session_dir { let _ = std::fs::remove_file(dir.join(format!("{id}.json"))); }
+}
+
+/// Backups left behind by earlier sessions that did not exit normally.
+#[tauri::command]
+fn recover_list(app: AppHandle, state: State<AppState>) -> Vec<RecoveryItem> {
+    let mut out = Vec::new();
+    let Some(root) = backups_root(&app) else { return out };
+    let Ok(rd) = std::fs::read_dir(&root) else { return out };
+    for sess in rd.flatten() {
+        let sp = sess.path();
+        if Some(&sp) == state.session_dir.as_ref() || !sp.is_dir() { continue; }
+        if let Ok(files) = std::fs::read_dir(&sp) {
+            for f in files.flatten() {
+                let fp = f.path();
+                if fp.extension().map(|e| e == "json").unwrap_or(false) {
+                    if let Some(b) = std::fs::read_to_string(&fp).ok().and_then(|s| serde_json::from_str::<BackupFile>(&s).ok()) {
+                        out.push(RecoveryItem { path: fp.to_string_lossy().to_string(), name: b.name });
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+#[tauri::command]
+fn recover_read(path: String) -> Result<String, String> {
+    let s = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let b: BackupFile = serde_json::from_str(&s).map_err(|e| e.to_string())?;
+    Ok(b.doc)
+}
+
+/// Remove backups from earlier sessions (after recovery was offered).
+#[tauri::command]
+fn recover_discard(app: AppHandle, state: State<AppState>) {
+    if let Some(root) = backups_root(&app) {
+        if let Ok(rd) = std::fs::read_dir(&root) {
+            for sess in rd.flatten() {
+                let sp = sess.path();
+                if Some(&sp) != state.session_dir.as_ref() { let _ = std::fs::remove_dir_all(sp); }
+            }
+        }
+    }
+}
+
+/// A drawing passed on the command line (e.g. double-clicking a .dxf/.dwg file).
+#[tauri::command]
+fn startup_file(state: State<AppState>) -> Option<String> {
+    state.startup_file.lock().unwrap().take()
+}
+
+/// The first drawing file among command-line arguments, resolved against `cwd`.
+fn drawing_arg(args: impl IntoIterator<Item = String>, cwd: &Path) -> Option<String> {
+    args.into_iter().skip(1).find_map(|a| {
+        let l = a.to_lowercase();
+        if !(l.ends_with(".dxf") || l.ends_with(".dwg") || l.ends_with(".json")) { return None; }
+        let p = cwd.join(&a);
+        p.exists().then(|| p.to_string_lossy().to_string())
+    })
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let startup = drawing_arg(std::env::args(), &std::env::current_dir().unwrap_or_default());
+    let app = tauri::Builder::default()
+        // One WebCAD window: opening another file ("Open with", double-click) sends it to the running window
+        // instead of starting a second copy that would mistake the first one's backups for a crash.
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            if let Some(f) = drawing_arg(args, Path::new(&cwd)) { let _ = app.emit("webcad://open-file", f); }
+            if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.set_focus(); }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .setup(move |app| {
+            let settings = load_settings(app.handle());
+            let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+            let session_dir = backups_root(app.handle()).map(|r| r.join(format!("{stamp}-{}", std::process::id())));
+            app.manage(AppState {
+                settings: Mutex::new(settings),
+                startup_file: Mutex::new(startup.clone()),
+                dirty: Mutex::new(false),
+                session_dir,
+            });
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Warn before quitting with unsaved drawings.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle().clone();
+                if *app.state::<AppState>().dirty.lock().unwrap() {
+                    api.prevent_close();
+                    std::thread::spawn(move || {
+                        let quit = app.dialog()
+                            .message("Some drawings have unsaved changes.\n\nQuit WebCAD without saving them?")
+                            .title("WebCAD")
+                            .kind(MessageDialogKind::Warning)
+                            .buttons(MessageDialogButtons::OkCancelCustom("Quit without saving".into(), "Cancel".into()))
+                            .blocking_show();
+                        if quit { app.exit(0); }
+                    });
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            open_drawing, save_text, save_dwg, save_binary, converter_status, choose_converter, recent_files, startup_file,
+            set_dirty, ask_user, ai_set_key, ai_key_status, ai_allow_host, ai_call, ai_request, mesh_boolean, backup_write, backup_delete, recover_list, recover_read, recover_discard
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building WebCAD");
+    app.run(|app, event| {
+        // A normal exit removes this session's backups; after a crash they stay for recovery.
+        if let RunEvent::Exit = event {
+            if let Some(dir) = &app.state::<AppState>().session_dir { let _ = std::fs::remove_dir_all(dir); }
+        }
+    });
+}

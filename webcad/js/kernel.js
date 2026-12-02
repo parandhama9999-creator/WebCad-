@@ -1,0 +1,386 @@
+/* WebCAD — precise 3D kernel: OpenCascade (vendor/occ, LGPL-2.1) through replicad (MIT).
+ * A solid made by the kernel keeps its exact boundary representation in `brep` (local coordinates, like `mesh`),
+ * plus `mesh` and true model `edges` for display. Solids without `brep` (older drawings, STL) use the mesh kernel. */
+'use strict';
+
+const Kernel = (() => {
+  let R = null, oc = null, loading = null;
+  const ok = () => !!R;
+
+  function load() {
+    if (!loading) {
+      loading = (async () => {
+        const base = new URL('vendor/occ/', document.baseURI).href;
+        const [rep, glue] = await Promise.all([import(base + 'replicad.bundle.js'), import(base + 'replicad_single.js')]);
+        oc = await glue.default({ locateFile: (f) => base + f });
+        rep.setOC(oc);
+        R = rep;
+        return true;
+      })().catch((e) => { console.warn('OpenCascade failed to load', e); loading = null; return false; });
+    }
+    return loading;
+  }
+
+  /* ---------------- conversion ---------------- */
+  const I4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const isIdentity = (m) => !m || m.every((x, i) => Math.abs(x - I4[i]) < 1e-12);
+  const q6 = (x) => Math.round(x * 1e6) / 1e6;
+  function trsf(m) {   // 4x4 column-major -> gp_Trsf (rotation, uniform scale, mirror, translation)
+    const t = new oc.gp_Trsf();
+    t.SetValues(m[0], m[4], m[8], m[12], m[1], m[5], m[9], m[13], m[2], m[6], m[10], m[14]);
+    return t;
+  }
+  function transformed(shape, m) {
+    if (isIdentity(m)) return shape;
+    return R.cast(new R.Transformation(trsf(m)).transform(shape.wrapped));   // Transformation owns and frees the gp_Trsf
+  }
+  /* world-space shape of a solid entity, or null when it has no exact geometry */
+  function shapeOf(e) {
+    if (!ok() || !e || !e.brep) return null;
+    return transformed(R.deserializeShape(e.brep), e.m);
+  }
+  const hasBrep = (e) => !!(e && e.brep);
+  function sizeOf(shape) {
+    const b = shape.boundingBox.bounds;
+    return Math.max(1e-6, Math.hypot(b[1][0] - b[0][0], b[1][1] - b[0][1], b[1][2] - b[0][2]));
+  }
+  /* exact shape -> solid entity fields */
+  function toEnt(shape, kind, extra = {}) {
+    const size = sizeOf(shape), tol = Math.max(1e-4, size * 5e-4);
+    const ms = shape.mesh({ tolerance: tol, angularTolerance: 0.2 });
+    const me = shape.meshEdges({ tolerance: tol, angularTolerance: 0.2 });
+    const ent = {
+      type: 'solid', kind,
+      mesh: { v: Array.from(ms.vertices, q6), t: Array.from(ms.triangles) },
+      edges: Array.from(me.lines, q6),
+      brep: shape.serialize(),
+      ...extra,
+    };
+    return ent;
+  }
+  const P3 = (p) => [p[0], p[1], p[2] || 0];
+
+  /* ---------------- primitives (world coordinates) ---------------- */
+  const prim = {
+    box: (x1, y1, z1, x2, y2, z2) => R.makeBox([Math.min(x1, x2), Math.min(y1, y2), Math.min(z1, z2)], [Math.max(x1, x2), Math.max(y1, y2), Math.max(z1, z2)]),
+    cylinder: (cx, cy, z, r, h) => R.makeCylinder(r, h, [cx, cy, z], [0, 0, 1]),
+    frustum: (cx, cy, z, r1, r2, h) => {   // cone or truncated cone, base at z
+      const pts = [[0, 0, 0]];
+      if (r1 > 1e-9) pts.push([r1, 0, 0]);
+      if (r2 > 1e-9) pts.push([r2, 0, h]);
+      pts.push([0, 0, h]);
+      const s = R.revolution(R.makePolygon(pts), [0, 0, 0], [0, 0, 1], 360);
+      return s.translate([cx, cy, z]);
+    },
+    sphere: (cx, cy, cz, r) => R.makeSphere(r).translate([cx, cy, cz]),
+    torus: (cx, cy, cz, R1, r) => {
+      const ax = new oc.gp_Ax2(new oc.gp_Pnt(cx, cy, cz), new oc.gp_Dir(0, 0, 1));
+      const mk = new oc.BRepPrimAPI_MakeTorus(ax, R1, r);
+      const s = new R.Solid(mk.Shape());
+      mk.delete(); ax.delete();
+      return s;
+    },
+    /* right-angle wedge: slope falls from full height at x1 to zero at x2 */
+    wedge: (x1, y1, z0, x2, y2, h) => {
+      const f = R.makePolygon([[x1, y1, z0], [x2, y1, z0], [x1, y1, z0 + h]]);
+      return R.basicFaceExtrusion(f, new R.Vector([0, y2 - y1, 0]));
+    },
+    pyramid: (cx, cy, z, R1, sides, h, rt) => {
+      const ring = (r, zz) => Array.from({ length: sides }, (_, i) => { const a = Math.PI / 2 + i * 2 * Math.PI / sides; return [cx + r * Math.cos(a), cy + r * Math.sin(a), zz]; });
+      const w0 = R.makePolygon(ring(R1, z)).outerWire();
+      if (rt > 1e-9) return R.loft([w0, R.makePolygon(ring(rt, z + h)).outerWire()], { ruled: true });
+      return R.loft([w0], { ruled: true, endPoint: [cx, cy, z + h] });
+    },
+  };
+
+  /* ---------------- profiles from 2D entities (exact edges) ---------------- */
+  /* drop vertices that lie on a straight run (drawings from other CAD programs often have thousands of them,
+   * which makes OpenCascade build and mesh thousands of edges) */
+  function simplePline(e) {
+    const P0 = e.pts, B0 = e.bulges || [], n = P0.length;
+    if (n < 3) return { p: P0, bl: B0 };
+    let span = 0; for (const q of P0) span = Math.max(span, Math.abs(q.x), Math.abs(q.y));
+    const tol = Math.max(1e-9, span * 1e-9);
+    const p = [P0[0]], bl = [B0[0] || 0];
+    for (let i = 1; i < n; i++) {
+      const q = P0[i], bq = B0[i] || 0, last = p.length - 1;
+      if (G.dist(q, p[last]) < 1e-9) { bl[last] = bq || bl[last]; continue; }
+      if (i < n - 1 || e.closed) {
+        const nx = P0[(i + 1) % n];
+        const straight = !bl[last] && !bq && Math.abs((q.x - p[last].x) * (nx.y - p[last].y) - (q.y - p[last].y) * (nx.x - p[last].x)) <= tol * G.dist(nx, p[last])
+          && (q.x - p[last].x) * (nx.x - q.x) + (q.y - p[last].y) * (nx.y - q.y) >= 0;
+        if (straight && !(e.closed && i === n - 1 && p.length < 3)) continue;
+      }
+      p.push(q); bl.push(bq);
+    }
+    return { p, bl };
+  }
+  function edgesOf(e) {
+    const out = [];
+    const arcEdge = (c, r, a1, a2) => {
+      const span = G.arcSpan(a1, a2), am = a1 + span / 2;
+      return R.makeThreePointArc([c.x + r * Math.cos(a1), c.y + r * Math.sin(a1), 0], [c.x + r * Math.cos(am), c.y + r * Math.sin(am), 0], [c.x + r * Math.cos(a2), c.y + r * Math.sin(a2), 0]);
+    };
+    switch (e.type) {
+      case 'line': out.push(R.makeLine([e.x1, e.y1, 0], [e.x2, e.y2, 0])); break;
+      case 'circle': out.push(R.makeCircle(e.r, [e.cx, e.cy, 0], [0, 0, 1])); break;
+      case 'arc': out.push(arcEdge(P(e.cx, e.cy), e.r, e.a1, e.a2)); break;
+      case 'ellipse': {
+        if (e.a1 != null && Math.abs(G.arcSpan(e.a1, e.a2) - 2 * Math.PI) > 1e-6) return null;
+        const rot = e.rot || 0, maj = Math.max(e.ra, e.rb), min = Math.min(e.ra, e.rb), xr = e.ra >= e.rb ? rot : rot + Math.PI / 2;
+        out.push(R.makeEllipse(maj, min, [e.cx, e.cy, 0], [0, 0, 1], [Math.cos(xr), Math.sin(xr), 0]));
+        break;
+      }
+      case 'pline': {
+        const { p, bl } = simplePline(e), n = p.length, cnt = e.closed ? n : n - 1;
+        for (let i = 0; i < cnt; i++) {
+          const a = p[i], b = p[(i + 1) % n], bu = bl[i] || 0;
+          if (G.dist(a, b) < 1e-9) continue;
+          if (Math.abs(bu) < 1e-12) { out.push(R.makeLine([a.x, a.y, 0], [b.x, b.y, 0])); continue; }
+          const arc = Ent.bulgeArc(a, b, bu), sweep = 4 * Math.atan(bu), a0 = Math.atan2(a.y - arc.c.y, a.x - arc.c.x), am = a0 + sweep / 2;
+          out.push(R.makeThreePointArc([a.x, a.y, 0], [arc.c.x + arc.r * Math.cos(am), arc.c.y + arc.r * Math.sin(am), 0], [b.x, b.y, 0]));
+        }
+        break;
+      }
+      case 'spline': for (const s of Ent.splineBeziers(e)) out.push(R.makeBezierCurve(s.map((q) => [q.x, q.y, 0]))); break;
+      default: return null;
+    }
+    return out.length ? out : null;
+  }
+  const P = (x, y) => ({ x, y });
+  /* closed 2D entity -> planar face */
+  function faceOf(e) {
+    const closed = e.type === 'circle' || e.type === 'ellipse' || (e.type === 'pline' && (e.closed || G.dist(e.pts[0], e.pts[e.pts.length - 1]) < 1e-6)) || (e.type === 'spline' && e.closed);
+    if (!closed) return null;
+    const ed = edgesOf(e);
+    // very detailed outlines (thousands of tiny arcs) make the exact mesher hang: the caller falls back to a mesh solid
+    if (ed && ed.length > MAX_EDGES) throw new Error(`the profile has ${ed.length} segments (more than ${MAX_EDGES}); a mesh solid is used`);
+    return ed ? R.makeFace(R.assembleWire(ed)) : null;
+  }
+  const MAX_EDGES = 600;
+  /* extrusion of a region with holes; each loop is { ent } (exact) or { pts } (polygon) */
+  function extrudeRegion(outer, holes, h) {
+    const face = (l) => (l.ent ? faceOf(l.ent) : R.makePolygon(l.pts.map((p) => [p.x, p.y, 0])));
+    let s = extrude(face(outer), h);
+    const pad = Math.abs(h) * 0.01;
+    for (const hl of holes) s = s.cut(R.basicFaceExtrusion(face(hl).translate([0, 0, Math.min(0, h) - pad]), new R.Vector([0, 0, Math.abs(h) + 2 * pad])));
+    return s;
+  }
+  /* open or closed 2D entity -> wire (sweep path) */
+  function wireOf(e) {
+    if (e.type === 'helix') {
+      if (Math.abs(e.r1 - e.r2) < 1e-9 && e.h > 0) {
+        const w = R.makeHelix(e.h / e.turns, e.h, e.r1, [e.cx, e.cy, e.z || 0], [0, 0, 1], e.ccw === false);
+        return e.a0 ? w.rotate(G.deg(e.a0), [e.cx, e.cy, 0], [0, 0, 1]) : w;
+      }
+      return R.assembleWire([R.makeBSplineApproximation(Solid3D.helixPath(e).map(P3), { tolerance: 1e-4 })]);
+    }
+    const ed = edgesOf(e);
+    return ed ? R.assembleWire(ed) : null;
+  }
+
+  /* ---------------- operations ---------------- */
+  const extrude = (face, h) => R.basicFaceExtrusion(face.translate([0, 0, Math.min(0, h)]), new R.Vector([0, 0, Math.abs(h)]));
+  const extrudeDir = (face, d) => R.basicFaceExtrusion(face, new R.Vector(d));
+  const revolve = (face, A, U, deg) => R.revolution(face, [A[0], A[1], 0], [U[0], U[1], 0], deg);
+  /* profile face placed perpendicular to the start of the path, then swept */
+  function sweep(e, pathEnt) {
+    const face = faceOf(e), spine = wireOf(pathEnt);
+    if (!face || !spine) return null;
+    const c = face.center;
+    const sp = spine.startPoint, tg = spine.tangentAt(0);
+    const toOrigin = face.translate([-c.x, -c.y, -c.z]);
+    const z = [0, 0, 1], t = [tg.x, tg.y, tg.z], ax = [z[1] * t[2] - z[2] * t[1], z[2] * t[0] - z[0] * t[2], z[0] * t[1] - z[1] * t[0]];
+    const ang = Math.acos(Math.max(-1, Math.min(1, t[2] / Math.hypot(...t))));
+    let placed = Math.hypot(...ax) > 1e-9 ? toOrigin.rotate(G.deg(ang), [0, 0, 0], ax) : (t[2] < 0 ? toOrigin.rotate(180, [0, 0, 0], [1, 0, 0]) : toOrigin);
+    placed = placed.translate([sp.x, sp.y, sp.z]);
+    return R.genericSweep(placed.outerWire(), spine, { frenet: true, transitionMode: 'round' });
+  }
+  function loftFaces(faces) { return R.loft(faces.map((f) => f.outerWire()), { ruled: false }); }
+  function boolean(op, a, b) { return op === 'union' ? a.fuse(b) : op === 'subtract' ? a.cut(b) : a.intersect(b); }
+  /* edges: 'all' | 'vertical' | 'top' | 'bottom' */
+  function edgeFilter(shape, which) {
+    if (which === 'all' || !which) return undefined;
+    const b = shape.boundingBox.bounds;
+    if (which === 'vertical') return (f) => f.inDirection('Z');
+    return (f) => f.inPlane('XY', which === 'top' ? b[1][2] : b[0][2]);
+  }
+  const fillet = (shape, r, which) => shape.fillet(r, edgeFilter(shape, which));
+  const chamfer = (shape, d, which) => shape.chamfer(d, edgeFilter(shape, which));
+  /* faces: 'top' | 'bottom' | 'none' (closed hollow body) */
+  function shell(shape, t, faces) {
+    if (faces === 'none') {
+      const mk = new oc.BRepOffsetAPI_MakeOffsetShape(), range = new oc.Message_ProgressRange();
+      mk.PerformByJoin(shape.wrapped, -t, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin, false, false, oc.GeomAbs_JoinType.GeomAbs_Arc, false, range);
+      const inner = R.cast(mk.Shape());
+      mk.delete(); range.delete();
+      return shape.cut(inner);
+    }
+    const b = shape.boundingBox.bounds;
+    return shape.shell(t, (f) => f.inPlane('XY', faces === 'top' ? b[1][2] : b[0][2]));
+  }
+  /* keep the side of the plane (point p, normal n) where n points */
+  function halfSpaceCut(shape, p, n) {
+    const L = sizeOf(shape) * 4 + Math.hypot(...p);
+    const N = norm(n), t1 = norm(Math.abs(N[2]) < 0.9 ? cross(N, [0, 0, 1]) : cross(N, [1, 0, 0])), t2 = cross(N, t1);
+    const box = transformed(R.makeBox([-L, -L, 0], [L, L, L]), [t1[0], t1[1], t1[2], 0, t2[0], t2[1], t2[2], 0, N[0], N[1], N[2], 0, p[0], p[1], p[2], 1]);
+    return shape.intersect(box);
+  }
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const norm = (a) => { const l = Math.hypot(...a) || 1; return a.map((x) => x / l); };
+
+  /* boundary loops of a face as [[x,y,z],…] polygons, chained from its tessellated edges */
+  function faceLoops(face) {
+    const me = face.meshEdges({ tolerance: Math.max(1e-4, sizeOf(face) * 5e-4), angularTolerance: 0.15 });
+    const L = me.lines, segs = [];
+    for (let i = 0; i + 5 < L.length; i += 6) segs.push([[L[i], L[i + 1], L[i + 2]], [L[i + 3], L[i + 4], L[i + 5]]]);
+    const tol = sizeOf(face) * 1e-6 + 1e-9, key = (p) => p.map((v) => Math.round(v / tol)).join(',');
+    const adj = new Map();
+    segs.forEach((s, i) => { for (const p of s) { const k = key(p); if (!adj.has(k)) adj.set(k, []); adj.get(k).push(i); } });
+    const used = new Set(), loops = [];
+    for (let i = 0; i < segs.length; i++) {
+      if (used.has(i)) continue;
+      used.add(i);
+      const loop = [segs[i][0], segs[i][1]];
+      for (let guard = 0; guard < segs.length; guard++) {
+        const end = loop[loop.length - 1], nx = (adj.get(key(end)) || []).find((j) => !used.has(j));
+        if (nx == null) break;
+        used.add(nx);
+        const s = segs[nx];
+        loop.push(key(s[0]) === key(end) ? s[1] : s[0]);
+      }
+      if (loop.length > 3 && key(loop[0]) === key(loop[loop.length - 1])) loop.pop();
+      if (loop.length >= 3) loops.push(loop);
+    }
+    return loops;
+  }
+  const areaXY = (l) => { let s = 0; for (let i = 0; i < l.length; i++) { const a = l[i], b = l[(i + 1) % l.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; };
+  /* planar faces of a shape lying in the plane (p, unit n) */
+  function facesInPlane(shape, p, n, tol) {
+    return shape.faces.filter((f) => {
+      const c = f.center, d = (c.x - p[0]) * n[0] + (c.y - p[1]) * n[1] + (c.z - p[2]) * n[2];
+      if (Math.abs(d) > tol) return false;
+      const nm = f.normalAt(c), cr = cross([nm.x, nm.y, nm.z], n);
+      return Math.hypot(...cr) < 1e-6;
+    });
+  }
+  /* REGION booleans: regions are loops in the XY plane; returns [{ loops:[[{x,y}…]…] }] with the outer loop first */
+  function regionBoolean(op, A, B) {
+    const prism = (loopsSet) => {
+      const [outer, ...holes] = loopsSet;
+      return extrudeRegion({ pts: outer }, holes.map((h) => ({ pts: h })), 1);
+    };
+    let r = prism(A[0]);
+    for (const x of A.slice(1)) r = r.fuse(prism(x));
+    for (const x of B) r = boolean(op, r, prism(x));
+    if (isEmpty(r)) return [];
+    return facesInPlane(r, [0, 0, 0], [0, 0, 1], 1e-6).map((f) => {
+      const ls = faceLoops(f).map((l) => l.map((q) => ({ x: q[0], y: q[1] })));
+      ls.sort((a, b) => Math.abs(areaXY(b.map((q) => [q.x, q.y]))) - Math.abs(areaXY(a.map((q) => [q.x, q.y]))));
+      return { loops: ls };
+    });
+  }
+  /* section of a solid by the plane (p, unit n): loops in plane coordinates (u along xDir, v = n × u) */
+  function sectionLoops(shape, p, n, xDir) {
+    const cut = halfSpaceCut(shape, p, n.map((v) => -v));
+    if (isEmpty(cut)) return [];
+    const v = cross(n, xDir);
+    return facesInPlane(cut, p, n, sizeOf(shape) * 1e-6 + 1e-7).map((f) => faceLoops(f).map((l) => l.map((q) => {
+      const d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+      return { x: d[0] * xDir[0] + d[1] * xDir[1] + d[2] * xDir[2], y: d[0] * v[0] + d[1] * v[1] + d[2] * v[2] };
+    })));
+  }
+  /* ---- 2D drawing views (hidden-line removal) ----
+   * d: direction from the model towards the viewer, x: the view's X axis; the view's Y axis is d x x */
+  const VIEWS = {
+    front: { d: [0, -1, 0], x: [1, 0, 0] }, back: { d: [0, 1, 0], x: [-1, 0, 0] },
+    top: { d: [0, 0, 1], x: [1, 0, 0] }, bottom: { d: [0, 0, -1], x: [1, 0, 0] },
+    right: { d: [1, 0, 0], x: [0, 1, 0] }, left: { d: [-1, 0, 0], x: [0, -1, 0] },
+    iso_se: { d: [1, -1, 1], x: [1, 1, 0] }, iso_sw: { d: [-1, -1, 1], x: [1, -1, 0] },
+    iso_ne: { d: [1, 1, 1], x: [-1, 1, 0] }, iso_nw: { d: [-1, 1, 1], x: [-1, -1, 0] },
+  };
+  /* visible / hidden edges of the shapes seen from a view, as 2D objects: lines, circles, arcs and polylines */
+  function projectView(shapes, view, withHidden = true) {
+    const v = typeof view === 'string' ? (VIEWS[view] || VIEWS.front) : view;
+    const shape = shapes.length === 1 ? shapes[0] : R.makeCompound(shapes);
+    const cam = new R.ProjectionCamera([0, 0, 0], v.d, v.x);
+    const res = R.makeProjectedEdges(shape, cam, withHidden);
+    const P2 = (q) => ({ x: q.x, y: q.y });
+    let span = 0;
+    for (const e of res.visible) { const a = e.startPoint, b = e.endPoint; span = Math.max(span, Math.abs(a.x), Math.abs(a.y), Math.abs(b.x), Math.abs(b.y)); }
+    const tol = Math.max(1e-7, span * 1e-6);
+    const conv = (e) => {
+      const a = P2(e.startPoint), b = P2(e.endPoint), t = e.geomType;
+      if (t === 'LINE') return G.dist(a, b) > tol ? { type: 'line', x1: a.x, y1: a.y, x2: b.x, y2: b.y } : null;
+      const m = P2(e.pointAt(0.5));
+      if (t === 'CIRCLE') {
+        const closed = G.dist(a, b) < tol;
+        const c = closed ? G.circum(a, P2(e.pointAt(0.25)), m) : G.circum(a, m, b);
+        if (c) {
+          const r = c.r != null ? c.r : G.dist(c.c || c, a), cc = c.c || c;
+          if (closed) return { type: 'circle', cx: cc.x, cy: cc.y, r };
+          let a1 = Math.atan2(a.y - cc.y, a.x - cc.x), a2 = Math.atan2(b.y - cc.y, b.x - cc.x);
+          const am = Math.atan2(m.y - cc.y, m.x - cc.x);
+          if (!G.angInArc(G.normAng(am), G.normAng(a1), G.normAng(a2))) [a1, a2] = [a2, a1];
+          return { type: 'arc', cx: cc.x, cy: cc.y, r, a1: G.normAng(a1), a2: G.normAng(a2) };
+        }
+      }
+      let L = 0; try { L = e.length; } catch (x) { L = G.dist(a, m) + G.dist(m, b); }
+      const n = Math.max(8, Math.min(128, Math.ceil(L / Math.max(tol * 1e3, span / 200))));
+      const pts = [];
+      for (let k = 0; k <= n; k++) { const q = P2(e.pointAt(k / n)); if (!pts.length || G.dist(q, pts[pts.length - 1]) > tol) pts.push(q); }
+      if (pts.length < 2) return null;
+      const closed = G.dist(pts[0], pts[pts.length - 1]) < tol;
+      if (closed) pts.pop();
+      return { type: 'pline', pts, closed: closed && pts.length > 2 };
+    };
+    const visible = res.visible.map(conv).filter(Boolean);
+    // segments of the visible edges, to drop hidden edges that lie on top of visible ones (back faces seen edge-on)
+    const vsegs = [];
+    for (const e of visible) for (const pr of Ent.prims(e)) for (const pl of Ent.tessAll(pr)) for (let k = 0; k < pl.length - 1; k++) vsegs.push([pl[k], pl[k + 1]]);
+    const onVisible = (q) => vsegs.some(([a, b]) => G.distPtSeg(q, a, b) < tol * 10);
+    const hidden = [];
+    for (const e of res.hidden) {
+      const o = conv(e); if (!o) continue;
+      const probe = [0.1, 0.5, 0.9].map((t) => P2(e.pointAt(t)));
+      if (probe.every(onVisible)) continue;
+      hidden.push(o);
+    }
+    return { visible, hidden };
+  }
+  function massProps(shape) {
+    const p = new oc.GProp_GProps();
+    oc.BRepGProp.VolumeProperties(shape.wrapped, p, false, false, false);
+    const c = p.CentreOfMass(), out = { volume: p.Mass(), centroid: [c.X(), c.Y(), c.Z()], area: R.measureArea(shape) };
+    c.delete(); p.delete();
+    return out;
+  }
+  const isEmpty = (shape) => { try { return R.measureVolume(shape) < 1e-12; } catch (e) { return true; } };
+
+  function toSTEP(items) { return R.exportSTEP(items.map((it) => ({ shape: it.shape, name: it.name, color: it.color }))); }
+  async function fromSTEP(blob) {
+    const s = await R.importSTEP(blob);
+    const solids = [...(s.wrapped ? iterSolids(s) : [])];
+    return solids.length ? solids : [s];
+  }
+  function* iterSolids(s) {
+    const exp = new oc.TopExp_Explorer(s.wrapped, oc.TopAbs_ShapeEnum.TopAbs_SOLID, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+    for (; exp.More(); exp.Next()) yield R.cast(exp.Current());
+    exp.delete();
+  }
+
+  /* run fn with exact geometry; null (caller falls back to the mesh kernel) when unavailable or failing */
+  function attempt(label, fn) {
+    if (!ok()) return null;
+    try { return fn(R); } catch (e) {
+      console.warn(`OpenCascade ${label} failed`, e);
+      if (window.WebCAD) window.WebCAD.log(`Precise ${label} failed (${(e && e.message) || e}); used the mesh method instead.`, 'muted');
+      return null;
+    }
+  }
+
+  window.addEventListener('load', () => setTimeout(() => load().then((r) => { if (r && window.WebCAD) window.WebCAD.log('3D kernel (OpenCascade) ready: solids are exact.', 'muted'); }), 300));
+
+  return { ok, load, attempt, shapeOf, hasBrep, toEnt, transformed, prim, faceOf, extrudeRegion, regionBoolean, sectionLoops, wireOf, extrude, extrudeDir, revolve, sweep, loftFaces, boolean, fillet, chamfer, shell, halfSpaceCut, massProps, isEmpty, toSTEP, fromSTEP, projectView, VIEWS };
+})();
+window.Kernel = Kernel;

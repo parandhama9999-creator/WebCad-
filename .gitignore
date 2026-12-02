@@ -1,0 +1,3 @@
+node_modules/
+webcad-desktop/src-tauri/target/
+webcad-desktop/src-tauri/gen/

@@ -1,0 +1,800 @@
+/* WebCAD — file I/O: DXF (R12 ASCII) import/export, vector PDF & SVG plotting */
+'use strict';
+
+const IO = (() => {
+  const P = (x, y) => ({ x, y });
+
+  /* ======================================================================
+     DXF export (AutoCAD R12 ASCII — readable by every CAD program)
+     ====================================================================== */
+  function toDXF(doc) {
+    if (Ent.flattenArr) doc = Ent.flattenArr(doc);
+    if (Ent.flattenDyn) doc = Ent.flattenDyn(doc);
+    if (Ent.bakeAnno) doc = Ent.bakeAnno(doc, doc.annoScale || 1);
+    const out = [];
+    const w = (code, val) => { out.push(String(code)); out.push(String(val)); };
+    const num = (v) => (Math.abs(v) < 1e-12 ? 0 : +(+v).toFixed(8));
+    const deg = (r) => num(G.deg(G.normAng(r)));
+    const safeTxt = (s) => String(s).replace(/[\r\n]+/g, ' ');
+    const common = (e, type) => {
+      w(0, type); w(8, e.layer || '0');
+      if (e.lt) w(6, e.lt);
+      if (e.color != null) w(62, e.color);
+    };
+    /* trapezoid decomposition of an even-odd polygon set -> SOLID entities */
+    const emitFill = (e, loops) => {
+      const ys = [...new Set(loops.flat().map((p) => p.y))].sort((a, b) => a - b);
+      for (let i = 0; i + 1 < ys.length; i++) {
+        const y0 = ys[i], y1 = ys[i + 1];
+        if (y1 - y0 < 1e-12) continue;
+        const ym = (y0 + y1) / 2;
+        const xs = [];
+        for (const l of loops) for (let k = 0; k < l.length; k++) {
+          const a = l[k], b = l[(k + 1) % l.length];
+          if ((a.y > ym) !== (b.y > ym)) {
+            const xAt = (y) => a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y);
+            xs.push({ m: xAt(ym), lo: xAt(y0), hi: xAt(y1) });
+          }
+        }
+        xs.sort((p, q) => p.m - q.m);
+        for (let k = 0; k + 1 < xs.length; k += 2) {
+          const L = xs[k], R = xs[k + 1];
+          common(e, 'SOLID');
+          w(10, num(L.lo)); w(20, num(y0)); w(30, 0); w(11, num(R.lo)); w(21, num(y0)); w(31, 0);
+          w(12, num(L.hi)); w(22, num(y1)); w(32, 0); w(13, num(R.hi)); w(23, num(y1)); w(33, 0);
+        }
+      }
+    };
+    const emitPrim = (e, pr) => {
+      switch (pr.k) {
+        case 'seg': common(e, 'LINE'); w(10, num(pr.a.x)); w(20, num(pr.a.y)); w(30, 0); w(11, num(pr.b.x)); w(21, num(pr.b.y)); w(31, 0); break;
+        case 'circ': common(e, 'CIRCLE'); w(10, num(pr.c.x)); w(20, num(pr.c.y)); w(30, 0); w(40, num(pr.r)); break;
+        case 'arc': common(e, 'ARC'); w(10, num(pr.c.x)); w(20, num(pr.c.y)); w(30, 0); w(40, num(pr.r)); w(50, deg(pr.a1)); w(51, deg(pr.a2)); break;
+        case 'text':
+          common(e, 'TEXT'); w(10, num(pr.p.x)); w(20, num(pr.p.y)); w(30, 0); w(40, num(pr.h)); w(1, safeTxt(pr.s)); w(50, deg(pr.rot));
+          if (pr.align === 'center' || pr.align === 'right') { w(72, pr.align === 'center' ? 1 : 2); w(11, num(pr.p.x)); w(21, num(pr.p.y)); w(31, 0); }
+          break;
+        case 'tri': {
+          common(e, 'SOLID');
+          const [a, b, c] = pr.pts;
+          w(10, num(a.x)); w(20, num(a.y)); w(30, 0); w(11, num(b.x)); w(21, num(b.y)); w(31, 0);
+          w(12, num(c.x)); w(22, num(c.y)); w(32, 0); w(13, num(c.x)); w(23, num(c.y)); w(33, 0);
+          break;
+        }
+        case 'fill': emitFill(e, pr.loops); break;
+      }
+    };
+    const emitPolyline = (e, pts, closed, bulges) => {
+      common(e, 'POLYLINE'); w(66, 1); w(10, 0); w(20, 0); w(30, 0); w(70, closed ? 1 : 0);
+      pts.forEach((p, i) => { w(0, 'VERTEX'); w(8, e.layer || '0'); w(10, num(p.x)); w(20, num(p.y)); w(30, 0); if (bulges && bulges[i]) w(42, num(bulges[i])); });
+      w(0, 'SEQEND'); w(8, e.layer || '0');
+    };
+    const emitAttr = (type, e, a, value, m) => {
+      const p = m ? G.ap(m, { x: a.x, y: a.y }) : { x: a.x, y: a.y };
+      common({ ...a, layer: a.layer === '0' && e ? e.layer : a.layer }, type);
+      w(10, num(p.x)); w(20, num(p.y)); w(30, 0); w(40, num(a.h * (m ? Math.sqrt(Math.abs(G.mDet(m))) : 1))); w(1, safeTxt(value));
+      if (type === 'ATTDEF') w(3, safeTxt(a.prompt || a.tag));
+      w(2, a.tag); w(70, a.invisible ? 1 : 0); if (a.rot) w(50, deg(a.rot));
+    };
+    const emitEntity = (e) => {
+      switch (e.type) {
+        case 'line': case 'text': case 'circle': case 'arc': for (const pr of Ent.prims(e)) emitPrim(e, pr); break;
+        case 'point': w(0, 'POINT'); w(8, e.layer || '0'); w(10, num(e.x)); w(20, num(e.y)); w(30, 0); break;
+        case 'pline': emitPolyline(e, e.pts, e.closed, e.bulges); break;
+        case 'spline': emitPolyline(e, Ent.splinePts(e), e.closed); break;
+        case 'attdef': emitAttr('ATTDEF', null, e, e.def || '', null); break;
+        case 'image': break;
+        case 'ellipse': emitPolyline(e, Ent.ellipsePts(e, 96), true); break;
+        case 'insert':
+          common(e, 'INSERT'); w(2, e.name); w(10, num(e.x)); w(20, num(e.y)); w(30, 0);
+          w(41, num(e.sx == null ? 1 : e.sx)); w(42, num(e.sy == null ? 1 : e.sy)); w(43, 1); w(50, deg(e.rot || 0));
+          {
+            const def = (doc.blocks || {})[e.name];
+            const atts = def ? def.ents.filter((k) => k.type === 'attdef') : [];
+            if (atts.length) {
+              const idx = out.lastIndexOf('INSERT');
+              out.splice(idx + 1, 0, '66', '1');
+              const co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0), sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy;
+              const a = co * sx, b = si * sx, c = -si * sy, d = co * sy;
+              const m = [a, b, c, d, e.x - (a * def.base.x + c * def.base.y), e.y - (b * def.base.x + d * def.base.y)];
+              for (const at of atts) emitAttr('ATTRIB', e, at, e.attribs && e.attribs[at.tag] != null ? e.attribs[at.tag] : (at.def || ''), m);
+              w(0, 'SEQEND'); w(8, e.layer || '0');
+            }
+          }
+          break;
+        default: for (const pr of Ent.prims(e)) emitPrim(e, pr); /* dim, mtext, leader, hatch */
+      }
+    };
+
+    w(0, 'SECTION'); w(2, 'HEADER');
+    w(9, '$ACADVER'); w(1, 'AC1009');
+    w(9, '$INSUNITS'); w(70, 4);
+    w(0, 'ENDSEC');
+
+    w(0, 'SECTION'); w(2, 'TABLES');
+    const lts = Object.entries(LINETYPES);
+    w(0, 'TABLE'); w(2, 'LTYPE'); w(70, lts.length);
+    for (const [name, def] of lts) {
+      w(0, 'LTYPE'); w(2, name); w(70, 0); w(3, def.desc); w(72, 65); w(73, def.pat.length);
+      w(40, def.pat.reduce((a, b) => a + Math.abs(b), 0));
+      for (const d of def.pat) w(49, d);
+    }
+    w(0, 'ENDTAB');
+    w(0, 'TABLE'); w(2, 'LAYER'); w(70, doc.layers.length);
+    for (const l of doc.layers) {
+      w(0, 'LAYER'); w(2, l.name); w(70, l.locked ? 4 : 0);
+      w(62, l.visible === false ? -Math.abs(l.color) : l.color); w(6, l.lt || 'CONTINUOUS');
+    }
+    w(0, 'ENDTAB');
+    w(0, 'ENDSEC');
+
+    w(0, 'SECTION'); w(2, 'BLOCKS');
+    for (const [name, def] of Object.entries(doc.blocks || {})) {
+      w(0, 'BLOCK'); w(8, '0'); w(2, name); w(70, 0); w(10, num(def.base.x)); w(20, num(def.base.y)); w(30, 0); w(3, name); w(1, '');
+      for (const e of def.ents) emitEntity(e);
+      w(0, 'ENDBLK'); w(8, '0');
+    }
+    w(0, 'ENDSEC');
+
+    w(0, 'SECTION'); w(2, 'ENTITIES');
+    for (const e of doc.entities) emitEntity(e);
+    w(0, 'ENDSEC');
+    w(0, 'EOF');
+    return out.join('\r\n') + '\r\n';
+  }
+
+  /* ======================================================================
+     DXF import
+     ====================================================================== */
+  function bulgePts(a, b, bulge) {
+    if (!bulge || Math.abs(bulge) < 1e-9) return [];
+    const chord = G.dist(a, b);
+    if (chord < 1e-12) return [];
+    const th = 4 * Math.atan(bulge);                 // signed included angle (+ = CCW)
+    const r = chord / (2 * Math.sin(Math.abs(th) / 2));
+    // centre: rotate the chord direction; distance from the chord midpoint along the normal
+    const m = G.mid(a, b), d = G.norm(G.sub(b, a)), n = G.perp(d);
+    const sag = (chord / 2) / Math.tan(th / 2);      // signed offset of centre from midpoint along n
+    const c = G.add(m, G.mul(n, sag));
+    const a0 = G.angle(c, a);
+    const steps = Math.max(2, Math.ceil(Math.abs(th) / (Math.PI / 24)));
+    const out = [];
+    for (let i = 1; i < steps; i++) out.push(G.polar(c, a0 + th * i / steps, r));
+    return out;
+  }
+  function expandBulges(verts, closed) {
+    const out = [];
+    for (let i = 0; i < verts.length; i++) {
+      const v = verts[i];
+      out.push(P(v.x, v.y));
+      const nx = verts[i + 1] || (closed ? verts[0] : null);
+      if (nx && v.b) for (const q of bulgePts(v, nx, v.b)) out.push(q);
+    }
+    return out;
+  }
+
+  function deBoor(p, ctrl, U, t) {
+    let k = p;
+    while (k < ctrl.length - 1 && t >= U[k + 1]) k++;
+    const d = [];
+    for (let j = 0; j <= p; j++) d.push({ ...ctrl[j + k - p] });
+    for (let r = 1; r <= p; r++) for (let j = p; j >= r; j--) {
+      const den = U[j + 1 + k - r] - U[j + k - p];
+      const a = den ? (t - U[j + k - p]) / den : 0;
+      d[j] = { x: (1 - a) * d[j - 1].x + a * d[j].x, y: (1 - a) * d[j - 1].y + a * d[j].y };
+    }
+    return d[p];
+  }
+  function plineFrom(b, verts, closed) {
+    const o = { ...b, type: 'pline', pts: verts.map((v) => ({ x: v.x, y: v.y })), closed };
+    if (verts.some((v) => v.b && Math.abs(v.b) > 1e-12)) o.bulges = verts.map((v) => v.b || 0);
+    return o;
+  }
+  function fromDXF(text, opts = {}) {
+    const dimEditable = opts.dimBlocks !== true;
+    const lines = text.split(/\r?\n/);
+    const pairs = [];
+    for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([parseInt(lines[i].trim(), 10), lines[i + 1].trim()]);
+
+    const layers = new Map();
+    const blocks = {};
+    const entities = [], paper = [];
+    const hdr = {}, dimStyles = {}, dimOverrides = new Map();
+    let section = null;
+    let curBlock = null;
+    let i = 0;
+
+    const readEntity = () => {
+      const type = pairs[i][1]; const g = [];
+      i++;
+      while (i < pairs.length && pairs[i][0] !== 0) { g.push(pairs[i]); i++; }
+      return { type, g };
+    };
+    const get = (g, code, def) => { const f = g.find((p) => p[0] === code); return f ? f[1] : def; };
+    const getN = (g, code, def = 0) => { const v = get(g, code); return v == null ? def : parseFloat(v); };
+    const base = (g) => {
+      const o = { layer: get(g, 8, '0') };
+      const c = get(g, 62); if (c != null && +c > 0 && +c < 256) o.color = +c;
+      const lt = (get(g, 6) || '').toUpperCase(); if (LINETYPES[lt]) o.lt = lt;
+      return o;
+    };
+    const sym = (s) => s.replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±');
+    const cleanMText = (s) => sym(s.replace(/\\P/g, '\n').replace(/\\[ACFHQTWfhqtwacp][^;]*;/g, '').replace(/\\[LlOoKk]/g, '').replace(/\\~/g, ' ').replace(/[{}]/g, ''));
+    const cleanText = (s) => sym(s).replace(/%%[uUoO]/g, '');
+    /* ---- dimension styles: DIMSTYLE records, header defaults and per-dimension overrides (XDATA "DSTYLE") ---- */
+    const dimDefaults = () => {
+      const metric = hdr.$MEASUREMENT != null ? +hdr.$MEASUREMENT === 1 : hdr.$INSUNITS != null && +hdr.$INSUNITS !== 1 && +hdr.$INSUNITS !== 2;
+      const H = (k, d) => (hdr[k] != null && isFinite(+hdr[k]) ? +hdr[k] : d);
+      return { 40: H('$DIMSCALE', 1), 41: H('$DIMASZ', metric ? 2.5 : 0.18), 42: H('$DIMEXO', metric ? 0.625 : 0.0625), 44: H('$DIMEXE', metric ? 1.25 : 0.18),
+        140: H('$DIMTXT', metric ? 2.5 : 0.18), 144: H('$DIMLFAC', 1), 271: H('$DIMDEC', metric ? 2 : 4), 77: H('$DIMTAD', metric ? 1 : 0), 142: H('$DIMTSZ', 0), 3: hdr.$DIMPOST || '' };
+    };
+    const styleFrom = (v) => {   // v: { dxf code: value }
+      const n = (c) => (v[c] != null && isFinite(+v[c]) ? +v[c] : null);
+      const sc = n(40) || 1, tsz = n(142) || 0, post = String(v[3] || '');
+      const [pre, suf] = post.includes('<>') ? post.split('<>') : ['', post];
+      return { txt: n(140) || 2.5, asz: tsz > 0 ? tsz : (n(41) != null ? n(41) : 2.5), arrow: tsz > 0 ? 'oblique' : 'closed', exo: n(42) != null ? n(42) : 0.625, exe: n(44) != null ? n(44) : 1.25,
+        dec: n(271) != null ? Math.max(0, Math.min(8, Math.round(n(271)))) : 2, prefix: cleanText(pre || ''), suffix: cleanText(suf || ''), scale: sc, tstyle: 'Standard',
+        tad: n(77) === 0 ? 'centered' : 'above', lfac: n(144) || 1, _raw: v };
+    };
+    const xdataStyle = (g) => {   // ACAD DSTYLE overrides: 1070 code, then its value
+      const i0 = g.findIndex((p) => p[0] === 1000 && p[1] === 'DSTYLE');
+      if (i0 < 0) return null;
+      const o = {};
+      for (let k = i0 + 1; k < g.length - 1; k++) {
+        if (g[k][0] === 1002 && g[k][1] === '}') break;
+        if (g[k][0] === 1070) { o[parseInt(g[k][1], 10)] = g[k + 1][1]; k++; }
+      }
+      return Object.keys(o).length ? o : null;
+    };
+    const dimStyleFor = (g) => {
+      let name = get(g, 3, 'Standard') || 'Standard';
+      if (!dimStyles[name]) { const k = Object.keys(dimStyles).find((x) => x.toUpperCase() === name.toUpperCase()); if (k) name = k; else dimStyles[name] = styleFrom(dimDefaults()); }
+      const ov = xdataStyle(g);
+      if (!ov) return name;
+      const key = name + JSON.stringify(ov);
+      if (!dimOverrides.has(key)) {
+        let nm = `${name}$${dimOverrides.size + 1}`;
+        while (dimStyles[nm]) nm += '_';
+        dimStyles[nm] = styleFrom({ ...dimStyles[name]._raw, ...ov });
+        dimOverrides.set(key, nm);
+      }
+      return dimOverrides.get(key);
+    };
+    /* DIMENSION -> editable WebCAD dimension; null when the type is not supported or the geometry does not give the stored measurement */
+    function parseDim(g) {
+      const t70 = parseInt(get(g, 70, '0'), 10) || 0, kindN = t70 & 7;
+      const pt = (c) => P(getN(g, c), getN(g, c + 10));
+      const has = (c) => get(g, c) != null;
+      const raw = get(g, 1, '');
+      const o = { ...base(g), type: 'dim', dimstyle: dimStyleFor(g) };
+      if (raw && raw !== '<>') o.text = cleanMText(raw);
+      const m = has(42) ? getN(g, 42) : null;
+      let e;
+      if (kindN === 0 || kindN === 1) {
+        const p1 = pt(13), p2 = pt(14), d = pt(10);
+        e = { ...o, x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, ox: d.x, oy: d.y };
+        if (kindN === 0) e.rot = G.rad(getN(g, 50));
+        else if (G.dist(p1, p2) < 1e-12) return null;
+      } else if (kindN === 4) {
+        const c = pt(10), q = pt(15), t = has(11) ? pt(11) : q;
+        e = { ...o, kind: 'rad', x1: c.x, y1: c.y, r: G.dist(c, q), ox: t.x, oy: t.y };
+      } else if (kindN === 3) {
+        const a = pt(10), b = pt(15), c = G.mid(a, b), t = has(11) ? pt(11) : a;
+        e = { ...o, kind: 'dia', x1: c.x, y1: c.y, r: G.dist(a, b) / 2, ox: t.x, oy: t.y };
+      } else if (kindN === 2 || kindN === 5) {
+        let v, p1, p2, arcAt;
+        if (kindN === 5) { v = pt(15); p1 = pt(13); p2 = pt(14); arcAt = pt(10); }
+        else {
+          const a1 = pt(13), a2 = pt(14), b1 = pt(15), b2 = pt(10);
+          const X = G.llInt(a1, a2, b1, b2);
+          if (!X) return null;
+          v = X.p; arcAt = pt(16);
+          p1 = G.dist(a2, v) > G.dist(a1, v) ? a2 : a1; p2 = G.dist(b2, v) > G.dist(b1, v) ? b2 : b1;
+        }
+        if (G.dist(p1, v) < 1e-12 || G.dist(p2, v) < 1e-12) return null;
+        e = { ...o, kind: 'ang', vx: v.x, vy: v.y, x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, ox: arcAt.x, oy: arcAt.y };
+      } else if (kindN === 6) {
+        const b0 = pt(10), f = pt(13), l = pt(14);
+        e = { ...o, kind: 'ord', x1: f.x, y1: f.y, ox: l.x, oy: l.y, axis: (t70 & 64) ? 'x' : 'y', bx: b0.x, by: b0.y };
+      } else return null;
+      if (m != null && isFinite(m) && Math.abs(m) > 1e-12) {   // check against AutoCAD's own measurement
+        const off = (x) => { let v = Ent.dimValue(x); if (x.kind === 'ang') v = G.rad(v); return Math.abs(Math.abs(v) - Math.abs(m)) > 1e-4 * Math.max(1, Math.abs(m)); };
+        if (off(e) && e.kind === 'ord') e.axis = e.axis === 'x' ? 'y' : 'x';   // some converters lose the X/Y-type flag
+        if (off(e)) return null;
+      }
+      return e;
+    }
+
+    function parseHatch(g) {
+      const o = { ...base(g), type: 'hatch', loops: [] };
+      let k = 0;
+      const at = (code) => { while (k < g.length && g[k][0] !== code) k++; return k < g.length ? g[k++][1] : null; };
+      o.pattern = (get(g, 2, 'ANSI31') || 'ANSI31').toUpperCase();
+      const solid = parseInt(get(g, 70, '0'), 10) === 1;
+      if (solid) o.pattern = 'SOLID';
+      const nLoops = parseInt(at(91) || '0', 10);
+      for (let li = 0; li < nLoops; li++) {
+        const flags = parseInt(at(92) || '0', 10);
+        const loop = [];
+        if (flags & 2) {
+          const hasBulge = parseInt(at(72) || '0', 10);
+          at(73);
+          const n = parseInt(at(93) || '0', 10);
+          const verts = [];
+          for (let v = 0; v < n; v++) {
+            const x = parseFloat(at(10)), y = parseFloat(at(20));
+            let b = 0;
+            if (hasBulge && g[k] && g[k][0] === 42) b = parseFloat(g[k++][1]);
+            verts.push({ x, y, b });
+          }
+          for (const q of expandBulges(verts, true)) loop.push(q);
+        } else {
+          const nE = parseInt(at(93) || '0', 10);
+          for (let ei = 0; ei < nE; ei++) {
+            const et = parseInt(at(72) || '0', 10);
+            if (et === 1) {
+              const a = P(parseFloat(at(10)), parseFloat(at(20))), b = P(parseFloat(at(11)), parseFloat(at(21)));
+              if (!loop.length || G.dist(loop[loop.length - 1], a) > 1e-9) loop.push(a);
+              loop.push(b);
+            } else if (et === 2) {
+              const c = P(parseFloat(at(10)), parseFloat(at(20))), r = parseFloat(at(40));
+              let a1 = G.rad(parseFloat(at(50))), a2 = G.rad(parseFloat(at(51)));
+              const ccw = parseInt(at(73) || '1', 10);
+              let span = a2 - a1; if (span <= 0) span += G.TAU;
+              const n = Math.max(4, Math.ceil(span / (Math.PI / 24)));
+              const pts = [];
+              for (let s = 0; s <= n; s++) pts.push(ccw ? G.polar(c, a1 + span * s / n, r) : G.polar(c, -(a1 + span * s / n), r));
+              for (const q of pts) loop.push(q);
+            } else if (et === 3) {
+              const c = P(parseFloat(at(10)), parseFloat(at(20))), mx = parseFloat(at(11)), my = parseFloat(at(21)), ratio = parseFloat(at(40));
+              const t1 = G.rad(parseFloat(at(50))), t2 = G.rad(parseFloat(at(51)));
+              const ra = Math.hypot(mx, my), rb = ra * ratio, rot = Math.atan2(my, mx);
+              let span = t2 - t1; if (span <= 0) span += G.TAU;
+              const n = Math.max(8, Math.ceil(span / (Math.PI / 24)));
+              for (let s = 0; s <= n; s++) { const t = t1 + span * s / n, x = ra * Math.cos(t), y = rb * Math.sin(t); loop.push(P(c.x + x * Math.cos(rot) - y * Math.sin(rot), c.y + x * Math.sin(rot) + y * Math.cos(rot))); }
+            } else break; // spline edges are not supported
+          }
+        }
+        const clean = loop.filter((p, j) => j === 0 || G.dist(p, loop[j - 1]) > 1e-9);
+        if (clean.length > 1 && G.dist(clean[0], clean[clean.length - 1]) < 1e-9) clean.pop();
+        if (clean.length >= 3 && clean.every((p) => isFinite(p.x) && isFinite(p.y))) o.loops.push(clean);
+      }
+      const nLines = parseInt(at(78) || '0', 10);
+      if (!solid && nLines > 0) {
+        const pat = [];
+        for (let pl = 0; pl < nLines; pl++) {
+          const a = parseFloat(at(53)), ox = parseFloat(at(43)), oy = parseFloat(at(44)), offx = parseFloat(at(45)), offy = parseFloat(at(46));
+          const nd = parseInt(at(79) || '0', 10);
+          const dash = [];
+          for (let d = 0; d < nd; d++) dash.push(parseFloat(at(49)));
+          const u = P(Math.cos(G.rad(a)), Math.sin(G.rad(a))), n = G.perp(u);
+          pat.push({ a, ox, oy, dx: offx * u.x + offy * u.y, dy: offx * n.x + offy * n.y, dash: dash.length ? dash : null });
+        }
+        if (pat.length && pat.every((p) => isFinite(p.a) && isFinite(p.dy) && Math.abs(p.dy) > 1e-9)) o.pat = pat;
+      }
+      if (!Object.prototype.hasOwnProperty.call(HATCH_PATTERNS, o.pattern) && !o.pat) o.pattern = 'ANSI31';
+      return o.loops.length ? o : null;
+    }
+
+    function parseEntity(type, g) {
+      switch (type) {
+        case 'LINE': return { ...base(g), type: 'line', x1: getN(g, 10), y1: getN(g, 20), x2: getN(g, 11), y2: getN(g, 21) };
+        case 'CIRCLE': return { ...base(g), type: 'circle', cx: getN(g, 10), cy: getN(g, 20), r: getN(g, 40) };
+        case 'ARC': return { ...base(g), type: 'arc', cx: getN(g, 10), cy: getN(g, 20), r: getN(g, 40), a1: G.rad(getN(g, 50)), a2: G.rad(getN(g, 51)) };
+        case 'TEXT': case 'ATTRIB': {
+          if (type === 'ATTRIB' && (parseInt(get(g, 70, '0'), 10) & 1)) return null;
+          const al = parseInt(get(g, 72, '0'), 10);
+          const useAlign = (al === 1 || al === 2 || al === 4) && get(g, 11) != null;
+          return {
+            ...base(g), type: 'text', x: useAlign ? getN(g, 11) : getN(g, 10), y: useAlign ? getN(g, 21) : getN(g, 20),
+            h: getN(g, 40, 2.5) || 2.5, rot: G.rad(getN(g, 50)), text: cleanText(get(g, 1, '')),
+            align: useAlign ? (al === 2 ? 'right' : 'center') : 'left',
+          };
+        }
+        case 'MTEXT': {
+          const txt = cleanMText(g.filter((p) => p[0] === 3).map((p) => p[1]).join('') + get(g, 1, ''));
+          const att = parseInt(get(g, 71, '1'), 10) || 1;
+          const h = getN(g, 40, 2.5) || 2.5;
+          let rot = G.rad(getN(g, 50));
+          if (get(g, 11) != null) rot = Math.atan2(getN(g, 21), getN(g, 11));
+          const col = (att - 1) % 3, row = Math.floor((att - 1) / 3);
+          const w = getN(g, 41, 0);
+          const align = col === 1 ? 'center' : col === 2 ? 'right' : 'left';
+          const nLines = Ent.wrapLines(txt, h, w).length;
+          const totalH = h + (nLines - 1) * h * 1.667;
+          const shiftY = row === 1 ? totalH / 2 : row === 2 ? totalH : 0;
+          const shiftX = w ? (col === 1 ? -w / 2 : col === 2 ? -w : 0) : 0;
+          const co = Math.cos(rot), si = Math.sin(rot);
+          return { ...base(g), type: 'mtext', x: getN(g, 10) + shiftX * co - shiftY * si, y: getN(g, 20) + shiftX * si + shiftY * co, h, w, rot, text: txt, align };
+        }
+        case 'LWPOLYLINE': {
+          const verts = [];
+          for (const [c, v] of g) {
+            if (c === 10) verts.push({ x: parseFloat(v), y: 0, b: 0 });
+            else if (c === 20 && verts.length) verts[verts.length - 1].y = parseFloat(v);
+            else if (c === 42 && verts.length) verts[verts.length - 1].b = parseFloat(v);
+          }
+          const closed = (parseInt(get(g, 70, '0'), 10) & 1) === 1;
+          return verts.length >= 2 ? plineFrom(base(g), verts, closed) : null;
+        }
+        case 'ATTDEF': {
+          const al = parseInt(get(g, 72, '0'), 10);
+          const useAlign = (al === 1 || al === 2 || al === 4) && get(g, 11) != null;
+          return { ...base(g), type: 'attdef', tag: get(g, 2, 'TAG'), prompt: get(g, 3, ''), def: cleanText(get(g, 1, '')), x: useAlign ? getN(g, 11) : getN(g, 10), y: useAlign ? getN(g, 21) : getN(g, 20),
+            h: getN(g, 40, 2.5) || 2.5, rot: G.rad(getN(g, 50)), align: useAlign ? (al === 2 ? 'right' : 'center') : 'left', invisible: (parseInt(get(g, 70, '0'), 10) & 1) === 1 };
+        }
+        case 'SPLINE': {
+          const fit = [], ctrl = [], knots = [];
+          let lastCode = 0;
+          for (const [c, v] of g) {
+            if (c === 11) fit.push({ x: parseFloat(v), y: 0 });
+            else if (c === 21 && lastCode === 11) fit[fit.length - 1].y = parseFloat(v);
+            else if (c === 10) ctrl.push({ x: parseFloat(v), y: 0 });
+            else if (c === 20 && lastCode === 10) ctrl[ctrl.length - 1].y = parseFloat(v);
+            else if (c === 40) knots.push(parseFloat(v));
+            lastCode = c;
+          }
+          const closed = (parseInt(get(g, 70, '0'), 10) & 1) === 1;
+          if (fit.length >= 2) return { ...base(g), type: 'spline', pts: fit, closed };
+          const deg = parseInt(get(g, 71, '3'), 10);
+          if (ctrl.length < 2 || knots.length !== ctrl.length + deg + 1) return ctrl.length >= 2 ? { ...base(g), type: 'pline', pts: ctrl, closed: false } : null;
+          const pts = [], t0 = knots[deg], t1 = knots[ctrl.length], n = Math.max(16, ctrl.length * 12);
+          for (let k = 0; k <= n; k++) pts.push(deBoor(deg, ctrl, knots, Math.min(t0 + (t1 - t0) * k / n, t1 - 1e-12)));
+          return { ...base(g), type: 'pline', pts, closed };
+        }
+        case 'ELLIPSE': {
+          const cx = getN(g, 10), cy = getN(g, 20), mx = getN(g, 11), my = getN(g, 21), ratio = getN(g, 40, 1);
+          const t1 = getN(g, 41, 0), t2 = getN(g, 42, G.TAU);
+          const ell = { type: 'ellipse', cx, cy, ra: Math.hypot(mx, my), rb: Math.hypot(mx, my) * ratio, rot: Math.atan2(my, mx) };
+          // 2π rounded up (e.g. 6.2831853072) must still read as a full ellipse
+          const span0 = G.arcSpan(t1, t2);
+          if (span0 < 1e-6 || Math.abs(span0 - G.TAU) < 1e-6) return { ...base(g), ...ell };
+          const span = span0, n = Math.max(8, Math.ceil(span / G.TAU * 96)), pts = [];
+          for (let k = 0; k <= n; k++) {
+            const t = t1 + span * k / n, x = ell.ra * Math.cos(t), y = ell.rb * Math.sin(t);
+            pts.push(P(cx + x * Math.cos(ell.rot) - y * Math.sin(ell.rot), cy + x * Math.sin(ell.rot) + y * Math.cos(ell.rot)));
+          }
+          return { ...base(g), type: 'pline', pts, closed: false };
+        }
+        case 'DIMENSION': case 'ARC_DIMENSION': {
+          if (type === 'DIMENSION' && dimEditable) { const d = parseDim(g); if (d) return d; }
+          const name = get(g, 2);
+          return name ? { ...base(g), type: 'insert', name, x: 0, y: 0, sx: 1, sy: 1, rot: 0 } : null;
+        }
+        case 'INSERT': {
+          const name = get(g, 2);
+          if (!name) return null;
+          const isIns = type === 'INSERT';
+          let sx = isIns ? getN(g, 41, 1) : 1, sy = isIns ? getN(g, 42, 1) : 1;
+          let rot = isIns ? G.rad(getN(g, 50)) : 0;
+          if (sy < 0) { sy = -sy; sx = -sx; rot += Math.PI; }
+          return { ...base(g), type: 'insert', name, x: isIns ? getN(g, 10) : 0, y: isIns ? getN(g, 20) : 0, sx, sy, rot };
+        }
+        case 'SOLID': case 'TRACE': {
+          const pts = [P(getN(g, 10), getN(g, 20)), P(getN(g, 11), getN(g, 21)), P(getN(g, 13), getN(g, 23)), P(getN(g, 12), getN(g, 22))];
+          const uniq = pts.filter((p, k) => k === 0 || G.dist(p, pts[k - 1]) > 1e-12);
+          if (uniq.length > 3 && G.dist(uniq[0], uniq[uniq.length - 1]) < 1e-12) uniq.pop();
+          return uniq.length >= 3 ? { ...base(g), type: 'hatch', pattern: 'SOLID', loops: [uniq] } : null;
+        }
+        case 'HATCH': return parseHatch(g);
+        case 'POINT': return { ...base(g), type: 'point', x: getN(g, 10), y: getN(g, 20) };
+        case 'XLINE': case 'RAY': return { ...base(g), type: type === 'RAY' ? 'ray' : 'xline', x: getN(g, 10), y: getN(g, 20), dx: getN(g, 11, 1), dy: getN(g, 21) };
+        default: return null;
+      }
+    }
+
+    while (i < pairs.length) {
+      const [code, val] = pairs[i];
+      if (code !== 0) {
+        if (section === 'HEADER' && code === 9 && pairs[i + 1]) { hdr[val] = pairs[i + 1][1]; i += 2; continue; }
+        i++; continue;
+      }
+      if (val === 'SECTION') { section = pairs[i + 1] ? pairs[i + 1][1] : null; i += 2; continue; }
+      if (val === 'ENDSEC') { section = null; i++; continue; }
+      if (val === 'EOF') break;
+      if (section === 'TABLES' && val === 'DIMSTYLE') {
+        const { g } = readEntity();
+        const name = get(g, 2);
+        if (name) { const v = dimDefaults(); for (const [c, x] of g) if ([3, 40, 41, 42, 44, 77, 140, 142, 144, 271].includes(c)) v[c] = x; dimStyles[name] = styleFrom(v); }
+        continue;
+      }
+      if (section === 'TABLES' && val === 'LAYER') {
+        const { g } = readEntity();
+        const name = get(g, 2);
+        if (name) {
+          const c = parseInt(get(g, 62, '7'), 10);
+          const lt = (get(g, 6) || '').toUpperCase();
+          layers.set(name, { name, color: ACI[Math.abs(c)] ? Math.abs(c) : 7, visible: c >= 0, locked: (parseInt(get(g, 70, '0'), 10) & 4) !== 0, lt: LINETYPES[lt] ? lt : 'CONTINUOUS', lw: 0.25 });
+        }
+        continue;
+      }
+      if (section === 'BLOCKS') {
+        if (val === 'BLOCK') {
+          const { g } = readEntity();
+          const name = get(g, 2, '');
+          curBlock = !name || /^\*(model|paper)_space/i.test(name) ? null : { name, base: P(getN(g, 10), getN(g, 20)), ents: [] };
+          continue;
+        }
+        if (val === 'ENDBLK') { if (curBlock) blocks[curBlock.name] = { base: curBlock.base, ents: curBlock.ents }; curBlock = null; readEntity(); continue; }
+        if (!curBlock) { readEntity(); continue; }
+      } else if (section !== 'ENTITIES') { readEntity(); continue; }
+
+      const { type, g } = readEntity();
+      let e = null;
+      const inPaper = section === 'ENTITIES' && get(g, 67) != null && String(get(g, 67)).trim() === '1';
+      if (type === 'VIEWPORT') {
+        // paper-space viewport into model space; id 1 is the layout's own sheet, status 0 means off
+        const id = parseInt(get(g, 69, '0'), 10), status = parseInt(get(g, 68, '1'), 10), w = getN(g, 40), h = getN(g, 41), vh = getN(g, 45);
+        if (section === 'ENTITIES' && id > 1 && status !== 0 && w > 0 && h > 0 && vh > 0) {
+          const cx = getN(g, 10), cy = getN(g, 20);
+          paper.push({ type: 'vport', x1: cx - w / 2, y1: cy - h / 2, x2: cx + w / 2, y2: cy + h / 2, cx: getN(g, 12) + getN(g, 17), cy: getN(g, 22) + getN(g, 27), k: h / vh, locked: false, layer: get(g, 8, '0') });
+        }
+        continue;
+      }
+      if (type === 'POLYLINE') {
+        const verts = [];
+        while (i < pairs.length && pairs[i][0] === 0 && pairs[i][1] === 'VERTEX') {
+          const v = readEntity();
+          if (parseInt(get(v.g, 70, '0'), 10) & 16) continue;
+          verts.push({ x: getN(v.g, 10), y: getN(v.g, 20), b: getN(v.g, 42, 0) });
+        }
+        if (i < pairs.length && pairs[i][1] === 'SEQEND') readEntity();
+        const closed = (parseInt(get(g, 70, '0'), 10) & 1) === 1;
+        if (verts.length >= 2) e = plineFrom(base(g), verts, closed);
+      } else if (type === 'INSERT' && parseInt(get(g, 66, '0'), 10) === 1) {
+        try { e = parseEntity(type, g); } catch (err) { e = null; }
+        const attribs = {};
+        while (i < pairs.length && pairs[i][0] === 0 && pairs[i][1] === 'ATTRIB') { const a = readEntity(); attribs[get(a.g, 2, '')] = cleanText(get(a.g, 1, '')); }
+        if (i < pairs.length && pairs[i][1] === 'SEQEND') readEntity();
+        if (e) e.attribs = attribs;
+      } else {
+        try { e = parseEntity(type, g); } catch (err) { e = null; }
+      }
+      if (!e) continue;
+      if (section === 'BLOCKS' && curBlock) curBlock.ents.push(e); else if (inPaper) paper.push(e); else if (section === 'ENTITIES') entities.push(e);
+    }
+    const ok = (e) => e.type !== 'insert' || blocks[e.name];
+    const allEnts = entities.filter(ok);
+    const paperEnts = paper.filter(ok);
+    for (const b of Object.values(blocks)) b.ents = b.ents.filter(ok);
+    for (const e of [...allEnts, ...paperEnts, ...Object.values(blocks).flatMap((b) => b.ents)]) {
+      if (e.layer && !layers.has(e.layer)) layers.set(e.layer, { name: e.layer, color: 7, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 });
+    }
+    if (!layers.has('0')) layers.set('0', { name: '0', color: 7, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 });
+    // anonymous dimension blocks (*D...) that nothing references any more: the dimensions are drawn from their own data
+    const used = new Set();
+    const mark = (e) => { if (e.type === 'insert' && !used.has(e.name)) { used.add(e.name); const b = blocks[e.name]; if (b) b.ents.forEach(mark); } };
+    [...allEnts, ...paperEnts].forEach(mark);
+    for (const [n, b] of Object.entries(blocks)) if (!n.startsWith('*')) b.ents.forEach(mark);
+    const keep = {};
+    for (const [n, b] of Object.entries(blocks)) if (!/^\*D\d*$/i.test(n) || used.has(n)) keep[n] = b;
+    const styles = {};
+    for (const [n, st] of Object.entries(dimStyles)) { const { _raw, ...rest } = st; styles[n] = rest; }
+    return { layers: [...layers.values()], entities: allEnts, paper: paperEnts, blocks: keep, dimStyles: styles };
+  }
+
+  /* ======================================================================
+     Plotting: draw operations in paper millimetres, then PDF / SVG writers.
+     items: [{ e, color, lt, lw }]  (blocks flattened, colours resolved)
+     geom:  { area, k (mm per drawing unit), ox, oy, pw, ph, clip, mono, plotLw, ltScale }
+     ====================================================================== */
+  const PAPERS = {
+    'ISO A4': [297, 210], 'ISO A3': [420, 297], 'ISO A2': [594, 420], 'ISO A1': [841, 594], 'ISO A0': [1189, 841],
+    'ANSI A (Letter)': [279.4, 215.9], 'ANSI B (Tabloid)': [431.8, 279.4], 'ANSI C': [558.8, 431.8], 'ANSI D': [863.6, 558.8], 'ANSI E': [1117.6, 863.6],
+  };
+
+  function plotOps(items, geom) {
+    const ops = [];
+    const Xg = (p) => P(geom.ox + (p.x - geom.area.x1) * geom.k, geom.oy + (p.y - geom.area.y1) * geom.k);
+    const ar = geom.area;
+    const visible = (e) => { const b = Ent.bbox(e); return !(b.x2 < ar.x1 || b.x1 > ar.x2 || b.y2 < ar.y1 || b.y1 > ar.y2); };
+    const arcBezM = (c, r, a1, span, X) => {
+      const segs = Math.max(1, Math.ceil(Math.abs(span) / (Math.PI / 2)));
+      const d = span / segs, out = [];
+      for (let i = 0; i < segs; i++) {
+        const a = a1 + d * i, b = a + d, kk = 4 / 3 * Math.tan(d / 4);
+        const p0 = G.polar(c, a, r), p3 = G.polar(c, b, r);
+        const p1 = P(p0.x - kk * r * Math.sin(a), p0.y + kk * r * Math.cos(a));
+        const p2 = P(p3.x + kk * r * Math.sin(b), p3.y - kk * r * Math.cos(b));
+        out.push({ c: [X(p1), X(p2), X(p3)], start: X(p0) });
+      }
+      return out;
+    };
+    const af0 = Ent.annoFactor ? Ent.annoFactor() : 1;
+    for (const it of items) {
+      const vp = it.vp;
+      const Xd = Xg;
+      if (Ent.setAnnoFactor) Ent.setAnnoFactor(it.af != null ? it.af : af0);   // viewport scale for annotative objects
+      const X2 = vp ? (p) => P(p.x * vp.k + vp.tx, p.y * vp.k + vp.ty) : Xd;
+      if (!vp && !visible(it.e)) continue;
+      if (vp) { const b = Ent.bbox(it.e); if (b.x2 < vp.area.x1 || b.x1 > vp.area.x2 || b.y2 < vp.area.y1 || b.y1 > vp.area.y2) continue; }
+      const clip = vp ? vp.clip : null;
+      const k = vp ? vp.k : geom.k;
+      if (it.e.type === 'image') {
+        if (it.img) {
+          const co = Math.cos(it.e.rot || 0), si = Math.sin(it.e.rot || 0);
+          const o = X2(P(it.e.x, it.e.y));
+          ops.push({ kind: 'image', clip, x: o.x, y: o.y, w: it.e.w * k, h: it.e.h * k, rot: it.e.rot || 0, img: it.img, co, si });
+        }
+        continue;
+      }
+      let color = it.color.toLowerCase();
+      if (geom.mono || color === '#ffffff') color = '#000000';
+      else if (geom.gray) { const n = parseInt(color.slice(1), 16), l = Math.round(0.3 * (n >> 16 & 255) + 0.59 * (n >> 8 & 255) + 0.11 * (n & 255)); const v = Math.min(200, l).toString(16).padStart(2, '0'); color = '#' + v + v + v; }
+      const width = geom.plotLw ? Math.max(0.05, it.lw) : 0.18;
+      const def = LINETYPES[it.lt];
+      const dash = def && def.pat.length && !['dim', 'text', 'mtext', 'leader', 'hatch'].includes(it.e.type)
+        ? def.pat.map((v) => Math.max(0.1, Math.abs(v) * (geom.ltScale || 1) * k)) : null;
+      const stroke = { kind: 'stroke', color, width, dash, d: [], clip };
+      const X = X2;
+      for (const pr of Ent.prims(it.e)) {
+        switch (pr.k) {
+          case 'seg': stroke.d.push(['M', X(pr.a)], ['L', X(pr.b)]); break;
+          case 'circ': case 'arc': {
+            const span = pr.k === 'circ' ? G.TAU : G.arcSpan(pr.a1, pr.a2);
+            const bz = arcBezM(pr.c, pr.r, pr.k === 'circ' ? 0 : pr.a1, span, X);
+            stroke.d.push(['M', bz[0].start]);
+            for (const b of bz) stroke.d.push(['C', ...b.c]);
+            break;
+          }
+          case 'tri': ops.push({ kind: 'fill', color, loops: [pr.pts.map(X)], clip }); break;
+          case 'fill': ops.push({ kind: 'fill', color: pr.mask ? '#ffffff' : (pr.grad && !geom.mono ? pr.grad.c1 : color), loops: pr.loops.map((l) => l.map(X)), clip }); break;
+          case 'text': ops.push({ kind: 'text', color, p: X(pr.p), size: pr.h * k, rot: pr.rot, s: pr.s, align: pr.align, font: pr.font, wf: pr.wf || 1, clip }); break;
+        }
+      }
+      if (stroke.d.length) ops.push(stroke);
+    }
+    if (Ent.setAnnoFactor) Ent.setAnnoFactor(af0);
+    return ops;
+  }
+
+  /* Helvetica widths (1/1000 em) for ASCII 32..126 */
+  const HELV = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
+  const helvWidth = (s, size) => { let w = 0; for (const ch of String(s)) { const c = ch.charCodeAt(0); w += c >= 32 && c <= 126 ? HELV[c - 32] : 556; } return w / 1000 * size; };
+  const WINANSI = { '°': '\\260', 'Ø': '\\330', '±': '\\261', 'ø': '\\370', '²': '\\262', '³': '\\263', 'µ': '\\265', 'é': '\\351', 'è': '\\350', 'à': '\\340', 'ü': '\\374', 'ö': '\\366', 'ä': '\\344', 'É': '\\311', '×': '\\327' };
+  const pdfStr = (s) => {
+    let o = '';
+    for (const ch of String(s)) {
+      if (ch === '(' || ch === ')' || ch === '\\') o += '\\' + ch;
+      else if (WINANSI[ch]) o += WINANSI[ch];
+      else { const c = ch.charCodeAt(0); o += c >= 32 && c <= 126 ? ch : '?'; }
+    }
+    return o;
+  };
+  const rgb = (hex) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => +(v / 255).toFixed(3)).join(' '); };
+  const f = (v) => +(+v).toFixed(3);
+
+  const pdfFont = (f) => (/times|georgia/i.test(f || '') ? 'F2' : /courier/i.test(f || '') ? 'F3' : 'F1');
+  const textWidthPdf = (s, size, font) => (pdfFont(font) === 'F3' ? String(s).length * 0.6 * size : helvWidth(s, size) * (pdfFont(font) === 'F2' ? 0.93 : 1));
+  function pageContent(ops, geom, imgRefs) {
+    const MM = 72 / 25.4;
+    const c = [`${f(MM)} 0 0 ${f(MM)} 0 0 cm`, '1 J 1 j'];
+    const cl = geom.clip;
+    c.push(`${f(cl.x1)} ${f(cl.y1)} ${f(cl.x2 - cl.x1)} ${f(cl.y2 - cl.y1)} re W n`);
+    let curClip = null;
+    const setClip = (cp) => {
+      if (cp === curClip) return;
+      if (curClip) c.push('Q');
+      if (cp) c.push(`q ${f(cp.x1)} ${f(cp.y1)} ${f(cp.x2 - cp.x1)} ${f(cp.y2 - cp.y1)} re W n`);
+      curClip = cp;
+    };
+    for (const op of ops) {
+      setClip(op.clip || null);
+      if (op.kind === 'stroke') {
+        c.push(`${rgb(op.color)} RG ${f(op.width)} w ${op.dash ? `[${op.dash.map(f).join(' ')}] 0 d` : '[] 0 d'}`);
+        let path = '';
+        for (const [cmd, ...pts] of op.d) path += cmd === 'M' ? `${f(pts[0].x)} ${f(pts[0].y)} m ` : cmd === 'L' ? `${f(pts[0].x)} ${f(pts[0].y)} l ` : `${pts.map((p) => `${f(p.x)} ${f(p.y)}`).join(' ')} c `;
+        c.push(path + 'S');
+      } else if (op.kind === 'fill') {
+        let path = '';
+        for (const l of op.loops) { path += `${f(l[0].x)} ${f(l[0].y)} m `; for (let i = 1; i < l.length; i++) path += `${f(l[i].x)} ${f(l[i].y)} l `; path += 'h '; }
+        c.push(`${rgb(op.color)} rg ${path}f*`);
+      } else if (op.kind === 'text' && op.size > 0.05) {
+        const w = textWidthPdf(op.s, op.size, op.font) * (op.wf || 1);
+        const dx = op.align === 'center' ? -w / 2 : op.align === 'right' ? -w : 0;
+        const co = Math.cos(op.rot), si = Math.sin(op.rot), wf = op.wf || 1;
+        c.push(`BT ${rgb(op.color)} rg /${pdfFont(op.font)} ${f(op.size)} Tf ${f(co * wf)} ${f(si * wf)} ${f(-si)} ${f(co)} ${f(op.p.x + dx * co)} ${f(op.p.y + dx * si)} Tm (${pdfStr(op.s)}) Tj ET`);
+      } else if (op.kind === 'image' && imgRefs) {
+        const name = imgRefs(op.img);
+        c.push(`q ${f(op.w * op.co)} ${f(op.w * op.si)} ${f(-op.h * op.si)} ${f(op.h * op.co)} ${f(op.x)} ${f(op.y)} cm /${name} Do Q`);
+      }
+    }
+    setClip(null);
+    return c.join('\n');
+  }
+  /* pages: [{ items, geom }]  -> one PDF with a page per sheet */
+  function toPDFPages(pages, title = 'WebCAD drawing') {
+    const MM = 72 / 25.4;
+    const objs = [];            // strings or {bin}
+    const add = (o) => { objs.push(o); return objs.length; };
+    const catalog = add(null), pagesObj = add(null);
+    const fonts = [add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'),
+      add('<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>'),
+      add('<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>')];
+    const images = new Map();
+    const kids = [];
+    for (const pg of pages) {
+      const ops = plotOps(pg.items, pg.geom);
+      const used = {};
+      const ref = (img) => {
+        if (!images.has(img)) {
+          const head = `<< /Type /XObject /Subtype /Image /Width ${img.w} /Height ${img.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.data.length} >>\nstream\n`;
+          images.set(img, { id: add({ head, bin: img.data, tail: '\nendstream' }), name: 'Im' + (images.size + 1) });
+        }
+        const r = images.get(img); used[r.name] = r.id; return r.name;
+      };
+      const content = pageContent(ops, pg.geom, ref);
+      const cid = add(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+      const xo = Object.keys(used).length ? ` /XObject << ${Object.entries(used).map(([n, id]) => `/${n} ${id} 0 R`).join(' ')} >>` : '';
+      kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${f(pg.geom.pw * MM)} ${f(pg.geom.ph * MM)}] /Resources << /Font << /F1 ${fonts[0]} 0 R /F2 ${fonts[1]} 0 R /F3 ${fonts[2]} 0 R >>${xo} >> /Contents ${cid} 0 R >>`));
+    }
+    objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R >>`;
+    objs[pagesObj - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;
+    const info = add(`<< /Title (${pdfStr(title)}) /Producer (WebCAD) >>`);
+    const parts = [];
+    let len = 0;
+    const push = (x) => { if (typeof x === 'string') { const b = new Uint8Array(x.length); for (let i = 0; i < x.length; i++) b[i] = x.charCodeAt(i) & 255; parts.push(b); len += b.length; } else { parts.push(x); len += x.length; } };
+    push('%PDF-1.4\n%âãÏÓ\n');
+    const offs = [];
+    objs.forEach((o, i) => {
+      offs.push(len);
+      push(`${i + 1} 0 obj\n`);
+      if (typeof o === 'string') push(o); else { push(o.head); push(o.bin); push(o.tail); }
+      push('\nendobj\n');
+    });
+    const xref = len;
+    push(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join(''));
+    push(`trailer\n<< /Size ${objs.length + 1} /Root ${catalog} 0 R /Info ${info} 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+    return new Blob(parts, { type: 'application/pdf' });
+  }
+  const toPDF = (items, geom, title) => toPDFPages([{ items, geom }], title);
+
+  function toSVG(items, geom) {
+    const ops = plotOps(items, geom);
+    const H = geom.ph;
+    const Y = (p) => f(H - p.y);
+    const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const parts = [];
+    const clips = new Map();
+    const clipAttr = (cp) => {
+      if (!cp) return '';
+      if (!clips.has(cp)) clips.set(cp, 'v' + clips.size);
+      return ` clip-path="url(#${clips.get(cp)})"`;
+    };
+    for (const op of ops) {
+      const ca = clipAttr(op.clip);
+      if (ca) parts.push(`<g${ca}>`);
+      if (op.kind === 'image') {
+        parts.push(`<image href="${op.img.url}" x="0" y="${f(-op.h)}" width="${f(op.w)}" height="${f(op.h)}" preserveAspectRatio="none" transform="translate(${f(op.x)} ${f(H - op.y)}) rotate(${f(-G.deg(op.rot))})"/>`);
+      } else if (op.kind === 'stroke') {
+        let d = '';
+        for (const [cmd, ...pts] of op.d) d += `${cmd}${pts.map((p) => `${f(p.x)} ${Y(p)}`).join(' ')} `;
+        parts.push(`<path d="${d.trim()}" stroke="${op.color}" stroke-width="${f(op.width)}"${op.dash ? ` stroke-dasharray="${op.dash.map(f).join(' ')}"` : ''}/>`);
+      } else if (op.kind === 'fill') {
+        const d = op.loops.map((l) => 'M' + l.map((p) => `${f(p.x)} ${Y(p)}`).join(' L') + ' Z').join(' ');
+        parts.push(`<path d="${d}" fill="${op.color}" fill-rule="evenodd" stroke="none"/>`);
+      } else if (op.kind === 'text') {
+        const anchor = op.align === 'center' ? 'middle' : op.align === 'right' ? 'end' : 'start';
+        parts.push(`<text transform="translate(${f(op.p.x)} ${Y(op.p)}) rotate(${f(-G.deg(op.rot))}) scale(${f(op.wf || 1)} 1)" font-size="${f(op.size)}" font-family='${Ent.fontCss(op.font)}' text-anchor="${anchor}" fill="${op.color}" stroke="none">${esc(op.s)}</text>`);
+      }
+      if (ca) parts.push('</g>');
+    }
+    const clipDefs = [...clips.entries()].map(([cp, id]) => `<clipPath id="${id}"><rect x="${f(cp.x1)}" y="${f(H - cp.y2)}" width="${f(cp.x2 - cp.x1)}" height="${f(cp.y2 - cp.y1)}"/></clipPath>`).join('');
+    const cl = geom.clip;
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${f(geom.pw)}mm" height="${f(geom.ph)}mm" viewBox="0 0 ${f(geom.pw)} ${f(geom.ph)}">\n` +
+      `<defs>${clipDefs}<clipPath id="c"><rect x="${f(cl.x1)}" y="${f(H - cl.y2)}" width="${f(cl.x2 - cl.x1)}" height="${f(cl.y2 - cl.y1)}"/></clipPath></defs>\n` +
+      `<rect width="100%" height="100%" fill="#ffffff"/>\n` +
+      `<g clip-path="url(#c)" fill="none" stroke-linecap="round" stroke-linejoin="round">\n${parts.join('\n')}\n</g>\n</svg>\n`;
+  }
+
+  function download(name, content, mime) {
+    const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+
+  return { toDXF, fromDXF, plotOps, toPDF, toPDFPages, toSVG, download, PAPERS, helvWidth, bulgePts };
+})();

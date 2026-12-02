@@ -1,0 +1,1348 @@
+/* WebCAD — entity model: primitives, hit-testing, snaps, grips, transforms */
+'use strict';
+
+/* AutoCAD Color Index subset */
+const ACI = {
+  1: '#ff0000', 2: '#ffff00', 3: '#00ff00', 4: '#00ffff', 5: '#0000ff',
+  6: '#ff00ff', 7: '#ffffff', 8: '#808080', 9: '#c0c0c0', 30: '#ff7f00',
+};
+(() => {
+  /* fill the rest of the AutoCAD Color Index (10-255) */
+  const hsv = (h, s, v) => {
+    const f = (n) => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+    return '#' + [f(5), f(3), f(1)].map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+  };
+  const vals = [1, 0.8, 0.6, 0.5, 0.3];
+  for (let i = 10; i <= 249; i++) {
+    if (ACI[i]) continue;
+    const h = Math.floor((i - 10) / 10) * 15, k = (i - 10) % 10;
+    ACI[i] = hsv(h, k % 2 ? 0.5 : 1, vals[Math.floor(k / 2)]);
+  }
+  ['#333333', '#505050', '#696969', '#828282', '#bebebe', '#ffffff'].forEach((c, j) => { ACI[250 + j] = c; });
+})();
+const ACI_NAMES = {
+  1: 'Red', 2: 'Yellow', 3: 'Green', 4: 'Cyan', 5: 'Blue',
+  6: 'Magenta', 7: 'White', 8: 'Gray', 9: 'Light gray', 30: 'Orange',
+};
+
+/* Linetypes: dash pattern in drawing units (positive = dash, negative = gap, 0 = dot) */
+const LINETYPES = {
+  CONTINUOUS: { desc: 'Solid line', pat: [] },
+  DASHED: { desc: 'Dashed __ __ __ __', pat: [12, -6] },
+  HIDDEN: { desc: 'Hidden _ _ _ _ _ _', pat: [6, -3] },
+  CENTER: { desc: 'Center ____ _ ____ _', pat: [24, -4, 4, -4] },
+  PHANTOM: { desc: 'Phantom ____ _ _ ____', pat: [24, -4, 4, -4, 4, -4] },
+  DASHDOT: { desc: 'Dash dot __ . __ . __', pat: [12, -4, 0, -4] },
+  DOT: { desc: 'Dot . . . . . . . .', pat: [0, -3] },
+};
+const LINEWEIGHTS = [0, 0.05, 0.09, 0.13, 0.15, 0.18, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.53, 0.6, 0.7, 0.8, 0.9, 1.0, 1.06, 1.2, 1.4, 1.58, 2.0, 2.11];
+
+/* Hatch patterns, AutoCAD .pat style, in drawing units at scale 1.
+   Each family: a = angle (deg), ox/oy = origin, dx = shift along the line, dy = spacing, dash = [dash, -gap, 0 = dot …] */
+const HATCH_PATTERNS = {
+  SOLID: null,
+  ANSI31: [{ a: 45, ox: 0, oy: 0, dx: 0, dy: 3.175 }],
+  ANSI32: [{ a: 45, ox: 0, oy: 0, dx: 0, dy: 9.525 }, { a: 45, ox: 4.49, oy: 0, dx: 0, dy: 9.525 }],
+  ANSI33: [{ a: 45, ox: 0, oy: 0, dx: 0, dy: 6.35 }, { a: 45, ox: 4.49, oy: 0, dx: 4.49, dy: 6.35, dash: [3.175, -1.5875] }],
+  ANSI37: [{ a: 45, ox: 0, oy: 0, dx: 0, dy: 3.175 }, { a: 135, ox: 0, oy: 0, dx: 0, dy: 3.175 }],
+  BRICK: [{ a: 0, ox: 0, oy: 0, dx: 0, dy: 6.35 }, { a: 90, ox: 0, oy: 0, dx: 6.35, dy: 6.35, dash: [6.35, -6.35] }],
+  NET: [{ a: 0, ox: 0, oy: 0, dx: 0, dy: 3.175 }, { a: 90, ox: 0, oy: 0, dx: 0, dy: 3.175 }],
+  LINE: [{ a: 0, ox: 0, oy: 0, dx: 0, dy: 3.175 }],
+  DOTS: [{ a: 0, ox: 0, oy: 0, dx: 0.79375, dy: 1.5875, dash: [0, -1.5875] }],
+  DASH: [{ a: 0, ox: 0, oy: 0, dx: 3.175, dy: 3.175, dash: [3.175, -3.175] }],
+  SQUARE: [{ a: 0, ox: 0, oy: 0, dx: 0, dy: 3.175, dash: [3.175, -3.175] }, { a: 90, ox: 0, oy: 0, dx: 0, dy: 3.175, dash: [3.175, -3.175] }],
+};
+
+const FONTS = {
+  'Arial': 'Arial, Helvetica, sans-serif',
+  'Arial Narrow': '"Arial Narrow", Arial, sans-serif',
+  'Times New Roman': '"Times New Roman", Times, serif',
+  'Courier New': '"Courier New", Courier, monospace',
+  'Verdana': 'Verdana, Geneva, sans-serif',
+  'Georgia': 'Georgia, serif',
+  'Tahoma': 'Tahoma, Geneva, sans-serif',
+};
+const DEFAULT_TEXT_STYLES = () => ({ Standard: { font: 'Arial', height: 0, width: 1 } });
+const DEFAULT_DIM_STYLES = () => ({
+  Standard: { txt: 3.5, asz: 3, arrow: 'closed', exo: 1, exe: 2, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1 },
+  'ISO-25': { txt: 2.5, asz: 2.5, arrow: 'closed', exo: 0.625, exe: 1.25, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1 },
+  Annotative: { txt: 2.5, asz: 2.5, arrow: 'closed', exo: 0.625, exe: 1.25, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, anno: true },
+  Architectural: { txt: 2.5, asz: 2.5, arrow: 'oblique', exo: 1, exe: 1.5, dec: 0, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1 },
+});
+
+const Ent = (() => {
+  const P = (x, y) => ({ x, y });
+  let precision = 2;
+  let blockSource = () => ({});
+  let styleSource = () => ({ textStyles: DEFAULT_TEXT_STYLES(), dimStyles: DEFAULT_DIM_STYLES() });
+  const tstyle = (name) => { const s = styleSource().textStyles || {}; return s[name] || s.Standard || { font: 'Arial', height: 0, width: 1 }; };
+  const fontCss = (f) => FONTS[f] || FONTS.Arial;
+  let depth = 0;
+
+  const clone = (e) => JSON.parse(JSON.stringify(e));
+  const fmt = (n) => {
+    const s = (+n).toFixed(precision);
+    return s === '-' + (0).toFixed(precision) ? (0).toFixed(precision) : s;
+  };
+
+  /* text measuring (Arial in the browser, estimate elsewhere) */
+  let measure = (s, h, font, wf = 1) => 0.6 * h * String(s).length * wf;
+  if (typeof document !== 'undefined') {
+    const mc = document.createElement('canvas').getContext('2d');
+    let curFont = '';
+    measure = (s, h, font, wf = 1) => {
+      const f = '100px ' + fontCss(font);
+      if (f !== curFont) { mc.font = f; curFont = f; }
+      return mc.measureText(String(s)).width / 100 * h * (wf || 1);
+    };
+  }
+
+  const arrowTri = (tip, dir, al) => {
+    const n = G.perp(dir), aw = al * 0.18;
+    const b = G.add(tip, G.mul(dir, al));
+    return { k: 'tri', pts: [tip, G.add(b, G.mul(n, aw)), G.add(b, G.mul(n, -aw))] };
+  };
+  const readable = (a) => {
+    a = G.normAng(a);
+    if (a > Math.PI / 2 + 1e-6 && a <= Math.PI * 1.5 + 1e-6) a -= Math.PI;
+    return a;
+  };
+
+  /* ================= Dimensions ================= */
+  function dimGeom(e) {
+    const p1 = P(e.x1, e.y1), p2 = P(e.x2, e.y2), o = P(e.ox, e.oy);
+    const rot = e.rot == null ? G.angle(p1, p2) : e.rot;
+    const u = P(Math.cos(rot), Math.sin(rot));
+    const d1 = G.add(o, G.mul(u, G.dot(G.sub(p1, o), u)));
+    const d2 = G.add(o, G.mul(u, G.dot(G.sub(p2, o), u)));
+    const value = Math.abs(G.dot(G.sub(p2, p1), u));
+    return { p1, p2, o, u, d1, d2, value, rot };
+  }
+  function angGeom(e) {
+    const v = P(e.vx, e.vy), p1 = P(e.x1, e.y1), p2 = P(e.x2, e.y2), o = P(e.ox, e.oy);
+    const u1 = G.norm(G.sub(p1, v)), u2 = G.norm(G.sub(p2, v));
+    const a1 = Math.atan2(u1.y, u1.x), a2 = Math.atan2(u2.y, u2.x);
+    const cands = [a1, a1 + Math.PI, a2, a2 + Math.PI].map(G.normAng).sort((x, y) => x - y);
+    const ao = G.normAng(G.angle(v, o));
+    let s = cands[3], en = cands[0];
+    for (let i = 0; i < 4; i++) {
+      const x = cands[i], y = cands[(i + 1) % 4];
+      if (G.angInArc(ao, x, y) && G.arcSpan(x, y) > 1e-9) { s = x; en = y; break; }
+    }
+    return { v, p1, p2, o, s, en, r: Math.max(G.dist(v, o), 1e-9), value: G.arcSpan(s, en) };
+  }
+  function dimStyleOf(e) {
+    if (e.h && !e.dimstyle) {
+      const h = e.h;
+      return { txt: h, asz: h, exo: h * 0.3, exe: h * 0.5, dec: precision, prefix: '', suffix: '', arrow: 'closed', tad: 'above', lfac: 1, font: 'Arial', wf: 1 };
+    }
+    const all = styleSource().dimStyles || {};
+    const d = all[e.dimstyle] || all.Standard || DEFAULT_DIM_STYLES().Standard;
+    const k = (d.scale || 1) * (e._af || 1);
+    const ts = tstyle(d.tstyle);
+    return { txt: d.txt * k, asz: d.asz * k, exo: d.exo * k, exe: d.exe * k, dec: d.dec == null ? precision : d.dec, prefix: d.prefix || '', suffix: d.suffix || '',
+      arrow: d.arrow || 'closed', tad: d.tad || 'above', lfac: d.lfac || 1, font: ts.font, wf: ts.width || 1 };
+  }
+  function dimValue(e) {
+    if (e.kind === 'rad') return e.r;
+    if (e.kind === 'dia') return e.r * 2;
+    if (e.kind === 'ang') return G.deg(angGeom(e).value);
+    if (e.kind === 'ord') return e.axis === 'y' ? e.y1 - (e.by || 0) : e.x1 - (e.bx || 0);
+    if (e.kind === 'arcl') return e.r * G.arcSpan(e.a1, e.a2);
+    return dimGeom(e).value;
+  }
+  const dimLabel = (e, ds) => {
+    ds = ds || dimStyleOf(e);
+    let v = dimValue(e);
+    if (e.kind !== 'ang') v *= ds.lfac;
+    const n = (+v).toFixed(ds.dec);
+    const num = n === '-' + (0).toFixed(ds.dec) ? (0).toFixed(ds.dec) : n;
+    const base = e.kind === 'rad' ? 'R' + num : e.kind === 'dia' ? 'Ø' + num : e.kind === 'ang' ? num + '°' : e.kind === 'ord' ? Math.abs(+num).toFixed(ds.dec) : num;
+    const full = ds.prefix + base + ds.suffix;
+    return e.text && e.text.length ? e.text.replace('<>', full) : full;
+  };
+  function arrowShape(tip, dir, size, type) {
+    if (type === 'none' || size <= 0) return [];
+    const n = G.perp(dir);
+    if (type === 'oblique') {
+      const d = G.mul(G.norm(G.add(dir, n)), size * 0.5);
+      return [{ k: 'seg', a: G.sub(tip, d), b: G.add(tip, d) }];
+    }
+    if (type === 'dot') {
+      const pts = [];
+      for (let i = 0; i < 12; i++) pts.push(G.polar(tip, i * G.TAU / 12, size * 0.25));
+      return [{ k: 'fill', loops: [pts] }];
+    }
+    const b = G.add(tip, G.mul(dir, size)), aw = size * 0.18;
+    const p1 = G.add(b, G.mul(n, aw)), p2 = G.add(b, G.mul(n, -aw));
+    if (type === 'open') return [{ k: 'seg', a: tip, b: p1 }, { k: 'seg', a: tip, b: p2 }];
+    return [{ k: 'tri', pts: [tip, p1, p2] }];
+  }
+
+  function dimPrims(e) {
+    const ds = dimStyleOf(e);
+    const h = ds.txt;
+    const out = [];
+    const txt = (p, rot, s, align) => out.push({ k: 'text', p, h, rot, s, align, font: ds.font, wf: ds.wf });
+    const arrow = (tip, dir, size) => out.push(...arrowShape(tip, dir, size, ds.arrow));
+    const label = dimLabel(e, ds);
+    if (e.kind === 'rad' || e.kind === 'dia') {
+      const c = P(e.x1, e.y1), o = P(e.ox, e.oy);
+      let dir = G.norm(G.sub(o, c));
+      if (G.len(dir) < 0.5) dir = P(1, 0);
+      const pa = G.add(c, G.mul(dir, e.r)), pb = G.sub(c, G.mul(dir, e.r));
+      const outside = G.dist(o, c) > e.r;
+      const al = Math.min(ds.asz, e.r * 0.8);
+      if (e.kind === 'dia') { out.push({ k: 'seg', a: pb, b: outside ? o : pa }); arrow(pa, G.mul(dir, -1), al); arrow(pb, dir, al); }
+      else if (outside) { out.push({ k: 'seg', a: pa, b: o }); arrow(pa, dir, al); }
+      else { out.push({ k: 'seg', a: c, b: pa }); arrow(pa, G.mul(dir, -1), al); }
+      if (outside) {
+        const sx = dir.x >= 0 ? 1 : -1;
+        const w = measure(label, h, ds.font, ds.wf) + h * 0.6;
+        out.push({ k: 'seg', a: o, b: P(o.x + sx * w, o.y) });
+        txt(P(o.x + sx * h * 0.3, o.y + h * 0.25), 0, label, sx > 0 ? 'left' : 'right');
+      } else txt(P(o.x, o.y + h * 0.25), 0, label, 'center');
+      return out;
+    }
+    if (e.kind === 'ang' || e.kind === 'arcl') {
+      let v, R, s0, s1, ends;
+      if (e.kind === 'ang') {
+        const g = angGeom(e); v = g.v; R = g.r; s0 = g.s; s1 = g.en; ends = [g.p1, g.p2];
+      } else {
+        v = P(e.cx, e.cy); R = Math.max(G.dist(v, P(e.ox, e.oy)), 1e-9); s0 = e.a1; s1 = e.a2;
+        ends = [G.polar(v, e.a1, e.r), G.polar(v, e.a2, e.r)];
+      }
+      const span = G.arcSpan(s0, s1);
+      out.push({ k: 'arc', c: v, r: R, a1: s0, a2: s1 });
+      const ext = (ang) => {
+        const d = P(Math.cos(ang), Math.sin(ang));
+        let L = 0;
+        for (const p of ends) { const w = G.sub(p, v); if (G.dot(w, d) > G.len(w) * 0.9999) L = Math.max(L, G.len(w)); }
+        if (Math.abs(R - L) > ds.exo) {
+          const sg = R > L ? 1 : -1;
+          out.push({ k: 'seg', a: G.add(v, G.mul(d, L + sg * ds.exo)), b: G.add(v, G.mul(d, R + sg * ds.exe)) });
+        }
+      };
+      ext(s0); ext(s1);
+      const al = Math.min(ds.asz, R * span / 2.5);
+      arrow(G.polar(v, s0, R), P(-Math.sin(s0), Math.cos(s0)), al);
+      arrow(G.polar(v, s1, R), P(Math.sin(s1), -Math.cos(s1)), al);
+      const m = s0 + span / 2;
+      const tp = G.polar(v, m, R + h * 0.4);
+      const tr = readable(m - Math.PI / 2);
+      const up = P(-Math.sin(tr), Math.cos(tr));
+      const off = G.dot(up, P(Math.cos(m), Math.sin(m))) >= 0 ? 0 : h;
+      const tpos = G.add(tp, G.mul(up, -off));
+      txt(tpos, tr, label, 'center');
+      if (e.kind === 'arcl') {      // arc-length symbol above the text
+        const top = G.add(tpos, G.mul(up, h * 1.25));
+        out.push({ k: 'arc', c: G.add(top, G.mul(up, -h * 0.35)), r: h * 0.45, a1: tr + 0.5, a2: tr + Math.PI - 0.5 });
+      }
+      return out;
+    }
+    if (e.kind === 'ord') {
+      const f = P(e.x1, e.y1), o = P(e.ox, e.oy);
+      const isX = e.axis !== 'y';
+      const pts = [];
+      if (isX) {
+        const sg = o.y >= f.y ? 1 : -1;
+        pts.push(P(f.x, f.y + sg * ds.exo));
+        if (Math.abs(o.x - f.x) > 1e-9) { const dy = o.y - f.y; pts.push(P(f.x, f.y + dy / 3), P(o.x, f.y + dy * 2 / 3)); }
+        pts.push(o);
+        for (let i = 0; i < pts.length - 1; i++) out.push({ k: 'seg', a: pts[i], b: pts[i + 1] });
+        txt(P(o.x + h * 0.35, o.y + sg * h * 0.3), Math.PI / 2, label, sg > 0 ? 'left' : 'right');
+      } else {
+        const sg = o.x >= f.x ? 1 : -1;
+        pts.push(P(f.x + sg * ds.exo, f.y));
+        if (Math.abs(o.y - f.y) > 1e-9) { const dx = o.x - f.x; pts.push(P(f.x + dx / 3, f.y), P(f.x + dx * 2 / 3, o.y)); }
+        pts.push(o);
+        for (let i = 0; i < pts.length - 1; i++) out.push({ k: 'seg', a: pts[i], b: pts[i + 1] });
+        txt(P(o.x + sg * h * 0.3, o.y - h * 0.35), 0, label, sg > 0 ? 'left' : 'right');
+      }
+      return out;
+    }
+    const g = dimGeom(e);
+    for (const [p, d] of [[g.p1, g.d1], [g.p2, g.d2]]) {
+      const v = G.sub(d, p), L = G.len(v);
+      if (L > 1e-9) {
+        const dir = G.mul(v, 1 / L);
+        out.push({ k: 'seg', a: G.add(p, G.mul(dir, Math.min(ds.exo, L))), b: G.add(d, G.mul(dir, ds.exe)) });
+      }
+    }
+    const dl = G.dist(g.d1, g.d2);
+    const tr = readable(g.rot);
+    const up = P(-Math.sin(tr), Math.cos(tr));
+    const mid = G.mid(g.d1, g.d2);
+    if (ds.tad === 'centered' && dl > 1e-9) {
+      const w = measure(label, h, ds.font, ds.wf) / 2 + h * 0.4;
+      const u = G.norm(G.sub(g.d2, g.d1));
+      if (dl / 2 > w) { out.push({ k: 'seg', a: g.d1, b: G.sub(mid, G.mul(u, w)) }, { k: 'seg', a: G.add(mid, G.mul(u, w)), b: g.d2 }); }
+      else out.push({ k: 'seg', a: g.d1, b: g.d2 });
+      txt(G.add(mid, G.mul(up, -h / 2)), tr, label, 'center');
+    } else {
+      out.push({ k: 'seg', a: g.d1, b: g.d2 });
+      txt(G.add(mid, G.mul(up, h * 0.35)), tr, label, 'center');
+    }
+    if (dl > 1e-9) {
+      const w = G.norm(G.sub(g.d2, g.d1));
+      const al = Math.min(ds.asz, dl / 2.5) || ds.asz;
+      arrow(g.d1, w, al); arrow(g.d2, G.mul(w, -1), al);
+    }
+    return out;
+  }
+
+  /* ================= Multiline text & leaders ================= */
+  const LINE_SPACING = 1.667;
+  function wrapLines(text, h, w, font, wf) {
+    const out = [];
+    for (const para of String(text).split('\n')) {
+      if (!w || w <= 0) { out.push(para); continue; }
+      const words = para.split(/(\s+)/);
+      let line = '';
+      for (const wd of words) {
+        const test = line + wd;
+        if (line && measure(test.trimEnd(), h, font, wf) > w) { out.push(line.trimEnd()); line = wd.trimStart(); }
+        else line = test;
+      }
+      out.push(line.trimEnd());
+    }
+    return out;
+  }
+  function mtextPrims(e) {
+    const st = tstyle(e.style);
+    const lines = wrapLines(e.text, e.h, e.w, st.font, st.width);
+    const co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0);
+    const ax = e.align === 'center' ? (e.w ? e.w / 2 : 0) : e.align === 'right' ? (e.w || 0) : 0;
+    return lines.map((s, i) => {
+      const lx = ax, ly = -e.h - i * e.h * LINE_SPACING;
+      return { k: 'text', p: P(e.x + lx * co - ly * si, e.y + lx * si + ly * co), h: e.h, rot: e.rot || 0, s, align: e.align || 'left', font: st.font, wf: st.width };
+    });
+  }
+  function leaderPrims(e) {
+    const out = [], pts = e.pts, h = e.h || 3.5;
+    for (let i = 0; i < pts.length - 1; i++) out.push({ k: 'seg', a: pts[i], b: pts[i + 1] });
+    if (pts.length >= 2) {
+      const d = G.norm(G.sub(pts[1], pts[0]));
+      out.push(arrowTri(pts[0], d, Math.min(h, G.dist(pts[0], pts[1]) / 2)));
+    }
+    if (e.text) {
+      const last = pts[pts.length - 1], prev = pts[pts.length - 2] || P(last.x - 1, last.y);
+      const sx = last.x >= prev.x ? 1 : -1;
+      const land = P(last.x + sx * h, last.y);
+      out.push({ k: 'seg', a: last, b: land });
+      const lines = String(e.text).split('\n');
+      lines.forEach((s, i) => out.push({ k: 'text', p: P(land.x + sx * h * 0.4, last.y - h * 0.5 - i * h * LINE_SPACING), h, rot: 0, s, align: sx > 0 ? 'left' : 'right' }));
+    }
+    return out;
+  }
+
+  /* ================= Polyline arc segments (bulges) ================= */
+  function bulgeArc(a, b, bul) {
+    const chord = G.dist(a, b);
+    const th = 4 * Math.atan(bul);
+    const r = chord / (2 * Math.sin(Math.abs(th) / 2));
+    const m = G.mid(a, b), n = G.perp(G.norm(G.sub(b, a)));
+    const c = G.add(m, G.mul(n, (chord / 2) / Math.tan(th / 2)));
+    return bul > 0 ? { c, r, a1: G.angle(c, a), a2: G.angle(c, b) } : { c, r, a1: G.angle(c, b), a2: G.angle(c, a) };
+  }
+  const hasBulges = (e) => e.type === 'pline' && Array.isArray(e.bulges) && e.bulges.some((b) => b && Math.abs(b) > 1e-12);
+  function plineFlat(e) {
+    if (!hasBulges(e)) return e.pts.map((p) => P(p.x, p.y));
+    const out = [], n = e.pts.length;
+    for (let i = 0; i < n; i++) {
+      const a = e.pts[i];
+      out.push(P(a.x, a.y));
+      const j = i + 1 < n ? i + 1 : (e.closed ? 0 : -1);
+      const bul = e.bulges[i] || 0;
+      if (j < 0 || Math.abs(bul) < 1e-12) continue;
+      const b = e.pts[j], th = 4 * Math.atan(bul), arc = bulgeArc(a, b, bul);
+      const steps = Math.max(2, Math.ceil(Math.abs(th) / (Math.PI / 36)));
+      const a0 = G.angle(arc.c, a);
+      for (let k = 1; k < steps; k++) out.push(G.polar(arc.c, a0 + th * k / steps, arc.r));
+    }
+    return out;
+  }
+  const flatPline = (e) => (hasBulges(e) ? { ...e, pts: plineFlat(e), bulges: undefined } : e);
+
+  /* ================= Splines (centripetal Catmull-Rom through fit points) ================= */
+  /* Each span as a cubic Bezier [p1, c1, c2, p2]; exact, so DXF/DWG can store it as a B-spline. */
+  function splineBeziers(e) {
+    const src = e.pts;
+    if (src.length < 3) return src.length < 2 ? [] : [[src[0], G.lerp(src[0], src[1], 1 / 3), G.lerp(src[0], src[1], 2 / 3), src[1]]];
+    const pts = e.closed ? [src[src.length - 1], ...src, src[0], src[1]] : [G.sub(G.mul(src[0], 2), src[1]), ...src, G.sub(G.mul(src[src.length - 1], 2), src[src.length - 2])];
+    const out = [];
+    const segs = e.closed ? src.length : src.length - 1;
+    for (let i = 0; i < segs; i++) {
+      const p0 = pts[i], p1 = pts[i + 1], p2 = pts[i + 2], p3 = pts[i + 3];
+      const t01 = Math.pow(G.dist(p0, p1), 0.5) || 1e-6, t12 = Math.pow(G.dist(p1, p2), 0.5) || 1e-6, t23 = Math.pow(G.dist(p2, p3), 0.5) || 1e-6;
+      const m1 = G.mul(G.add(G.sub(G.mul(G.sub(p1, p0), 1 / t01), G.mul(G.sub(p2, p0), 1 / (t01 + t12))), G.mul(G.sub(p2, p1), 1 / t12)), t12);
+      const m2 = G.mul(G.add(G.sub(G.mul(G.sub(p2, p1), 1 / t12), G.mul(G.sub(p3, p1), 1 / (t12 + t23))), G.mul(G.sub(p3, p2), 1 / t23)), t12);
+      out.push([p1, G.add(p1, G.mul(m1, 1 / 3)), G.sub(p2, G.mul(m2, 1 / 3)), p2]);
+    }
+    return out;
+  }
+  function splinePts(e) {
+    const src = e.pts;
+    if (src.length < 3) return src.map((p) => P(p.x, p.y));
+    const out = [], n = 16;
+    for (const [a, b, c, d] of splineBeziers(e)) {
+      for (let k = 0; k < n; k++) {
+        const t = k / n, u = 1 - t;
+        const w0 = u * u * u, w1 = 3 * u * u * t, w2 = 3 * u * t * t, w3 = t * t * t;
+        out.push(P(w0 * a.x + w1 * b.x + w2 * c.x + w3 * d.x, w0 * a.y + w1 * b.y + w2 * c.y + w3 * d.y));
+      }
+    }
+    if (!e.closed) out.push(P(src[src.length - 1].x, src[src.length - 1].y));
+    return out;
+  }
+
+  /* ================= Tables ================= */
+  function tablePrims(e) {
+    const out = [], st = tstyle(e.style);
+    const W = e.cols.reduce((a, b) => a + b, 0), Hh = e.rows.reduce((a, b) => a + b, 0);
+    const x0 = e.x, y0 = e.y;
+    out.push({ k: 'seg', a: P(x0, y0), b: P(x0 + W, y0) }, { k: 'seg', a: P(x0, y0 - Hh), b: P(x0 + W, y0 - Hh) });
+    out.push({ k: 'seg', a: P(x0, y0), b: P(x0, y0 - Hh) }, { k: 'seg', a: P(x0 + W, y0), b: P(x0 + W, y0 - Hh) });
+    let y = y0;
+    e.rows.forEach((rh, r) => {
+      if (r > 0) out.push({ k: 'seg', a: P(x0, y), b: P(x0 + W, y) });
+      let x = x0;
+      e.cols.forEach((cw, c) => {
+        const merged = e.titleRow && r === 0;
+        if (c > 0 && !merged) out.push({ k: 'seg', a: P(x, y), b: P(x, y - rh) });
+        const s = (e.cells[r] && e.cells[r][c]) || '';
+        if (s && (!merged || c === 0)) {
+          const cx = merged ? x0 + W / 2 : x + cw / 2;
+          const th = Math.min(e.th * (merged ? 1.25 : 1), rh * 0.7);
+          out.push({ k: 'text', p: P(cx, y - rh / 2 - th * 0.38), h: th, rot: 0, s, align: 'center', font: st.font, wf: st.width });
+        }
+        x += cw;
+      });
+      y -= rh;
+    });
+    return out;
+  }
+  function tableCellAt(e, p) {
+    let y = e.y;
+    for (let r = 0; r < e.rows.length; r++) {
+      if (p.y <= y && p.y >= y - e.rows[r]) {
+        if (e.titleRow && r === 0) return { r, c: 0 };
+        let x = e.x;
+        for (let c = 0; c < e.cols.length; c++) { if (p.x >= x && p.x <= x + e.cols[c]) return { r, c }; x += e.cols[c]; }
+      }
+      y -= e.rows[r];
+    }
+    return null;
+  }
+
+  /* ================= Hatch ================= */
+  const hatchCache = new WeakMap();
+  function hatchFamilies(e) {
+    if (e.pat) return e.pat;
+    const fams = HATCH_PATTERNS[e.pattern || 'ANSI31'];
+    if (!fams) return null;
+    const s = e.scale || 1, ang = e.angle || 0;
+    const co = Math.cos(ang), si = Math.sin(ang);
+    return fams.map((f) => ({
+      a: f.a + G.deg(ang), ox: (f.ox * co - f.oy * si) * s, oy: (f.ox * si + f.oy * co) * s,
+      dx: f.dx * s, dy: f.dy * s, dash: f.dash ? f.dash.map((d) => d * s) : null,
+    }));
+  }
+  function hatchSegs(e) {
+    const c = hatchCache.get(e);
+    if (c) return c;
+    const fams = hatchFamilies(e);
+    const segs = [];
+    let budget = 150000;
+    for (const f of fams || []) {
+      if (!(Math.abs(f.dy) > 1e-9)) continue;
+      const th = G.rad(f.a), co = Math.cos(th), si = Math.sin(th);
+      const toF = (p) => { const x = p.x - f.ox, y = p.y - f.oy; return P(x * co + y * si, -x * si + y * co); };
+      const fromF = (x, y) => P(f.ox + x * co - y * si, f.oy + x * si + y * co);
+      const loops = e.loops.map((l) => l.map(toF));
+      let ymin = Infinity, ymax = -Infinity;
+      for (const l of loops) for (const p of l) { ymin = Math.min(ymin, p.y); ymax = Math.max(ymax, p.y); }
+      const dy = Math.abs(f.dy);
+      const k0 = Math.ceil(ymin / dy), k1 = Math.floor(ymax / dy);
+      if (k1 - k0 > 20000) continue;
+      const dash = f.dash && f.dash.length ? f.dash : null;
+      const cyc = dash ? dash.reduce((a, b) => a + Math.abs(b), 0) : 0;
+      for (let k = k0; k <= k1; k++) {
+        const y = k * dy;
+        const xs = [];
+        for (const l of loops) for (let i = 0; i < l.length; i++) {
+          const a = l[i], b = l[(i + 1) % l.length];
+          if ((a.y > y) !== (b.y > y)) xs.push(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
+        }
+        xs.sort((p, q) => p - q);
+        const shift = k * f.dx * Math.sign(f.dy);
+        for (let i = 0; i + 1 < xs.length; i += 2) {
+          const x0 = xs[i], x1 = xs[i + 1];
+          if (!dash || cyc < 1e-9) { segs.push({ k: 'seg', a: fromF(x0, y), b: fromF(x1, y) }); if (--budget < 0) break; continue; }
+          let pos = x0 - (((x0 - shift) % cyc) + cyc) % cyc;
+          let n = 0;
+          while (pos < x1 && n++ < 100000) {
+            for (const d of dash) {
+              const L = Math.abs(d);
+              if (d >= 0) {
+                const s0 = Math.max(pos, x0), s1 = Math.min(pos + (d === 0 ? cyc * 0.02 : L), x1);
+                if (s1 > s0 && pos >= x0 - 1e-9) segs.push({ k: 'seg', a: fromF(s0, y), b: fromF(s1, y) });
+                else if (d > 0 && s1 > s0) segs.push({ k: 'seg', a: fromF(s0, y), b: fromF(s1, y) });
+              }
+              pos += L;
+              if (pos >= x1) break;
+            }
+          }
+          if (--budget < 0) break;
+        }
+        if (budget < 0) break;
+      }
+    }
+    hatchCache.set(e, segs);
+    return segs;
+  }
+  function pointInLoops(p, loops) {
+    let inside = false;
+    for (const l of loops) if (G.pointInPoly(p, l)) inside = !inside;
+    return inside;
+  }
+  function hatchArea(loops) {
+    // even-odd: outer minus islands (depth parity)
+    let total = 0;
+    loops.forEach((l, i) => {
+      let d = 0;
+      for (let j = 0; j < loops.length; j++) if (j !== i && G.pointInPoly(l[0], loops[j])) d++;
+      total += (d % 2 ? -1 : 1) * Math.abs(G.polyArea(l));
+    });
+    return total;
+  }
+
+  /* ================= Blocks ================= */
+  const kidCache = new WeakMap();
+  function insertMatrix(e, base) {
+    const co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0);
+    const sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy;
+    const a = co * sx, b = si * sx, c = -si * sy, d = co * sy;
+    return [a, b, c, d, e.x - (a * base.x + c * base.y), e.y - (b * base.x + d * base.y)];
+  }
+  /* Dynamic blocks: def.dyn.params apply to the block's objects (by index) with the insert's values e.dynv.
+   * linear {name, base, end, rect, sel}: stretch the objects in rect along base→end to the new distance
+   * flip {name, a, b, sel}: mirror about the line a-b when on;  visibility {name, states: {state: [indices]}, def} */
+  function dynEnts(def, v = {}) {
+    let list = def.ents.map((e, i) => ({ i, e }));
+    for (const pr of def.dyn.params || []) {
+      const on = (i) => !pr.sel || pr.sel.includes(i);
+      if (pr.type === 'linear') {
+        const L0 = G.dist(pr.base, pr.end), val = v[pr.name] != null ? +v[pr.name] : L0, u = G.norm(G.sub(pr.end, pr.base));
+        const dx = u.x * (val - L0), dy = u.y * (val - L0);
+        if (Math.abs(val - L0) > 1e-12 && pr.rect) list = list.map((o) => (on(o.i) ? { i: o.i, e: stretch(o.e, pr.rect, dx, dy) } : o));
+      } else if (pr.type === 'flip' && v[pr.name]) {
+        const mm = G.mMirror(pr.a, pr.b);
+        list = list.map((o) => (on(o.i) ? { i: o.i, e: transform(o.e, mm) } : o));
+      } else if (pr.type === 'visibility') {
+        const st = pr.states[v[pr.name]] ? v[pr.name] : pr.def;
+        if (pr.states[st]) { const keep = new Set(pr.states[st]); list = list.filter((o) => keep.has(o.i)); }
+      }
+    }
+    return list.map((o) => o.e);
+  }
+  /* inserts of dynamic blocks become plain inserts of anonymous blocks holding their current geometry (for DXF/DWG) */
+  function flattenDyn(doc) {
+    const blocks = { ...doc.blocks }, made = new Map();
+    const fix = (e) => {
+      const def = e.type === 'insert' && blocks[e.name];
+      if (!def || !def.dyn) return e;
+      const key = e.name + '|' + JSON.stringify(e.dynv || {});
+      if (!made.has(key)) { const nm = `${e.name}$D${made.size + 1}`; blocks[nm] = { base: def.base, ents: dynEnts(def, e.dynv) }; made.set(key, nm); }
+      return { ...e, name: made.get(key) };
+    };
+    const out = { ...doc, entities: doc.entities.map(fix), layouts: (doc.layouts || []).map((L) => ({ ...L, ents: L.ents.map(fix) })) };
+    for (const [n, b] of Object.entries(doc.blocks)) if (!b.dyn) blocks[n] = { ...b, ents: b.ents.map(fix) };
+    for (const n of Object.keys(blocks)) if (blocks[n].dyn) delete blocks[n].dyn;
+    out.blocks = blocks;
+    return out;
+  }
+  const invAff = (m) => { const det = m[0] * m[3] - m[1] * m[2], a = m[3] / det, b = -m[1] / det, c = -m[2] / det, d = m[0] / det; return [a, b, c, d, -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5])]; };
+  /* grips that change a dynamic block reference */
+  function dynGrips(e, tr) {
+    const def = blockSource()[e.name];
+    if (!def || !def.dyn) return;
+    const m = insertMatrix(e, def.base || P(0, 0)), inv = invAff(m), v = e.dynv || {};
+    for (const pr of def.dyn.params || []) {
+      if (pr.type === 'linear') {
+        const L0 = G.dist(pr.base, pr.end), val = v[pr.name] != null ? +v[pr.name] : L0, u = G.norm(G.sub(pr.end, pr.base));
+        const g = G.ap(m, G.add(pr.base, G.mul(u, val)));
+        tr(g.x, g.y, (t, p) => { const q = G.ap(inv, p); t.dynv = { ...(e.dynv || {}), [pr.name]: Math.max(0, G.dot(G.sub(q, pr.base), u)) }; });
+      } else if (pr.type === 'flip') {
+        const g = G.ap(m, G.mid(pr.a, pr.b));
+        tr(g.x, g.y, (t) => { t.dynv = { ...(e.dynv || {}), [pr.name]: !v[pr.name] }; });
+      } else if (pr.type === 'visibility') {
+        const names = Object.keys(pr.states); if (names.length < 2) continue;
+        const b = bbox({ ...e, dynv: e.dynv }), cur = pr.states[v[pr.name]] ? v[pr.name] : pr.def;
+        tr(b.x2, b.y2, (t) => { t.dynv = { ...(e.dynv || {}), [pr.name]: names[(names.indexOf(cur) + 1) % names.length] }; });
+      }
+    }
+  }
+  /* ---- associative arrays: an insert with e.arr repeats its block; instance matrices in block coordinates ---- */
+  const mmul = (A, B) => [A[0] * B[0] + A[2] * B[1], A[1] * B[0] + A[3] * B[1], A[0] * B[2] + A[2] * B[3], A[1] * B[2] + A[3] * B[3], A[0] * B[4] + A[2] * B[5] + A[4], A[1] * B[4] + A[3] * B[5] + A[5]];
+  function arrMatrices(a) {
+    const out = [];
+    if (a.kind === 'rect') {
+      const R = Math.max(1, a.rows | 0), C = Math.max(1, a.cols | 0);
+      for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) out.push(G.mTranslate(c * a.dx, r * a.dy));
+    } else if (a.kind === 'polar') {
+      const n = Math.max(1, a.n | 0), full = Math.abs(Math.abs(a.fill) - 360) < 1e-9, step = full || n < 2 ? a.fill / n : a.fill / (n - 1), c = P(a.cx, a.cy);
+      for (let i = 0; i < n; i++) {
+        const m = G.mRotate(c, G.rad(step * i));
+        if (a.rotate !== false) out.push(m);
+        else { const q = G.ap(m, P(a.bx, a.by)); out.push(G.mTranslate(q.x - a.bx, q.y - a.by)); }
+      }
+    } else if (a.kind === 'path' && a.pts && a.pts.length > 1) {
+      const pts = a.pts, cum = [0];
+      for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + G.dist(pts[i - 1], pts[i]));
+      const L = cum[cum.length - 1], n = Math.max(1, a.n | 0);
+      const at = (s) => { let i = 1; while (i < pts.length - 1 && cum[i] < s) i++; const t = (s - cum[i - 1]) / Math.max(cum[i] - cum[i - 1], 1e-12); return { p: G.lerp(pts[i - 1], pts[i], t), a: G.angle(pts[i - 1], pts[i]) }; };
+      const a0 = at(0).a;
+      for (let i = 0; i < n; i++) {
+        const s = a.closed ? L * i / n : n < 2 ? 0 : L * i / (n - 1), q = at(Math.min(s, L));
+        let m = G.mTranslate(q.p.x - a.bx, q.p.y - a.by);
+        if (a.align !== false) m = mmul(G.mRotate(q.p, q.a - a0), m);
+        out.push(m);
+      }
+    }
+    return out.length ? out : [[1, 0, 0, 1, 0, 0]];
+  }
+  /* array inserts become one plain insert per item (for DXF/DWG) */
+  function flattenArr(doc) {
+    const blocks = doc.blocks || {};
+    const fixList = (list) => list.flatMap((e) => {
+      if (e.type !== 'insert' || !e.arr || !blocks[e.name]) return [e];
+      const base = blocks[e.name].base || P(0, 0), m = insertMatrix(e, base);
+      return arrMatrices(e.arr).map((Mi) => {
+        const M = mmul(m, Mi), sx = Math.hypot(M[0], M[1]), rot = Math.atan2(M[1], M[0]), sy = (M[0] * M[3] - M[1] * M[2]) / (sx || 1), q = G.ap(M, base);
+        const { arr, id, ...rest } = e;
+        return { ...rest, x: q.x, y: q.y, rot, sx, sy };
+      });
+    });
+    return { ...doc, entities: fixList(doc.entities), layouts: (doc.layouts || []).map((L) => ({ ...L, ents: fixList(L.ents) })),
+      blocks: Object.fromEntries(Object.entries(blocks).map(([n, b]) => [n, { ...b, ents: fixList(b.ents) }])) };
+  }
+  function arrGrips(e, tr) {
+    const def = blockSource()[e.name], a = e.arr;
+    if (!def || !a || a.kind !== 'rect') return;
+    const base = def.base || P(0, 0), m = insertMatrix(e, base), inv = invAff(m);
+    const g = (dx, dy) => G.ap(m, P(base.x + dx, base.y + dy));
+    const loc = (p) => { const q = G.ap(inv, p); return P(q.x - base.x, q.y - base.y); };
+    if (a.cols > 1) {
+      let q = g(a.dx, 0); tr(q.x, q.y, (t, p) => { const l = loc(p); if (Math.abs(l.x) > 1e-9) t.arr = { ...a, dx: l.x }; });
+      q = g(a.dx * (a.cols - 1), 0); tr(q.x, q.y, (t, p) => { const l = loc(p); t.arr = { ...a, cols: Math.max(1, Math.round(l.x / a.dx) + 1) }; });
+    }
+    if (a.rows > 1) {
+      let q = g(0, a.dy); tr(q.x, q.y, (t, p) => { const l = loc(p); if (Math.abs(l.y) > 1e-9) t.arr = { ...a, dy: l.y }; });
+      q = g(0, a.dy * (a.rows - 1)); tr(q.x, q.y, (t, p) => { const l = loc(p); t.arr = { ...a, rows: Math.max(1, Math.round(l.y / a.dy) + 1) }; });
+    }
+  }
+  function children(e) {
+    const blocks = blockSource();
+    const def = blocks[e.name];
+    if (!def || depth > 8) return [];
+    const c = kidCache.get(e);
+    if (c && c.blocks === blocks) return c.kids;
+    depth++;
+    const m0 = insertMatrix(e, def.base || P(0, 0));
+    const kids = [];
+    try {
+      for (const Mi of (e.arr ? arrMatrices(e.arr) : [null])) {
+      const m = Mi ? mmul(m0, Mi) : m0;
+      for (const k0 of (def.dyn ? dynEnts(def, e.dynv) : def.ents)) {
+        let k = k0;
+        if (k.type === 'attdef') {
+          if (k.invisible) continue;
+          const val = e.attribs && e.attribs[k.tag] != null ? e.attribs[k.tag] : (k.def || '');
+          k = { type: 'text', x: k.x, y: k.y, h: k.h, rot: k.rot || 0, text: val, align: k.align || 'left', style: k.style, layer: k.layer, color: k.color };
+          if (!val) continue;
+        }
+        const t = transform(k, m);
+        if (!t.layer || t.layer === '0') t.layer = e.layer;
+        if ((t.color == null || t.color === 0) && e.color != null) t.color = e.color;
+        if (t.color === 0) delete t.color;
+        kids.push(t);
+      }
+      }
+    } finally { depth--; }
+    kidCache.set(e, { blocks, kids });
+    return kids;
+  }
+  function usesBlock(e, name, seen = new Set()) {
+    if (e.type !== 'insert') return false;
+    if (e.name === name) return true;
+    if (seen.has(e.name)) return false;
+    seen.add(e.name);
+    const def = blockSource()[e.name];
+    return !!def && def.ents.some((k) => usesBlock(k, name, seen));
+  }
+
+  /* ================= Primitives ================= */
+  function ellPt(e, t) {
+    const x = e.ra * Math.cos(t), y = e.rb * Math.sin(t), co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0);
+    return P(e.cx + x * co - y * si, e.cy + x * si + y * co);
+  }
+  function ellipsePts(e, n) {
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(ellPt(e, i * G.TAU / n));
+    return out;
+  }
+  /* POINT display (DDPTYPE): mode 0 dot, 2 plus, 3 cross, 32 circle, 34 circle+plus, 35 circle+cross; size in drawing units */
+  const XL = 1e6;
+  function pointStyle() { const S = window.WebCAD && window.WebCAD.S; return { m: S && S.pdmode != null ? S.pdmode : 3, s: S && S.pdsize > 0 ? S.pdsize : 2 }; }
+  function pointPrims(e) {
+    const { m, s } = pointStyle(), h = s / 2, c = P(e.x, e.y), out = [];
+    const base = m % 32;
+    if (base === 0) out.push({ k: 'circ', c, r: s * 0.06 });
+    if (base === 2) out.push({ k: 'seg', a: P(e.x - h, e.y), b: P(e.x + h, e.y) }, { k: 'seg', a: P(e.x, e.y - h), b: P(e.x, e.y + h) });
+    if (base === 3) out.push({ k: 'seg', a: P(e.x - h, e.y - h), b: P(e.x + h, e.y + h) }, { k: 'seg', a: P(e.x - h, e.y + h), b: P(e.x + h, e.y - h) });
+    if (m >= 32) out.push({ k: 'circ', c, r: h });
+    if (!out.length) out.push({ k: 'circ', c, r: s * 0.06 });
+    return out;
+  }
+  /* AutoCAD text control codes: %%c Ø, %%d °, %%p ±, %%% %, %%nnn character nnn; %%u / %%o (underline/overline) are dropped */
+  const CTRL = { c: 'Ø', d: '°', p: '±', u: '', o: '', '%': '%' };
+  const ctrlCodes = (s) => (s.indexOf('%%') < 0 ? s : s.replace(/%%(\d{3}|[cdpuo%])/gi, (m, k) => (/\d/.test(k) ? String.fromCharCode(+k) : CTRL[k.toLowerCase()])));
+  /* ---- annotative objects: sizes are paper sizes, shown multiplied by the annotation factor
+   * (drawing units per paper unit: the annotation scale in model space, 1 / scale inside a layout viewport) ---- */
+  let annoF = 1;
+  const ANNO_TYPES = new Set(['text', 'mtext', 'dim', 'leader', 'hatch', 'attdef']);
+  function isAnno(e) {
+    if (!e || !ANNO_TYPES.has(e.type)) return false;
+    if (e.anno != null) return !!e.anno;
+    const src = styleSource();
+    if (e.type === 'dim' || e.type === 'leader') { const st = (src.dimStyles || {})[e.dimstyle]; return !!(st && st.anno); }
+    if (e.type === 'text' || e.type === 'mtext') { const st = (src.textStyles || {})[e.style]; return !!(st && st.anno); }
+    return false;
+  }
+  function annoClone(e, f) {
+    switch (e.type) {
+      case 'text': case 'attdef': return { ...e, h: (e.h || 2.5) * f };
+      case 'mtext': return { ...e, h: (e.h || 2.5) * f, w: e.w ? e.w * f : e.w };
+      case 'hatch': return { ...e, scale: (e.scale || 1) * f };
+      default: return { ...e, _af: f, h: e.h ? e.h * f : e.h };
+    }
+  }
+  const setAnnoFactor = (f) => { annoF = f > 0 && isFinite(f) ? f : 1; };
+  const annoFactor = () => annoF;
+  /* copy of a drawing with annotative objects at their real size for one scale (model space) and 1:1 (layouts), for DXF/DWG */
+  function bakeAnno(doc, f) {
+    f = f > 0 ? f : 1;
+    const ds = { ...(doc.dimStyles || {}) }, saved = annoF;
+    const derived = (name) => {
+      const st = ds[name] || ds.Standard || DEFAULT_DIM_STYLES().Standard;
+      const nm = `${name || 'Standard'}$A${+f.toFixed(6)}`;
+      if (!ds[nm]) { const { anno, ...rest } = st; ds[nm] = { ...rest, scale: (st.scale || 1) * f }; }
+      return nm;
+    };
+    const fix = (e, k) => {
+      if (!isAnno(e)) return e;
+      if (e.type === 'dim' || e.type === 'leader') return k === 1 ? { ...e, anno: false } : { ...e, anno: false, dimstyle: derived(e.dimstyle), h: e.h ? e.h * k : e.h };
+      return { ...annoClone(e, k), anno: false };
+    };
+    try {
+      const out = { ...doc, entities: doc.entities.map((e) => fix(e, f)), layouts: (doc.layouts || []).map((L) => ({ ...L, ents: L.ents.map((e) => fix(e, 1)) })) };
+      out.dimStyles = ds;
+      return out;
+    } finally { annoF = saved; }
+  }
+  function prims(e) {
+    if (annoF !== 1 && isAnno(e)) e = annoClone(e, annoF);
+    const out = primsRaw(e);
+    for (const pr of out) if (pr.k === 'text' && typeof pr.s === 'string' && pr.s.indexOf('%%') >= 0) pr.s = ctrlCodes(pr.s);
+    return out;
+  }
+  function primsRaw(e) {
+    switch (e.type) {
+      case 'line': return [{ k: 'seg', a: P(e.x1, e.y1), b: P(e.x2, e.y2) }];
+      case 'pline': {
+        const out = [], p = e.pts, bl = e.bulges || [];
+        const seg = (i, j) => {
+          const bul = bl[i] || 0;
+          if (Math.abs(bul) > 1e-12 && G.dist(p[i], p[j]) > 1e-12) { const a = bulgeArc(p[i], p[j], bul); out.push({ k: 'arc', c: a.c, r: a.r, a1: a.a1, a2: a.a2 }); }
+          else out.push({ k: 'seg', a: p[i], b: p[j] });
+        };
+        for (let i = 0; i < p.length - 1; i++) seg(i, i + 1);
+        if (e.closed && p.length > 2) seg(p.length - 1, 0);
+        return out;
+      }
+      case 'spline': {
+        const q = splinePts(e), out = [];
+        for (let i = 0; i < q.length - 1; i++) out.push({ k: 'seg', a: q[i], b: q[i + 1] });
+        if (e.closed && q.length > 2) out.push({ k: 'seg', a: q[q.length - 1], b: q[0] });
+        return out;
+      }
+      case 'attdef': { const st = tstyle(e.style); return [{ k: 'text', p: P(e.x, e.y), h: e.h, rot: e.rot || 0, s: e.tag, align: e.align || 'left', font: st.font, wf: st.width }]; }
+      case 'table': return tablePrims(e);
+      case 'vport': { const c = [P(e.x1, e.y1), P(e.x2, e.y1), P(e.x2, e.y2), P(e.x1, e.y2)]; return c.map((q, i) => ({ k: 'seg', a: q, b: c[(i + 1) % 4] })); }
+      case 'solid': return window.Solid3D ? Solid3D.prims2D(e) : [];
+      case 'helix': return window.Solid3D ? Solid3D.helixPrims(e) : [];
+      case 'image': {
+        const co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0);
+        const c = [[0, 0], [e.w, 0], [e.w, e.h], [0, e.h]].map(([x, y]) => P(e.x + x * co - y * si, e.y + x * si + y * co));
+        return c.map((q, i) => ({ k: 'seg', a: q, b: c[(i + 1) % 4] }));
+      }
+      case 'circle': return [{ k: 'circ', c: P(e.cx, e.cy), r: e.r }];
+      case 'point': return pointPrims(e);
+      case 'xline': case 'ray': {   // drawn long enough to cross any view; bbox() keeps them out of zoom extents
+        const u = G.norm(P(e.dx, e.dy)), L = XL;
+        return [{ k: 'seg', a: e.type === 'ray' ? P(e.x, e.y) : P(e.x - u.x * L, e.y - u.y * L), b: P(e.x + u.x * L, e.y + u.y * L) }];
+      }
+      case 'wipeout': {
+        const out = [{ k: 'fill', loops: [e.pts], mask: true }];
+        const S = window.WebCAD && window.WebCAD.S;
+        if (!S || S.wipeoutFrame !== false) e.pts.forEach((q, i) => out.push({ k: 'seg', a: q, b: e.pts[(i + 1) % e.pts.length] }));
+        return out;
+      }
+      case 'region': return e.loops.flatMap((l) => l.map((q, i) => ({ k: 'seg', a: q, b: l[(i + 1) % l.length] })));
+      case 'arc': return [{ k: 'arc', c: P(e.cx, e.cy), r: e.r, a1: e.a1, a2: e.a2 }];
+      case 'text': { const st = tstyle(e.style); return [{ k: 'text', p: P(e.x, e.y), h: e.h, rot: e.rot || 0, s: e.text, align: e.align || 'left', font: st.font, wf: st.width }]; }
+      case 'mtext': return mtextPrims(e);
+      case 'leader': return leaderPrims(e);
+      case 'dim': return dimPrims(e);
+      case 'ellipse': {
+        const pts = ellipsePts(e, 96), out = [];
+        for (let i = 0; i < pts.length; i++) out.push({ k: 'seg', a: pts[i], b: pts[(i + 1) % pts.length] });
+        return out;
+      }
+      case 'hatch': if (e.grad) return [{ k: 'fill', loops: e.loops, grad: e.grad }]; return (e.pattern === 'SOLID' && !e.pat) ? [{ k: 'fill', loops: e.loops }] : hatchSegs(e);
+      case 'insert': {
+        const out = [];
+        for (const k of children(e)) for (const pr of prims(k)) out.push(pr);
+        return out;
+      }
+    }
+    return [];
+  }
+
+  function textRect(pr) {
+    const w = Math.max(measure(pr.s, pr.h, pr.font, pr.wf), pr.h * 0.3);
+    const x0 = pr.align === 'center' ? -w / 2 : pr.align === 'right' ? -w : 0;
+    const co = Math.cos(pr.rot), si = Math.sin(pr.rot);
+    return [[x0, -0.22 * pr.h], [x0 + w, -0.22 * pr.h], [x0 + w, pr.h], [x0, pr.h]].map(([x, y]) =>
+      P(pr.p.x + x * co - y * si, pr.p.y + x * si + y * co));
+  }
+  function arcPts(c, r, a1, span, n) {
+    const out = [];
+    for (let i = 0; i <= n; i++) out.push(G.polar(c, a1 + span * i / n, r));
+    return out;
+  }
+  /* list of polylines for a primitive */
+  function tessAll(pr) {
+    switch (pr.k) {
+      case 'seg': return [[pr.a, pr.b]];
+      case 'circ': return [arcPts(pr.c, pr.r, 0, G.TAU, 72)];
+      case 'arc': { const s = G.arcSpan(pr.a1, pr.a2); return [arcPts(pr.c, pr.r, pr.a1, s, Math.max(8, Math.ceil(s / G.TAU * 72)))]; }
+      case 'text': { const r = textRect(pr); return [[...r, r[0]]]; }
+      case 'tri': return [[...pr.pts, pr.pts[0]]];
+      case 'fill': return pr.loops.map((l) => [...l, l[0]]);
+    }
+    return [];
+  }
+  const tess = (pr) => tessAll(pr)[0] || [];
+
+  function bbox(e) {
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    const addP = (p) => { if (p.x < x1) x1 = p.x; if (p.y < y1) y1 = p.y; if (p.x > x2) x2 = p.x; if (p.y > y2) y2 = p.y; };
+    if (e.type === 'hatch' || e.type === 'region') { for (const l of e.loops) l.forEach(addP); }
+    else if (e.type === 'wipeout') e.pts.forEach(addP);
+    else if (e.type === 'xline' || e.type === 'ray') addP(P(e.x, e.y));
+    else for (const pr of prims(e)) for (const pl of tessAll(pr)) pl.forEach(addP);
+    if (x1 === Infinity) { const p = P(e.x || 0, e.y || 0); x1 = x2 = p.x; y1 = y2 = p.y; }
+    return { x1, y1, x2, y2 };
+  }
+
+  function primDist(pr, p) {
+    switch (pr.k) {
+      case 'seg': return G.distPtSeg(p, pr.a, pr.b);
+      case 'circ': return Math.abs(G.dist(p, pr.c) - pr.r);
+      case 'arc': return G.distPtArc(p, pr.c, pr.r, pr.a1, pr.a2);
+      case 'text': case 'tri': {
+        const poly = pr.k === 'text' ? textRect(pr) : pr.pts;
+        if (G.pointInPoly(p, poly)) return 0;
+        let m = Infinity;
+        for (let i = 0; i < poly.length; i++) m = Math.min(m, G.distPtSeg(p, poly[i], poly[(i + 1) % poly.length]));
+        return m;
+      }
+    }
+    return Infinity;
+  }
+  function loopsEdgeDist(loops, p) {
+    let m = Infinity;
+    for (const l of loops) for (let i = 0; i < l.length; i++) m = Math.min(m, G.distPtSeg(p, l[i], l[(i + 1) % l.length]));
+    return m;
+  }
+  function hitDist(e, p, tol = 0) {
+    if (e.type === 'hatch') {
+      const edge = loopsEdgeDist(e.loops, p);
+      if (pointInLoops(p, e.loops)) {
+        if (e.pattern === 'SOLID' && !e.pat) return Math.min(edge, tol * 0.6);
+        let m = edge;
+        for (const s of hatchSegs(e)) { const d = G.distPtSeg(p, s.a, s.b); if (d < m) m = d; if (m < tol * 0.2) break; }
+        return m;
+      }
+      return edge;
+    }
+    if (e.type === 'insert') {
+      let m = Infinity;
+      for (const k of children(e)) m = Math.min(m, hitDist(k, p, tol));
+      return m;
+    }
+    let m = Infinity;
+    for (const pr of prims(e)) { const d = primDist(pr, p); if (d < m) m = d; }
+    return m;
+  }
+
+  function insideRect(e, r) {
+    const b = bbox(e);
+    return b.x1 >= r.x1 && b.x2 <= r.x2 && b.y1 >= r.y1 && b.y2 <= r.y2;
+  }
+  function crossesRect(e, r) {
+    if (insideRect(e, r)) return true;
+    if (e.type === 'hatch') {
+      for (const l of e.loops) for (let i = 0; i < l.length; i++) if (G.segHitsRect(l[i], l[(i + 1) % l.length], r)) return true;
+      return pointInLoops(P((r.x1 + r.x2) / 2, (r.y1 + r.y2) / 2), e.loops);
+    }
+    for (const pr of prims(e)) for (const pts of tessAll(pr)) {
+      for (let i = 0; i < pts.length - 1; i++) if (G.segHitsRect(pts[i], pts[i + 1], r)) return true;
+    }
+    return false;
+  }
+
+  /* ================= Object snap points ================= */
+  function snaps(e) {
+    const out = [];
+    const add = (p, k) => out.push({ x: p.x, y: p.y, k });
+    switch (e.type) {
+      case 'line': add(P(e.x1, e.y1), 'end'); add(P(e.x2, e.y2), 'end'); add(P((e.x1 + e.x2) / 2, (e.y1 + e.y2) / 2), 'mid'); break;
+      case 'pline':
+        e.pts.forEach((p) => add(p, 'end'));
+        for (const pr of prims(e)) {
+          if (pr.k === 'seg') add(G.mid(pr.a, pr.b), 'mid');
+          else { add(G.polar(pr.c, pr.a1 + G.arcSpan(pr.a1, pr.a2) / 2, pr.r), 'mid'); add(pr.c, 'cen'); }
+        }
+        break;
+      case 'spline':
+        e.pts.forEach((p, i) => add(p, i === 0 || i === e.pts.length - 1 ? 'end' : 'node'));
+        if (e.closed && e.pts.length > 2) { const poly = flatPline(e).pts, A = G.polyArea(poly); if (Math.abs(A) > 1e-12) { let cx = 0, cy = 0; for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length], k = a.x * b.y - b.x * a.y; cx += (a.x + b.x) * k; cy += (a.y + b.y) * k; } add(P(cx / (6 * A), cy / (6 * A)), 'gcen'); } }
+        break;
+      case 'attdef': add(P(e.x, e.y), 'ins'); break;
+      case 'table': { const W = e.cols.reduce((a, b) => a + b, 0), Hh = e.rows.reduce((a, b) => a + b, 0); [[0, 0], [W, 0], [W, -Hh], [0, -Hh]].forEach(([x, y]) => add(P(e.x + x, e.y + y), 'end')); break; }
+      case 'image': case 'vport': prims(e).forEach((pr) => add(pr.a, 'end')); break;
+      case 'solid': return window.Solid3D ? Solid3D.snaps2D(e) : out;
+      case 'helix': { add(P(e.cx, e.cy), 'cen'); const hp = Solid3D.helixPath(e); add(P(hp[0][0], hp[0][1]), 'end'); add(P(hp[hp.length - 1][0], hp[hp.length - 1][1]), 'end'); break; }
+      case 'point': add(P(e.x, e.y), 'node'); break;
+      case 'xline': case 'ray': add(P(e.x, e.y), e.type === 'ray' ? 'end' : 'node'); break;
+      case 'wipeout': e.pts.forEach((q) => add(q, 'end')); break;
+      case 'region': e.loops.forEach((l) => l.forEach((q) => add(q, 'end'))); break;
+      case 'circle':
+        add(P(e.cx, e.cy), 'cen');
+        for (let i = 0; i < 4; i++) add(G.polar(P(e.cx, e.cy), i * Math.PI / 2, e.r), 'quad');
+        break;
+      case 'arc': {
+        const c = P(e.cx, e.cy);
+        add(G.polar(c, e.a1, e.r), 'end'); add(G.polar(c, e.a2, e.r), 'end');
+        add(G.polar(c, e.a1 + G.arcSpan(e.a1, e.a2) / 2, e.r), 'mid');
+        add(c, 'cen');
+        for (let i = 0; i < 4; i++) if (G.angInArc(i * Math.PI / 2, e.a1, e.a2)) add(G.polar(c, i * Math.PI / 2, e.r), 'quad');
+        break;
+      }
+      case 'text': case 'mtext': add(P(e.x, e.y), 'ins'); break;
+      case 'leader': e.pts.forEach((p) => add(p, 'end')); break;
+      case 'dim':
+        if (e.kind === 'rad' || e.kind === 'dia') { add(P(e.x1, e.y1), 'node'); add(P(e.ox, e.oy), 'node'); }
+        else if (e.kind === 'ang') { add(P(e.vx, e.vy), 'node'); add(P(e.ox, e.oy), 'node'); }
+        else if (e.kind === 'ord') { add(P(e.x1, e.y1), 'node'); add(P(e.ox, e.oy), 'node'); }
+        else if (e.kind === 'arcl') { add(P(e.cx, e.cy), 'node'); add(P(e.ox, e.oy), 'node'); }
+        else { add(P(e.x1, e.y1), 'node'); add(P(e.x2, e.y2), 'node'); }
+        break;
+      case 'ellipse':
+        add(P(e.cx, e.cy), 'cen');
+        for (let i = 0; i < 4; i++) add(ellPt(e, i * Math.PI / 2), 'quad');
+        break;
+      case 'insert':
+        add(P(e.x, e.y), 'ins');
+        if (depth < 3) { depth++; try { for (const k of children(e)) out.push(...snaps(k).filter((s) => s.k !== 'ins')); } finally { depth--; } }
+        break;
+    }
+    return out;
+  }
+
+  /* ================= Intersections ================= */
+  function lineVsPrim(a, b, pr) {
+    switch (pr.k) {
+      case 'seg': { const r = G.llInt(a, b, pr.a, pr.b); return r && r.u >= -1e-9 && r.u <= 1 + 1e-9 ? [r.t] : []; }
+      case 'circ': return G.lcInt(a, b, pr.c, pr.r);
+      case 'arc': return G.lcInt(a, b, pr.c, pr.r).filter((t) => G.angInArc(G.angle(pr.c, G.lerp(a, b, t)), pr.a1, pr.a2));
+    }
+    return [];
+  }
+  function circleVsPrim(c, r, pr) {
+    switch (pr.k) {
+      case 'seg': return G.lcInt(pr.a, pr.b, c, r).filter((t) => t >= -1e-9 && t <= 1 + 1e-9).map((t) => G.lerp(pr.a, pr.b, t));
+      case 'circ': return G.ccInt(c, r, pr.c, pr.r);
+      case 'arc': return G.ccInt(c, r, pr.c, pr.r).filter((p) => G.angInArc(G.angle(pr.c, p), pr.a1, pr.a2));
+    }
+    return [];
+  }
+  function primInts(p, q) {
+    if (p.k === 'seg') return lineVsPrim(p.a, p.b, q).filter((t) => t >= -1e-9 && t <= 1 + 1e-9).map((t) => G.lerp(p.a, p.b, t));
+    if (p.k === 'circ') return circleVsPrim(p.c, p.r, q);
+    if (p.k === 'arc') return circleVsPrim(p.c, p.r, q).filter((x) => G.angInArc(G.angle(p.c, x), p.a1, p.a2));
+    return [];
+  }
+  const geomPrims = (e) => (['hatch', 'text', 'mtext', 'dim', 'attdef', 'leader'].includes(e.type)) ? [] : prims(e).filter((p) => p.k === 'seg' || p.k === 'circ' || p.k === 'arc');
+
+  /* nearest point on an entity (for the Nearest / Perpendicular / Tangent snaps) */
+  function nearestOn(e, p) {
+    let best = null, bd = Infinity;
+    for (const pr of geomPrims(e)) {
+      let q;
+      if (pr.k === 'seg') q = G.closestOnSeg(p, pr.a, pr.b);
+      else {
+        const a = G.angle(pr.c, p);
+        if (pr.k === 'arc' && !G.angInArc(a, pr.a1, pr.a2)) {
+          const s = G.polar(pr.c, pr.a1, pr.r), en = G.polar(pr.c, pr.a2, pr.r);
+          q = G.dist(p, s) < G.dist(p, en) ? s : en;
+        } else q = G.polar(pr.c, a, pr.r);
+      }
+      const d = G.dist(p, q);
+      if (d < bd) { bd = d; best = q; }
+    }
+    return best;
+  }
+  function perpPoints(e, base) {
+    const out = [];
+    for (const pr of geomPrims(e)) {
+      if (pr.k === 'seg') { const t = G.projT(base, pr.a, pr.b); if (t >= -1e-9 && t <= 1 + 1e-9) out.push(G.lerp(pr.a, pr.b, t)); }
+      else {
+        const a = G.angle(pr.c, base);
+        for (const ang of [a, a + Math.PI]) if (pr.k === 'circ' || G.angInArc(ang, pr.a1, pr.a2)) out.push(G.polar(pr.c, ang, pr.r));
+      }
+    }
+    return out;
+  }
+  function tanPoints(e, base) {
+    const out = [];
+    for (const pr of geomPrims(e)) {
+      if (pr.k === 'seg') continue;
+      const d = G.dist(base, pr.c);
+      if (d <= pr.r + 1e-9) continue;
+      const a = G.angle(pr.c, base), al = Math.acos(pr.r / d);
+      for (const ang of [a + al, a - al]) if (pr.k === 'circ' || G.angInArc(ang, pr.a1, pr.a2)) out.push(G.polar(pr.c, ang, pr.r));
+    }
+    return out;
+  }
+
+  /* ================= Grips ================= */
+  function grips(e) {
+    const g = [];
+    const tr = (gx, gy, fn) => g.push({ x: gx, y: gy, move: fn });
+    const mover = (gx, gy) => tr(gx, gy, (t, p) => { const m = transform(t, G.mTranslate(p.x - gx, p.y - gy)); Object.assign(t, m); });
+    switch (e.type) {
+      case 'line': {
+        tr(e.x1, e.y1, (t, p) => { t.x1 = p.x; t.y1 = p.y; });
+        tr(e.x2, e.y2, (t, p) => { t.x2 = p.x; t.y2 = p.y; });
+        mover((e.x1 + e.x2) / 2, (e.y1 + e.y2) / 2);
+        break;
+      }
+      case 'pline': case 'spline': e.pts.forEach((v, i) => tr(v.x, v.y, (t, p) => { t.pts[i] = P(p.x, p.y); })); break;
+      case 'attdef': tr(e.x, e.y, (t, p) => { t.x = p.x; t.y = p.y; }); break;
+      case 'table': case 'image': tr(e.x, e.y, (t, p) => { t.x = p.x; t.y = p.y; }); break;
+      case 'solid': { const b = bbox(e); mover((b.x1 + b.x2) / 2, (b.y1 + b.y2) / 2); break; }
+      case 'helix': mover(e.cx, e.cy); break;
+      case 'vport':
+        tr(e.x1, e.y1, (t, p) => { t.x1 = Math.min(p.x, e.x2 - 1); t.y1 = Math.min(p.y, e.y2 - 1); });
+        tr(e.x2, e.y1, (t, p) => { t.x2 = Math.max(p.x, e.x1 + 1); t.y1 = Math.min(p.y, e.y2 - 1); });
+        tr(e.x2, e.y2, (t, p) => { t.x2 = Math.max(p.x, e.x1 + 1); t.y2 = Math.max(p.y, e.y1 + 1); });
+        tr(e.x1, e.y2, (t, p) => { t.x1 = Math.min(p.x, e.x2 - 1); t.y2 = Math.max(p.y, e.y1 + 1); });
+        break;
+      case 'leader': e.pts.forEach((v, i) => tr(v.x, v.y, (t, p) => { t.pts[i] = P(p.x, p.y); })); break;
+      case 'point': tr(e.x, e.y, (t, p) => { t.x = p.x; t.y = p.y; }); break;
+      case 'xline': case 'ray': {
+        const u = G.norm(P(e.dx, e.dy));
+        tr(e.x, e.y, (t, p) => { t.x = p.x; t.y = p.y; });
+        tr(e.x + u.x * 10, e.y + u.y * 10, (t, p) => { const d = P(p.x - e.x, p.y - e.y); if (G.len(d) > 1e-9) { t.dx = d.x; t.dy = d.y; } });
+        break;
+      }
+      case 'wipeout': e.pts.forEach((v, i) => tr(v.x, v.y, (t, p) => { t.pts[i] = P(p.x, p.y); })); break;
+      case 'region': mover(bbox(e).x1, bbox(e).y1); break;
+      case 'circle':
+        tr(e.cx, e.cy, (t, p) => { t.cx = p.x; t.cy = p.y; });
+        for (let i = 0; i < 4; i++) {
+          const q = G.polar(P(e.cx, e.cy), i * Math.PI / 2, e.r);
+          tr(q.x, q.y, (t, p) => { t.r = Math.max(1e-6, G.dist(P(t.cx, t.cy), p)); });
+        }
+        break;
+      case 'arc': {
+        const c = P(e.cx, e.cy);
+        tr(c.x, c.y, (t, p) => { t.cx = p.x; t.cy = p.y; });
+        const s = G.polar(c, e.a1, e.r), en = G.polar(c, e.a2, e.r), m = G.polar(c, e.a1 + G.arcSpan(e.a1, e.a2) / 2, e.r);
+        tr(s.x, s.y, (t, p) => { t.a1 = G.angle(c, p); });
+        tr(en.x, en.y, (t, p) => { t.a2 = G.angle(c, p); });
+        tr(m.x, m.y, (t, p) => { t.r = Math.max(1e-6, G.dist(c, p)); });
+        break;
+      }
+      case 'text': case 'mtext': tr(e.x, e.y, (t, p) => { t.x = p.x; t.y = p.y; }); break;
+      case 'insert': tr(e.x, e.y, (t, p) => { t.x = p.x; t.y = p.y; }); dynGrips(e, tr); arrGrips(e, tr); break;
+      case 'ellipse': {
+        tr(e.cx, e.cy, (t, p) => { t.cx = p.x; t.cy = p.y; });
+        const a = ellPt(e, 0), b = ellPt(e, Math.PI / 2);
+        tr(a.x, a.y, (t, p) => { const c = P(t.cx, t.cy); t.ra = Math.max(1e-6, G.dist(c, p)); t.rot = G.angle(c, p); });
+        tr(b.x, b.y, (t, p) => { t.rb = Math.max(1e-6, G.dist(P(t.cx, t.cy), p)); });
+        break;
+      }
+      case 'hatch': {
+        const b = bbox(e);
+        mover((b.x1 + b.x2) / 2, (b.y1 + b.y2) / 2);
+        break;
+      }
+      case 'dim':
+        if (e.kind === 'rad' || e.kind === 'dia' || e.kind === 'arcl') {
+          tr(e.ox, e.oy, (t, p) => { t.ox = p.x; t.oy = p.y; });
+        } else if (e.kind === 'ord') {
+          tr(e.x1, e.y1, (t, p) => { t.x1 = p.x; t.y1 = p.y; });
+          tr(e.ox, e.oy, (t, p) => { t.ox = p.x; t.oy = p.y; });
+        } else if (e.kind === 'ang') {
+          tr(e.ox, e.oy, (t, p) => { t.ox = p.x; t.oy = p.y; });
+          tr(e.vx, e.vy, (t, p) => { const dx = p.x - e.vx, dy = p.y - e.vy; Object.assign(t, { vx: e.vx + dx, vy: e.vy + dy, x1: e.x1 + dx, y1: e.y1 + dy, x2: e.x2 + dx, y2: e.y2 + dy, ox: e.ox + dx, oy: e.oy + dy }); });
+        } else {
+          tr(e.x1, e.y1, (t, p) => { t.x1 = p.x; t.y1 = p.y; });
+          tr(e.x2, e.y2, (t, p) => { t.x2 = p.x; t.y2 = p.y; });
+          tr(e.ox, e.oy, (t, p) => { t.ox = p.x; t.oy = p.y; });
+        }
+        break;
+    }
+    return g;
+  }
+
+  /* ================= Affine transform ================= */
+  function transform(e, m) {
+    const t = clone(e);
+    const s = Math.sqrt(Math.abs(G.mDet(m)));
+    const mirrored = G.mDet(m) < 0;
+    const dirAng = (a) => { const v = G.av(m, P(Math.cos(a), Math.sin(a))); return Math.atan2(v.y, v.x); };
+    const mp = (x, y) => G.ap(m, P(x, y));
+    if (e.type === 'solid') { t.m = Solid3D.applyAffine(e.m, m); return t; }
+    if (e.type === 'helix') return Solid3D.helixTransform(e, m);
+    switch (e.type) {
+      case 'line': { const a = mp(e.x1, e.y1), b = mp(e.x2, e.y2); Object.assign(t, { x1: a.x, y1: a.y, x2: b.x, y2: b.y }); break; }
+      case 'pline': case 'leader': case 'spline':
+        t.pts = e.pts.map((p) => G.ap(m, p));
+        if (e.h) t.h = e.h * s;
+        if (mirrored && e.bulges) t.bulges = e.bulges.map((b) => -(b || 0));
+        break;
+      case 'vport': {
+        const a = mp(e.x1, e.y1), b = mp(e.x2, e.y2);
+        Object.assign(t, { x1: Math.min(a.x, b.x), y1: Math.min(a.y, b.y), x2: Math.max(a.x, b.x), y2: Math.max(a.y, b.y) });
+        break;
+      }
+      case 'table': { const p = mp(e.x, e.y); Object.assign(t, { x: p.x, y: p.y, cols: e.cols.map((c) => c * s), rows: e.rows.map((r) => r * s), th: e.th * s }); break; }
+      case 'image': { const p = mp(e.x, e.y); Object.assign(t, { x: p.x, y: p.y, w: e.w * s, h: e.h * s, rot: dirAng(e.rot || 0) }); break; }
+      case 'circle': { const c = mp(e.cx, e.cy); Object.assign(t, { cx: c.x, cy: c.y, r: e.r * s }); break; }
+      case 'point': { const p = mp(e.x, e.y); Object.assign(t, { x: p.x, y: p.y }); break; }
+      case 'xline': case 'ray': { const p = mp(e.x, e.y), d = G.av(m, P(e.dx, e.dy)); Object.assign(t, { x: p.x, y: p.y, dx: d.x, dy: d.y }); break; }
+      case 'wipeout': t.pts = e.pts.map((q) => mp(q.x, q.y)); break;
+      case 'region': t.loops = e.loops.map((l) => l.map((q) => mp(q.x, q.y))); break;
+      case 'arc': {
+        const c = mp(e.cx, e.cy);
+        let a1 = dirAng(e.a1), a2 = dirAng(e.a2);
+        if (mirrored) [a1, a2] = [a2, a1];
+        Object.assign(t, { cx: c.x, cy: c.y, r: e.r * s, a1, a2 });
+        break;
+      }
+      case 'text': case 'mtext': case 'attdef': {
+        const p = mp(e.x, e.y);
+        let r = dirAng(e.rot || 0);
+        if (mirrored) r = readable(r);
+        Object.assign(t, { x: p.x, y: p.y, h: e.h * s, rot: r });
+        if (e.type === 'mtext' && e.w) t.w = e.w * s;
+        break;
+      }
+      case 'ellipse': {
+        const c = mp(e.cx, e.cy);
+        const v = G.av(m, P(e.ra * Math.cos(e.rot || 0), e.ra * Math.sin(e.rot || 0)));
+        Object.assign(t, { cx: c.x, cy: c.y, ra: G.len(v), rb: e.rb * s, rot: Math.atan2(v.y, v.x) });
+        break;
+      }
+      case 'hatch': {
+        t.loops = e.loops.map((l) => l.map((p) => G.ap(m, p)));
+        if (e.pat) {
+          t.pat = e.pat.map((f) => { const o = mp(f.ox, f.oy); return { ...f, a: G.deg(dirAng(G.rad(f.a))), ox: o.x, oy: o.y, dx: f.dx * s, dy: f.dy * s * (mirrored ? -1 : 1), dash: f.dash ? f.dash.map((d) => d * s) : f.dash }; });
+        } else {
+          t.scale = (e.scale || 1) * s;
+          t.angle = dirAng(e.angle || 0);
+        }
+        break;
+      }
+      case 'insert': {
+        const p = mp(e.x, e.y);
+        const co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0);
+        const sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy;
+        const c1 = G.av(m, P(co * sx, si * sx)), c2 = G.av(m, P(-si * sy, co * sy));
+        const det = c1.x * c2.y - c1.y * c2.x;
+        Object.assign(t, { x: p.x, y: p.y, rot: Math.atan2(-c2.x, c2.y), sy: G.len(c2), sx: det < 0 ? -G.len(c1) : G.len(c1) });
+        break;
+      }
+      case 'dim': {
+        if (e.kind === 'ord') {
+          const f0 = mp(e.x1, e.y1), o = mp(e.ox, e.oy), b0 = mp(e.bx || 0, e.by || 0);
+          Object.assign(t, { x1: f0.x, y1: f0.y, ox: o.x, oy: o.y, bx: b0.x, by: b0.y });
+          if (e.h) t.h = e.h * s;
+        } else if (e.kind === 'arcl') {
+          const c = mp(e.cx, e.cy), o = mp(e.ox, e.oy);
+          let a1 = dirAng(e.a1), a2 = dirAng(e.a2);
+          if (mirrored) [a1, a2] = [a2, a1];
+          Object.assign(t, { cx: c.x, cy: c.y, r: e.r * s, a1, a2, ox: o.x, oy: o.y });
+          if (e.h) t.h = e.h * s;
+        } else if (e.kind === 'rad' || e.kind === 'dia') {
+          const c = mp(e.x1, e.y1), o = mp(e.ox, e.oy);
+          Object.assign(t, { x1: c.x, y1: c.y, ox: o.x, oy: o.y, r: e.r * s, h: (e.h || 3.5) * s });
+        } else if (e.kind === 'ang') {
+          const v = mp(e.vx, e.vy), a = mp(e.x1, e.y1), b = mp(e.x2, e.y2), o = mp(e.ox, e.oy);
+          Object.assign(t, { vx: v.x, vy: v.y, x1: a.x, y1: a.y, x2: b.x, y2: b.y, ox: o.x, oy: o.y, h: (e.h || 3.5) * s });
+        } else {
+          const a = mp(e.x1, e.y1), b = mp(e.x2, e.y2), o = mp(e.ox, e.oy);
+          Object.assign(t, { x1: a.x, y1: a.y, x2: b.x, y2: b.y, ox: o.x, oy: o.y, h: (e.h || 3.5) * s });
+          if (e.rot != null) t.rot = dirAng(e.rot);
+        }
+        if (e.dimstyle) { if (e.h) t.h = e.h * s; else delete t.h; }
+        break;
+      }
+    }
+    return t;
+  }
+
+  /* ================= Stretch ================= */
+  function stretch(e, r, dx, dy) {
+    const t = clone(e);
+    const inR = (x, y) => G.inRect(P(x, y), r);
+    const mv = (o, kx, ky) => { if (inR(o[kx], o[ky])) { o[kx] += dx; o[ky] += dy; } };
+    switch (e.type) {
+      case 'line': mv(t, 'x1', 'y1'); mv(t, 'x2', 'y2'); break;
+      case 'pline': case 'leader': case 'spline': t.pts = e.pts.map((p) => (inR(p.x, p.y) ? P(p.x + dx, p.y + dy) : P(p.x, p.y))); break;
+      case 'attdef': case 'table': case 'image': case 'point': case 'xline': case 'ray': mv(t, 'x', 'y'); break;
+      case 'wipeout': t.pts = e.pts.map((p) => (inR(p.x, p.y) ? P(p.x + dx, p.y + dy) : P(p.x, p.y))); break;
+      case 'region': t.loops = e.loops.map((l) => l.map((p) => (inR(p.x, p.y) ? P(p.x + dx, p.y + dy) : P(p.x, p.y)))); break;
+      case 'vport': mv(t, 'x1', 'y1'); mv(t, 'x2', 'y2'); if (t.x1 > t.x2) [t.x1, t.x2] = [t.x2, t.x1]; if (t.y1 > t.y2) [t.y1, t.y2] = [t.y2, t.y1]; break;
+      case 'hatch': t.loops = e.loops.map((l) => l.map((p) => (inR(p.x, p.y) ? P(p.x + dx, p.y + dy) : P(p.x, p.y)))); break;
+      case 'circle': case 'arc': case 'ellipse': mv(t, 'cx', 'cy'); break;
+      case 'text': case 'mtext': case 'insert': mv(t, 'x', 'y'); break;
+      case 'dim':
+        if (e.kind === 'rad' || e.kind === 'dia' || e.kind === 'ord') { mv(t, 'x1', 'y1'); mv(t, 'ox', 'oy'); }
+        else if (e.kind === 'arcl') { mv(t, 'cx', 'cy'); mv(t, 'ox', 'oy'); }
+        else if (e.kind === 'ang') { mv(t, 'vx', 'vy'); mv(t, 'x1', 'y1'); mv(t, 'x2', 'y2'); mv(t, 'ox', 'oy'); }
+        else { mv(t, 'x1', 'y1'); mv(t, 'x2', 'y2'); mv(t, 'ox', 'oy'); }
+        break;
+    }
+    return t;
+  }
+
+  /* ================= Offset ================= */
+  function offset(e, d, side) {
+    if (hasBulges(e)) e = flatPline(e);
+    if (e.type === 'spline') e = { ...e, type: 'pline', pts: splinePts(e) };
+    const t = clone(e);
+    delete t.id;
+    switch (e.type) {
+      case 'line': {
+        const a = P(e.x1, e.y1), b = P(e.x2, e.y2);
+        const n = G.perp(G.norm(G.sub(b, a)));
+        const sg = G.dot(G.sub(side, a), n) >= 0 ? 1 : -1;
+        Object.assign(t, { x1: a.x + n.x * d * sg, y1: a.y + n.y * d * sg, x2: b.x + n.x * d * sg, y2: b.y + n.y * d * sg });
+        return t;
+      }
+      case 'circle': case 'arc': {
+        const out = G.dist(side, P(e.cx, e.cy)) > e.r;
+        t.r = e.r + (out ? d : -d);
+        return t.r > 1e-9 ? t : null;
+      }
+      case 'pline': {
+        const pts = e.pts, segs = prims(e);
+        if (!segs.length) return null;
+        let best = 0, bd = Infinity;
+        segs.forEach((s, i) => { const dd = G.distPtSeg(side, s.a, s.b); if (dd < bd) { bd = dd; best = i; } });
+        const bs = segs[best];
+        const sg = G.cross(G.sub(bs.b, bs.a), G.sub(side, bs.a)) >= 0 ? 1 : -1;
+        const off = segs.map((s) => {
+          const n = G.mul(G.perp(G.norm(G.sub(s.b, s.a))), d * sg);
+          return { a: G.add(s.a, n), b: G.add(s.b, n) };
+        });
+        const join = (s1, s2) => { const r = G.llInt(s1.a, s1.b, s2.a, s2.b); return r ? r.p : s2.a; };
+        const n = pts.length;
+        const np = [];
+        for (let i = 0; i < n; i++) {
+          if (e.closed) np.push(join(off[(i - 1 + off.length) % off.length], off[i % off.length]));
+          else if (i === 0) np.push(off[0].a);
+          else if (i === n - 1) np.push(off[off.length - 1].b);
+          else np.push(join(off[i - 1], off[i]));
+        }
+        t.pts = np;
+        return t;
+      }
+    }
+    return null;
+  }
+
+  /* ================= Explode ================= */
+  function explode(e) {
+    const base = { layer: e.layer };
+    for (const k of ['color', 'lt', 'lw']) if (e[k] != null) base[k] = e[k];
+    if (e.type === 'insert') return children(e).map((k) => { const t = clone(k); delete t.id; return t; });
+    if (e.type === 'ellipse') return [{ ...base, type: 'pline', closed: true, pts: ellipsePts(e, 96) }];
+    if (e.type === 'spline') return [{ ...base, type: 'pline', closed: !!e.closed, pts: splinePts(e) }];
+    if (e.type === 'attdef') return [{ ...base, type: 'text', x: e.x, y: e.y, h: e.h, rot: e.rot || 0, text: e.def || e.tag, align: e.align || 'left', style: e.style }];
+    if (e.type === 'mtext') return mtextPrims(e).map((pr) => ({ ...base, type: 'text', x: pr.p.x, y: pr.p.y, h: pr.h, rot: pr.rot, text: pr.s, align: pr.align }));
+    if (e.type === 'hatch') {
+      if (e.pattern === 'SOLID' && !e.pat) return null;
+      return hatchSegs(e).map((s) => ({ ...base, type: 'line', x1: s.a.x, y1: s.a.y, x2: s.b.x, y2: s.b.y }));
+    }
+    if (!['pline', 'dim', 'leader', 'table'].includes(e.type)) return null;
+    return prims(e).map((pr) => {
+      if (pr.k === 'seg') return { ...base, type: 'line', x1: pr.a.x, y1: pr.a.y, x2: pr.b.x, y2: pr.b.y };
+      if (pr.k === 'arc') return { ...base, type: 'arc', cx: pr.c.x, cy: pr.c.y, r: pr.r, a1: pr.a1, a2: pr.a2 };
+      if (pr.k === 'text') return { ...base, type: 'text', x: pr.p.x, y: pr.p.y, h: pr.h, rot: pr.rot, text: pr.s, align: pr.align };
+      if (pr.k === 'tri') return { ...base, type: 'hatch', pattern: 'SOLID', loops: [pr.pts.map((p) => P(p.x, p.y))] };
+      return null;
+    }).filter(Boolean);
+  }
+
+  /* ================= Measurements ================= */
+  function length(e) {
+    switch (e.type) {
+      case 'line': return G.dist(P(e.x1, e.y1), P(e.x2, e.y2));
+      case 'pline': case 'spline': return prims(e).reduce((s, p) => s + (p.k === 'arc' ? p.r * G.arcSpan(p.a1, p.a2) : G.dist(p.a, p.b)), 0);
+      case 'circle': return G.TAU * e.r;
+      case 'arc': return G.arcSpan(e.a1, e.a2) * e.r;
+      case 'ellipse': { const a = e.ra, b = e.rb, h = ((a - b) / (a + b)) ** 2; return Math.PI * (a + b) * (1 + 3 * h / (10 + Math.sqrt(4 - 3 * h))); }
+    }
+    return 0;
+  }
+  /* closed outline of an entity as a polygon (for hatch boundaries), or null */
+  function closedPolygon(e) {
+    if (e.type === 'region') return e.loops[0].map((p) => P(p.x, p.y));
+    if (e.type === 'wipeout') return e.pts.map((p) => P(p.x, p.y));
+    if (hasBulges(e)) e = flatPline(e);
+    if (e.type === 'spline' && e.closed) return splinePts(e);
+    if (e.type === 'pline' && e.closed && e.pts.length >= 3) return e.pts.map((p) => P(p.x, p.y));
+    if (e.type === 'pline' && e.pts.length >= 4 && G.dist(e.pts[0], e.pts[e.pts.length - 1]) < 1e-9) return e.pts.slice(0, -1).map((p) => P(p.x, p.y));
+    if (e.type === 'circle') return arcPts(P(e.cx, e.cy), e.r, 0, G.TAU, 96).slice(0, -1);
+    if (e.type === 'ellipse') return ellipsePts(e, 96);
+    return null;
+  }
+
+  return {
+    clone, fmt, measure, prims, tess, tessAll, textRect, bbox, hitDist, insideRect, crossesRect, snaps, grips,
+    transform, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
+    geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, flattenArr, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines,
+    bulgeArc, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, dimLabel, arrowShape,
+    setStyleSource(fn) { styleSource = fn; },
+    get precision() { return precision; }, set precision(v) { precision = v; },
+    setBlockSource(fn) { blockSource = fn; },
+  };
+})();
