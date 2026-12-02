@@ -120,7 +120,16 @@ Keep proposals small and correct; explain briefly what they do. Never invent obj
   }
 
   /* ---------------- chat panel ---------------- */
-  let panel = null, history = [], busy = false;
+  let panel = null, history = [], busy = false, pendingApproval = null;
+  /* closing the panel (or starting a new chat) must never leave an approval, and the busy flag, pending forever */
+  function settlePending(reason) {
+    const f = pendingApproval; pendingApproval = null;
+    if (f) f(reason);
+  }
+  function closePanel() {
+    if (panel) panel.hidden = true;
+    settlePending('The user chose not to run these commands (the AI panel was closed).');
+  }
   function buildPanel() {
     panel = document.createElement('div');
     panel.id = 'palAI';
@@ -135,12 +144,16 @@ Keep proposals small and correct; explain briefly what they do. Never invent obj
       </div>`;
     document.getElementById('viewport').appendChild(panel);
     const $ = (s) => panel.querySelector(s);
-    $('[data-x]').onclick = () => { panel.hidden = true; };
+    $('[data-x]').onclick = () => closePanel();
     $('.ai-gear').onclick = () => { $('.ai-key').hidden = !$('.ai-key').hidden; };
     AIProviders.bindSettings($('.ai-key'), (msg, err) => { note(msg, err); if (!err) $('.ai-key').hidden = true; syncModel(); });
     $('#aiSend').onclick = () => ask($('#aiText').value);
     $('#aiText').addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); ask($('#aiText').value); } });
-    $('#aiClear').onclick = (ev) => { ev.preventDefault(); history = []; plain = []; $('#aiLog').innerHTML = ''; note('New conversation.'); };
+    $('#aiClear').onclick = (ev) => {
+      ev.preventDefault();
+      settlePending('The user chose not to run these commands (a new chat was started).');
+      history = []; plain = []; $('#aiLog').innerHTML = ''; note('New conversation.');
+    };
     const head = $('.pal-head');
     head.addEventListener('pointerdown', (ev) => {
       if (ev.target.closest('button')) return;
@@ -164,12 +177,25 @@ Keep proposals small and correct; explain briefly what they do. Never invent obj
   const note = (t, err) => addMsg(err ? 'err' : 'sys', esc(t));
   const fmtText = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\n/g, '<br>');
 
+  /* Check the AI settings before sending; if anything is missing, open them instead of failing with a raw error. */
+  async function ensureConfigured() {
+    const c = cfg();
+    const pl = AIProviders.PROVIDERS[c.provider];
+    const okKey = await AIProviders.hasKey(c.provider);
+    if (c.url && c.model && okKey) return true;
+    if (panel) panel.querySelector('.ai-key').hidden = false;
+    const why = !c.model ? 'no model is set' : !c.url ? 'no server address is set' : `no API key is saved for ${pl.label}`;
+    note(`AI is not connected — ${why}. Pick a provider and model below, paste a key${pl.key ? ` (from ${pl.hint})` : ''} and press Save.`, true);
+    return false;
+  }
+
   async function ask(text) {
     text = (text || '').trim();
     if (!text || busy) return;
     if (!panel) buildPanel();
     panel.querySelector('#aiText').value = '';
     addMsg('user', esc(text));
+    if (!(await ensureConfigured())) return;
     if (isClaude()) { history.push({ role: 'user', content: text }); await converse(); } else await conversePlain(text);
   }
 
@@ -235,20 +261,39 @@ Keep proposals small and correct; explain briefly what they do. Never invent obj
       if (!cmds) return Promise.resolve({ type: 'tool_result', tool_use_id: u.id, content: 'Invalid input: commands must be an array of strings.', is_error: true });
       return new Promise((resolve) => {
         const card = addMsg('tool', `<div><b>Proposed change:</b> ${esc(u.input.description || '')}</div><pre>${esc(cmds.map((c) => (c === '' ? '⏎' : c)).join('\n'))}</pre><div class="ai-actions"><button class="btn primary" data-run>Run</button><button class="btn" data-skip>Skip</button></div>`);
+        let settled = false;
+        const done = (content, isError) => {
+          if (settled) return;
+          settled = true; pendingApproval = null;
+          resolve({ type: 'tool_result', tool_use_id: u.id, content, is_error: !!isError });
+        };
+        /* the panel can be closed while this card is waiting: answer the model so the chat does not hang */
+        pendingApproval = (reason) => {
+          if (!card.isConnected) { done(reason); return; }
+          const acts = card.querySelector('.ai-actions');
+          if (acts) acts.innerHTML = '<span class="muted">Skipped</span>';
+          done(reason);
+        };
         card.querySelector('[data-run]').onclick = () => {
           card.querySelector('.ai-actions').innerHTML = '<span class="muted">Ran ✓</span>';
-          const w = W();
-          const before = w.api.allEntities().length;
-          const hist = document.getElementById('cmdHistory');
-          const n0 = hist ? hist.childNodes.length : 0;
-          window.WebCADAutomation.runScript(cmds.join('\n'), { quiet: true });
-          const lines = hist ? [...hist.childNodes].slice(n0).map((d) => d.textContent).slice(-40) : [];
-          const after = w.api.allEntities().length;
-          resolve({ type: 'tool_result', tool_use_id: u.id, content: `Ran ${cmds.length} input(s). Objects: ${before} → ${after}.\nCommand-line output:\n${lines.join('\n')}` });
+          try {
+            const w = W();
+            const before = w.api.allEntities().length;
+            const hist = document.getElementById('cmdHistory');
+            const n0 = hist ? hist.childNodes.length : 0;
+            if (!window.WebCADAutomation || !window.WebCADAutomation.runScript) throw new Error('the command runner is not available');
+            window.WebCADAutomation.runScript(cmds.join('\n'), { quiet: true });
+            const lines = hist ? [...hist.childNodes].slice(n0).map((d) => d.textContent).slice(-40) : [];
+            const after = w.api.allEntities().length;
+            done(`Ran ${cmds.length} input(s). Objects: ${before} → ${after}.\nCommand-line output:\n${lines.join('\n')}`);
+          } catch (e) {
+            card.querySelector('.ai-actions').innerHTML = '<span class="muted">Failed</span>';
+            done('The commands could not run: ' + ((e && e.message) || e), true);
+          }
         };
         card.querySelector('[data-skip]').onclick = () => {
           card.querySelector('.ai-actions').innerHTML = '<span class="muted">Skipped</span>';
-          resolve({ type: 'tool_result', tool_use_id: u.id, content: 'The user chose not to run these commands.' });
+          done('The user chose not to run these commands.');
         };
       });
     }

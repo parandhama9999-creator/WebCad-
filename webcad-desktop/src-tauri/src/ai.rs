@@ -87,9 +87,10 @@ pub fn error_message(status: u16, body: &str) -> String {
         401 => format!("The API key was rejected (401): it is wrong, expired or revoked. Paste a new key in AI settings (⚙). {detail}"),
         402 => format!("Billing problem (402): add credit or a payment method in your AI provider's console. {detail}"),
         403 => format!("Access denied (403): the key works, but this account may not use this model or service. Check the account's billing, workspace/organization permissions, identity verification and whether the service is available in your country, in the provider's console. {detail}"),
-        404 => format!("Not found (404) — check the model name and server address. {detail}"),
+        404 => format!("Not found (404) — the model name may be retired or wrong. Providers retire model names; pick a current one in AI settings (⚙). {detail}"),
         429 => format!("Rate limited or out of credit (429) — wait a moment and try again. {detail}"),
         s if s >= 500 => format!("The AI service had a temporary problem ({s}). Try again. {detail}"),
+        400 => format!("The provider rejected the request (400) — usually the model name or an unsupported parameter. Use the model's API id (lower-case, hyphens), not the display name. {detail}"),
         s => format!("AI service error {s}: {detail}"),
     }
 }
@@ -165,7 +166,7 @@ mod tests {
         let f = error_message(403, r#"{"type":"error","error":{"type":"permission_error","message":"not allowed"}}"#);
         assert!(f.contains("403") && f.contains("key works") && f.contains("not allowed"));
         assert!(error_message(529, "overloaded").contains("temporary"));
-        assert!(error_message(400, "{}").starts_with("AI service error 400"));
+        assert!(error_message(400, "{}").starts_with("The provider rejected the request (400)"));
         assert!(error_message(400, r#"{"error":"bad model"}"#).contains("bad model"));
     }
 }

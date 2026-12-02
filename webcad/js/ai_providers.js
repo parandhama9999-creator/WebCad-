@@ -11,7 +11,7 @@ const AIProviders = (() => {
   const PROVIDERS = {
     anthropic: { label: 'Anthropic Claude', shape: 'anthropic', url: 'https://api.anthropic.com/v1/messages', model: 'claude-opus-5-5', key: true, hint: 'console.anthropic.com' },
     openai: { label: 'OpenAI', shape: 'openai', url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-5', key: true, json: true, hint: 'platform.openai.com' },
-    gemini: { label: 'Google Gemini', shape: 'gemini', url: 'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent', model: 'gemini-2.5-pro', key: true, json: true, hint: 'aistudio.google.com' },
+    gemini: { label: 'Google Gemini', shape: 'gemini', url: 'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent', model: 'gemini-3.8-flash', key: true, json: true, hint: 'aistudio.google.com' },
     openrouter: { label: 'OpenRouter (many models)', shape: 'openai', url: 'https://openrouter.ai/api/v1/chat/completions', model: 'openai/gpt-5', key: true, hint: 'openrouter.ai — one key for models from many companies' },
     mistral: { label: 'Mistral', shape: 'openai', url: 'https://api.mistral.ai/v1/chat/completions', model: 'mistral-large-latest', key: true, json: true, hint: 'console.mistral.ai' },
     groq: { label: 'Groq', shape: 'openai', url: 'https://api.groq.com/openai/v1/chat/completions', model: 'llama-3.3-70b-versatile', key: true, json: true, hint: 'console.groq.com' },
@@ -22,13 +22,51 @@ const AIProviders = (() => {
     custom: { label: 'Custom (OpenAI-compatible)', shape: 'openai', url: '', model: '', key: true, hint: 'Any server with an OpenAI-style /chat/completions endpoint' },
   };
   const CLAUDE_FALLBACK_MODELS = ['claude-opus-5-5', 'claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5', 'claude-sonnet-5-5'];
+  /* Common model names, offered as suggestions so a retired name is easy to replace. */
+  const MODEL_SUGGESTIONS = {
+    anthropic: ['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-fable-5-2'],
+    openai: ['gpt-5', 'gpt-5-mini', 'gpt-4.1'],
+    gemini: ['gemini-3.8-flash', 'gemini-3.8-pro', 'gemini-3.5-flash-lite', 'gemini-3-flash'],
+    openrouter: ['openai/gpt-5', 'anthropic/claude-opus-5', 'google/gemini-3.8-flash'],
+    mistral: ['mistral-large-latest', 'mistral-medium-latest'],
+    groq: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'],
+    deepseek: ['deepseek-chat', 'deepseek-reasoner'],
+    xai: ['grok-4', 'grok-3'],
+    ollama: ['qwen2.5-coder:7b', 'qwen2.5-coder:14b', 'llama3.2-vision'],
+    lmstudio: ['local-model'],
+    custom: [],
+  };
+  /* Models providers have retired: an old saved or default name is replaced automatically. */
+  const RETIRED_MODELS = {
+    gemini: { 'gemini-2.5-pro': 'gemini-3.8-flash', 'gemini-2.0-flash': 'gemini-3.8-flash', 'gemini-1.5-pro': 'gemini-3.8-flash' },
+    openai: { 'gpt-4o': 'gpt-5', 'gpt-4-turbo': 'gpt-5' },
+    anthropic: { 'claude-3-5-sonnet-20241022': 'claude-opus-5-5', 'claude-3-5-sonnet-latest': 'claude-opus-5-5' },
+  };
+
+  /* Models whose API id is a lower-case, hyphenated name. Cloud deployments (custom) keep whatever the user typed. */
+  const FLEXIBLE_MODEL = ['anthropic', 'openai', 'gemini', 'openrouter', 'mistral', 'groq', 'deepseek', 'xai'];
+  /**
+   * API ids are lower-case and hyphenated; Gemini also rejects a leading "models/" here because the URL
+   * already contains /models/{model}. Copying the name shown in a console ("Gemini 3.5 Flash Lite")
+   * used to reach the server unchanged and fail with 400.
+   */
+  function normalizeModel(provider, name) {
+    let m = String(name == null ? '' : name).trim();
+    if (!FLEXIBLE_MODEL.includes(provider)) return m;
+    return m.replace(/^models\//i, '').replace(/\s+/g, '-').toLowerCase();
+  }
 
   function config() {
     let c = {};
     try { c = JSON.parse(localStorage.getItem(LS) || '{}'); } catch (e) { /* ignore */ }
     const provider = PROVIDERS[c.provider] ? c.provider : 'anthropic';
     const per = (c.per || {})[provider] || {};
-    return { provider, model: per.model || PROVIDERS[provider].model, url: per.url || PROVIDERS[provider].url, all: c };
+    /* a saved provider default that has since been retired must not keep failing with 404 */
+    const retired = RETIRED_MODELS[provider] || {};
+    const raw = per.model || PROVIDERS[provider].model;
+    const migrated = retired[raw] || raw;
+    const model = normalizeModel(provider, migrated);
+    return { provider, model, modelRaw: migrated, modelCorrected: model !== migrated, url: per.url || PROVIDERS[provider].url, all: c };
   }
   function saveConfig(provider, model, url) {
     const c = config().all;
@@ -38,6 +76,25 @@ const AIProviders = (() => {
     try { localStorage.setItem(LS, JSON.stringify(c)); } catch (e) { /* ignore */ }
   }
   const isDesktop = () => !!(window.WebCADDesktop && window.__TAURI__);
+  const TIMEOUT_MS = 120000;
+  const labelFor = (p) => (PROVIDERS[p] && PROVIDERS[p].label) || p;
+  const hostOf = (u) => { try { return new URL(u).host; } catch (e) { return u; } };
+  /* the key the browser transport would send (older builds stored Anthropic's key under another name) */
+  function savedKey(provider) {
+    try {
+      return localStorage.getItem('webcad.ai.key.' + provider) || (provider === 'anthropic' ? localStorage.getItem('webcad.anthropic.key') || '' : '');
+    } catch (e) { return ''; }
+  }
+  /* true when a key is available: Rust checks saved keys and environment variables, the browser checks storage */
+  async function hasKey(provider) {
+    if (!PROVIDERS[provider] || !PROVIDERS[provider].key) return true;
+    if (isDesktop()) {
+      try { return !!(await window.__TAURI__.core.invoke('ai_key_status', { provider })); } catch (e) { return false; }
+    }
+    return !!savedKey(provider);
+  }
+  const noKeyMessage = (provider) =>
+    `No API key saved for ${labelFor(provider)}. Open the AI settings (⚙), paste a key from ${PROVIDERS[provider].hint} and press Save.`;
 
   /* ---------- request builders (pure, testable) ---------- */
   function build(provider, model, url, { system, messages, json, maxTokens = 16000 }) {
@@ -92,29 +149,56 @@ const AIProviders = (() => {
   /* ---------- transport ---------- */
   async function transport(provider, url, body) {
     if (window.WebCADAI && window.WebCADAI.transport) return window.WebCADAI.transport(body, provider, url);
-    if (isDesktop()) return window.__TAURI__.core.invoke('ai_call', { provider, url, body });
-    // browser (testing only): keys in localStorage
-    let key = '';
-    try { key = localStorage.getItem('webcad.ai.key.' + provider) || (provider === 'anthropic' ? localStorage.getItem('webcad.anthropic.key') || '' : ''); } catch (e) { /* ignore */ }
+    if (isDesktop()) {
+      try {
+        return await window.__TAURI__.core.invoke('ai_call', { provider, url, body });
+      } catch (e) {
+        const msg = String((e && e.message) || e);
+        /* the Rust side reports a missing key by name; make the message actionable */
+        if (/No API key/i.test(msg)) throw new Error(noKeyMessage(provider));
+        throw new Error(msg);
+      }
+    }
+    /* browser (testing only): keys in localStorage */
+    const key = savedKey(provider);
+    if (PROVIDERS[provider].key && !key) throw new Error(noKeyMessage(provider));
     const headers = { 'content-type': 'application/json' };
     if (provider === 'anthropic') Object.assign(headers, { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'anthropic-beta': 'server-side-fallback-2026-07-01', 'anthropic-dangerous-direct-browser-access': 'true' });
     else if (provider === 'gemini') headers['x-goog-api-key'] = key;
     else if (key) headers.authorization = 'Bearer ' + key;
-    const r = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+    /* a stalled connection must not leave the panel spinning forever */
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+    let r;
+    try {
+      r = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw new Error(`The AI service did not answer within ${Math.round(TIMEOUT_MS / 1000)} s. Check your connection and try again.`);
+      const host = hostOf(url);
+      const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
+      if (local) throw new Error(`Could not reach the local AI server at ${url} (${(e && e.message) || e}). Is Ollama / LM Studio running? A page served from a web server may also be blocked by the server's CORS setting; the desktop app has no such limit.`);
+      throw new Error(`Could not reach ${host} from the browser (${(e && e.message) || e}). Most AI providers block direct calls from a web page (CORS), so use the desktop app, or point WebCAD at a local server such as Ollama or LM Studio.`);
+    } finally {
+      clearTimeout(timer);
+    }
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
       const detail = (j.error && (j.error.message || j.error)) || '';
-      const why = { 401: 'The API key was rejected (401): it is wrong, expired or revoked.', 402: 'Billing problem (402): add credit in your AI provider\'s console.',
+      const why = { 400: `The provider rejected the request (400): check the model name for ${labelFor(provider)} — use its API id (lower-case, hyphens, e.g. gemini-3.8-flash), not the display name — and that its API accepts this request format.`,
+        401: 'The API key was rejected (401): it is wrong, expired or revoked.', 402: 'Billing problem (402): add credit in your AI provider\'s console.',
         403: 'Access denied (403): the key works, but this account may not use this model or service. Check billing, workspace/organization permissions, identity verification and country availability in the provider\'s console.',
-        404: 'Not found (404): check the model name and server address.', 429: 'Rate limited or out of credit (429).' }[r.status] || `AI service error ${r.status}.`;
+        404: 'Not found (404): the model name may be retired or wrong. Open AI settings (⚙), pick a suggested model and press Save.', 408: 'The AI service timed out (408).',
+        429: 'Rate limited or out of credit (429).' }[r.status] || (r.status >= 500 ? `The AI service had a temporary problem (${r.status}): try again.` : `AI service error ${r.status}.`);
       throw new Error(`${why} ${detail}`.trim());
     }
     return j;
   }
   async function complete(opts) {
     const c = config();
-    if (!c.model) throw new Error('Choose a model in AI settings (⚙).');
-    if (!c.url) throw new Error('Enter the server address in AI settings (⚙).');
+    const P = PROVIDERS[c.provider];
+    if (!c.model) throw new Error(`Choose a model for ${labelFor(c.provider)} in AI settings (⚙).`);
+    if (!c.url) throw new Error(`Enter the server address for ${labelFor(c.provider)} in AI settings (⚙).`);
+    if (P.key && !(await hasKey(c.provider))) throw new Error(noKeyMessage(c.provider));
     const { url, body } = build(c.provider, c.model, c.url, opts);
     const res = await transport(c.provider, url, body);
     return parse(c.provider, res);
@@ -138,10 +222,12 @@ const AIProviders = (() => {
   }
 
   /* ---------- settings UI (shared by AI panels) ---------- */
+  let instances = 0;
   function settingsHTML() {
+    const listId = 'aiModels' + (++instances);
     return `<div class="ai-set">
       <label>Provider <select data-ai="provider">${Object.entries(PROVIDERS).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join('')}</select></label>
-      <label>Model <input data-ai="model" spellcheck="false"></label>
+      <label>Model <input data-ai="model" spellcheck="false" autocomplete="off" list="${listId}"><datalist id="${listId}"></datalist></label>
       <label data-ai-row="url">Server address <input data-ai="url" spellcheck="false"></label>
       <label data-ai-row="key">API key <input data-ai="key" type="password" placeholder="leave empty to keep the saved key"></label>
       <div class="small muted" data-ai="hint"></div>
@@ -157,28 +243,36 @@ const AIProviders = (() => {
       const per = (c.all.per || {})[prov] || {};
       const P = PROVIDERS[prov];
       q('provider').value = prov;
-      q('model').value = per.model || P.model;
+      /* show the model that will actually be used: retired and badly formatted names are replaced */
+      const retired = RETIRED_MODELS[prov] || {};
+      const wanted = per.model || P.model;
+      const migrated = retired[wanted] || wanted;
+      const model = normalizeModel(prov, migrated);
+      q('model').value = model;
+      const list = root.querySelector('datalist');
+      if (list) list.innerHTML = (MODEL_SUGGESTIONS[prov] || []).map((m) => `<option value="${m}"></option>`).join('');
       q('url').value = per.url || P.url;
       root.querySelector('[data-ai-row="url"]').style.display = ['custom', 'ollama', 'lmstudio'].includes(prov) ? '' : 'none';
       root.querySelector('[data-ai-row="key"]').style.display = P.key || prov === 'custom' ? '' : 'none';
-      q('hint').textContent = P.hint + (isDesktop() ? '' : '  (In a browser most providers block direct calls; the desktop app works with all of them.)');
+      const notes = [];
+      if (retired[wanted]) notes.push(`${wanted} was retired by the provider — press Save to keep ${model}.`);
+      else if (model !== wanted) notes.push(`Model name corrected to ${model}: use the API id, not the name shown in the provider's console.`);
+      q('hint').textContent = P.hint + (notes.length ? '  ' + notes.join(' ') : '') + (isDesktop() ? '' : '  (In a browser most providers block direct calls; the desktop app works with all of them.)');
       showKeyState(prov);
     };
     async function showKeyState(prov) {
       const el = q('keystate');
       if (!PROVIDERS[prov].key && prov !== 'custom') { el.textContent = 'No API key needed.'; el.style.color = ''; return; }
       let has = false;
-      try {
-        if (isDesktop()) has = await window.__TAURI__.core.invoke('ai_key_status', { provider: prov });
-        else has = !!localStorage.getItem('webcad.ai.key.' + prov);
-      } catch (e) { has = false; }
+      try { has = await hasKey(prov); } catch (e) { has = false; }
       el.textContent = has ? 'API key saved ✓' : 'No API key saved for this provider yet — paste it above and press Save.';
       el.style.color = has ? '#3fd36b' : '#f2c66d';
     }
     fill(config().provider);
     q('provider').onchange = () => fill(q('provider').value);
     async function doSave(notify) {
-      const prov = q('provider').value, model = q('model').value.trim(), url = q('url').value.trim(), key = q('key').value.trim();
+      const prov = q('provider').value, model = normalizeModel(prov, q('model').value), url = q('url').value.trim(), key = q('key').value.trim();
+      q('model').value = model;
       saveConfig(prov, model, url);
       try {
         if (isDesktop()) {
@@ -209,5 +303,5 @@ const AIProviders = (() => {
   }
   const label = () => { const c = config(); return `${PROVIDERS[c.provider].label} · ${c.model}`; };
 
-  return { PROVIDERS, config, saveConfig, build, parse, complete, extractJSON, settingsHTML, bindSettings, label, transport };
+  return { PROVIDERS, config, saveConfig, build, parse, complete, extractJSON, settingsHTML, bindSettings, label, transport, hasKey, noKeyMessage };
 })();
