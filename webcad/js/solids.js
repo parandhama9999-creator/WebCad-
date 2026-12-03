@@ -570,7 +570,7 @@ const Solid3D = (() => {
     api.preview = (c) => orig.map((e) => (e.type === 'solid' ? { ...e, m: mmul(translate(c.x - b.x, c.y - b.y, (c.z || 0) - (b.z || 0)), e.m || I4) } : Ent.transform(e, G.mTranslate(c.x - b.x, c.y - b.y))));
     const p = yield req('point', 'Specify second point (x,y,z or @dx,dy,dz)', { base: b }); if (!isPt(p)) return;
     const dz = (p.z || 0) - (b.z || 0);
-    apply3D(api, ids, translate(p.x - b.x, p.y - b.y, dz), Math.abs(dz) < 1e-12 || true ? G.mTranslate(p.x - b.x, p.y - b.y) : null);
+    apply3D(api, ids, translate(p.x - b.x, p.y - b.y, dz), G.mTranslate(p.x - b.x, p.y - b.y));
     api.log(`${ids.length} object(s) moved.`);
   }
   function* ROTATE3D(api) {
@@ -613,6 +613,7 @@ const Solid3D = (() => {
     const mat = materialName(rho);
     let tot = 0;
     const report = [];
+    const text = [];
     for (const e of es) {
       const mp = CSG3.massProps(world(e)), b = mp.bbox, I = mp.inertia;
       const ex = exactAll([e]) && Kernel.attempt('mass properties', () => Kernel.massProps(Kernel.shapeOf(e)));
@@ -622,9 +623,10 @@ const Solid3D = (() => {
       report.push({ name: e.kind || 'Solid', exact: !!ex, V, mp, b, I });
       const lines = [
         '----------------   SOLIDS   ----------------',
+        `Mass:                      ${fmtMass(V * rho)}`,
         `Volume:                    ${f(V)} mm³`,
         `Surface area:              ${f(mp.area)} mm²`,
-        `Mass (ρ = ${+(rho * 1000).toFixed(3)} g/cm³):        ${f(V * rho)} g`,
+        `Density:                   ${+(rho * 1000).toFixed(3)} g/cm³`,
         `Bounding box:          X: ${f(b.x1)}  --  ${f(b.x2)}`,
         `                       Y: ${f(b.y1)}  --  ${f(b.y2)}`,
         `                       Z: ${f(b.z1)}  --  ${f(b.z2)}`,
@@ -634,10 +636,22 @@ const Solid3D = (() => {
         `Radii of gyration:     X: ${f(Math.sqrt(Math.abs(I.Ixx / V)))}  Y: ${f(Math.sqrt(Math.abs(I.Iyy / V)))}  Z: ${f(Math.sqrt(Math.abs(I.Izz / V)))}`,
       ];
       lines.forEach((l) => api.log(l));
+      text.push(...lines);
     }
-    if (es.length > 1) api.log(`Total volume: ${f(tot)} mm³   Total mass: ${fmtMass(tot * rho)}`);
-    api.log('Set the material with DENSITY.', 'muted');
+    if (es.length > 1) {
+      const l = `Total volume: ${f(tot)} mm³   Total mass: ${fmtMass(tot * rho)}`;
+      api.log(l); text.push(l);
+    }
+    const note = 'Set the material with DENSITY.';
+    api.log(note, 'muted'); text.push(note);
     showMassReport(report, rho, mat, tot);
+    W().togglePalette('#cmdHistory', true);   // show the figures in the command history, as AutoCAD's text window does
+    const ans = yield req('keyword', 'Write analysis to a file? [Yes/No] <No>', { options: ['Yes', 'No'], default: { option: 'No' } });
+    if (opt(ans) === 'Yes') {
+      const name = (W().fileName || 'drawing') + '.mpr';
+      IO.download(name, text.join('\r\n') + '\r\n', 'text/plain');
+      api.log(`Mass properties written to ${name}.`);
+    }
   }
   const MATERIALS = { Steel: 7.85, Stainless: 8.0, Aluminium: 2.70, Brass: 8.50, Copper: 8.96, Titanium: 4.43, Castiron: 7.20, Plastic: 1.05, Nylon: 1.14 };
   const materialName = (rho) => { const g = rho * 1000; const k = Object.keys(MATERIALS).find((m) => Math.abs(MATERIALS[m] - g) < 1e-9); return k ? `${k} ${g} g/cm³` : `${+g.toFixed(4)} g/cm³`; };

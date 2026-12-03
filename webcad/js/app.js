@@ -1336,6 +1336,7 @@
         { label: 'Erase', icon: 'erase', key: 'Del', fn: run('ERASE') }, { label: 'Move', icon: 'move', fn: run('MOVE') },
         { label: 'Copy Selection', icon: 'copy', fn: run('COPY') }, { label: 'Scale', icon: 'scale', fn: run('SCALE') },
         { label: 'Rotate', icon: 'rotate', fn: run('ROTATE') }, { label: 'Mirror', icon: 'mirror', fn: run('MIRROR') }, '-',
+        { label: 'Mass Properties', icon: 'm3mass', fn: run('MASSPROP'), disabled: ![...selection].map(byId).some((e) => e && e.type === 'solid') },
         { label: 'Deselect All', fn: () => { selection.clear(); refreshSelectionUI(); render(); } },
         { label: 'Properties', icon: 'props', key: 'Ctrl+1', fn: () => togglePalette('#palProps', true) },
       ].filter(Boolean);
@@ -1532,7 +1533,36 @@
       ['Size', (e) => `${fmt(e.x2 - e.x1)} × ${fmt(e.y2 - e.y1)} mm`]],
     insert: [['Name', (e) => esc(e.name)], ['x', 'Position X'], ['y', 'Position Y'], ['sx', 'Scale X'], ['sy', 'Scale Y'], ['rot', 'Rotation', 'deg'],
       ['Objects in block', (e) => (doc.blocks[e.name] ? doc.blocks[e.name].ents.length : 0)]],
+    solid: [
+      ['Volume', (e) => { const m = solidMass(e); return m ? `${fmt(m.volume)} mm³` : '—'; }],
+      ['Mass', (e) => { const m = solidMass(e); return m ? massText(m.volume * densityOf()) : '—'; }],
+      ['Surface area', (e) => { const m = solidMass(e); return m ? `${fmt(m.area)} mm²` : '—'; }],
+      ['Size', (e) => { const m = solidMass(e); if (!m) return '—'; const b = m.bbox; return `${fmt(b.x2 - b.x1)} × ${fmt(b.y2 - b.y1)} × ${fmt(b.z2 - b.z1)} mm`; }],
+      ['Centroid', (e) => { const m = solidMass(e); return m ? `X ${fmt(m.centroid[0])}  Y ${fmt(m.centroid[1])}  Z ${fmt(m.centroid[2])}` : '—'; }],
+      ['Density', () => `${fmt(densityOf() * 1000)} g/cm³  (DENSITY to change)`],
+      ['Full report', () => '<button class="btn" style="padding:2px 8px" data-cmd="MASSPROP">Mass Properties…</button>'],
+    ],
   };
+  /* Mass properties for the Properties palette, using the same numbers as MASSPROP. */
+  const densityOf = () => S.density || 7.85e-3;   // g/mm³ (steel)
+  const massText = (g) => (g >= 1000 ? `${fmt(g / 1000)} kg` : `${fmt(g)} g`);
+  const massCache = new WeakMap();
+  function solidMass(e) {
+    if (!e || !e.mesh || !window.Solid3D) return null;
+    if (massCache.has(e)) return massCache.get(e);
+    let mp = null;
+    try {
+      mp = CSG3.massProps(Solid3D.world(e));
+      if (window.Kernel && Kernel.ok() && Kernel.hasBrep(e)) {
+        try {
+          const ex = Kernel.massProps(Kernel.shapeOf(e));
+          if (ex && ex.volume > 0) { mp.volume = ex.volume; mp.area = ex.area; mp.centroid = ex.centroid; }
+        } catch (err) { /* keep the mesh result */ }
+      }
+    } catch (err) { mp = null; }
+    if (mp) massCache.set(e, mp);
+    return mp;
+  }
   const TYPE_NAMES = { solid: '3D Solid', helix: 'Helix', spline: 'Spline', attdef: 'Attribute Definition', table: 'Table', image: 'Raster Image', vport: 'Viewport', line: 'Line', circle: 'Circle', arc: 'Arc', pline: 'Polyline', text: 'Text', mtext: 'MText', leader: 'Leader', dim: 'Dimension', ellipse: 'Ellipse', hatch: 'Hatch', insert: 'Block Reference' };
 
   function updateProps() {
@@ -1573,6 +1603,16 @@
           else if (kind === 'mstr') html += row(lbl, `<textarea data-k="${key}" data-kind="str" rows="2">${esc(v || '')}</textarea>`);
           else if (kind === 'str') html += row(lbl, `<input type="text" data-k="${key}" data-kind="str" value="${esc(v || '')}">`);
           else { if (kind === 'deg') v = G.deg(G.normAng(v || 0)); html += row(lbl, `<input type="number" step="any" data-k="${key}" data-kind="${kind || 'num'}" value="${+(+v).toFixed(6)}">`); }
+        }
+      } else if (ents.every((e) => e.type === 'solid')) {
+        const ms = ents.map(solidMass).filter(Boolean);
+        if (ms.length) {
+          const vol = ms.reduce((a, m) => a + m.volume, 0);
+          html += sec('Geometry') + row('Solids', `<span class="ro">${ms.length}</span>`);
+          html += row('Total volume', `<span class="ro">${fmt(vol)} mm³</span>`);
+          html += row('Total mass', `<span class="ro">${massText(vol * densityOf())}</span>`);
+          html += row('Material', `<span class="ro">${fmt(densityOf() * 1000)} g/cm³</span>`);
+          html += row('Full report', '<button class="btn" style="padding:2px 8px" data-cmd="MASSPROP">Mass Properties…</button>');
         }
       }
     }
@@ -3044,7 +3084,7 @@
     get fileName() { return fileName; },
     json: () => JSON.stringify({ app: 'WebCAD', version: 3, ...doc }, null, 1),
     dxf2000: () => IO.toDXF2000(doc),
-    markSaved: (name) => { fileName = name.replace(/\.(wcad\.json|json|dxf|dwg)$/i, ''); setModified(false); if (window.WebCADDesktop) window.WebCADDesktop.discardBackup(tabs[activeTab].id); },
+    markSaved: (name) => { fileName = String(name == null ? fileName : name).replace(/\.(wcad\.json|json|dxf|dwg)$/i, ''); setModified(false); if (window.WebCADDesktop) window.WebCADDesktop.discardBackup(tabs[activeTab].id); },
     get path() { return tabs[activeTab].path; },
     set path(v) { tabs[activeTab].path = v; renderFileTabs(); },
     get tabId() { return tabs[activeTab].id; },

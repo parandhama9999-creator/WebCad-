@@ -62,7 +62,7 @@ const View3D = (() => {
   }
 
   /* ---------------- views ---------------- */
-  function upFor(d) { return Math.abs(d.z) > 0.999 ? new THREE.Vector3(0, d.z > 0 ? 1 : 1, 0) : new THREE.Vector3(0, 0, 1); }
+  function upFor(d) { return Math.abs(d.z) > 0.999 ? new THREE.Vector3(0, d.z > 0 ? 1 : -1, 0) : new THREE.Vector3(0, 0, 1); }
   function enter3D() {
     if (!init()) { W().log('3D needs WebGL, which is not available here.', 'err'); return false; }
     return true;
@@ -121,14 +121,16 @@ const View3D = (() => {
     I().render();
   }
   function animateTo(d, instant) {
-    const from = st.dir.clone(), up0 = st.up.clone(), up1 = upFor(d);
-    if (instant || from.distanceTo(d) < 1e-6) { st.dir.copy(d); st.up.copy(up1); anim = null; return; }
+    const from = st.dir.clone(), up0 = st.up.clone(), finalUp = upFor(d);
+    /* top <-> bottom reverses the up vector: lerping it would flip through zero, so keep the roll and snap at the end */
+    const up1 = up0.dot(finalUp) < -0.999 ? up0.clone() : finalUp;
+    if (instant || from.distanceTo(d) < 1e-6) { st.dir.copy(d); st.up.copy(finalUp); anim = null; return; }
     const t0 = performance.now();
     anim = () => {
       const t = Math.min(1, (performance.now() - t0) / 350), k = t * t * (3 - 2 * t);
       const v = from.clone().lerp(d, k); if (v.lengthSq() < 1e-8) v.set(d.y || 0.001, -d.x, d.z).lerp(d, k);
       st.dir.copy(v.normalize()); st.up.copy(up0.clone().lerp(up1, k).normalize());
-      if (t >= 1) { st.dir.copy(d); st.up.copy(up1); anim = null; }
+      if (t >= 1) { st.dir.copy(d); st.up.copy(finalUp); anim = null; }
       I().render();
     };
   }

@@ -193,10 +193,15 @@ Keep proposals small and correct; explain briefly what they do. Never invent obj
     text = (text || '').trim();
     if (!text || busy) return;
     if (!panel) buildPanel();
+    busy = true;                     /* set before the await: two quick sends must not start two conversations */
     panel.querySelector('#aiText').value = '';
     addMsg('user', esc(text));
-    if (!(await ensureConfigured())) return;
-    if (isClaude()) { history.push({ role: 'user', content: text }); await converse(); } else await conversePlain(text);
+    try {
+      if (!(await ensureConfigured())) return;
+      if (isClaude()) { history.push({ role: 'user', content: text }); await converse(); } else await conversePlain(text);
+    } finally {
+      busy = false;
+    }
   }
 
   async function converse() {

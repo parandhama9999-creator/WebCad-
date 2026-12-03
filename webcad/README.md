@@ -74,6 +74,7 @@ WebCAD reads and writes **DXF**. To exchange **DWG** files (AutoCAD's native for
 | **Annotate** | Linear, aligned, angular, radius and diameter dimensions, leaders, single-line and multiline text, and Distance and Area measurement |
 | **Precision** | Object snaps (endpoint, midpoint, center, quadrant, intersection, node), grid snap, Ortho, **Polar tracking**, typed coordinates |
 | **Editing** | Pick, window and crossing selection; grip editing (drag blue grips); a Properties panel for exact values |
+| **3D solids** | Primitives, booleans, extrude/revolve/sweep/loft. Select a solid and press Ctrl+1 to see its **volume, mass, surface area, size and centroid**; `MASSPROP` prints the full report in the command window (and can write an `.mpr` file); `DENSITY` sets the material. |
 | **Layers** | Layer Properties Manager: create, rename, set current, on/off, lock, color (all 255 AutoCAD index colors), linetype, lineweight, delete. Layer tools: LAYOFF, LAYISO, LAYON, LAYMCUR, LAYLCK, LAYULK, PURGE |
 | **Linetypes & lineweights** | Continuous, Dashed, Hidden, Center, Phantom, Dash-dot and Dot linetypes, with a linetype scale. Lineweight display can be toggled. |
 | **Clipboard** | Copy (Ctrl+C), Cut (Ctrl+X), Paste (Ctrl+V) |

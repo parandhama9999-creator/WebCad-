@@ -311,8 +311,9 @@ const UI = (() => {
         { t: 'custom', html: '<div class="rb-stack props-stack"><select id="rbColor" class="dd" title="Object Color"></select><select id="rbLtype" class="dd" title="Linetype"></select><select id="rbLw" class="dd" title="Lineweight"></select></div>' },
       ] },
       { name: 'Utilities', items: [
-        { t: 'L', label: 'Measure', split: [X('DIST', 'Distance', 'dist', 'Measures the distance and angle between two points.'), X('AREA', 'Area', 'area', 'Calculates the area and perimeter of objects or regions.')] },
+        { t: 'L', label: 'Measure', split: [X('DIST', 'Distance', 'dist', 'Measures the distance and angle between two points.'), X('AREA', 'Area', 'area', 'Calculates the area and perimeter of objects or regions.'), X('MASSPROP', 'Mass Properties', 'm3mass', 'Volume, mass, centroid and moments of inertia of 3D solids.')] },
         { t: 'col', items: [S('SELECTALL', 'Select All', 'selectall', 'Selects all objects that are not on locked or turned-off layers.'), S('QSELECT', 'Quick Select', 'qselect', 'Selects objects by type and property.'), S('SELECTSIMILAR', 'Select Similar', 'selectall', 'Selects all objects of the same type and layer as the selected ones.')] },
+        { t: 'col', items: [S('MASSPROP', 'Mass\nProps', 'm3mass', 'Volume, mass, centroid and moments of inertia of 3D solids.'), S('DENSITY', 'Material\n(Density)', 'm3mass', 'Chooses the material (steel, aluminium…) or a density used by MASSPROP and the Properties palette.')] },
       ] },
       { name: 'Clipboard', items: [
         L('PASTECLIP', 'Paste', 'paste', 'Inserts objects from the clipboard.'),
@@ -472,6 +473,7 @@ const UI = (() => {
     solid.tab = 'Solid'; solid.ws = ['3d'];
     const home3d = { tab: 'Home', ws: ['3d'], panels: [
       { ...pnl('Primitive'), name: 'Modeling' },
+      { name: 'Inquiry', items: [S('MASSPROP', 'Mass\nProps', 'm3mass', 'Volume, mass, centroid and moments of inertia of the selected solids.'), S('DENSITY', 'Material\n(Density)', 'm3mass', 'Chooses the material or density used for the mass.')] },
       pnl('Solid Editing'),
       { name: 'Draw', items: [L('LINE', 'Line', 'line', 'Creates straight line segments.'), L('PLINE', 'Polyline', 'pline', 'Creates a 2D polyline.'),
         { t: 'col', items: [S('CIRCLE', 'Circle', 'circle', 'Creates a circle.'), S('RECTANG', 'Rectangle', 'rect', 'Creates a rectangle.'), S('HELIX', 'Helix', 'm3helix', 'Creates a 3D spiral.')] }] },

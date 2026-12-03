@@ -194,7 +194,7 @@ const SmartBlocks = (() => {
     if (!blocks[target]) { api.log(`Block "${target}" not found.`); return; }
     const k = yield req('keyword', `Replace only the selected (${ins.length}) or All "${src}" references? <Selected>`, { options: ['Selected', 'All'], default: { option: 'Selected' } });
     const all = opt(k) === 'All';
-    const targets = all ? api.allEntities().filter((e) => e.type === 'insert' && e.name === src && api.editable(e.id)).map((e) => api.get(e.id)) : ins.filter((e) => e.name === src || true);
+    const targets = all ? api.allEntities().filter((e) => e.type === 'insert' && e.name === src && api.editable(e.id)).map((e) => api.get(e.id)) : ins;
     const tags = new Set(blocks[target].ents.filter((e) => e.type === 'attdef').map((a) => a.tag));
     for (const e of targets) {
       const t = { ...e, name: target };
