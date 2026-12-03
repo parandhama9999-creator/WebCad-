@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 /* WebCAD — application: view, rendering, input engine, AutoCAD-style UI */
 'use strict';
 
@@ -7,8 +8,53 @@
   const P = (x, y) => ({ x, y });
   const STORE_DOC = 'webcad.autosave.v1', STORE_SET = 'webcad.settings.v2';
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-  /* yes/no question: native dialog in the desktop app, confirm() in a browser */
-  const ask = (msg, okLabel) => (window.WebCADDesktop ? window.WebCADDesktop.ask(msg, okLabel) : Promise.resolve(window.confirm(msg)));
+  /* yes/no question: native dialog in the desktop app, in-app modal in a browser */
+  const ask = (msg, okLabel) => {
+    if (window.WebCADDesktop) return window.WebCADDesktop.ask(msg, okLabel);
+    return new Promise((resolve) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'askbox-wrap';
+      const box = document.createElement('div');
+      box.className = 'askbox askbox-confirm';
+      box.setAttribute('role', 'alertdialog');
+      box.setAttribute('aria-modal', 'true');
+      const title = document.createElement('div');
+      title.className = 'askbox-title';
+      title.textContent = 'WebCAD';
+      const body = document.createElement('div');
+      body.className = 'askbox-msg';
+      body.textContent = String(msg);
+      const btns = document.createElement('div');
+      btns.className = 'askbox-btns';
+      const okBtn = document.createElement('button');
+      okBtn.className = 'btn primary';
+      okBtn.textContent = okLabel || 'OK';
+      const cancelBtn = document.createElement('button');
+      cancelBtn.className = 'btn';
+      cancelBtn.textContent = 'Cancel';
+      btns.append(okBtn, cancelBtn);
+      box.append(title, body, btns);
+      wrap.appendChild(box);
+
+      const close = (value) => {
+        document.removeEventListener('keydown', onKey, true);
+        wrap.remove();
+        const c = document.getElementById('cmd');
+        if (c) c.focus();
+        resolve(value);
+      };
+      const onKey = (ev) => {
+        if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(false); }
+        else if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); close(true); }
+      };
+      okBtn.onclick = () => close(true);
+      cancelBtn.onclick = () => close(false);
+      wrap.addEventListener('mousedown', (ev) => { if (ev.target === wrap) close(false); });
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(wrap);
+      setTimeout(() => okBtn.focus(), 0);
+    });
+  };
   /* text input box (in-app, works the same everywhere) */
   function askText(title, def) {
     return new Promise((resolve) => {
@@ -318,6 +364,7 @@
     EXPORTPDF: [exportPDF, 'Saves a vector PDF using the current plot settings'], PDF: [exportPDF, 'Saves a vector PDF'],
     PLOT: [() => plot(), 'Plot / print the drawing to PDF or a printer'], PRINT: [() => plot(), 'Plot / print the drawing'],
     HELP: [showHelp, 'Lists commands'], '?': [showHelp, 'Lists commands'],
+    ABOUT: [showAbout, 'About WebCAD, licences and third-party notices'],
     LAYER: [() => togglePalette('#palLayers', true), 'Layer Properties Manager'], LA: [() => togglePalette('#palLayers', true), 'Layer Properties Manager'],
     PROPERTIES: [() => togglePalette('#palProps'), 'Properties palette'], PR: [() => togglePalette('#palProps', true), 'Properties palette'], CH: [() => togglePalette('#palProps', true), 'Properties palette'],
     DSETTINGS: [() => togglePalette('#dlgSettings', true), 'Drafting Settings'], DS: [() => togglePalette('#dlgSettings', true), 'Drafting Settings'],
@@ -371,6 +418,28 @@
     log('Coordinates: x,y absolute | @dx,dy relative | @dist<angle polar | a number = distance toward cursor', 'mono');
     log('F2 history · F3 OSNAP · F7 GRID · F8 ORTHO · F9 SNAP · F10 POLAR · F12 DYN · Ctrl+1 Properties · Ctrl+9 Cmd line · Ctrl+0 Clean screen', 'mono');
     togglePalette('#cmdHistory', true);
+  }
+
+  function showAbout() {
+    const dlg = document.getElementById('aboutDlg');
+    if (!dlg || !dlg.hidden) return;
+    dlg.hidden = false;
+
+    const close = () => {
+      dlg.hidden = true;
+      dlg.onmousedown = null;
+      document.removeEventListener('keydown', onKey, true);
+      const c = document.getElementById('cmd');
+      if (c) c.focus();
+    };
+    const onKey = (ev) => {
+      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); }
+    };
+    dlg.querySelectorAll('[data-about-close]').forEach((b) => { b.onclick = close; });
+    dlg.onmousedown = (ev) => { if (ev.target === dlg) close(); };
+    document.addEventListener('keydown', onKey, true);
+    const ok = dlg.querySelector('.about-foot [data-about-close]');
+    if (ok) setTimeout(() => ok.focus(), 0);
   }
 
   function matchOption(options, text) {

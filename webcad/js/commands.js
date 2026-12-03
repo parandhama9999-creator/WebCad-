@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 /* WebCAD — drawing & editing commands.
  *
  * Every interactive command is a generator. It yields "requests" and receives the

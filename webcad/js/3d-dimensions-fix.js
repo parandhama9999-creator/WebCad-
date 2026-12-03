@@ -1,7 +1,12 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 /* WebCAD 3D dimensions and double-click editing fix
  * Load this file after view3d.js (and after app.js). */
 (function () {
   'use strict';
+
+  const ARC_STEPS = 48;          // samples for a full circle; arcs use a fraction
+  const HOOK_RETRY_MS = 250;     // how often to retry installing the render hook
+  const HOOK_MAX_TRIES = 40;     // give up after ~10 s if the engine never appears
 
   function projectPoint(p) {
     if (!window.View3D || !View3D.toScreen) return null;
@@ -35,10 +40,60 @@
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
+  function addPolyline(svg, pts, close) {
+    if (pts.length < 2) return;
+    const line = document.createElementNS('http://www.w3.org/2000/svg', close ? 'polygon' : 'polyline');
+    line.setAttribute('points', pts.map((p) => p.x + ',' + p.y).join(' '));
+    line.setAttribute('fill', 'none');
+    line.setAttribute('stroke', '#f4f7fb');
+    line.setAttribute('stroke-width', '1');
+    svg.appendChild(line);
+  }
+
+  /* Arcs are sampled in world space and each sample projected, so a 3D arc is drawn as
+     a polyline along the real curve — never as a full ellipse/circle. */
+  function drawArc(svg, pr) {
+    const c = pr.c, r = pr.r;
+    if (!c || !(r > 0)) return;
+    let a1 = Number.isFinite(pr.a1) ? pr.a1 : 0;
+    let a2 = Number.isFinite(pr.a2) ? pr.a2 : a1 + Math.PI * 2;
+    let sweep = a2 - a1;
+    if (sweep <= 0) sweep += Math.PI * 2;
+    if (sweep > Math.PI * 2) sweep = Math.PI * 2;
+
+    const steps = Math.max(6, Math.min(96, Math.ceil(ARC_STEPS * sweep / (Math.PI * 2))));
+    const pts = [];
+    for (let i = 0; i <= steps; i++) {
+      const a = a1 + sweep * i / steps;
+      const p = projectPoint({ x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r, z: c.z || 0 });
+      if (p) pts.push(p);
+    }
+    addPolyline(svg, pts, false);
+  }
+
+  /* Circles stay circles on screen (the existing 3D display is an orthographic overlay);
+     the radius is measured in projected pixels with Math.hypot. */
+  function drawCircle(svg, pr) {
+    const c = projectPoint(pr.c);
+    if (!c || !(pr.r > 0)) return;
+    const edge = projectPoint({ x: pr.c.x + pr.r, y: pr.c.y, z: pr.c.z || 0 });
+    if (!edge) return;
+    const rx = Math.hypot(edge.x - c.x, edge.y - c.y);
+    if (!(rx > 0)) return;
+    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    circle.setAttribute('cx', c.x);
+    circle.setAttribute('cy', c.y);
+    circle.setAttribute('r', rx);
+    circle.setAttribute('fill', 'none');
+    circle.setAttribute('stroke', '#f4f7fb');
+    circle.setAttribute('stroke-width', '1');
+    svg.appendChild(circle);
+  }
+
   function syncDimensionOverlay() {
     if (!window.View3D || !View3D.active()) {
-      const svg = document.getElementById('dim3dOverlay');
-      if (svg) svg.replaceChildren();
+      const old = document.getElementById('dim3dOverlay');
+      if (old) old.replaceChildren();
       return;
     }
 
@@ -52,7 +107,7 @@
     for (const e of entities) {
       if (!['dim', 'leader', 'text', 'mtext'].includes(e.type)) continue;
 
-      let prims;
+      let prims = [];
       try { prims = Ent.prims(e) || []; } catch (_) { continue; }
 
       for (const pr of prims) {
@@ -69,7 +124,7 @@
           const pts = pr.pts.map(projectPoint).filter(Boolean);
           if (pts.length < 3) continue;
           const poly = document.createElementNS(ns, 'polygon');
-          poly.setAttribute('points', pts.map(p => p.x + ',' + p.y).join(' '));
+          poly.setAttribute('points', pts.map((p) => p.x + ',' + p.y).join(' '));
           poly.setAttribute('fill', '#f4f7fb');
           svg.appendChild(poly);
         } else if (pr.k === 'text') {
@@ -84,16 +139,10 @@
           text.setAttribute('dominant-baseline', 'hanging');
           text.textContent = escapeXml(pr.s);
           svg.appendChild(text);
-        } else if (pr.k === 'arc' || pr.k === 'circ') {
-          const c = projectPoint(pr.c);
-          if (!c) continue;
-          const p1 = projectPoint({ x: pr.c.x + pr.r, y: pr.c.y });
-          const rx = p1 ? Math.abs(p1.x - c.x) : 2;
-          const ellipse = document.createElementNS(ns, 'ellipse');
-          ellipse.setAttribute('cx', c.x); ellipse.setAttribute('cy', c.y);
-          ellipse.setAttribute('rx', rx); ellipse.setAttribute('ry', rx);
-          ellipse.setAttribute('fill', 'none'); ellipse.setAttribute('stroke', '#f4f7fb'); ellipse.setAttribute('stroke-width', '1');
-          svg.appendChild(ellipse);
+        } else if (pr.k === 'arc') {
+          drawArc(svg, pr);
+        } else if (pr.k === 'circ') {
+          drawCircle(svg, pr);
         }
       }
     }
@@ -102,7 +151,7 @@
   function openDimensionEditor(e) {
     if (!e || !window.WebCAD) return false;
 
-    let at = { x: e.ox || e.x || 0, y: e.oy || e.y || 0 };
+    let at = { x: e.ox != null ? e.ox : (e.x || 0), y: e.oy != null ? e.oy : (e.y || 0) };
     let h = e.h || (window.WebCAD.S && WebCAD.S.textHeight) || 2.5;
     let value = e.text || (e.type === 'dim' ? '<>' : e.text || '');
 
@@ -144,6 +193,23 @@
     return true;
   }
 
+  /* Install exactly one wrapper around the engine's render function. Returns true when
+     the wrapper is in place (either newly installed or already ours). */
+  function installRenderHook() {
+    if (!window.WebCAD || !WebCAD._int || typeof WebCAD._int.render !== 'function') return false;
+    if (WebCAD._int.render.__dim3dHooked) return true;
+
+    const originalRender = WebCAD._int.render;
+    const hooked = function () {
+      originalRender();
+      syncDimensionOverlay();
+    };
+    hooked.__dim3dHooked = true;
+    WebCAD._int.render = hooked;
+    syncDimensionOverlay();
+    return true;
+  }
+
   function init() {
     const cv = document.getElementById('cv3d');
     if (!cv) return;
@@ -159,15 +225,15 @@
       }
     });
 
-    if (window.WebCAD && window.WebCAD._int) {
-      const originalRender = WebCAD._int.render;
-      WebCAD._int.render = function () {
-        if (originalRender) originalRender();
-        syncDimensionOverlay();
-      };
-    }
+    if (installRenderHook()) return;
 
-    setInterval(syncDimensionOverlay, 250);
+    // The 3D engine may be created after this script runs. Retry for a bounded time,
+    // then clear the timer as soon as the hook is installed (no permanent setInterval).
+    let tries = 0;
+    const fallbackTimer = setInterval(() => {
+      tries++;
+      if (installRenderHook() || tries >= HOOK_MAX_TRIES) clearInterval(fallbackTimer);
+    }, HOOK_RETRY_MS);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

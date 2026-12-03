@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 /* WebCAD — entity model: primitives, hit-testing, snaps, grips, transforms */
 'use strict';
 

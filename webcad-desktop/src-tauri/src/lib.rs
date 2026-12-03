@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! WebCAD desktop: the WebCAD interface in a native window, with native file dialogs,
 //! DWG open/save (via LibreDWG or the ODA File Converter), recent files and file associations.
 
@@ -7,6 +8,7 @@ mod dwg;
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
@@ -31,6 +33,9 @@ struct AppState {
     settings: Mutex<Settings>,
     startup_file: Mutex<Option<String>>,
     dirty: Mutex<bool>,
+    /// Paths the user chose in a native dialog during this session. Writes supplied by the
+    /// frontend are only accepted for these paths (or for recent files from settings).
+    known_paths: Mutex<HashSet<String>>,
     session_dir: Option<PathBuf>,
 }
 
@@ -90,6 +95,26 @@ fn remember(app: &AppHandle, state: &State<AppState>, path: &Path) {
     s.recent.truncate(12);
     save_settings(app, &s);
 }
+
+/// Stable key for a path, resolving symlinks and relative components when possible.
+/// Works for files that do not exist yet by canonicalising the parent folder.
+fn path_key(path: &Path) -> String {
+    if let Ok(c) = path.canonicalize() { return c.to_string_lossy().to_string(); }
+    if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+        if let Ok(cp) = parent.canonicalize() { return cp.join(name).to_string_lossy().to_string(); }
+    }
+    path.to_string_lossy().to_string()
+}
+
+/// A frontend-supplied save path is trusted only if the user picked it in a native dialog
+/// this session, or if it is one of the remembered recent files.
+fn is_known_path(state: &State<'_, AppState>, path: &Path) -> bool {
+    let key = path_key(path);
+    if state.known_paths.lock().unwrap().contains(&key) { return true; }
+    let s = state.settings.lock().unwrap();
+    s.recent.iter().any(|r| path_key(Path::new(r)) == key)
+}
+
 fn converter(state: &State<AppState>) -> Option<dwg::Converter> {
     let custom = state.settings.lock().unwrap().converter_path.clone();
     dwg::detect(custom.as_deref().map(Path::new))
@@ -141,6 +166,7 @@ async fn open_drawing(app: AppHandle, state: State<'_, AppState>, path: Option<S
         },
     };
     let f = read_drawing(&state, &path)?;
+    state.known_paths.lock().unwrap().insert(path_key(&path));
     remember(&app, &state, &path);
     Ok(Some(f))
 }
@@ -156,11 +182,31 @@ fn ask_save_path(app: &AppHandle, suggested: &str, ext: &str, label: &str) -> Re
     }
 }
 
+/// Choose the destination for a save. A path supplied by the frontend is accepted only
+/// when it is already trusted; otherwise the user must pick one in the native dialog.
+fn save_target(app: &AppHandle, state: &State<'_, AppState>, path: Option<String>, suggested: &str, ext: &str, label: &str) -> Result<Option<PathBuf>, String> {
+    if let Some(p) = path {
+        let target = PathBuf::from(p);
+        if !is_known_path(state, &target) {
+            return Err(format!(
+                "Refusing to write to \"{}\": this path was not chosen in a file dialog. Use Save As to pick a location.",
+                target.display()
+            ));
+        }
+        return Ok(Some(target));
+    }
+    let chosen = ask_save_path(app, suggested, ext, label)?;
+    if let Some(p) = &chosen {
+        state.known_paths.lock().unwrap().insert(path_key(p));
+    }
+    Ok(chosen)
+}
+
 /// Save text (WebCAD .json, .dxf, .svg). Shows the Save dialog unless `path` is given.
 #[tauri::command]
 async fn save_text(app: AppHandle, state: State<'_, AppState>, path: Option<String>, suggested: String, ext: String, content: String) -> Result<Option<String>, String> {
     let label = match ext.as_str() { "dxf" => "DXF", "svg" => "SVG image", "json" => "WebCAD drawing", _ => "File" };
-    let target = match path { Some(p) => PathBuf::from(p), None => match ask_save_path(&app, &suggested, &ext, label)? { Some(p) => p, None => return Ok(None) } };
+    let target = match save_target(&app, &state, path, &suggested, &ext, label)? { Some(p) => p, None => return Ok(None) };
     std::fs::write(&target, content).map_err(|e| format!("{}: {e}", target.display()))?;
     if ext == "json" || ext == "dxf" { remember(&app, &state, &target); }
     Ok(Some(target.to_string_lossy().to_string()))
@@ -174,7 +220,7 @@ async fn save_dwg(app: AppHandle, state: State<'_, AppState>, path: Option<Strin
         if !c.can_write() { return Err(format!("{} can only open DWG files.", c.describe())); }
         Some(c)
     };
-    let target = match path { Some(p) => PathBuf::from(p), None => match ask_save_path(&app, &suggested, "dwg", "AutoCAD DWG")? { Some(p) => p, None => return Ok(None) } };
+    let target = match save_target(&app, &state, path, &suggested, "dwg", "AutoCAD DWG")? { Some(p) => p, None => return Ok(None) };
     if let Some(c) = conv {
         dwg::dxf_to_dwg(&c, dxf.as_deref().unwrap_or_default(), &target)?;
     } else {
@@ -402,6 +448,7 @@ pub fn run() {
                 settings: Mutex::new(settings),
                 startup_file: Mutex::new(startup.clone()),
                 dirty: Mutex::new(false),
+                known_paths: Mutex::new(HashSet::new()),
                 session_dir,
             });
             Ok(())

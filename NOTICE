@@ -1,0 +1,24 @@
+WebCAD
+Copyright (C) 2026 Parandhama (github.com/parandhama9999-creator)
+
+WebCAD is free software licensed under the GNU General Public License v3.0 or later.
+You may use, copy, modify and redistribute it under the terms of that licence.
+Source code: https://github.com/parandhama9999-creator/WebCad-
+
+THIRD-PARTY SOFTWARE
+WebCAD includes third-party open-source components (LibreDWG, Open CASCADE Technology,
+replicad, acad-ts, pdf.js, three.js, Tauri). Their copyright notices and licence terms
+are listed in THIRD_PARTY_LICENSES.md and in the webcad/vendor/ folder.
+
+ODA FILE CONVERTER
+The ODA File Converter is NOT distributed with WebCAD. If you choose to use it, you
+must download it from the Open Design Alliance and accept its licence terms yourself.
+
+TRADEMARKS
+AutoCAD, DWG and Autodesk are trademarks or registered trademarks of Autodesk, Inc.
+WebCAD is not affiliated with, sponsored by, or endorsed by Autodesk, Inc.
+
+NO WARRANTY
+WebCAD is provided "AS IS", without warranty of any kind. Verify all dimensions,
+geometry and exported files independently before using them for construction,
+manufacturing, engineering, medical, safety-critical or regulatory purposes.

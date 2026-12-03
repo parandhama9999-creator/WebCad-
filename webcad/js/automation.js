@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 /* WebCAD — Automation: command scripts (.scr style), JavaScript with a `cad` API, and an action recorder. */
 'use strict';
 
@@ -20,9 +21,20 @@
       w.submit(line);
       n++;
     }
-    // finish any command still waiting for input
-    let guard = 0;
-    while (w.busy && guard++ < 5) w.submit('');
+    // Finish any command still waiting for input. Some commands need several Enters
+    // (nested prompts), so press adaptively and stop once the prompt stops changing.
+    let lastPrompt = w.prompt, stalled = 0;
+    for (let i = 0; i < 50 && w.busy; i++) {
+      w.submit('');
+      const next = w.prompt;
+      if (next === lastPrompt) {
+        if (++stalled >= 3) break;
+      } else {
+        stalled = 0;
+        lastPrompt = next;
+      }
+    }
+    if (w.busy) w.cancelCommand();
     if (!opts.quiet) w.log(`Script finished (${n} input line(s)).`, 'muted');
     return n;
   }
@@ -55,7 +67,20 @@
       sphere: (cx, cy, cz, r) => add(Solid3D.solidEnt(CSG3.sphere(cx, cy, cz, r), 'Sphere')),
       extrude: (pts, h, z0 = 0) => add(Solid3D.solidEnt(CSG3.extrude(pts.map((q) => (Array.isArray(q) ? q : [q.x, q.y])), z0, h), 'Extrusion')),
       revolve: (pts, ax, ay, ux, uy, deg = 360) => add(Solid3D.solidEnt(CSG3.revolve(pts.map((q) => (Array.isArray(q) ? q : [q.x, q.y])), [ax, ay], [ux, uy], deg * Math.PI / 180, 64), 'Revolve')),
-      boolean: (op, idA, idB) => { const a = api.get(idA), b = api.get(idB); const r = CSG3.boolean(op, Solid3D.world(a), Solid3D.world(b)); api.remove(idA); api.remove(idB); return add({ ...Solid3D.solidEnt(r, 'Solid'), layer: a.layer }); },
+      boolean: (op, idA, idB) => {
+        const asId = (v) => (Array.isArray(v) ? v[0] : v);
+        const aId = asId(idA), bId = asId(idB);
+        const find = (id) => api.allEntities().find((e) => e.id === id);
+        const aEnt = find(aId), bEnt = find(bId);
+        if (!aEnt || !bEnt) {
+          const missing = !aEnt ? `first (id ${aId})` : `second (id ${bId})`;
+          throw new Error(`cad.boolean(${op}): the ${missing} entity was not found. Pass the ids returned by cad.box(), cad.cylinder(), cad.sphere(), cad.extrude() or cad.revolve().`);
+        }
+        const a = Ent.clone(aEnt), b = Ent.clone(bEnt);
+        const r = CSG3.boolean(op, Solid3D.world(a), Solid3D.world(b));
+        api.remove(aId); api.remove(bId);
+        return add({ ...Solid3D.solidEnt(r, 'Solid'), layer: a.layer });
+      },
       view: (name, style) => { if (style) View3D.setStyle(style); if (name) View3D.setView(name, { fit: true }); },
       /* layers */
       layer: (name, color) => {

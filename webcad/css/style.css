@@ -418,6 +418,8 @@ svg.ico.chev { width: 10px; height: 10px; stroke-width: 2; }
 .askbox input { height: 28px; background: var(--input); border: 1px solid #556073; padding: 0 8px; color: var(--text); }
 .askbox input:focus { outline: none; border-color: var(--accent); }
 .askbox-btns { display: flex; justify-content: flex-end; gap: 6px; }
+.askbox-confirm { width: min(460px, calc(100% - 24px)); }
+.askbox-msg { white-space: pre-wrap; color: var(--text-dim); line-height: 1.5; overflow-wrap: anywhere; }
 
 svg.ico .fr { fill: #ff5d5d; stroke: none; }
 /* ================= AI assistant & automation palettes ================= */
@@ -513,3 +515,23 @@ svg.ico .fr { fill: #ff5d5d; stroke: none; }
 .saveas select { height: 28px; background: var(--input); border: 1px solid #556073; color: var(--text); padding: 0 6px; min-width: 0; }
 /* top workspace selector */
 .workspace { cursor: pointer; }
+
+/* About / licences dialog */
+.about-wrap { position: fixed; inset: 0; z-index: 600; background: rgba(0,0,0,.55); display: grid; place-items: center; padding: 16px; }
+.about-wrap[hidden] { display: none; }
+.about-box { width: min(640px, 100%); max-height: min(84vh, 760px); background: var(--pal-bg); color: var(--text); border: 1px solid #5d6a80; box-shadow: 0 14px 40px rgba(0,0,0,.6); display: flex; flex-direction: column; }
+.about-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 12px 16px; background: var(--panel-title); border-bottom: 1px solid var(--line); }
+.about-title { font-size: 20px; font-weight: 700; letter-spacing: .3px; }
+.about-sub { color: var(--text-dim); font-size: 12px; margin-top: 2px; }
+.about-x { background: none; border: 0; color: var(--text); font-size: 24px; line-height: 1; cursor: pointer; padding: 0 2px; }
+.about-x:hover { color: var(--accent); }
+.about-body { padding: 12px 16px; overflow: auto; line-height: 1.5; font-size: 13px; }
+.about-body p { margin: 0 0 10px; }
+.about-body h3 { margin: 16px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: #f2c66d; }
+.about-body ul { margin: 0 0 10px; padding-left: 20px; }
+.about-body li { margin: 2px 0; }
+.about-body code { background: var(--input); border: 1px solid #3c4656; padding: 0 4px; color: var(--text); }
+.about-url { color: #8fc7ff; word-break: break-all; }
+.about-muted { color: var(--text-dim); font-size: 12px; }
+.about-warn { color: #ffcf8a; }
+.about-foot { display: flex; justify-content: flex-end; padding: 10px 16px; border-top: 1px solid var(--line); }
