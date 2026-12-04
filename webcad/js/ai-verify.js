@@ -2,6 +2,7 @@
 /* WebCAD — Precise Text-to-Drawing: verify executed REAL geometry against the expected drawing. */
 'use strict';
 
+(() => {
 const TOL = 0.001;
 
 function distOf(e) { return Math.hypot((e.x2 || 0) - (e.x1 || 0), (e.y2 || 0) - (e.y1 || 0)); }
@@ -74,3 +75,4 @@ const api = { TOL, verifyDrawing };
 const g = typeof window !== 'undefined' ? window : globalThis;
 g.WebCADAIVerify = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})();

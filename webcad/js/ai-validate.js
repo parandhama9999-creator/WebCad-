@@ -2,6 +2,7 @@
 /* WebCAD — Precise Text-to-Drawing: validate the AI geometry JSON, auto-asking for fixes. */
 'use strict';
 
+(() => {
 const MAX_RETRIES = 2;
 
 const VALIDATOR_SYSTEM = `You are a precise CAD drafter inside WebCAD. You receive a drawing request and output ONLY a JSON object conforming to the WebCAD precise geometry schema (units, layers, entities, dimensions, expected, assumptions, questions).
@@ -39,3 +40,4 @@ const api = { MAX_RETRIES, VALIDATOR_SYSTEM, validateDrawing };
 const g = typeof window !== 'undefined' ? window : globalThis;
 g.WebCADAIValidate = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})();

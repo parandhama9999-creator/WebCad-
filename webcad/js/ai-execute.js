@@ -2,6 +2,7 @@
 /* WebCAD — Precise Text-to-Drawing: execute validated geometry JSON through the cad.* API. */
 'use strict';
 
+(() => {
 function addViaCad(cad, e) {
   switch (e.type) {
     case 'line': return cad.line(e.x1, e.y1, e.x2, e.y2);
@@ -118,3 +119,4 @@ const api = { executeEntities, executeDrawing, addViaCad, expandArray, addDimens
 const g = typeof window !== 'undefined' ? window : globalThis;
 g.WebCADAIExecute = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})();

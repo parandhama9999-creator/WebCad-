@@ -5,6 +5,7 @@
  * and the template builds the exact geometry in code. */
 'use strict';
 
+(() => {
 function buildRectPlateWithHoles(p) {
   const w = Number(p.width) || 200, h = Number(p.height) || 120, r = Number(p.holeR) || 6, n = Number(p.holeCount) || 4, m = Number(p.margin) || 15;
   const cols = Math.max(1, Math.ceil(Math.sqrt(n)), Math.ceil(n / Math.max(1, Math.ceil(Math.sqrt(n)))));
@@ -79,3 +80,4 @@ const api = { TEMPLATES, findTemplate };
 const g = typeof window !== 'undefined' ? window : globalThis;
 g.WebCADAITemplates = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})();

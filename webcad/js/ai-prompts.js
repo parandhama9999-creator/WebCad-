@@ -2,6 +2,7 @@
 /* WebCAD — Precise Text-to-Drawing: AI prompts for the structured geometry pipeline. */
 'use strict';
 
+(() => {
 const SCHEMA_JSON = `{
   "units": "mm",
   "layers": [{ "name": "OUTLINE", "color": 7 }],
@@ -54,3 +55,4 @@ const api = { SYSTEM_PROMPT, SCHEMA_JSON, QUICK_MODE_NOTE };
 const g = typeof window !== 'undefined' ? window : globalThis;
 g.WebCADAIPrompts = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})();
