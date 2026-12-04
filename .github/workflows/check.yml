@@ -41,10 +41,13 @@ jobs:
 
       - name: Check JS syntax
         run: |
-          for f in webcad/js/*.js; do
+          for f in webcad/js/*.js webcad/js/ai-templates/*.js; do
             echo "Checking $f..."
             node --check "$f" || exit 1
-          done 
+          done
 
       - name: MTEXT parser tests
         run: node webcad/tests/mtext-parse.test.js
+
+      - name: Run AI pipeline tests
+        run: node webcad/tests/ai-pipeline.test.js

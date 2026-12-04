@@ -6,6 +6,11 @@
   const W = () => window.WebCAD;
   const P = (x, y) => ({ x, y });
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const EX = () => window.WebCADAIExecute;
+  const executeDrawing = (spec) => EX().executeDrawing(spec);
+  const verifyDrawing = (spec, ents) => window.WebCADAIVerify.verifyDrawing(spec, ents);
+  const proposalCardHTML = (spec) => EX().proposalCardHTML(spec);
+  const verifierPanelHTML = (v) => EX().verifierPanelHTML(v);
 
   const SYSTEM = `You are a precise CAD drafter. Turn the user's description into a 2D technical drawing for WebCAD.
 
@@ -180,6 +185,32 @@ Rules:
   }
   function open() { if (!panel) build(); panel.hidden = false; syncModel(); setTimeout(() => panel.querySelector('#t2dText').focus(), 0); }
 
+  async function runInsert(result) {
+    const ex = executeDrawing(result);
+    const v = verifyDrawing(result, ex.added);
+    const el = document.createElement('div');
+    el.className = 't2d-msg';
+    el.innerHTML = verifierPanelHTML(v);
+    panel.querySelector('#t2dOut').appendChild(el);
+    const w = W();
+    const undoBtn = el.querySelector('#aiVerifyUndo');
+    if (undoBtn) undoBtn.onclick = () => { if (w.undo) w.undo(); el.innerHTML = '<span class="muted">Drawing undone.</span>'; };
+    const fixBtn = el.querySelector('#aiVerifyFix');
+    if (fixBtn) fixBtn.onclick = async () => {
+      const fix = await WebCADAIValidate.validateDrawing('The drawing failed verification: ' + (v.failures || []).join('; ') + ' Return the full corrected JSON.', []);
+      if (fix && fix.spec) {
+        const ex2 = executeDrawing(fix.spec);
+        const v2 = verifyDrawing(fix.spec, ex2.added);
+        const el2 = document.createElement('div');
+        el2.className = 't2d-msg';
+        el2.innerHTML = verifierPanelHTML(v2);
+        panel.querySelector('#t2dOut').appendChild(el2);
+        const undoBtn2 = el2.querySelector('#aiVerifyUndo');
+        if (undoBtn2) undoBtn2.onclick = () => { if (w.undo) w.undo(); el2.innerHTML = '<span class="muted">Drawing undone.</span>'; };
+      }
+    };
+  }
+
   async function generate(text) {
     text = (text || '').trim();
     if (!text || busy) return;
@@ -196,16 +227,11 @@ Rules:
       convo = [...messages, { role: 'assistant', text: JSON.stringify(spec) }].slice(-8);
       last = result;
       wait.remove();
-      const s = result.bbox;
-      const card = status(`<b>${esc(result.title)}</b> — ${result.entities.length} objects, ${result.layers.length} layers, ${Ent.fmt(s.x2 - s.x1)} × ${Ent.fmt(s.y2 - s.y1)} mm` +
-        (result.notes ? `<div class="small muted">${esc(result.notes)}</div>` : '') +
-        (result.warnings.length ? `<div class="small err">${result.warnings.length} object(s) skipped: ${esc(result.warnings.slice(0, 3).join('; '))}</div>` : '') +
-        '<div class="t2d-btns"><button class="btn primary" data-ins>Insert…</button><button class="btn" data-again>Regenerate</button></div><div class="small muted">To change it, type what to change and click Generate.</div>');
-      card.querySelector('[data-ins]').onclick = () => insert(result);
+      const card = status(proposalCardHTML(result));
+      card.querySelector('[data-ins]').onclick = () => runInsert(result);
       card.querySelector('[data-again]').onclick = () => { convo = convo.slice(0, -2); last = convo.length ? last : null; generate(text); };
       panel.querySelector('#t2dText').value = '';
       panel.querySelector('#t2dText').placeholder = 'Describe a change (e.g. “make the holes Ø14 and add a chamfer”), or click New to start over';
-      insert(result);
     } catch (e) {
       wait.remove();
       status('Failed: ' + esc(e && e.message ? e.message : e), true);
