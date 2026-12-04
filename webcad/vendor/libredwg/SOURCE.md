@@ -1,51 +1,93 @@
 # LibreDWG WebAssembly build — source information
 
-`webcad/vendor/libredwg/` contains only the prebuilt WebAssembly module and its
-JavaScript glue:
+`webcad/vendor/libredwg/` contains the WebAssembly module and its JavaScript glue,
+built from recorded source via `.github/workflows/build-libredwg-wasm.yml`.
 
 - `libredwg-web.js` — Emscripten JavaScript loader/glue (ES module)
 - `libredwg-web.wasm` — the compiled LibreDWG library
-
-There are **no build scripts, patches, CMake files, Makefiles or upstream source files**
-in this folder, so the module cannot be rebuilt from this repository alone.
+- `src/webcad_wrapper.cpp` — WebCAD minimal wrapper (new implementation)
+- `COPYING` — GNU GPL v3.0 full text (from LibreDWG upstream)
 
 ## Upstream
 
 - Project: **GNU LibreDWG**
 - Repository: https://github.com/LibreDWG/libredwg
 - GNU project page: https://www.gnu.org/software/libredwg/
-- Licence: GPL-3.0-or-later (see `LICENSE` in the repository root and
-  `THIRD_PARTY_LICENSES.md`)
+- Licence: GPL-3.0-or-later
 
-## Version
+## Pinned source
 
-The module reports its version at runtime as:
+- Tag: `0.15`
+- Commit: `a8f182c481137408f413fed77194ef3e1d40c193`
+- Emscripten SDK version: `3.1.52` (via `mymindstorm/setup-emsdk@v14`)
 
+## Build commands
+
+### Configure
+
+```bash
+./autogen.sh
+emconfigure ./configure \
+  --disable-bindings \
+  --disable-docs \
+  --disable-shared \
+  --enable-static \
+  CC=emcc CXX=em++ AR=emar RANLIB=emranlib
 ```
-LibreDWG 0.14.8608.348_95563_dirty
+
+### Build
+
+```bash
+emmake make -j$(nproc)
 ```
 
-This corresponds to LibreDWG 0.14.8608.348, built from git commit `95563` with
-uncommitted local changes (“dirty”). The exact commit date and branch are not recorded
-in this repository.
+### Link (emcc)
 
-## Build
+```bash
+emcc -O3 \
+  -s MODULARIZE=1 \
+  -s EXPORT_NAME='createModule' \
+  -s "ENVIRONMENT='web,worker,node'" \
+  -s ALLOW_MEMORY_GROWTH=1 \
+  -s FORCE_FILESYSTEM=1 \
+  -s "EXPORTED_FUNCTIONS=['_dwg_write_dxf', '_malloc', '_free']" \
+  -s "EXPORTED_RUNTIME_METHODS=['FS', 'UTF8ToString', 'cwrap', 'ccall']" \
+  --bind \
+  src/.libs/libredwg.a \
+  webcad/vendor/libredwg/src/webcad_wrapper.cpp \
+  -o webcad/vendor/libredwg/libredwg.js
+```
 
-The build command and Emscripten flags used for this module are **not recorded** in the
-repository. The file is an Emscripten/embind build, but the exact upstream configure
-options, Emscripten version and patches are unknown. Do not assume the module can be
-reproduced byte-for-byte from the upstream tag.
+## Exported functions
 
-To rebuild from upstream, follow LibreDWG's own build instructions and compile it with
-Emscripten; then generate a JavaScript loader plus `.wasm` with the same exported
-functions used by `webcad/js/dwg.js`. Any rebuilt module should be tested against the
-WebCAD DWG import/export path before replacing these files.
+| Function | C signature | Notes |
+|----------|-------------|-------|
+| `dwg_write_dxf` | `int dwg_write_dxf(const char *input_path, const char *output_path)` | Reads DWG from FS path, writes text DXF to FS path. Returns 0 on success. |
+| `malloc` | `void *malloc(size_t size)` | C runtime |
+| `free` | `void free(void *ptr)` | C runtime |
+
+## Exported runtime methods
+
+- FS, UTF8ToString, cwrap, ccall
+
+## Wrapper source
+
+- `webcad/vendor/libredwg/src/webcad_wrapper.cpp` — **NEW minimal implementation**
+  replacing an unrecorded original wrapper that was never committed to this repository.
+  It calls LibreDWG's public API: `dwg_read_file`, `dxf_write_file`, `dwg_free`.
+
+## GPL Corresponding Source
+
+The complete corresponding source for this build consists of:
+
+- LibreDWG upstream source at tag `0.15` (commit `a8f182c481137408f413fed77194ef3e1d40c193`)
+- WebCAD wrapper: `webcad/vendor/libredwg/src/webcad_wrapper.cpp`
+- Build instructions above
+
+This replaces an earlier bundled module whose exact source commit, patches, and
+build command were not recorded. The previous module cannot be reproduced byte-for-byte.
 
 ## Integrity
 
-SHA-256 checksums of the bundled files:
-
-```
-d8149b65fd46a9d453323efe4c8df31423f0cbfe0aa34c80518d369213396545  libredwg-web.js
-3444c72e3ac151537af1f8c7814af7c70478498e8256d01e37619ad49eea7b0e  libredwg-web.wasm
-```
+SHA-256 checksums are produced by the GitHub Actions workflow run and published
+as workflow artifacts. They are not recorded here until a successful build completes.

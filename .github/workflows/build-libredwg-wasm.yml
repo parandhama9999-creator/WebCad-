@@ -1,0 +1,216 @@
+name: Build LibreDWG WASM
+
+on:
+  workflow_dispatch:
+    inputs:
+      libredwg_ref:
+        description: 'LibreDWG git ref (tag, branch, or commit)'
+        required: true
+        default: '0.15'
+
+jobs:
+  build-wasm:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout WebCAD repo
+        uses: actions/checkout@v4
+        with:
+          path: webcad
+
+      - name: Checkout LibreDWG
+        uses: actions/checkout@v4
+        with:
+          repository: LibreDWG/libredwg
+          ref: ${{ github.event.inputs.libredwg_ref }}
+          path: libredwg
+          fetch-depth: 0
+
+      - name: Install system build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake libtool pkg-config texinfo python3 swig
+
+      - name: Setup Emscripten SDK
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 3.1.52
+
+      - name: Verify pinned LibreDWG ref
+        run: |
+          cd libredwg
+          git rev-parse --verify ${{ github.event.inputs.libredwg_ref }}^{commit}
+
+      - name: Configure LibreDWG for Emscripten
+        run: |
+          cd libredwg
+          ./autogen.sh
+          emconfigure ./configure \
+            --disable-bindings \
+            --disable-docs \
+            --disable-shared \
+            --enable-static \
+            CC=emcc \
+            CXX=em++ \
+            AR=emar \
+            RANLIB=emranlib
+
+      - name: Build LibreDWG static library
+        run: |
+          cd libredwg
+          emmake make -j$(nproc)
+
+      - name: Link WASM module with WebCAD wrapper
+        run: |
+          cd libredwg
+          LIB_PATH=$(find src/.libs -name 'libredwg.a' | head -1)
+          if [ -z "$LIB_PATH" ]; then
+            echo "ERROR: libredwg.a not found"
+            exit 1
+          fi
+          emcc -O3 \
+            -s MODULARIZE=1 \
+            -s EXPORT_NAME='createModule' \
+            -s "ENVIRONMENT='web,worker,node'" \
+            -s ALLOW_MEMORY_GROWTH=1 \
+            -s FORCE_FILESYSTEM=1 \
+            -s "EXPORTED_FUNCTIONS=['_dwg_write_dxf', '_malloc', '_free']" \
+            -s "EXPORTED_RUNTIME_METHODS=['FS', 'UTF8ToString', 'cwrap', 'ccall']" \
+            "$LIB_PATH" \
+            ../webcad/webcad/vendor/libredwg/src/webcad_wrapper.cpp \
+            -o ../webcad/webcad/vendor/libredwg/libredwg.js
+
+      - name: Generate SOURCE.md
+        run: |
+          cd libredwg
+          LIBREDWG_REF="${{ github.event.inputs.libredwg_ref }}"
+          LIBREDWG_COMMIT=$(git rev-parse HEAD)
+          EMSDK_VERSION="3.1.52"
+          BUILD_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+          {
+            echo "# LibreDWG WebAssembly build — source information"
+            echo ""
+            echo "\`webcad/vendor/libredwg/libredwg.js\` and \`libredwg.wasm\` are built from recorded source"
+            echo "using this GitHub Actions workflow."
+            echo ""
+            echo "## Upstream"
+            echo ""
+            echo "- Project: **GNU LibreDWG**"
+            echo "- Repository: https://github.com/LibreDWG/libredwg"
+            echo "- GNU project page: https://www.gnu.org/software/libredwg/"
+            echo "- Licence: GPL-3.0-or-later"
+            echo ""
+            echo "## Pinned source"
+            echo ""
+            echo "- Tag: \`${LIBREDWG_REF}\`"
+            echo "- Commit: \`${LIBREDWG_COMMIT}\`"
+            echo "- Emscripten SDK version: \`${EMSDK_VERSION}\`"
+            echo "- Build date (UTC): \`${BUILD_DATE}\`"
+            echo "- Workflow: .github/workflows/build-libredwg-wasm.yml"
+            echo ""
+            echo "## Build commands"
+            echo ""
+            echo "### Configure"
+            echo "```"
+            echo "./autogen.sh"
+            echo "emconfigure ./configure \\"
+            echo "  --disable-bindings \\"
+            echo "  --disable-docs \\"
+            echo "  --disable-shared \\"
+            echo "  --enable-static \\"
+            echo "  CC=emcc CXX=em++ AR=emar RANLIB=emranlib"
+            echo "```"
+            echo ""
+            echo "### Build"
+            echo "```"
+            echo "emmake make -j\$(nproc)"
+            echo "```"
+            echo ""
+            echo "### Link (emcc)"
+            echo "```"
+            echo "emcc -O3 \\"
+            echo "  -s MODULARIZE=1 \\"
+            echo "  -s EXPORT_NAME='createModule' \\"
+            echo "  -s \"ENVIRONMENT='web,worker,node'\" \\"
+            echo "  -s ALLOW_MEMORY_GROWTH=1 \\"
+            echo "  -s FORCE_FILESYSTEM=1 \\"
+            echo "  -s \"EXPORTED_FUNCTIONS=['_dwg_write_dxf', '_malloc', '_free']\" \\"
+            echo "  -s \"EXPORTED_RUNTIME_METHODS=['FS', 'UTF8ToString', 'cwrap', 'ccall']\" \\"
+            echo "  src/.libs/libredwg.a \\"
+            echo "  webcad/vendor/libredwg/src/webcad_wrapper.cpp \\"
+            echo "  -o webcad/vendor/libredwg/libredwg.js"
+            echo "```"
+            echo ""
+            echo "## Exported functions"
+            echo ""
+            echo "| Function | C signature | Notes |"
+            echo "|----------|-------------|-------|"
+            echo "| dwg_write_dxf | int dwg_write_dxf(const char *input_path, const char *output_path) | Reads DWG from FS path, writes text DXF to FS path. Returns 0 on success. |"
+            echo "| malloc | void *malloc(size_t size) | C runtime |"
+            echo "| free | void free(void *ptr) | C runtime |"
+            echo ""
+            echo "## Exported runtime methods"
+            echo ""
+            echo "- FS, UTF8ToString, cwrap, ccall"
+            echo ""
+            echo "## Wrapper source"
+            echo ""
+            echo "- \`webcad/vendor/libredwg/src/webcad_wrapper.cpp\` — NEW minimal implementation"
+            echo "  replacing an unrecorded original wrapper that was never committed."
+            echo "  It calls LibreDWG's public API: dwg_read_file, dxf_write_file, dwg_free."
+            echo ""
+            echo "## Integrity"
+            echo ""
+            echo "SHA-256 checksums of the produced files (from workflow artifacts):"
+            echo "```"
+            sha256sum ../webcad/webcad/vendor/libredwg/libredwg.js 2>/dev/null || echo "(see workflow artifact)"
+            sha256sum ../webcad/webcad/vendor/libredwg/libredwg.wasm 2>/dev/null || echo "(see workflow artifact)"
+            echo "```"
+            echo ""
+            echo "## GPL Corresponding Source"
+            echo ""
+            echo "The complete corresponding source for this build consists of:"
+            echo "- LibreDWG upstream source at tag \`${LIBREDWG_REF}\` (commit \`${LIBREDWG_COMMIT}\`)"
+            echo "- WebCAD wrapper: \`webcad/vendor/libredwg/src/webcad_wrapper.cpp\`"
+            echo "- Build instructions above"
+            echo ""
+            echo "This replaces an earlier bundled module whose exact source commit, patches,"
+            echo "and build command were not recorded."
+          } > ../webcad/webcad/vendor/libredwg/SOURCE.md
+
+      - name: Copy LibreDWG COPYING
+        run: |
+          cp libredwg/COPYING webcad/vendor/libredwg/COPYING
+
+      - name: Compute SHA-256 checksums
+        run: |
+          cd webcad/vendor/libredwg
+          sha256sum libredwg.js libredwg.wasm > checksums.sha256
+          cat checksums.sha256
+
+      - name: Upload WASM artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: libredwg-wasm
+          path: |
+            webcad/vendor/libredwg/libredwg.js
+            webcad/vendor/libredwg/libredwg.wasm
+          retention-days: 30
+
+      - name: Upload SOURCE.md and COPYING
+        uses: actions/upload-artifact@v4
+        with:
+          name: libredwg-source-docs
+          path: |
+            webcad/vendor/libredwg/SOURCE.md
+            webcad/vendor/libredwg/COPYING
+          retention-days: 30
+
+      - name: Upload checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: |
+            webcad/vendor/libredwg/checksums.sha256
+          retention-days: 30
