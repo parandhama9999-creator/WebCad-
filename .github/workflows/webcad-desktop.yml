@@ -112,7 +112,7 @@ jobs:
             |----------|------|-------|
             | **Windows** | `.msi` or `.exe` (NSIS) | Run the installer. If SmartScreen warns, click "More info" then "Run anyway". |
             | **macOS** | `.dmg` | Open the DMG and drag WebCAD to Applications. |
-            | **Linux** | `.deb` / `.rpm` / `.AppImage` | Use your package manager, or run the AppImage directly. |
+            | **Linux** | `.deb` / `.rpm` | Use your package manager. |
 
             ### Windows SmartScreen note
             The installer may show a SmartScreen warning because it is not yet code-signed with an EV certificate.
@@ -127,7 +127,6 @@ jobs:
             artifacts/**/*.dmg
             artifacts/**/*.deb
             artifacts/**/*.rpm
-            artifacts/**/*.AppImage
           fail_on_unmatched_files: true
           draft: false
           prerelease: false
