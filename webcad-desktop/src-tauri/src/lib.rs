@@ -204,21 +204,13 @@ async fn save_text(app: AppHandle, state: State<'_, AppState>, path: Option<Stri
     Ok(Some(target.to_string_lossy().to_string()))
 }
 
-/// Save a DWG file: either DWG bytes from the built-in writer, or DXF for an installed converter.
+/// Save a DWG file: writes DXF text through the external converter (dwg2dxf or ODA).
 #[tauri::command]
-async fn save_dwg(app: AppHandle, state: State<'_, AppState>, path: Option<String>, suggested: String, dxf: Option<String>, data_b64: Option<String>) -> Result<Option<String>, String> {
-    let conv = if data_b64.is_some() { None } else {
-        let c = converter(&state).ok_or(NO_CONVERTER)?;
-        if !c.can_write() { return Err(format!("{} can only open DWG files.", c.describe())); }
-        Some(c)
-    };
+async fn save_dwg(app: AppHandle, state: State<'_, AppState>, path: Option<String>, suggested: String, dxf: Option<String>) -> Result<Option<String>, String> {
+    let c = converter(&state).ok_or(NO_CONVERTER)?;
+    if !c.can_write() { return Err(format!("{} can only open DWG files.", c.describe())); }
     let target = match save_target(&app, &state, path, &suggested, "dwg", "AutoCAD DWG")? { Some(p) => p, None => return Ok(None) };
-    if let Some(c) = conv {
-        dwg::dxf_to_dwg(&c, dxf.as_deref().unwrap_or_default(), &target)?;
-    } else {
-        let bytes = base64::engine::general_purpose::STANDARD.decode(data_b64.unwrap_or_default()).map_err(|e| e.to_string())?;
-        std::fs::write(&target, bytes).map_err(|e| format!("{}: {e}", target.display()))?;
-    }
+    dwg::dxf_to_dwg(&c, dxf.as_deref().unwrap_or_default(), &target)?;
     remember(&app, &state, &target);
     Ok(Some(target.to_string_lossy().to_string()))
 }

@@ -2169,7 +2169,7 @@
         let p;
         if (t.ext === 'dwg') {
           const dxf = IO.toDXF2000(doc);
-          p = await inv('save_dwg', { path, suggested, dxf, dataB64: null });
+          p = await inv('save_dwg', { path, suggested, dxf });
         } else if (t.ext === 'json') {
           p = await inv('save_text', { path, suggested, ext: 'json', content: JSON.stringify({ app: 'WebCAD', version: 3, ...doc }) });
         } else {

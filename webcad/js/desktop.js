@@ -26,7 +26,7 @@
 
   async function saveDwgFile(path) {
     const w = W(), dxf = w.dxf2000(), suggested = w.fileName + '.dwg';
-    return invoke('save_dwg', { path, suggested, dxf, dataB64: null });
+    return invoke('save_dwg', { path, suggested, dxf });
   }
 
   window.WebCADDesktop = {

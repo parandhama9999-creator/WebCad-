@@ -5,7 +5,7 @@ with Rust and Tauri 2.
 
 - **Desktop version:** `webcad-desktop/` — native windows, file dialogs, recent files, crash
   recovery and single-instance file opening.
-- **Version:** 1.1.4
+- **Version:** 1.1.5
 - **Licence:** GNU General Public License v3.0 or later (`GPL-3.0-or-later`). See `LICENSE`,
   `NOTICE` and `THIRD_PARTY_LICENSES.md`.
 
@@ -119,7 +119,7 @@ The software is provided “AS IS”, without warranty of any kind.
 ## Repository layout
 
 ```
-webcad/                 browser app source (plain HTML/CSS/JS) — retained for reference;
+webcad/                 desktop frontend source (plain HTML/CSS/JS) — retained for reference;
                         DWG support has been removed from the browser build
   index.html            UI shell
   css/style.css
