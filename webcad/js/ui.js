@@ -249,20 +249,14 @@ const UI = (() => {
           X('ARC:CSE', 'Center, Start, End', 'arccse', 'Creates an arc from a center, a start point and an end point.'),
         ] },
         { t: 'col', items: [
-          { t: 'S', label: 'Rectangle', split: [X('RECTANG', 'Rectangle', 'rect', 'Creates a rectangular polyline.'), X('POLYGON', 'Polygon', 'polygon', 'Creates an equilateral closed polyline.')] },
-          S('ELLIPSE', 'Ellipse', 'ellipse', 'Creates an ellipse.'),
+          { t: 'S', label: 'Rect', split: [X('RECTANG', 'Rectangle', 'rect', 'Creates a rectangular polyline.'), X('POLYGON', 'Polygon', 'polygon', 'Creates an equilateral closed polyline.'), X('DONUT', 'Donut', 'circle', 'Creates a filled ring or disc.')] },
+          { t: 'S', label: 'Ellipse', split: [X('ELLIPSE', 'Ellipse', 'ellipse', 'Creates an ellipse.'), X('BOUNDARY', 'Boundary', 'hatch', 'Creates a closed polyline from an area enclosed by objects.'), X('REGION', 'Region', 'region', 'Converts closed objects into regions (UNION/SUBTRACT/INTERSECT and EXTRUDE work on them).')] },
           { t: 'S', label: 'Hatch', split: [X('HATCH', 'Hatch', 'hatch', 'Fills an enclosed area with a hatch pattern or solid fill. Pick inside a closed area.'), X('GRADIENT', 'Gradient', 'gradient', 'Fills an enclosed area with a two-colour gradient (linear or radial).'), X('HATCHEDIT', 'Edit Hatch', 'hatch', 'Changes the pattern, scale, angle or gradient of a hatch. (Or double-click a hatch.)')] },
         ] },
         { t: 'col', items: [
+          { t: 'S', label: 'Spline', split: [X('SPLINE', 'Spline', 'spline', 'Creates a smooth curve through fit points.'), X('PEDIT', 'Edit Polyline', 'pedit', 'Close, open, join, curve or reverse polylines; convert lines and arcs.'), X('SPLINEDIT', 'Edit Spline', 'spline', 'Close/open a spline, add, move or delete fit points, reverse it or turn it into a polyline. (Or double-click a spline.)')] },
+          { t: 'S', label: 'XLine', split: [X('XLINE', 'Construction Line', 'xline', 'Creates an infinite construction line (Hor/Ver/Ang/Bisect/Offset).'), X('RAY', 'Ray', 'ray', 'Creates a line that starts at a point and goes to infinity.'), X('MLINE', 'Multiline', 'mline', 'Draws parallel double lines (walls) with mitred corners. Scale sets the width.'), X('WIPEOUT', 'Wipeout', 'wipeout', 'Creates a polygon that hides the objects beneath it.')] },
           { t: 'S', label: 'Point', split: [X('POINT', 'Multiple Points', 'point', 'Creates point objects.'), X('DIVIDE', 'Divide', 'divide', 'Places points or blocks dividing an object into equal parts.'), X('MEASURE', 'Measure', 'measurept', 'Places points or blocks at measured intervals along an object.')] },
-          { t: 'S', label: 'Boundary', split: [X('BOUNDARY', 'Boundary', 'hatch', 'Creates a closed polyline from an area enclosed by objects.'), X('REGION', 'Region', 'region', 'Converts closed objects into regions (UNION/SUBTRACT/INTERSECT and EXTRUDE work on them).')] },
-          S('DONUT', 'Donut', 'circle', 'Creates a filled ring or disc.'),
-        ] },
-        { t: 'col', items: [S('SPLINE', 'Spline', 'spline', 'Creates a smooth curve through fit points.'), S('PEDIT', 'Edit Polyline', 'pedit', 'Close, open, join, curve or reverse polylines; convert lines and arcs.'), S('SPLINEDIT', 'Edit Spline', 'spline', 'Close/open a spline, add, move or delete fit points, reverse it or turn it into a polyline. (Or double-click a spline.)')] },
-        { t: 'col', items: [
-          { t: 'S', label: 'Construction Line', split: [X('XLINE', 'Construction Line', 'xline', 'Creates an infinite construction line (Hor/Ver/Ang/Bisect/Offset).'), X('RAY', 'Ray', 'ray', 'Creates a line that starts at a point and goes to infinity.')] },
-          S('MLINE', 'Multiline', 'mline', 'Draws parallel double lines (walls) with mitred corners. Scale sets the width.'),
-          S('WIPEOUT', 'Wipeout', 'wipeout', 'Creates a polygon that hides the objects beneath it.'),
         ] },
       ] },
       { name: 'Modify', items: [
@@ -275,14 +269,9 @@ const UI = (() => {
         ] },
         { t: 'col', items: [S('ERASE', 'Erase', 'erase', 'Removes objects from a drawing.'), S('EXPLODE', 'Explode', 'explode', 'Breaks a compound object into its component objects.'), S('OFFSET', 'Offset', 'offset', 'Creates concentric circles, parallel lines, and parallel curves.')] },
         { t: 'col', items: [
-          { t: 'S', label: 'Break', split: [X('BREAK', 'Break', 'break', 'Breaks an object between two points.'), X('BREAKATPOINT', 'Break at Point', 'breakat', 'Splits an object into two at a point.')] },
-          S('JOIN', 'Join', 'join', 'Joins lines, polylines and arcs end to end into one object.'),
-          S('LENGTHEN', 'Lengthen', 'lengthen', 'Changes the length of lines and arcs (delta, percent, total, dynamic).'),
-        ] },
-        { t: 'col', items: [
-          S('ALIGN', 'Align', 'align', 'Moves, rotates and optionally scales objects to align them with other objects.'),
-          { t: 'S', label: 'Draw Order', split: [X('DRAWORDER:BACK', 'Send to Back', 'toback', 'Sends objects behind all others.'), X('DRAWORDER:FRONT', 'Bring to Front', 'tofront', 'Brings objects in front of all others.')] },
-          S('GROUP', 'Group', 'qselect', 'Groups objects so that they are selected together.'),
+          { t: 'S', label: 'Break', split: [X('BREAK', 'Break', 'break', 'Breaks an object between two points.'), X('BREAKATPOINT', 'Break at Point', 'breakat', 'Splits an object into two at a point.'), X('JOIN', 'Join', 'join', 'Joins lines, polylines and arcs end to end into one object.'), X('LENGTHEN', 'Lengthen', 'lengthen', 'Changes the length of lines and arcs (delta, percent, total, dynamic).')] },
+          { t: 'S', label: 'Align', split: [X('ALIGN', 'Align', 'align', 'Moves, rotates and optionally scales objects to align them with other objects.'), X('GROUP', 'Group', 'qselect', 'Groups objects so that they are selected together.')] },
+          { t: 'S', label: 'Order', split: [X('DRAWORDER:BACK', 'Send to Back', 'toback', 'Sends objects behind all others.'), X('DRAWORDER:FRONT', 'Bring to Front', 'tofront', 'Brings objects in front of all others.')] },
         ] },
       ] },
       { name: 'Annotation', items: [
@@ -295,11 +284,13 @@ const UI = (() => {
       ] },
       { name: 'Block', items: [
         L('INSERT', 'Insert', 'blockins', 'Inserts a block into the drawing.'),
-        { t: 'col', items: [S('BLOCK', 'Create', 'blockcre', 'Creates a block definition from selected objects.'), S('ATTDEF', 'Define Attributes', 'attdef', 'Creates an attribute definition (an editable field inside a block).'), S('EATTEDIT', 'Edit Attributes', 'attedit', 'Edits the attribute values of a block (or double-click the block).')] },
+        { t: 'col', items: [S('BLOCK', 'Create', 'blockcre', 'Creates a block definition from selected objects.'), S('ATTDEF', 'Attributes', 'attdef', 'Creates an attribute definition (an editable field inside a block).'), S('EATTEDIT', 'Edit Attrib', 'attedit', 'Edits the attribute values of a block (or double-click the block).')] },
       ] },
       { name: 'Layers', items: [
-        L('LAYER', 'Layer\nProperties', 'layers', 'Manages layers and layer properties.'),
-        L('LAYERSTATE', 'Layer\nStates', 'layers', 'Saves and restores the on/off, lock, colour and linetype settings of all layers under a name.'),
+        { t: 'L', label: 'Layers', split: [
+          X('LAYER', 'Layer Properties', 'layers', 'Manages layers and layer properties.'),
+          X('LAYERSTATE', 'Layer States', 'layers', 'Saves and restores the on/off, lock, colour and linetype settings of all layers under a name.'),
+        ] },
         { t: 'custom', html: '<div class="rb-stack"><div id="rbLayerDD" class="dd layer-dd"></div><div class="rb-iconrow">' +
           ['LAYOFF:layoff:Turns off the layer of a selected object', 'LAYISO:layiso:Hides all layers except those of selected objects', 'LAYON:layon:Turns on all layers',
             'LAYMCUR:laymcur:Makes the layer of a selected object current', 'LAYLCK:laylck:Locks the layer of a selected object', 'LAYULK:layulk:Unlocks the layer of a selected object']
@@ -307,17 +298,16 @@ const UI = (() => {
           '</div></div>' },
       ] },
       { name: 'Properties', items: [
-        L('MATCHPROP', 'Match\nProperties', 'matchprop', 'Applies the properties of a selected object to other objects.'),
+        L('MATCHPROP', 'Match\nProps', 'matchprop', 'Applies the properties of a selected object to other objects.'),
         { t: 'custom', html: '<div class="rb-stack props-stack"><select id="rbColor" class="dd" title="Object Color"></select><select id="rbLtype" class="dd" title="Linetype"></select><select id="rbLw" class="dd" title="Lineweight"></select></div>' },
       ] },
       { name: 'Utilities', items: [
-        { t: 'L', label: 'Measure', split: [X('DIST', 'Distance', 'dist', 'Measures the distance and angle between two points.'), X('AREA', 'Area', 'area', 'Calculates the area and perimeter of objects or regions.'), X('MASSPROP', 'Mass Properties', 'm3mass', 'Volume, mass, centroid and moments of inertia of 3D solids.')] },
+        { t: 'L', label: 'Measure', split: [X('DIST', 'Distance', 'dist', 'Measures the distance and angle between two points.'), X('AREA', 'Area', 'area', 'Calculates the area and perimeter of objects or regions.'), X('MASSPROP', 'Mass Properties', 'm3mass', 'Volume, mass, centroid and moments of inertia of 3D solids.'), X('DENSITY', 'Material (Density)', 'm3mass', 'Chooses the material (steel, aluminium…) or a density used by MASSPROP and the Properties palette.')] },
         { t: 'col', items: [S('SELECTALL', 'Select All', 'selectall', 'Selects all objects that are not on locked or turned-off layers.'), S('QSELECT', 'Quick Select', 'qselect', 'Selects objects by type and property.'), S('SELECTSIMILAR', 'Select Similar', 'selectall', 'Selects all objects of the same type and layer as the selected ones.')] },
-        { t: 'col', items: [S('MASSPROP', 'Mass\nProps', 'm3mass', 'Volume, mass, centroid and moments of inertia of 3D solids.'), S('DENSITY', 'Material\n(Density)', 'm3mass', 'Chooses the material (steel, aluminium…) or a density used by MASSPROP and the Properties palette.')] },
       ] },
       { name: 'Clipboard', items: [
         L('PASTECLIP', 'Paste', 'paste', 'Inserts objects from the clipboard.'),
-        { t: 'col', items: [S('COPYCLIP', 'Copy Clip', 'copyclip', 'Copies selected objects to the clipboard.'), S('CUTCLIP', 'Cut', 'cut', 'Removes selected objects and copies them to the clipboard.')] },
+        { t: 'col', items: [S('COPYCLIP', 'Copy', 'copyclip', 'Copies selected objects to the clipboard.'), S('CUTCLIP', 'Cut', 'cut', 'Removes selected objects and copies them to the clipboard.')] },
       ] },
     ] },
     { tab: 'Insert', panels: [
