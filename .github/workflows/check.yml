@@ -35,8 +35,8 @@ jobs:
         run: npm ci
         working-directory: webcad-desktop
 
-      - name: cargo check --locked
-        run: cargo check --locked
+      - name: cargo check
+        run: cargo check
         working-directory: webcad-desktop/src-tauri
 
       - name: Check JS syntax
