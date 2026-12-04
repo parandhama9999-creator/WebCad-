@@ -11,6 +11,7 @@ function addViaCad(cad, e) {
     case 'polyline': case 'pline': return cad.pline(e.points, e.closed);
     case 'text': return cad.text(e.x, e.y, e.height, e.text, 0);
     case 'hatch': return cad.hatch(e.points, e.pattern, e.scale);
+    case 'dim': return addDimension(cad, e, (typeof window !== 'undefined' ? window : globalThis).api);
     default: throw new Error('WebCADAIExecute: unsupported entity type "' + e.type + '"');
   }
 }

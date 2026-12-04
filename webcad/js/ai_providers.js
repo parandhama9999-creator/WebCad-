@@ -146,6 +146,16 @@ const AIProviders = (() => {
     return Array.isArray(c) ? c.map((p) => p.text || '').join('') : (c || '');
   }
 
+  /* True when the configured model can receive image parts (vision). Local models need a vision build. */
+  function modelSupportsImages(provider, model) {
+    const m = String(model || '').toLowerCase();
+    if (provider === 'ollama' || provider === 'lmstudio') return /vision|vl|multimodal|image/i.test(m);
+    if (provider === 'groq') return /vision|llama-3|llama3/i.test(m);
+    if (provider === 'mistral') return /large|medium|pixtral|magistral|vision/i.test(m);
+    /* cloud defaults (anthropic / openai / gemini / openrouter / deepseek / xai) are multimodal */
+    return true;
+  }
+
   /* ---------- transport ---------- */
   async function transport(provider, url, body) {
     if (window.WebCADAI && window.WebCADAI.transport) return window.WebCADAI.transport(body, provider, url);
@@ -303,5 +313,5 @@ const AIProviders = (() => {
   }
   const label = () => { const c = config(); return `${PROVIDERS[c.provider].label} · ${c.model}`; };
 
-  return { PROVIDERS, config, saveConfig, build, parse, complete, extractJSON, settingsHTML, bindSettings, label, transport, hasKey, noKeyMessage };
+  return { PROVIDERS, config, saveConfig, build, parse, complete, extractJSON, settingsHTML, bindSettings, label, transport, hasKey, noKeyMessage, modelSupportsImages };
 })();

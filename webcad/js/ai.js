@@ -377,6 +377,12 @@ Keep proposals small and correct; explain briefly what they do. Never invent obj
       const PROMPT = 'This is a scanned or photographed print of a CAD drawing with review markups (usually in red or another colour, often hand-written). Find every markup: notes, revision clouds, requested dimension changes, deletions, additions and questions. Ignore the original printed drawing content. Call report_markups once with all of them; give each region as fractions of the image (x,y = top-left corner).';
       const SYS = 'You extract review markups from images of marked-up CAD drawings precisely and transcribe hand-writing faithfully.';
       const data = shrink(img);
+      const aiCfg = AIProviders.config();
+      if (!AIProviders.modelSupportsImages(aiCfg.provider, aiCfg.model)) {
+        thinking.remove();
+        addMsg('bot', 'The active AI model does not support image input, so this camera/markup image cannot be analysed. Switch to a multimodal model (Claude with vision, GPT-4o / GPT-5, Gemini vision, or a vision-capable local model) and try again.');
+        return;
+      }
       let found;
       if (isClaude()) {
         const res = await request([{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }, { type: 'text', text: PROMPT }] }], [MARKUP_TOOL], SYS);

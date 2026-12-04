@@ -2435,7 +2435,7 @@
     return true;
   };
   canvas.addEventListener('dblclick', (ev) => {
-    if (ev.button !== 0 || cmd) return;
+    if (ev.button !== 0) return;
     const [sx, sy] = localXY(ev);
     const prm = space.mode === 'model' && window.Cons && Cons.paramAt(sx, sy);
     if (prm) { startCommand('-PARAMETERS:' + prm); return; }
