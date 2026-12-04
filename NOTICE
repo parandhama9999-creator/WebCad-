@@ -6,9 +6,16 @@ You may use, copy, modify and redistribute it under the terms of that licence.
 Source code: https://github.com/parandhama9999-creator/WebCad-
 
 THIRD-PARTY SOFTWARE
-WebCAD includes third-party open-source components (LibreDWG, Open CASCADE Technology,
+WebCAD includes third-party open-source components (Open CASCADE Technology,
 replicad, acad-ts, pdf.js, three.js, Tauri). Their copyright notices and licence terms
 are listed in THIRD_PARTY_LICENSES.md and in the webcad/vendor/ folder.
+
+EXTERNAL TOOLS (not distributed with WebCAD)
+LibreDWG (dwg2dxf / dxf2dwg, GPL-3.0-or-later) — not included with WebCAD. Users who want
+DWG support must install it separately:
+- Linux: install the libredwg-tools package
+- Windows/macOS: build or download from https://www.gnu.org/software/libredwg/
+- Upstream: https://github.com/LibreDWG/libredwg
 
 ODA FILE CONVERTER
 The ODA File Converter is NOT distributed with WebCAD. If you choose to use it, you

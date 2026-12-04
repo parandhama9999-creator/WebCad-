@@ -1,21 +1,13 @@
 # WebCAD
 
-WebCAD is a free, AutoCAD-style 2D/3D CAD program. It runs in a web browser from plain
-HTML/CSS/JavaScript (no build step) and as a native desktop app built with Rust and Tauri 2.
+WebCAD is a free, AutoCAD-style 2D/3D CAD program. It runs as a native desktop app built
+with Rust and Tauri 2.
 
-- **Browser version:** open `webcad/index.html` (or serve the `webcad/` folder).
 - **Desktop version:** `webcad-desktop/` — native windows, file dialogs, recent files, crash
   recovery and single-instance file opening.
 - **Version:** 1.1.4
 - **Licence:** GNU General Public License v3.0 or later (`GPL-3.0-or-later`). See `LICENSE`,
   `NOTICE` and `THIRD_PARTY_LICENSES.md`.
-
-## Live demo
-
-> https://parandhama9999-creator.github.io/WebCad-/
->
-> Enable GitHub Pages for this repository (branch `main`, folder `/webcad`) or replace the
-> address above with your own deployment. The browser version needs no server-side code.
 
 ## Features
 
@@ -51,10 +43,16 @@ The ribbon and command line expose the same tools as the desktop version. Highli
 ### Files and interoperability
 
 - Native `.wcad.json` drawings with autosave and crash recovery.
-- **DXF** import and export (AutoCAD 2000 DXF; R12 export is also available).
-- **DWG** open/save through the bundled LibreDWG WebAssembly engine, or an optional
-  user-installed ODA File Converter. The ODA File Converter is **not** distributed with
-  WebCAD.
+- **DXF** import and export (AutoCAD 2000 DXF; R12 export is also available). DXF works
+  with no extra software.
+- **DWG** open/save requires an externally installed converter, which the desktop app
+  locates automatically. Install one of:
+  - **LibreDWG** (`dwg2dxf` / `dxf2dwg`, GPL): Linux — install the `libredwg-tools`
+    package; Windows/macOS — build or download from https://www.gnu.org/software/libredwg/
+  - **ODA File Converter** (proprietary): download from
+    https://www.opendesign.com/guestfiles/oda_file_converter
+  The converter is not distributed with WebCAD and must be obtained and licensed by the
+  user directly.
 - **PDF** import (via pdf.js) and vector PDF export.
 - **STEP** import/export and STL output for 3D solids.
 - Attach raster images and other drawings as references.
@@ -71,20 +69,6 @@ The ribbon and command line expose the same tools as the desktop version. Highli
   plus an action recorder.
 
 Type `HELP` (or press F1) in the app for the full command list and aliases.
-
-## Run the browser version
-
-There is no build step. Either open `webcad/index.html` directly, or serve the folder so
-that the WebAssembly modules load without `file://` restrictions:
-
-```bash
-# from the repository root
-python3 -m http.server 8080 --directory webcad
-# then open http://localhost:8080/
-```
-
-Any static web server works. The browser version needs no internet connection except for
-the optional AI features.
 
 ## Run the desktop version
 
@@ -115,25 +99,10 @@ WebCAD is distributed in the hope that it will be useful, but **WITHOUT ANY WARR
 without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See `LICENSE` for the full text.
 
-Because WebCAD bundles LibreDWG (GPL-3.0-or-later), the combined work is distributed under
-the GPL. The source code is at:
-https://github.com/parandhama9999-creator/WebCad-
-
 Third-party components and their licences are documented in `THIRD_PARTY_LICENSES.md`.
 The ODA File Converter is proprietary, is not bundled, and must be obtained separately
-from the Open Design Alliance under its own terms.
-
-## ⚠️ LibreDWG WebAssembly provenance — incomplete (DO NOT REDISTRIBUTE)
-
-The bundled `webcad/vendor/libredwg/libredwg-web.js` and `libredwg-web.wasm` are **prebuilt
-binaries**. Their exact source commit, patches, and Emscripten build command are **not
-recorded** in this repository (see `webcad/vendor/libredwg/SOURCE.md`). The runtime reports
-version `LibreDWG 0.14.8608.348_95563_dirty` — a dirty tree with uncommitted local changes.
-
-**Do not redistribute this bundled LibreDWG WASM module** until it has been rebuilt from a
-recorded LibreDWG commit with the full build script and complete source. Until that rebuild
-is done and documented, the GPL corresponding-source obligation for this component cannot
-be satisfied.
+from the Open Design Alliance under its own terms. LibreDWG (`dwg2dxf` / `dxf2dwg`) is
+also not distributed with WebCAD and must be installed separately by the user.
 
 ### Trademarks
 
@@ -150,11 +119,12 @@ The software is provided “AS IS”, without warranty of any kind.
 ## Repository layout
 
 ```
-webcad/                 browser app (plain HTML/CSS/JS)
+webcad/                 browser app source (plain HTML/CSS/JS) — retained for reference;
+                        DWG support has been removed from the browser build
   index.html            UI shell
   css/style.css
   js/                   geometry, entities, commands, I/O, 3D, AI, automation
-  vendor/               LibreDWG, OpenCascade/replicad, acad-ts, pdf.js, three.js
+  vendor/               OpenCascade/replicad, acad-ts, pdf.js, three.js
 webcad-desktop/         Tauri 2 desktop wrapper (Rust)
   src-tauri/            Rust backend and Tauri configuration
 docs/                   agreement and invoice templates

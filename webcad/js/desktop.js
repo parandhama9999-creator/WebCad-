@@ -26,13 +26,7 @@
 
   async function saveDwgFile(path) {
     const w = W(), dxf = w.dxf2000(), suggested = w.fileName + '.dwg';
-    let dataB64 = null;
-    try {
-      dataB64 = await blobToB64(new Blob([await DWG.fromDXF(dxf)]));
-    } catch (e) {
-      say('Built-in DWG writer failed, trying an installed converter: ' + (e.message || e), 'muted');
-    }
-    return invoke('save_dwg', { path, suggested, dxf: dataB64 ? null : dxf, dataB64 });
+    return invoke('save_dwg', { path, suggested, dxf, dataB64: null });
   }
 
   window.WebCADDesktop = {
@@ -40,13 +34,6 @@
       try {
         const f = await invoke('open_drawing', { path: path || null });
         if (!f) return;
-        if (f.dwg_b64) {
-          const bin = atob(f.dwg_b64), bytes = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-          await W().openDWGBytes(f.name, bytes, f.path);
-          setTitle();
-          return;
-        }
         W().loadText(f.name.replace(/\.dwg$/i, '.dxf'), f.text, f.name, f.path);
         if (f.ext === 'dwg') say(`Opened DWG through the converter: ${f.path}`, 'muted');
         setTitle();

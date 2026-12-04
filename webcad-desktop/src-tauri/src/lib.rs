@@ -61,8 +61,6 @@ struct OpenedFile {
     name: String,
     ext: String,
     text: String,
-    /// Raw DWG bytes for the built-in WebAssembly reader, when no external converter is installed.
-    dwg_b64: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -119,7 +117,7 @@ fn converter(state: &State<AppState>) -> Option<dwg::Converter> {
     let custom = state.settings.lock().unwrap().converter_path.clone();
     dwg::detect(custom.as_deref().map(Path::new))
 }
-const NO_CONVERTER: &str = "No DWG converter was found. Install the free ODA File Converter (opendesign.com) or LibreDWG, then try again — or choose the converter program in Settings (DWGSETUP).";
+const NO_CONVERTER: &str = "No DWG converter was found. Install one of:\n  • dwg2dxf from LibreDWG (Linux: install the libredwg-tools package; Windows/macOS: build or download from https://www.gnu.org/software/libredwg/)\n  • ODA File Converter from https://www.opendesign.com/guestfiles/oda_file_converter\nThen try again, or choose the converter program in Settings (DWGSETUP).";
 
 fn ext_of(p: &Path) -> String {
     p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
@@ -127,15 +125,10 @@ fn ext_of(p: &Path) -> String {
 
 fn read_drawing(state: &State<AppState>, path: &Path) -> Result<OpenedFile, String> {
     let ext = ext_of(path);
-    let mut dwg_b64 = None;
     let text = if ext == "dwg" {
         match converter(state) {
             Some(conv) => dwg::dwg_to_dxf(&conv, path)?,
-            None => {
-                let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-                dwg_b64 = Some(base64::engine::general_purpose::STANDARD.encode(bytes));
-                String::new()
-            }
+            None => return Err(NO_CONVERTER.to_string()),
         }
     } else {
         dwg::read_text_lossy(path)?
@@ -145,7 +138,6 @@ fn read_drawing(state: &State<AppState>, path: &Path) -> Result<OpenedFile, Stri
         name: path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
         ext,
         text,
-        dwg_b64,
     })
 }
 

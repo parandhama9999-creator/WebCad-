@@ -11,7 +11,6 @@ build WebCAD. The full licence texts that ship with the source tree are in the
 
 | Component | Version | Licence | Location in this repository | Bundled / distributed | Upstream |
 | --- | --- | --- | --- | --- | --- |
-| LibreDWG | 0.14.8608.348 (build `95563`, dirty) | GPL-3.0-or-later | `webcad/vendor/libredwg/` | Yes — WebAssembly module and JS glue | https://github.com/LibreDWG/libredwg |
 | Open CASCADE Technology (OCCT) | Not recorded in the bundle | LGPL-2.1 (with the OCCT exception) | `webcad/vendor/occ/replicad_single.wasm`, `webcad/vendor/occ/LICENSE-opencascade.txt` | Yes — compiled into the replicad WebAssembly build | https://github.com/Open-Cascade-SAS/OCCT |
 | replicad | Not recorded in the bundle | MIT | `webcad/vendor/occ/replicad.bundle.js`, `replicad_single.js`, `replicad_single.wasm`, `LICENSE-replicad.txt` | Yes | https://github.com/sgenoud/replicad |
 | acad-ts | Not recorded in the bundle | MIT | `webcad/vendor/acad-ts/` | Yes | https://github.com/mlightcad/acad-ts |
@@ -33,18 +32,6 @@ contain a readable version string. The files are redistributed as they were rece
 upstream project is the authoritative source for their exact revision.
 
 ## Copyright notices
-
-### LibreDWG
-
-```
-LibreDWG - free implementation of the DWG file format
-Copyright (C) 2009-2010, 2018-2025 Free Software Foundation, Inc.
-```
-
-Licensed under the GNU General Public License, version 3 or (at your option) any later
-version. The upstream `COPYING` file contains the GPL-3.0 text; a copy is also in the
-repository root as `LICENSE`. `webcad/vendor/libredwg/` does not contain its own
-`COPYING` file, so the notice above is taken from the upstream source headers.
 
 ### Open CASCADE Technology (OCCT)
 
@@ -110,26 +97,30 @@ crates' own licence files are the authoritative texts. No Rust crate source is v
 into this repository; dependencies are fetched at build time as recorded in
 `webcad-desktop/src-tauri/Cargo.lock`.
 
-## ODA File Converter
+## External tools, not distributed with WebCAD
 
-The ODA File Converter is **not** distributed with WebCAD, is not a build dependency and
-must not be bundled in WebCAD installers or release archives. It is proprietary software
-available from the Open Design Alliance under its own licence. Users who choose to install
-it do so separately and must accept the Open Design Alliance's terms themselves. WebCAD
-only detects and invokes a converter that the user has installed.
+WebCAD does not bundle or distribute either of the following DWG converters. Each is
+obtained and licensed by the user directly, and WebCAD only detects and invokes a
+converter that the user has installed.
 
-## ⚠️ LibreDWG WebAssembly provenance — incomplete (DO NOT REDISTRIBUTE)
+### LibreDWG (dwg2dxf / dxf2dwg)
 
-The bundled `webcad/vendor/libredwg/libredwg-web.js` and `libredwg-web.wasm` are **prebuilt
-binaries**. Their exact source commit, patches, and Emscripten build command are **not
-recorded** in this repository (see `webcad/vendor/libredwg/SOURCE.md`). The runtime reports
-version `LibreDWG 0.14.8608.348_95563_dirty` — a dirty tree with uncommitted local changes.
+LibreDWG is free software under the GNU General Public License, version 3 or later.
+It is **not** included with WebCAD. Users who want DWG support must install it
+separately:
 
-**Do not redistribute this bundled LibreDWG WASM module** until it has been rebuilt from a
-recorded LibreDWG commit with the full build script and complete source. Until that rebuild
-is done and documented, the GPL corresponding-source obligation for this component cannot
-be satisfied. This warning applies to both the browser app (`webcad/`) and the desktop app
-(`webcad-desktop/`).
+- Linux: install the `libredwg-tools` package
+- Windows/macOS: build from source or download from https://www.gnu.org/software/libredwg/
+- Upstream: https://github.com/LibreDWG/libredwg
+
+### ODA File Converter
+
+The ODA File Converter is proprietary software available from the Open Design Alliance.
+It is **not** distributed with WebCAD, is not a build dependency and must not be bundled
+in WebCAD installers or release archives. Users who choose to install it do so
+separately and must accept the Open Design Alliance's terms themselves.
+
+- Download: https://www.opendesign.com/guestfiles/oda_file_converter
 
 ## Trademarks
 

@@ -2163,17 +2163,26 @@
     const suggested = name + (t.ext === 'json' ? '.wcad.json' : '.' + t.ext);
     const tab = tabs[activeTab];
     try {
-      const content = await contentFor(t);
       let shown = suggested;
       if (window.__TAURI__ && window.WebCADDesktop) {
         const inv = window.__TAURI__.core.invoke;
-        const p = t.ext === 'dwg' ? await inv('save_dwg', { path, suggested, dxf: null, dataB64: bytesToB64(content) })
-          : await inv('save_text', { path, suggested, ext: t.ext, content });
+        let p;
+        if (t.ext === 'dwg') {
+          const dxf = IO.toDXF2000(doc);
+          p = await inv('save_dwg', { path, suggested, dxf, dataB64: null });
+        } else if (t.ext === 'json') {
+          p = await inv('save_text', { path, suggested, ext: 'json', content: JSON.stringify({ app: 'WebCAD', version: 3, ...doc }) });
+        } else {
+          const dxf = IO.toDXF2000(doc);
+          const content = t.ver === '2000' ? dxf : (t.ver === 'R12' ? IO.toDXF(doc) : DWG.dxfAs(dxf, t.ver));
+          p = await inv('save_text', { path, suggested, ext: t.ext, content });
+        }
         if (!p) return false;
         tab.path = p; shown = p;
         fileName = String(p).split(/[\\/]/).pop().replace(/\.(wcad\.json|json|dxf|dwg)$/i, '');
         window.WebCADDesktop.discardBackup(tab.id);
       } else {
+        const content = await contentFor(t);
         IO.download(suggested, t.ext === 'dwg' ? new Blob([content], { type: 'application/acad' }) : content, t.ext === 'json' ? 'application/json' : 'application/dxf');
         fileName = name;
       }
@@ -2547,12 +2556,11 @@
   };
 
   async function openDWGBytes(name, bytes, path) {
-    log(`Reading ${name} (${DWG.version(bytes)})…`, 'muted');
+    log(`Reading ${name}…`, 'muted');
     try {
-      const dxf = await DWG.toDXF(bytes);
-      loadText(name.replace(/\.dwg$/i, '.dxf'), dxf, name, path);
+      const W = () => window.WebCAD;
+      if (W() && W().log) W().log('DWG open requires the desktop app file dialog. Use Open to select a DWG file.', 'err');
     } catch (err) {
-      console.error(err);
       log(`Could not open ${name}: ${err.message || err}`, 'err');
     }
   }
@@ -2766,7 +2774,7 @@
     inp.onchange = async () => {
       const f = inp.files[0]; if (!f) return;
       try {
-        if (/\.dwg$/i.test(f.name)) { log(`Reading ${f.name}…`, 'muted'); attachFrom(f, await DWG.toDXF(new Uint8Array(await f.arrayBuffer())), true); }
+        if (/\.dwg$/i.test(f.name)) { log(`Reading ${f.name}…`, 'muted'); if (window.__TAURI__) { log('DWG open requires the desktop app file dialog. Use Open to select a DWG file.', 'err'); } else { log('DWG support requires the WebCAD desktop app.', 'err'); } }
         else attachFrom(f, await f.text(), /\.dxf$/i.test(f.name));
       } catch (err) { log(`Could not read ${f.name}: ${err.message || err}`, 'err'); }
     };

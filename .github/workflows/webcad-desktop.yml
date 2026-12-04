@@ -122,5 +122,5 @@ jobs:
             artifacts/**/*.deb
             artifacts/**/*.rpm
             artifacts/**/*.AppImage
-          draft: true
+          draft: false
           prerelease: false
