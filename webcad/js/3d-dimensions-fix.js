@@ -36,9 +36,7 @@
     return svg;
   }
 
-  function escapeXml(s) {
-    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  }
+
 
   function addPolyline(svg, pts, close) {
     if (pts.length < 2) return;
@@ -71,23 +69,21 @@
     addPolyline(svg, pts, false);
   }
 
-  /* Circles stay circles on screen (the existing 3D display is an orthographic overlay);
-     the radius is measured in projected pixels with Math.hypot. */
+  /* Circles are sampled in world space and each sample projected, just like arcs, so a
+     circle stays circular in tilted/rotated 3D views instead of becoming a screen-space
+     oval. */
   function drawCircle(svg, pr) {
-    const c = projectPoint(pr.c);
-    if (!c || !(pr.r > 0)) return;
-    const edge = projectPoint({ x: pr.c.x + pr.r, y: pr.c.y, z: pr.c.z || 0 });
-    if (!edge) return;
-    const rx = Math.hypot(edge.x - c.x, edge.y - c.y);
-    if (!(rx > 0)) return;
-    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    circle.setAttribute('cx', c.x);
-    circle.setAttribute('cy', c.y);
-    circle.setAttribute('r', rx);
-    circle.setAttribute('fill', 'none');
-    circle.setAttribute('stroke', '#f4f7fb');
-    circle.setAttribute('stroke-width', '1');
-    svg.appendChild(circle);
+    const c = pr.c, r = pr.r;
+    if (!c || !(r > 0)) return;
+
+    const steps = 48;
+    const pts = [];
+    for (let i = 0; i <= steps; i++) {
+      const a = (Math.PI * 2 * i) / steps;
+      const p = projectPoint({ x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r, z: c.z || 0 });
+      if (p) pts.push(p);
+    }
+    addPolyline(svg, pts, true);
   }
 
   function syncDimensionOverlay() {
@@ -137,7 +133,7 @@
           text.setAttribute('font-size', Math.max(9, (pr.h || 3) * 3).toFixed(1) + 'px');
           text.setAttribute('text-anchor', pr.align === 'center' ? 'middle' : pr.align === 'right' ? 'end' : 'start');
           text.setAttribute('dominant-baseline', 'hanging');
-          text.textContent = escapeXml(pr.s);
+          text.textContent = String(pr.s ?? '');
           svg.appendChild(text);
         } else if (pr.k === 'arc') {
           drawArc(svg, pr);

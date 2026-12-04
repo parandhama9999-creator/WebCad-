@@ -118,6 +118,19 @@ available from the Open Design Alliance under its own licence. Users who choose 
 it do so separately and must accept the Open Design Alliance's terms themselves. WebCAD
 only detects and invokes a converter that the user has installed.
 
+## ⚠️ LibreDWG WebAssembly provenance — incomplete (DO NOT REDISTRIBUTE)
+
+The bundled `webcad/vendor/libredwg/libredwg-web.js` and `libredwg-web.wasm` are **prebuilt
+binaries**. Their exact source commit, patches, and Emscripten build command are **not
+recorded** in this repository (see `webcad/vendor/libredwg/SOURCE.md`). The runtime reports
+version `LibreDWG 0.14.8608.348_95563_dirty` — a dirty tree with uncommitted local changes.
+
+**Do not redistribute this bundled LibreDWG WASM module** until it has been rebuilt from a
+recorded LibreDWG commit with the full build script and complete source. Until that rebuild
+is done and documented, the GPL corresponding-source obligation for this component cannot
+be satisfied. This warning applies to both the browser app (`webcad/`) and the desktop app
+(`webcad-desktop/`).
+
 ## Trademarks
 
 AutoCAD, DWG and Autodesk are trademarks or registered trademarks of Autodesk, Inc.

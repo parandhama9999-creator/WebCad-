@@ -24,7 +24,9 @@
     // Finish any command still waiting for input. Some commands need several Enters
     // (nested prompts), so press adaptively and stop once the prompt stops changing.
     let lastPrompt = w.prompt, stalled = 0;
+    let attempts = 0;
     for (let i = 0; i < 50 && w.busy; i++) {
+      attempts++;
       w.submit('');
       const next = w.prompt;
       if (next === lastPrompt) {
@@ -34,7 +36,10 @@
         lastPrompt = next;
       }
     }
-    if (w.busy) w.cancelCommand();
+    if (w.busy) {
+      w.cancelCommand();
+      w.log(`Automation: script did not finish — command still busy after ${attempts} attempt(s). Last prompt: "${lastPrompt}". Command cancelled.`, 'err');
+    }
     if (!opts.quiet) w.log(`Script finished (${n} input line(s)).`, 'muted');
     return n;
   }
