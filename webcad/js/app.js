@@ -2366,12 +2366,26 @@
     readPlotDialog();
     const geom = plotGeom(S.plot);
     const svgText = IO.toSVG(currentPlotItems(), geom).replace(/^<\?xml[^>]*>\s*/, '');
-    const w = window.open('', '_blank');
-    if (!w) { log('Pop-up blocked. Allow pop-ups to print, or use "Save PDF".', 'err'); return; }
-    w.document.write(`<!doctype html><html><head><title>Plot — ${esc(fileName)}</title><style>@page{size:${geom.pw}mm ${geom.ph}mm;margin:0}html,body{margin:0}svg{display:block}</style></head><body>${svgText}<script>setTimeout(function(){print()},300)<\/script></body></html>`);
-    w.document.close();
+    const html = `<!doctype html><html><head><title>Plot — ${esc(fileName)}</title><style>@page{size:${geom.pw}mm ${geom.ph}mm;margin:0}html,body{margin:0}svg{display:block}</style></head><body>${svgText}</body></html>`;
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+    const cleanup = () => { if (frame.parentNode) frame.parentNode.removeChild(frame); };
+    frame.onload = () => {
+      try {
+        const cw = frame.contentWindow;
+        cw.addEventListener('afterprint', () => setTimeout(cleanup, 200), { once: true });
+        setTimeout(cleanup, 60000);
+        cw.focus();
+        cw.print();
+      } catch (err) {
+        cleanup();
+        log('Could not open print dialog: ' + (err.message || err) + '. Use "Save PDF" instead.', 'err');
+      }
+    };
+    frame.srcdoc = html;
+    document.body.appendChild(frame);
     autosave();
-    log('Sent to the browser print dialog. Set the printer scale to 100% / "Actual size" for an exact-scale plot.');
+    log('Sent to the print dialog. Set the printer scale to 100% / "Actual size" for an exact-scale plot.');
   };
   $('#plCancel').onclick = () => { $('#dlgPlot').hidden = true; cmdInput.focus(); };
   function plot() { openPlotDialog(); }
