@@ -75,10 +75,11 @@
     if (t === 'text') {
       const m = reqNum('x', 'y', 'height');
       if (m) return { ok: false, error: m };
-      if (typeof e.value !== 'string') return { ok: false, error: `${what}: field "value" must be a string` };
+      const txt = (typeof e.text === 'string') ? e.text : (typeof e.value === 'string' ? e.value : null);
+      if (txt === null) return { ok: false, error: `${what}: field "text" must be a string` };
       if (!(e.height > 0)) return { ok: false, error: `${what}: field "height" must be greater than 0` };
       const le = layerErr(); if (le) return { ok: false, error: le };
-      return { ok: true, entity: { type: 'text', layer: layerName(e.layer), x: e.x, y: e.y, height: e.height, value: e.value } };
+      return { ok: true, entity: { type: 'text', layer: layerName(e.layer), x: e.x, y: e.y, height: e.height, text: txt } };
     }
     if (t === 'array') {
       const m = reqNum('rows', 'cols', 'dx', 'dy');
@@ -120,7 +121,7 @@
       case 'rect': return `rect|${e.x}|${e.y}|${e.w}|${e.h}`;
       case 'circle': return `circle|${e.cx}|${e.cy}|${e.r}`;
       case 'arc': return `arc|${e.cx}|${e.cy}|${e.r}|${e.start}|${e.end}`;
-      case 'text': return `text|${e.x}|${e.y}|${e.height}|${e.value}`;
+      case 'text': return `text|${e.x}|${e.y}|${e.height}|${e.text}`;
       case 'array': return `array|${e.of.type}|${e.rows}|${e.cols}|${e.dx}|${e.dy}`;
       default: return `unknown|${JSON.stringify(e)}`;
     }

@@ -9,7 +9,7 @@ function addViaCad(cad, e) {
     case 'arc': return cad.arc(e.cx, e.cy, e.r, e.start, e.end);
     case 'rect': return cad.rect(e.x, e.y, e.x + e.w, e.y + e.h);
     case 'polyline': case 'pline': return cad.pline(e.points, e.closed);
-    case 'text': return cad.text(e.x, e.y, e.height, e.value, 0);
+    case 'text': return cad.text(e.x, e.y, e.height, e.text, 0);
     case 'hatch': return cad.hatch(e.points, e.pattern, e.scale);
     default: throw new Error('WebCADAIExecute: unsupported entity type "' + e.type + '"');
   }
@@ -52,19 +52,23 @@ function addDimension(cad, d, api) {
 }
 
 /* Execute a validated drawing: layers first, then entities (arrays expanded), then dimensions,
-   all inside a single undo group so one Ctrl+Z removes everything. Returns the created entities. */
+   all inside a single undo group so one Ctrl+Z removes everything. Returns the REAL entities
+   that the cad.* calls created (diff of api.allEntities() across the undo group). */
 function executeEntities(cad, entities, layers, dimensions) {
   const w = typeof window !== 'undefined' ? window : globalThis;
-  const created = [];
+  const beforeArr = (w.api && w.api.allEntities) ? w.api.allEntities() : [];
+  const before = new Set(beforeArr.map((e) => e.id));
   w.recordChange(() => {
     for (const l of (layers || [])) cad.layer(l.name, l.color);
     for (const e of entities || []) {
-      if (e.type === 'array') { for (const copy of expandArray(cad, e)) created.push(copy); continue; }
-      created.push(e);
+      if (e.type === 'array') { for (const copy of expandArray(cad, e)) addViaCad(cad, copy); continue; }
       addViaCad(cad, e);
     }
-    for (const d of dimensions || []) created.push(addDimension(cad, d, w.api));
+    for (const d of dimensions || []) addDimension(cad, d, w.api);
   });
+  const afterArr = (w.api && w.api.allEntities) ? w.api.allEntities() : [];
+  const after = afterArr || [];
+  const created = after.filter((e) => !before.has(e.id)).map((e) => Object.assign({}, e));
   return { added: created, layers: (layers || []).map((l) => l.name) };
 }
 
@@ -82,7 +86,7 @@ function entitySummary(e) {
     case 'rect': return `rect x=${e.x} y=${e.y} w=${e.w} h=${e.h}`;
     case 'circle': return `circle cx=${e.cx} cy=${e.cy} r=${e.r}`;
     case 'arc': return `arc cx=${e.cx} cy=${e.cy} r=${e.r} ${e.start}→${e.end}`;
-    case 'text': return `text "${e.value}" at (${e.x},${e.y}) h=${e.height}`;
+    case 'text': return `text "${e.text}" at (${e.x},${e.y}) h=${e.height}`;
     case 'array': return `array of ${e.of.type} rows=${e.rows} cols=${e.cols} dx=${e.dx} dy=${e.dy}`;
     default: return String(e.type || 'entity');
   }

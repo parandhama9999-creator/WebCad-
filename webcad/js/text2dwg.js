@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 /* WebCAD — Text to Drawing: describe a drawing in words, any AI provider generates it as JSON,
  * WebCAD validates it, previews it under the cursor and inserts it. Follow-up messages refine it. */
 'use strict';
@@ -6,12 +7,14 @@
   const W = () => window.WebCAD;
   const P = (x, y) => ({ x, y });
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const QUICK_MODE_LABEL = 'Quick mode (may be inaccurate)';
   const EX = () => window.WebCADAIExecute;
   const executeDrawing = (spec) => EX().executeDrawing(spec);
   const verifyDrawing = (spec, ents) => window.WebCADAIVerify.verifyDrawing(spec, ents);
   const proposalCardHTML = (spec) => EX().proposalCardHTML(spec);
   const verifierPanelHTML = (v) => EX().verifierPanelHTML(v);
 
+  /* QUICK MODE (may be inaccurate): legacy AI -> JSON -> convert -> insert pipeline. The default Generate path now uses the precise pipeline. */
   const SYSTEM = `You are a precise CAD drafter. Turn the user's description into a 2D technical drawing for WebCAD.
 
 Reply with ONE JSON object and nothing else, in this format:
@@ -41,7 +44,7 @@ Rules:
 - Colours are AutoCAD colour numbers (1 red, 2 yellow, 3 green, 4 cyan, 5 blue, 6 magenta, 7 white/black, 8 grey). Use layers sensibly (e.g. OUTLINE, HOLES, CENTER, DIMS, TEXT, WALLS, DOORS, WINDOWS, FURNITURE).
 - Use real-world proportions and standard sizes (e.g. walls 100–250 mm, doors 800–900 mm, bolt holes to standard sizes).
 - Be accurate: tangent lines must meet arcs exactly, closed shapes must close, holes must be inside parts.
-- At most 3000 entities. If something is ambiguous, choose sensible defaults and explain them in "notes".
+- At most 3000 entities. If something is ambiguous, ask a short question instead of guessing; explain interpretation choices in "notes".
 - When asked to change a previous drawing, return the COMPLETE updated drawing, not just the changes.`;
 
   /* ---------- validation: JSON from the model -> WebCAD entities ---------- */
@@ -218,11 +221,11 @@ Rules:
     busy = true;
     panel.querySelector('#t2dGo').disabled = true;
     status(`<b>You:</b> ${esc(text)}`);
-    const wait = status(`Generating with ${esc(AIProviders.label())}…`);
+    const wait = status(`Generating with ${esc(AIProviders.label())} via the precise pipeline: WebCADAIValidate.validateDrawing → convert → execute → verify…`);
     const messages = [...convo, { role: 'user', text: last ? `Change the previous drawing: ${text}` : text }];
     try {
-      const reply = await AIProviders.complete({ system: SYSTEM, messages, json: true });
-      const spec = AIProviders.extractJSON(reply);
+      const res = await WebCADAIValidate.validateDrawing(text, convo);
+      const spec = res.spec;
       const result = convert(spec);
       convo = [...messages, { role: 'assistant', text: JSON.stringify(spec) }].slice(-8);
       last = result;

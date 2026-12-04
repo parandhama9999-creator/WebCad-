@@ -11,7 +11,7 @@ const SCHEMA_JSON = `{
     { "type": "rect", "layer": "OUTLINE", "x": 0, "y": 0, "w": 100, "h": 50 },
     { "type": "circle", "layer": "HOLES", "cx": 20, "cy": 20, "r": 5 },
     { "type": "arc", "layer": "OUTLINE", "cx": 0, "cy": 0, "r": 30, "start": 0, "end": 90 },
-    { "type": "text", "layer": "TEXT", "x": 0, "y": -10, "height": 3.5, "value": "PLATE" },
+    { "type": "text", "layer": "TEXT", "x": 0, "y": -10, "height": 3.5, "text": "PLATE" },
     { "type": "array", "layer": "HOLES", "of": { "type": "circle", "layer": "HOLES", "cx": 20, "cy": 20, "r": 5 }, "rows": 3, "cols": 4, "dx": 25, "dy": 25 }
   ],
   "dimensions": [
@@ -32,7 +32,7 @@ ${SCHEMA_JSON}
 Schema rules:
 - "units": "mm", "m" or "in" — the user's units. Use the user's units. Default to "mm" only if the user said mm earlier in this session.
 - "layers": array of { "name", "color" } (AutoCAD colour number 1-255).
-- "entities": array of geometry. "line" {x1,y1,x2,y2}; "polyline" {closed, points:[[x,y],...]}; "rect" {x,y,w,h}; "circle" {cx,cy,r}; "arc" {cx,cy,r,start,end} (degrees, CCW from +X); "text" {x,y,height,value}; "array" {of: <entity>, rows, cols, dx, dy}.
+- "entities": array of geometry. "line" {x1,y1,x2,y2}; "polyline" {closed, points:[[x,y],...]}; "rect" {x,y,w,h}; "circle" {cx,cy,r}; "arc" {cx,cy,r,start,end} (degrees, CCW from +X); "text" {x,y,height,text}; "array" {of: <entity>, rows, cols, dx, dy}.
 - "dimensions": array of { "type": "linear"|"radius"|"diameter"|"angular", ... } (linear uses p1:[x,y], p2:[x,y], offset).
 - "expected": array of { "what": "...", ...numbers } describing what must be true after drawing, e.g. { "what": "rect", "w": 200, "h": 120 } or { "what": "circle", "count": 4, "r": 6 }.
 - "assumptions": array of strings, every interpretation choice you made.
