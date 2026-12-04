@@ -225,16 +225,23 @@ Rules:
     const messages = [...convo, { role: 'user', text: last ? `Change the previous drawing: ${text}` : text }];
     try {
       const res = await WebCADAIValidate.validateDrawing(text, convo);
-      const spec = res.spec;
-      const result = convert(spec);
+      const spec = res && res.spec;
+      if (!spec || typeof spec !== 'object') throw new Error((res && res.errors && res.errors.join('; ')) || 'No drawing in the reply.');
+      const hasQuestions = Array.isArray(spec.questions) && spec.questions.some((q) => typeof q === 'string' && q.trim());
+      const hasEntities = Array.isArray(spec.entities) && spec.entities.length > 0;
+      if (!hasQuestions && !hasEntities) throw new Error('The reply contained no usable drawing objects.');
       convo = [...messages, { role: 'assistant', text: JSON.stringify(spec) }].slice(-8);
-      last = result;
+      if (hasEntities) last = spec;
       wait.remove();
-      const card = status(proposalCardHTML(result));
-      card.querySelector('[data-ins]').onclick = () => runInsert(result);
-      card.querySelector('[data-again]').onclick = () => { convo = convo.slice(0, -2); last = convo.length ? last : null; generate(text); };
+      const card = status(proposalCardHTML(spec));
+      const insBtn = card.querySelector('[data-ins]');
+      if (insBtn) insBtn.onclick = () => runInsert(spec);
+      const againBtn = card.querySelector('[data-again]');
+      if (againBtn) againBtn.onclick = () => { convo = convo.slice(0, -2); last = convo.length ? last : null; generate(text); };
       panel.querySelector('#t2dText').value = '';
-      panel.querySelector('#t2dText').placeholder = 'Describe a change (e.g. “make the holes Ø14 and add a chamfer”), or click New to start over';
+      panel.querySelector('#t2dText').placeholder = hasQuestions
+        ? 'Answer the questions above, or click New to start over'
+        : 'Describe a change (e.g. “make the holes Ø14 and add a chamfer”), or click New to start over';
     } catch (e) {
       wait.remove();
       status('Failed: ' + esc(e && e.message ? e.message : e), true);
