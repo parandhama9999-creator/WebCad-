@@ -68,17 +68,20 @@ jobs:
             echo "ERROR: libredwg.a not found"
             exit 1
           fi
+          VENDOR=$GITHUB_WORKSPACE/webcad/webcad/vendor/libredwg
           emcc -O3 \
             -s MODULARIZE=1 \
-            -s EXPORT_NAME='createModule' \
-            -s "ENVIRONMENT='web,worker,node'" \
+            -s EXPORT_ES6=1 \
+            -s ENVIRONMENT='web,worker,node' \
             -s ALLOW_MEMORY_GROWTH=1 \
             -s FORCE_FILESYSTEM=1 \
-            -s "EXPORTED_FUNCTIONS=['_dwg_write_dxf', '_malloc', '_free']" \
+            -s "EXPORTED_FUNCTIONS=['_webcad_dwg_to_dxf', '_malloc', '_free']" \
             -s "EXPORTED_RUNTIME_METHODS=['FS', 'UTF8ToString', 'cwrap', 'ccall']" \
+            -I include \
             "$LIB_PATH" \
-            ../webcad/webcad/vendor/libredwg/src/webcad_wrapper.cpp \
-            -o ../webcad/webcad/vendor/libredwg/libredwg.js
+            $VENDOR/src/webcad_wrapper.cpp \
+            $VENDOR/src/post.js \
+            -o $VENDOR/libredwg-web.js
 
       - name: Generate SOURCE.md
         run: |
@@ -87,11 +90,12 @@ jobs:
           LIBREDWG_COMMIT=$(git rev-parse HEAD)
           EMSDK_VERSION="3.1.52"
           BUILD_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          VENDOR=$GITHUB_WORKSPACE/webcad/webcad/vendor/libredwg
 
           {
             echo "# LibreDWG WebAssembly build — source information"
             echo ""
-            echo "\`webcad/vendor/libredwg/libredwg.js\` and \`libredwg.wasm\` are built from recorded source"
+            echo "\`webcad/vendor/libredwg/libredwg-web.js\` and \`libredwg-web.wasm\` are built from recorded source"
             echo "using this GitHub Actions workflow."
             echo ""
             echo "## Upstream"
@@ -131,24 +135,30 @@ jobs:
             echo "```"
             echo "emcc -O3 \\"
             echo "  -s MODULARIZE=1 \\"
-            echo "  -s EXPORT_NAME='createModule' \\"
-            echo "  -s \"ENVIRONMENT='web,worker,node'\" \\"
+            echo "  -s EXPORT_ES6=1 \\"
+            echo "  -s ENVIRONMENT='web,worker,node' \\"
             echo "  -s ALLOW_MEMORY_GROWTH=1 \\"
             echo "  -s FORCE_FILESYSTEM=1 \\"
-            echo "  -s \"EXPORTED_FUNCTIONS=['_dwg_write_dxf', '_malloc', '_free']\" \\"
+            echo "  -s \"EXPORTED_FUNCTIONS=['_webcad_dwg_to_dxf', '_malloc', '_free']\" \\"
             echo "  -s \"EXPORTED_RUNTIME_METHODS=['FS', 'UTF8ToString', 'cwrap', 'ccall']\" \\"
+            echo "  -I include \\"
             echo "  src/.libs/libredwg.a \\"
             echo "  webcad/vendor/libredwg/src/webcad_wrapper.cpp \\"
-            echo "  -o webcad/vendor/libredwg/libredwg.js"
+            echo "  webcad/vendor/libredwg/src/post.js \\"
+            echo "  -o webcad/vendor/libredwg/libredwg-web.js"
             echo "```"
             echo ""
             echo "## Exported functions"
             echo ""
             echo "| Function | C signature | Notes |"
             echo "|----------|-------------|-------|"
-            echo "| dwg_write_dxf | int dwg_write_dxf(const char *input_path, const char *output_path) | Reads DWG from FS path, writes text DXF to FS path. Returns 0 on success. |"
+            echo "| webcad_dwg_to_dxf | int webcad_dwg_to_dxf(const char *input_path, const char *output_path) | Reads DWG from FS path, writes text DXF to FS path. Returns 0 on success. |"
             echo "| malloc | void *malloc(size_t size) | C runtime |"
             echo "| free | void free(void *ptr) | C runtime |"
+            echo ""
+            echo "## JS-facing name"
+            echo ""
+            echo "- \`dwg_write_dxf\` — exposed via post.js as Module.cwrap('webcad_dwg_to_dxf', ...)"
             echo ""
             echo "## Exported runtime methods"
             echo ""
@@ -159,13 +169,14 @@ jobs:
             echo "- \`webcad/vendor/libredwg/src/webcad_wrapper.cpp\` — NEW minimal implementation"
             echo "  replacing an unrecorded original wrapper that was never committed."
             echo "  It calls LibreDWG's public API: dwg_read_file, dxf_write_file, dwg_free."
+            echo "- \`webcad/vendor/libredwg/src/post.js\` — JS glue exposing \`webcad_dwg_to_dxf\` as \`dwg_write_dxf\`."
             echo ""
             echo "## Integrity"
             echo ""
             echo "SHA-256 checksums of the produced files (from workflow artifacts):"
             echo "```"
-            sha256sum ../webcad/webcad/vendor/libredwg/libredwg.js 2>/dev/null || echo "(see workflow artifact)"
-            sha256sum ../webcad/webcad/vendor/libredwg/libredwg.wasm 2>/dev/null || echo "(see workflow artifact)"
+            sha256sum $VENDOR/libredwg-web.js 2>/dev/null || echo "(see workflow artifact)"
+            sha256sum $VENDOR/libredwg-web.wasm 2>/dev/null || echo "(see workflow artifact)"
             echo "```"
             echo ""
             echo "## GPL Corresponding Source"
@@ -173,20 +184,23 @@ jobs:
             echo "The complete corresponding source for this build consists of:"
             echo "- LibreDWG upstream source at tag \`${LIBREDWG_REF}\` (commit \`${LIBREDWG_COMMIT}\`)"
             echo "- WebCAD wrapper: \`webcad/vendor/libredwg/src/webcad_wrapper.cpp\`"
+            echo "- JS glue: \`webcad/vendor/libredwg/src/post.js\`"
             echo "- Build instructions above"
             echo ""
             echo "This replaces an earlier bundled module whose exact source commit, patches,"
             echo "and build command were not recorded."
-          } > ../webcad/webcad/vendor/libredwg/SOURCE.md
+          } > $VENDOR/SOURCE.md
 
       - name: Copy LibreDWG COPYING
         run: |
-          cp libredwg/COPYING webcad/vendor/libredwg/COPYING
+          VENDOR=$GITHUB_WORKSPACE/webcad/webcad/vendor/libredwg
+          cp libredwg/COPYING $VENDOR/COPYING
 
       - name: Compute SHA-256 checksums
         run: |
-          cd webcad/vendor/libredwg
-          sha256sum libredwg.js libredwg.wasm > checksums.sha256
+          VENDOR=$GITHUB_WORKSPACE/webcad/webcad/vendor/libredwg
+          cd $VENDOR
+          sha256sum libredwg-web.js libredwg-web.wasm > checksums.sha256
           cat checksums.sha256
 
       - name: Upload WASM artifacts
@@ -194,8 +208,8 @@ jobs:
         with:
           name: libredwg-wasm
           path: |
-            webcad/vendor/libredwg/libredwg.js
-            webcad/vendor/libredwg/libredwg.wasm
+            webcad/webcad/vendor/libredwg/libredwg-web.js
+            webcad/webcad/vendor/libredwg/libredwg-web.wasm
           retention-days: 30
 
       - name: Upload SOURCE.md and COPYING
@@ -203,8 +217,8 @@ jobs:
         with:
           name: libredwg-source-docs
           path: |
-            webcad/vendor/libredwg/SOURCE.md
-            webcad/vendor/libredwg/COPYING
+            webcad/webcad/vendor/libredwg/SOURCE.md
+            webcad/webcad/vendor/libredwg/COPYING
           retention-days: 30
 
       - name: Upload checksums
@@ -212,5 +226,5 @@ jobs:
         with:
           name: build-log
           path: |
-            webcad/vendor/libredwg/checksums.sha256
+            webcad/webcad/vendor/libredwg/checksums.sha256
           retention-days: 30

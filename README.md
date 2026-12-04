@@ -12,7 +12,7 @@ HTML/CSS/JavaScript (no build step) and as a native desktop app built with Rust 
 
 ## Live demo
 
-> **Placeholder:** https://parandhama9999-creator.github.io/WebCad-/
+> https://parandhama9999-creator.github.io/WebCad-/
 >
 > Enable GitHub Pages for this repository (branch `main`, folder `/webcad`) or replace the
 > address above with your own deployment. The browser version needs no server-side code.

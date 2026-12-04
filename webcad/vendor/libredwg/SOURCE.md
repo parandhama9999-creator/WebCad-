@@ -1,12 +1,40 @@
 # LibreDWG WebAssembly build — source information
 
-`webcad/vendor/libredwg/` contains the WebAssembly module and its JavaScript glue,
-built from recorded source via `.github/workflows/build-libredwg-wasm.yml`.
+## (a) Currently bundled binaries
 
-- `libredwg-web.js` — Emscripten JavaScript loader/glue (ES module)
-- `libredwg-web.wasm` — the compiled LibreDWG library
-- `src/webcad_wrapper.cpp` — WebCAD minimal wrapper (new implementation)
-- `COPYING` — GNU GPL v3.0 full text (from LibreDWG upstream)
+The files `webcad/vendor/libredwg/libredwg-web.js` and
+`webcad/vendor/libredwg/libredwg-web.wasm` are **prebuilt binaries** that were
+included in the repository before the reproducible build workflow existed.
+
+- They are **NOT reproducible** from any recorded source in this repository.
+- The exact upstream commit, patches, and Emscripten build command are **unknown**.
+- Runtime version string: `LibreDWG 0.14.8608.348_95563_dirty` — a dirty tree with uncommitted local changes.
+- These files **must not be redistributed** until a replacement has been built
+  from a recorded LibreDWG commit with a complete, recorded build script.
+
+Integrity (SHA-256 of the currently bundled files):
+
+```
+d8149b65fd46a9d453323efe4c8df31423f0cbfe0aa34c80518d369213396545  libredwg-web.js
+3444c72e3ac151537af1f8c7814af7c70478498e8256d01e37619ad49eea7b0e  libredwg-web.wasm
+```
+
+## (b) Planned reproducible build
+
+A GitHub Actions workflow at `.github/workflows/build-libredwg-wasm.yml` is
+planned to build LibreDWG from recorded source. It:
+
+- Checks out LibreDWG at a pinned tag (default `0.15`, commit to be recorded
+  after the first successful run)
+- Configures with `emconfigure ./configure --disable-bindings --disable-docs --disable-shared --enable-static`
+- Builds with `emmake make`
+- Links with `emcc` producing `libredwg-web.js` + `libredwg-web.wasm`
+- Publishes `SOURCE.md`, `COPYING`, and checksums as workflow artifacts
+
+**No successful run has produced a replacement yet.** The bundled binaries
+above remain the prebuilt, non-reproducible files. A tag or commit hash for
+the reproducible build will be recorded here only after the first successful
+workflow run.
 
 ## Upstream
 
@@ -15,79 +43,21 @@ built from recorded source via `.github/workflows/build-libredwg-wasm.yml`.
 - GNU project page: https://www.gnu.org/software/libredwg/
 - Licence: GPL-3.0-or-later
 
-## Pinned source
-
-- Tag: `0.15`
-- Commit: `a8f182c481137408f413fed77194ef3e1d40c193`
-- Emscripten SDK version: `3.1.52` (via `mymindstorm/setup-emsdk@v14`)
-
-## Build commands
-
-### Configure
-
-```bash
-./autogen.sh
-emconfigure ./configure \
-  --disable-bindings \
-  --disable-docs \
-  --disable-shared \
-  --enable-static \
-  CC=emcc CXX=em++ AR=emar RANLIB=emranlib
-```
-
-### Build
-
-```bash
-emmake make -j$(nproc)
-```
-
-### Link (emcc)
-
-```bash
-emcc -O3 \
-  -s MODULARIZE=1 \
-  -s EXPORT_NAME='createModule' \
-  -s "ENVIRONMENT='web,worker,node'" \
-  -s ALLOW_MEMORY_GROWTH=1 \
-  -s FORCE_FILESYSTEM=1 \
-  -s "EXPORTED_FUNCTIONS=['_dwg_write_dxf', '_malloc', '_free']" \
-  -s "EXPORTED_RUNTIME_METHODS=['FS', 'UTF8ToString', 'cwrap', 'ccall']" \
-  --bind \
-  src/.libs/libredwg.a \
-  webcad/vendor/libredwg/src/webcad_wrapper.cpp \
-  -o webcad/vendor/libredwg/libredwg.js
-```
-
-## Exported functions
-
-| Function | C signature | Notes |
-|----------|-------------|-------|
-| `dwg_write_dxf` | `int dwg_write_dxf(const char *input_path, const char *output_path)` | Reads DWG from FS path, writes text DXF to FS path. Returns 0 on success. |
-| `malloc` | `void *malloc(size_t size)` | C runtime |
-| `free` | `void free(void *ptr)` | C runtime |
-
-## Exported runtime methods
-
-- FS, UTF8ToString, cwrap, ccall
-
 ## Wrapper source
 
-- `webcad/vendor/libredwg/src/webcad_wrapper.cpp` — **NEW minimal implementation**
-  replacing an unrecorded original wrapper that was never committed to this repository.
-  It calls LibreDWG's public API: `dwg_read_file`, `dxf_write_file`, `dwg_free`.
+- `webcad/vendor/libredwg/src/webcad_wrapper.cpp` — minimal WebCAD wrapper
+  (new implementation, committed to this repository). It calls LibreDWG's
+  public API to read a DWG file and write a DXF file.
 
 ## GPL Corresponding Source
 
-The complete corresponding source for this build consists of:
+When the reproducible build succeeds, the complete corresponding source will
+consist of:
 
-- LibreDWG upstream source at tag `0.15` (commit `a8f182c481137408f413fed77194ef3e1d40c193`)
+- LibreDWG upstream source at the pinned tag/commit (to be recorded after
+  the first successful run)
 - WebCAD wrapper: `webcad/vendor/libredwg/src/webcad_wrapper.cpp`
-- Build instructions above
+- Build instructions in `.github/workflows/build-libredwg-wasm.yml`
 
-This replaces an earlier bundled module whose exact source commit, patches, and
-build command were not recorded. The previous module cannot be reproduced byte-for-byte.
-
-## Integrity
-
-SHA-256 checksums are produced by the GitHub Actions workflow run and published
-as workflow artifacts. They are not recorded here until a successful build completes.
+Until then, the bundled binaries cannot be reproduced and their corresponding
+source is unavailable.
