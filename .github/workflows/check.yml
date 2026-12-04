@@ -51,3 +51,6 @@ jobs:
 
       - name: Run AI pipeline tests
         run: node webcad/tests/ai-pipeline.test.js
+
+      - name: Run dimension import & edit tests
+        run: node webcad/tests/dim-edit.test.js

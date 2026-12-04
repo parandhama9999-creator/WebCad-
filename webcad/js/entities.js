@@ -1455,7 +1455,7 @@ const Ent = (() => {
     clone, fmt, measure, prims, tess, tessAll, textRect, bbox, hitDist, insideRect, crossesRect, snaps, grips,
     transform, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
     geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, flattenArr, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
-    bulgeArc, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, dimLabel, arrowShape,
+    bulgeArc, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, dimLabel, arrowShape, insertMatrix,
     setStyleSource(fn) { styleSource = fn; },
     get precision() { return precision; }, set precision(v) { precision = v; },
     setBlockSource(fn) { blockSource = fn; },

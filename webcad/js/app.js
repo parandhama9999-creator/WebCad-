@@ -2413,27 +2413,124 @@
   });
   $('#mtOk').onclick = () => closeTextEditor(true);
   $('#mtCancel').onclick = () => closeTextEditor(false);
-  const editTextOf = (e) => {
-    if (!e || !isEditable(e)) return false;
+  const EDITABLE_TEXT_TYPES = new Set(['mtext', 'text', 'leader', 'dim']);
+  function editorSpecFor(e) {
     let at, value, h = e.h || S.textHeight, w = 0, align = 'left';
     if (e.type === 'mtext') { at = P(e.x, e.y); value = e.text; w = e.w; align = e.align || 'left'; }
     else if (e.type === 'text') { at = P(e.x, e.y + e.h * 1.3); value = e.text; align = e.align || 'left'; }
     else if (e.type === 'leader') { const l = e.pts[e.pts.length - 1]; at = P(l.x + h * 1.4, l.y + h * 0.5); value = e.text || ''; }
-    else if (e.type === 'dim') { at = P(e.ox, e.oy + h * 1.5); value = e.text || '<>'; align = 'center'; }
-    else return false;
-    openTextEditor({ at, w, h, align, value }, (v) => {
+    else if (e.type === 'dim') {
+      const tp = Ent.prims(e).find((pr) => pr.k === 'text');
+      if (tp) { h = tp.h || h; at = P(tp.p.x, tp.p.y + h * 1.3); align = tp.align || 'center'; }
+      else { at = P(e.ox, e.oy + h * 1.5); align = 'center'; }
+      value = e.text || '<>';
+    } else return null;
+    return { at, w, h, align, value };
+  }
+  function applyTextEdit(t, v) {
+    if (t.type === 'text') t.text = v.replace(/\s*\n\s*/g, ' ');
+    else if (t.type === 'dim') t.text = v.trim() === '<>' ? '' : v.trim();
+    else t.text = v.replace(/\s+$/, '');
+  }
+  const editTextOf = (e) => {
+    if (!e || !isEditable(e)) return false;
+    const spec = editorSpecFor(e);
+    if (!spec) return false;
+    openTextEditor(spec, (v) => {
       if (v == null) return;
       recordChange(() => {
         const t = Ent.clone(e);
-        if (e.type === 'text') t.text = v.replace(/\s*\n\s*/g, ' ');
-        else if (e.type === 'dim') t.text = v.trim() === '<>' ? '' : v.trim();
-        else t.text = v.replace(/\s+$/, '');
+        applyTextEdit(t, v);
         if ((e.type === 'text' || e.type === 'mtext') && !t.text.trim()) { removeEntity(e.id); return; }
         replaceEntity(e.id, t);
       });
     });
     return true;
   };
+  function isBlockReferencedElsewhere(blockName, ownerId) {
+    const hasRef = (list, skipId) => list.some((x) => x.id !== skipId && (
+      (x.type === 'insert' && x.name === blockName) ||
+      (x.type === 'insert' && doc.blocks[x.name] && Ent.usesBlock(x, blockName))
+    ));
+    if (hasRef(doc.entities, ownerId)) return true;
+    if ((doc.layouts || []).some((L) => hasRef(L.ents || [], ownerId))) return true;
+    for (const [n, b] of Object.entries(doc.blocks)) {
+      if (n !== blockName && (b.ents || []).some((x) => Ent.usesBlock(x, blockName))) return true;
+    }
+    return false;
+  }
+  function findAnonBlockText(ins, worldPt, tol, seen = new Set()) {
+    const def = doc.blocks[ins.name];
+    if (!def || !def.ents || seen.has(ins.name)) return null;
+    seen.add(ins.name);
+    const m = Ent.insertMatrix(ins, def.base || P(0, 0));
+    let bestHit = null, bestDist = tol;
+    const textCands = [];
+    for (let i = 0; i < def.ents.length; i++) {
+      const child = def.ents[i];
+      const worldChild = Ent.transform(child, m);
+      if (EDITABLE_TEXT_TYPES.has(child.type)) {
+        const cand = { path: [{ blockName: ins.name, idx: i }], worldChild };
+        textCands.push(cand);
+        const d = Ent.hitDist(worldChild, worldPt, tol);
+        if (d <= bestDist) { bestDist = d; bestHit = cand; }
+      } else if (child.type === 'insert' && child.name.startsWith('*') && doc.blocks[child.name]) {
+        const nested = findAnonBlockText(worldChild, worldPt, tol, seen);
+        if (nested) {
+          const cand = { path: [{ blockName: ins.name, idx: i }, ...nested.path], worldChild: nested.worldChild };
+          textCands.push(cand);
+          const d = Ent.hitDist(nested.worldChild, worldPt, tol);
+          if (d <= bestDist) { bestDist = d; bestHit = cand; }
+        }
+      }
+    }
+    seen.delete(ins.name);
+    if (bestHit) return bestHit;
+    if ((ins.name.startsWith('*D') && textCands.length) || textCands.length === 1) return textCands[0];
+    return null;
+  }
+  function editAnonBlockText(e, worldPt) {
+    if (!e || e.type !== 'insert' || !isEditable(e) || !e.name.startsWith('*') || !doc.blocks[e.name]) return false;
+    const target = findAnonBlockText(e, worldPt, 6 / MAP.s);
+    if (!target) return false;
+    const spec = editorSpecFor(target.worldChild);
+    if (!spec) return false;
+    openTextEditor(spec, (v) => {
+      if (v == null) return;
+      recordChange(() => {
+        const newBlocks = {};
+        let renamedFrom = null, renamedTo = null;
+        for (let j = target.path.length - 1; j >= 0; j--) {
+          const { blockName, idx } = target.path[j];
+          const src = newBlocks[blockName] || doc.blocks[blockName];
+          if (!src || !src.ents || !src.ents[idx]) return;
+          const nb = { ...src, ents: src.ents.map(Ent.clone) };
+          if (j === target.path.length - 1) applyTextEdit(nb.ents[idx], v);
+          else if (renamedFrom) nb.ents[idx].name = renamedTo;
+          const shared = j === 0
+            ? isBlockReferencedElsewhere(blockName, e.id)
+            : Object.entries(doc.blocks).some(([n, b]) => n !== target.path[j - 1].blockName && (b.ents || []).some((x) => Ent.usesBlock(x, blockName)));
+          if (shared) {
+            let k = 1;
+            while (doc.blocks[blockName + '_' + k] || newBlocks[blockName + '_' + k]) k++;
+            const fresh = blockName + '_' + k;
+            newBlocks[fresh] = nb;
+            renamedFrom = blockName;
+            renamedTo = fresh;
+          } else {
+            newBlocks[blockName] = nb;
+            renamedFrom = null;
+            renamedTo = null;
+          }
+        }
+        doc.blocks = { ...doc.blocks, ...newBlocks };
+        const t = Ent.clone(e);
+        if (renamedTo) t.name = renamedTo;
+        replaceEntity(e.id, t);
+      });
+    });
+    return true;
+  }
   canvas.addEventListener('dblclick', (ev) => {
     if (ev.button !== 0) return;
     const [sx, sy] = localXY(ev);
@@ -2448,15 +2545,18 @@
       if (space.mode === 'mspace' && (!vp || vp.id !== space.vid)) { setSpace(vp ? { mode: 'mspace', li: space.li, vid: vp.id } : { mode: 'paper', li: space.li }); return; }
     }
     syncMap();
-    const id = pickAt(s2w(sx, sy), true);
+    const wpt = s2w(sx, sy);
+    const id = pickAt(wpt, true);
     if (!id) return;
+    if (cmd && cmd.name === 'GRIP') cancelCommand();
     const e = byId(id);
     if (e.type === 'insert' && e.arr) { selection.clear(); selection.add(id); refreshSelectionUI(); startCommand('ARRAYEDIT'); return; }
     if (e.type === 'insert' && doc.blocks[e.name] && doc.blocks[e.name].ents.some((k) => k.type === 'attdef')) { editAttributes(id); return; }
     if (e.type === 'insert' && doc.blocks[e.name] && !e.name.startsWith('*')) { startCommand('BEDIT:' + e.name); return; }
+    if (e.type === 'insert' && doc.blocks[e.name] && e.name.startsWith('*') && editAnonBlockText(e, wpt)) return;
     if (e.type === 'hatch' || e.type === 'spline') { selection.clear(); selection.add(id); refreshSelectionUI(); startCommand(e.type === 'hatch' ? 'HATCHEDIT' : 'SPLINEDIT'); return; }
     if (e.type === 'table') {
-      const cell = Ent.tableCellAt(e, s2w(sx, sy));
+      const cell = Ent.tableCellAt(e, wpt);
       if (cell) {
         let cx = e.x; for (let c = 0; c < cell.c; c++) cx += e.cols[c];
         let cy = e.y; for (let r = 0; r < cell.r; r++) cy -= e.rows[r];

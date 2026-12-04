@@ -236,7 +236,7 @@ const IO = (() => {
       const [pre, suf] = post.includes('<>') ? post.split('<>') : ['', post];
       return { txt: n(140) || 2.5, asz: tsz > 0 ? tsz : (n(41) != null ? n(41) : 2.5), arrow: tsz > 0 ? 'oblique' : 'closed', exo: n(42) != null ? n(42) : 0.625, exe: n(44) != null ? n(44) : 1.25,
         dec: n(271) != null ? Math.max(0, Math.min(8, Math.round(n(271)))) : 2, prefix: cleanText(pre || ''), suffix: cleanText(suf || ''), scale: sc, tstyle: 'Standard',
-        tad: n(77) === 0 ? 'centered' : 'above', lfac: n(144) || 1, _raw: v };
+        tad: n(77) === 0 ? 'centered' : 'above', lfac: n(144) > 0 ? n(144) : 1, _raw: v };
     };
     const xdataStyle = (g) => {   // ACAD DSTYLE overrides: 1070 code, then its value
       const i0 = g.findIndex((p) => p[0] === 1000 && p[1] === 'DSTYLE');
@@ -278,11 +278,13 @@ const IO = (() => {
         if (kindN === 0) e.rot = G.rad(getN(g, 50));
         else if (G.dist(p1, p2) < 1e-12) return null;
       } else if (kindN === 4) {
-        const c = pt(10), q = pt(15), t = has(11) ? pt(11) : q;
-        e = { ...o, kind: 'rad', x1: c.x, y1: c.y, r: G.dist(c, q), ox: t.x, oy: t.y };
+        const c = pt(10), q = pt(15), r = G.dist(c, q), t11 = pt(11);
+        const t = has(11) && ((t70 & 128) !== 0 || Math.hypot(t11.x, t11.y) > 1e-9 || G.dist(c, t11) <= Math.max(1, r) * 3) ? t11 : q;
+        e = { ...o, kind: 'rad', x1: c.x, y1: c.y, r, ox: t.x, oy: t.y };
       } else if (kindN === 3) {
-        const a = pt(10), b = pt(15), c = G.mid(a, b), t = has(11) ? pt(11) : a;
-        e = { ...o, kind: 'dia', x1: c.x, y1: c.y, r: G.dist(a, b) / 2, ox: t.x, oy: t.y };
+        const a = pt(10), b = pt(15), c = G.mid(a, b), r = G.dist(a, b) / 2, t11 = pt(11);
+        const t = has(11) && ((t70 & 128) !== 0 || Math.hypot(t11.x, t11.y) > 1e-9 || G.dist(c, t11) <= Math.max(1, r) * 3) ? t11 : a;
+        e = { ...o, kind: 'dia', x1: c.x, y1: c.y, r, ox: t.x, oy: t.y };
       } else if (kindN === 2 || kindN === 5) {
         let v, p1, p2, arcAt;
         if (kindN === 5) { v = pt(15); p1 = pt(13); p2 = pt(14); arcAt = pt(10); }
@@ -300,9 +302,10 @@ const IO = (() => {
         e = { ...o, kind: 'ord', x1: f.x, y1: f.y, ox: l.x, oy: l.y, axis: (t70 & 64) ? 'x' : 'y', bx: b0.x, by: b0.y };
       } else return null;
       if (m != null && isFinite(m) && Math.abs(m) > 1e-12) {   // check against AutoCAD's own measurement
-        const off = (x) => { let v = Ent.dimValue(x); if (x.kind === 'ang') v = G.rad(v); return Math.abs(Math.abs(v) - Math.abs(m)) > 1e-4 * Math.max(1, Math.abs(m)); };
+        const lfac = (e.kind !== 'ang' && dimStyles[o.dimstyle] && dimStyles[o.dimstyle].lfac) || 1;
+        const off = (x, k = 1) => { let v = Ent.dimValue(x); if (x.kind === 'ang') v = G.rad(v); else v *= k; return Math.abs(Math.abs(v) - Math.abs(m)) > 1e-4 * Math.max(1, Math.abs(m)); };
         if (off(e) && e.kind === 'ord') e.axis = e.axis === 'x' ? 'y' : 'x';   // some converters lose the X/Y-type flag
-        if (off(e)) return null;
+        if (off(e) && (Math.abs(lfac - 1) <= 1e-9 || off(e, lfac))) return null;
       }
       return e;
     }
