@@ -2101,12 +2101,30 @@
     if (be) { be.base = P(p.x, p.y); markDirty(); log('Block base point changed. BSAVE to keep it.'); }
     else { doc.base = P(p.x, p.y); markDirty(); }
   }
+  function* LAYERP() {
+    const curLayers = JSON.stringify(doc.layers);
+    for (let i = undoStack.length - 1; i >= 0; i--) {
+      try {
+        const snap = JSON.parse(undoStack[i]);
+        if (JSON.stringify(snap.layers) !== curLayers || snap.currentLayer !== doc.currentLayer) {
+          doc.layers = snap.layers;
+          doc.currentLayer = snap.currentLayer || '0';
+          markDirty();
+          refreshAll();
+          log('Previous layer settings restored.');
+          return;
+        }
+      } catch (e) { /* ignore malformed snapshot */ }
+    }
+    log('No previous layer settings to restore.');
+  }
   const isPtObj = (p) => p && typeof p.x === 'number';
   Object.assign(Commands.defs, {
     BEDIT: [BEDIT, 'Opens a block definition in the Block Editor'],
     BSAVE: [function* () { saveBlockEditor(); }, 'Saves the block being edited (Block Editor)'],
     BCLOSE: [function* () { setTimeout(closeBlockEditor, 0); }, 'Closes the Block Editor'],
     BASE: [BASECMD, 'Sets the insertion base point of the drawing or of the block being edited'],
+    LAYERP: [LAYERP, 'Restores the previous layer settings'],
   });
   Object.assign(Commands.aliases, { BE: 'BEDIT' });
   function drawBlockEditorFrame() {

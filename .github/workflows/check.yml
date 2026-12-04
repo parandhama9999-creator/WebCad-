@@ -54,3 +54,6 @@ jobs:
 
       - name: Run dimension import & edit tests
         run: node webcad/tests/dim-edit.test.js
+
+      - name: Run layer & text command tests
+        run: node webcad/tests/layer-text-cmds.test.js

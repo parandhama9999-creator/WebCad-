@@ -231,6 +231,54 @@
     api.add({ type: 'mtext', x, y: top, w: w * 1.05, h: ts[0].h, text: ts.map((t) => t.text).join('\n'), align: 'left', layer: ts[0].layer });
     api.log(`${ts.length} text line(s) combined into one multiline text.`);
   }
+  function* TCOUNT(api) {
+    const ids = (yield* sel(api, 'Select text objects to number')) || [];
+    const ts = ids.map((id) => api.get(id)).filter((e) => e && isText(e));
+    if (!ts.length) { api.log('No text objects selected.'); return; }
+    const order = opt(yield req('keyword', 'Sort selected objects by [X/Y/Select-order] <Select-order>', { options: ['X', 'Y', 'Select-order'], default: { option: 'Select-order' } })) || 'Select-order';
+    if (order === 'X') ts.sort((a, b) => a.x - b.x || b.y - a.y);
+    else if (order === 'Y') ts.sort((a, b) => b.y - a.y || a.x - b.x);
+    const siRaw = String((yield req('string', 'Specify starting number and increment (Start,increment) <1,1>', { default: '1,1' })) || '1,1').trim();
+    const parts = siRaw.split(',').map((s) => parseFloat(s.trim()));
+    const start = Number.isFinite(parts[0]) ? parts[0] : 1;
+    const inc = parts.length > 1 && Number.isFinite(parts[1]) ? parts[1] : 1;
+    const mode = opt(yield req('keyword', 'Placement of numbers in text [Overwrite/Prefix/Suffix/Find&replace] <Prefix>', { options: ['Overwrite', 'Prefix', 'Suffix', 'Find&replace'], default: { option: 'Prefix' } })) || 'Prefix';
+    let search = '';
+    if (mode === 'Find&replace') {
+      search = String((yield req('string', 'Enter search string')) || '');
+      if (!search) { api.log('Search string cannot be empty.'); return; }
+    }
+    ts.forEach((e, i) => {
+      const t = Ent.clone(e);
+      const numStr = String(start + i * inc);
+      const cur = String(t.text || '');
+      if (mode === 'Overwrite') t.text = numStr;
+      else if (mode === 'Suffix') t.text = cur + numStr;
+      else if (mode === 'Find&replace') t.text = cur.split(search).join(numStr);
+      else t.text = numStr + cur;
+      api.replace(t.id, t);
+    });
+    api.log(`${ts.length} text object(s) numbered.`);
+  }
+  function* TORIENT(api) {
+    const ids = (yield* sel(api, 'Select text or attribute objects')) || [];
+    const ts = ids.map((id) => api.get(id)).filter((e) => e && (isText(e) || e.type === 'attdef'));
+    if (!ts.length) { api.log('No text objects selected.'); return; }
+    const ans = String((yield req('string', 'New absolute rotation (degrees) or press Enter for Most readable <Most readable>', { default: 'Most readable' })) || 'Most readable').trim();
+    const isAuto = !ans || /^m/i.test(ans);
+    let fixedRot = null;
+    if (!isAuto) {
+      const deg = parseFloat(ans);
+      if (!Number.isFinite(deg)) { api.log('Invalid rotation angle.'); return; }
+      fixedRot = G.rad(deg);
+    }
+    ts.forEach((e) => {
+      const t = Ent.clone(e);
+      t.rot = fixedRot != null ? fixedRot : Ent.readable(t.rot || 0);
+      api.replace(t.id, t);
+    });
+    api.log(`${ts.length} text object(s) oriented.`);
+  }
   function* FIND(api) {
     const fnd = yield req('string', 'Find what'); const what = String(fnd || ''); if (!what) return;
     const rep = yield req('string', 'Replace with <leave unchanged: only find>', { default: '' });
@@ -653,6 +701,7 @@
     CHPROP: [CHPROP, 'Change color, layer, linetype or lineweight of objects'], CHANGE: [CHPROP, 'Change object properties'],
     SCALETEXT: [SCALETEXT, 'Change the height of text objects'], JUSTIFYTEXT: [JUSTIFYTEXT, 'Change text justification without moving it'],
     TEXTEDIT: [TEXTEDIT, 'Edit text, dimension text or attribute tags'], DDEDIT: [TEXTEDIT, 'Edit text'], TXT2MTXT: [TXT2MTXT, 'Combine single-line texts into multiline text'],
+    TCOUNT: [TCOUNT, 'Add sequential numbering to selected text objects'], TORIENT: [TORIENT, 'Rotate text objects to most readable or a given angle'],
     FIND: [FIND, 'Find and replace text in the drawing'], LIST: [LIST, 'Show the properties of selected objects'], MEASUREGEOM: [MEASUREGEOM, 'Measure distance, radius, angle or area'],
     TIME: [TIME, 'Show the time and session duration'], STATUS: [STATUS, 'Drawing statistics and settings'],
     DIMJOGGED: [DIMJOGGED, 'Radius dimension for large arcs'], QDIM: [QDIM, 'Quick continuous dimensions from selected geometry'], DIMSPACE: [DIMSPACE, 'Equal spacing of parallel dimensions'],
