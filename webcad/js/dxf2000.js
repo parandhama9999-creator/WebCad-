@@ -16,7 +16,8 @@
     let hseed = 0x30;
     const H = () => (hseed++).toString(16).toUpperCase();
     const txt = (s) => String(s == null ? '' : s).replace(/Ø/g, '%%c').replace(/°/g, '%%d').replace(/±/g, '%%p');
-    const mtxt = (s) => txt(s).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\P');
+    /* Keep MTEXT formatting codes intact; only real newlines become \P. */
+    const mtxt = (s) => txt(s).replace(/\r?\n/g, '\\P');
     const LW = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
     const lwCode = (mm) => { const v = Math.round(mm * 100); return LW.reduce((b, x) => (Math.abs(x - v) < Math.abs(b - v) ? x : b), 25); };
     const styles = doc.textStyles || { Standard: { font: 'Arial', height: 0, width: 1 } };

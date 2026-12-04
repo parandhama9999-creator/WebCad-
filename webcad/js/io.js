@@ -219,9 +219,10 @@ const IO = (() => {
       const lt = (get(g, 6) || '').toUpperCase(); if (LINETYPES[lt]) o.lt = lt;
       return o;
     };
-    const sym = (s) => s.replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±');
-    const cleanMText = (s) => sym(s.replace(/\\P/g, '\n').replace(/\\[ACFHQTWfhqtwacp][^;]*;/g, '').replace(/\\[LlOoKk]/g, '').replace(/\\~/g, ' ').replace(/[{}]/g, ''));
-    const cleanText = (s) => sym(s).replace(/%%[uUoO]/g, '');
+    /* Keep inline MTEXT codes: the renderer parses them (including \S stacks).
+     * Only grouping braces are removed here. */
+    const cleanMText = (s) => String(s).replace(/[{}]/g, '');
+    const cleanText = (s) => String(s).replace(/[{}]/g, '');
     /* ---- dimension styles: DIMSTYLE records, header defaults and per-dimension overrides (XDATA "DSTYLE") ---- */
     const dimDefaults = () => {
       const metric = hdr.$MEASUREMENT != null ? +hdr.$MEASUREMENT === 1 : hdr.$INSUNITS != null && +hdr.$INSUNITS !== 1 && +hdr.$INSUNITS !== 2;
@@ -640,7 +641,7 @@ const IO = (() => {
           }
           case 'tri': ops.push({ kind: 'fill', color, loops: [pr.pts.map(X)], clip }); break;
           case 'fill': ops.push({ kind: 'fill', color: pr.mask ? '#ffffff' : (pr.grad && !geom.mono ? pr.grad.c1 : color), loops: pr.loops.map((l) => l.map(X)), clip }); break;
-          case 'text': ops.push({ kind: 'text', color, p: X(pr.p), size: pr.h * k, rot: pr.rot, s: pr.s, align: pr.align, font: pr.font, wf: pr.wf || 1, clip }); break;
+          case 'text': ops.push({ kind: 'text', color: pr.color || color, p: X(pr.p), size: pr.h * k, rot: pr.rot, s: pr.s, align: pr.align, font: pr.font, wf: pr.wf || 1, clip }); break;
         }
       }
       if (stroke.d.length) ops.push(stroke);

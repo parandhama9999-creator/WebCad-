@@ -905,6 +905,7 @@
         if (pr.wf && pr.wf !== 1) ctx.scale(pr.wf, 1);
         ctx.font = `${px}px ${Ent.fontCss(pr.font)}`;
         ctx.textAlign = pr.align || 'left'; ctx.textBaseline = 'alphabetic';
+        if (pr.color) { ctx.fillStyle = pr.color; ctx.strokeStyle = pr.color; }
         ctx.fillText(pr.s, 0, 0);
         if (opt.width > 1) { ctx.lineWidth = 0.6; ctx.strokeText(pr.s, 0, 0); }
         ctx.restore();
@@ -3065,7 +3066,7 @@
     for (const d of dims) for (const pr of Ent.prims(d)) {
       if (pr.k === 'seg') { g.beginPath(); g.moveTo(...T(pr.a)); g.lineTo(...T(pr.b)); g.stroke(); }
       else if (pr.k === 'tri' || pr.k === 'fill') { const pts = pr.k === 'tri' ? pr.pts : pr.loops[0]; g.beginPath(); pts.forEach((q, i) => (i ? g.lineTo(...T(q)) : g.moveTo(...T(q)))); g.fill(); }
-      else if (pr.k === 'text') { g.save(); g.translate(...T(pr.p)); g.rotate(-pr.rot); g.font = `${pr.h * 1.6}px ${Ent.fontCss(pr.font)}`; g.textAlign = pr.align; g.fillText(pr.s, 0, 0); g.restore(); }
+      else if (pr.k === 'text') { g.save(); g.translate(...T(pr.p)); g.rotate(-pr.rot); g.font = `${pr.h * 1.6}px ${Ent.fontCss(pr.font)}`; g.textAlign = pr.align; if (pr.color) g.fillStyle = pr.color; g.fillText(pr.s, 0, 0); g.restore(); }
     }
   }
   $('#dsList').addEventListener('click', (ev) => { const it = ev.target.closest('.sitem'); if (it) { dsSel = it.dataset.n; openDimStyleDlg(); } });

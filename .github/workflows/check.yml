@@ -45,3 +45,6 @@ jobs:
             echo "Checking $f..."
             node --check "$f" || exit 1
           done 
+
+      - name: MTEXT parser tests
+        run: node webcad/tests/mtext-parse.test.js

@@ -184,7 +184,7 @@ const Ent = (() => {
     const ds = dimStyleOf(e);
     const h = ds.txt;
     const out = [];
-    const txt = (p, rot, s, align) => out.push({ k: 'text', p, h, rot, s, align, font: ds.font, wf: ds.wf });
+    const txt = (p, rot, s, align) => out.push(...richTextPrims(s, p, h, rot, { align, font: ds.font, wf: ds.wf }));
     const arrow = (tip, dir, size) => out.push(...arrowShape(tip, dir, size, ds.arrow));
     const label = dimLabel(e, ds);
     if (e.kind === 'rad' || e.kind === 'dia') {
@@ -294,9 +294,128 @@ const Ent = (() => {
 
   /* ================= Multiline text & leaders ================= */
   const LINE_SPACING = 1.667;
+
+  /* Resolve a run's colour to a canvas colour string. */
+  function runColor(run) {
+    if (run.color != null) {
+      if (typeof run.color === 'string') return run.color;
+      const n = Math.max(0, Math.min(0xffffff, Math.round(run.color)));
+      return '#' + n.toString(16).padStart(6, '0');
+    }
+    if (run.colorIndex != null && typeof ACI !== 'undefined' && ACI[run.colorIndex]) return ACI[run.colorIndex];
+    return undefined;
+  }
+
+  /* Lay out parsed MTEXT runs, including inline stacked fractions.
+   * opt: { width, align, top, font, wf, lineSpacing } */
+  function richTextPrims(text, anchor, h, rot, opt = {}) {
+    const font0 = opt.font || 'Arial';
+    const wf0 = opt.wf || 1;
+    const align = opt.align || 'left';
+    const maxW = opt.width && opt.width > 0 ? opt.width : 0;
+    const spacing = opt.lineSpacing || LINE_SPACING;
+    const paras = (typeof MText !== 'undefined') ? MText.parse(text)
+      : [[{ text: String(text == null ? '' : text), width: 1 }]];
+
+    const runH = (run) => (run.height != null ? run.height : h * (run.relHeight != null ? run.relHeight : 1));
+    const runFont = (run) => run.font || font0;
+    const runWf = (run) => wf0 * (run.width || 1);
+
+    /* Break paragraphs into positioned lines and segments. */
+    const lines = [];
+    for (const para of paras) {
+      let line = { segs: [], width: 0 };
+      const pushLine = () => { lines.push(line); line = { segs: [], width: 0 }; };
+      for (const run of para) {
+        const rh = runH(run), fn = runFont(run), wf = runWf(run);
+        if (run.stack) {
+          const ch = rh * 0.7;
+          const nw = measure(run.stack.num, ch, fn, wf);
+          const dw = measure(run.stack.den, ch, fn, wf);
+          const sw = Math.max(nw, dw, ch * 0.25) + ch * 0.22;
+          if (maxW && line.width > 0 && line.width + sw > maxW) pushLine();
+          line.segs.push({ kind: 'stack', x: line.width, w: sw, run, rh, ch, nw, dw });
+          line.width += sw;
+          continue;
+        }
+        const parts = String(run.text).split(/([ \t]+)/);
+        for (const part of parts) {
+          if (!part) continue;
+          const pw = measure(part, rh, fn, wf);
+          const blank = /^[ \t]+$/.test(part);
+          if (maxW && line.width > 0 && line.width + pw > maxW && !blank) pushLine();
+          if (!line.segs.length && blank) continue;
+          line.segs.push({ kind: 'text', x: line.width, w: pw, text: part, run, rh, fn, wf });
+          line.width += pw;
+        }
+      }
+      /* trim trailing blanks */
+      while (line.segs.length) {
+        const last = line.segs[line.segs.length - 1];
+        if (last.kind !== 'text' || !/^[ \t]+$/.test(last.text)) break;
+        line.width -= last.w;
+        line.segs.pop();
+      }
+      pushLine();
+    }
+
+    const co = Math.cos(rot), si = Math.sin(rot);
+    const ux = P(co, si), uy = P(-si, co);
+    const at = (dx, dy) => P(anchor.x + ux.x * dx + uy.x * dy, anchor.y + ux.y * dx + uy.y * dy);
+    const top = !!opt.top;
+    const out = [];
+
+    const decorate = (dx, dy, w, rh, run) => {
+      if (!run) return;
+      const y = (dy0) => at(dx, dy + dy0 * rh);
+      if (run.underline) out.push({ k: 'seg', a: y(-0.12), b: at(dx + w, dy - 0.12 * rh) });
+      if (run.overline) out.push({ k: 'seg', a: y(0.82), b: at(dx + w, dy + 0.82 * rh) });
+      if (run.strike) out.push({ k: 'seg', a: y(0.35), b: at(dx + w, dy + 0.35 * rh) });
+    };
+
+    lines.forEach((line, li) => {
+      const baseDy = (top ? -h : 0) - li * h * spacing;
+      const ls = opt.width
+        ? (align === 'center' ? opt.width / 2 - line.width / 2 : align === 'right' ? opt.width - line.width : 0)
+        : (align === 'center' ? -line.width / 2 : align === 'right' ? -line.width : 0);
+      for (const seg of line.segs) {
+        const x = ls + seg.x;
+        if (seg.kind === 'text') {
+          const col = runColor(seg.run);
+          const dy = baseDy + (seg.run.align === 2 ? -0.2 * seg.rh : seg.run.align === 1 ? -0.1 * seg.rh : 0);
+          const pr = { k: 'text', p: at(x, dy), h: seg.rh, rot, s: seg.text, align: 'left', font: seg.fn, wf: seg.wf };
+          if (col) pr.color = col;
+          out.push(pr);
+          decorate(x, dy, seg.w, seg.rh, seg.run);
+        } else {
+          const rh = seg.rh, ch = seg.ch;
+          const numX = x + (seg.w - seg.nw) / 2, denX = x + (seg.w - seg.dw) / 2;
+          const nDy = baseDy + 0.12 * rh, dDy = baseDy - 0.62 * rh;
+          const col = runColor(seg.run);
+          if (seg.run.stack.num) {
+            const pr = { k: 'text', p: at(numX, nDy), h: ch, rot, s: seg.run.stack.num, align: 'left', font: runFont(seg.run), wf: runWf(seg.run) };
+            if (col) pr.color = col;
+            out.push(pr);
+            decorate(numX, nDy, seg.nw, ch, seg.run);
+          }
+          if (seg.run.stack.den) {
+            const pr = { k: 'text', p: at(denX, dDy), h: ch, rot, s: seg.run.stack.den, align: 'left', font: runFont(seg.run), wf: runWf(seg.run) };
+            if (col) pr.color = col;
+            out.push(pr);
+            decorate(denX, dDy, seg.dw, ch, seg.run);
+          }
+          if (seg.run.stack.kind === 'bar') out.push({ k: 'seg', a: at(x, baseDy + 0.1 * rh), b: at(x + seg.w, baseDy + 0.1 * rh) });
+          else if (seg.run.stack.kind === 'diag') out.push({ k: 'seg', a: at(x, baseDy - 0.62 * rh), b: at(x + seg.w, baseDy + 0.82 * rh) });
+        }
+      }
+    });
+    return out;
+  }
+
   function wrapLines(text, h, w, font, wf) {
     const out = [];
-    for (const para of String(text).split('\n')) {
+    const src = (typeof MText !== 'undefined') ? MText.plain(text) : String(text);
+    for (const para of src.split('\n')) {
       if (!w || w <= 0) { out.push(para); continue; }
       const words = para.split(/(\s+)/);
       let line = '';
@@ -311,12 +430,8 @@ const Ent = (() => {
   }
   function mtextPrims(e) {
     const st = tstyle(e.style);
-    const lines = wrapLines(e.text, e.h, e.w, st.font, st.width);
-    const co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0);
-    const ax = e.align === 'center' ? (e.w ? e.w / 2 : 0) : e.align === 'right' ? (e.w || 0) : 0;
-    return lines.map((s, i) => {
-      const lx = ax, ly = -e.h - i * e.h * LINE_SPACING;
-      return { k: 'text', p: P(e.x + lx * co - ly * si, e.y + lx * si + ly * co), h: e.h, rot: e.rot || 0, s, align: e.align || 'left', font: st.font, wf: st.width };
+    return richTextPrims(e.text, P(e.x, e.y), e.h, e.rot || 0, {
+      font: st.font, wf: st.width, align: e.align || 'left', width: e.w || 0, top: true,
     });
   }
   function leaderPrims(e) {
@@ -331,8 +446,7 @@ const Ent = (() => {
       const sx = last.x >= prev.x ? 1 : -1;
       const land = P(last.x + sx * h, last.y);
       out.push({ k: 'seg', a: last, b: land });
-      const lines = String(e.text).split('\n');
-      lines.forEach((s, i) => out.push({ k: 'text', p: P(land.x + sx * h * 0.4, last.y - h * 0.5 - i * h * LINE_SPACING), h, rot: 0, s, align: sx > 0 ? 'left' : 'right' }));
+      out.push(...richTextPrims(e.text, P(land.x + sx * h * 0.4, last.y - h * 0.5), h, 0, { align: sx > 0 ? 'left' : 'right' }));
     }
     return out;
   }
@@ -778,7 +892,7 @@ const Ent = (() => {
         if (e.closed && q.length > 2) out.push({ k: 'seg', a: q[q.length - 1], b: q[0] });
         return out;
       }
-      case 'attdef': { const st = tstyle(e.style); return [{ k: 'text', p: P(e.x, e.y), h: e.h, rot: e.rot || 0, s: e.tag, align: e.align || 'left', font: st.font, wf: st.width }]; }
+      case 'attdef': { const st = tstyle(e.style); return richTextPrims(e.tag, P(e.x, e.y), e.h, e.rot || 0, { align: e.align || 'left', font: st.font, wf: st.width }); }
       case 'table': return tablePrims(e);
       case 'vport': { const c = [P(e.x1, e.y1), P(e.x2, e.y1), P(e.x2, e.y2), P(e.x1, e.y2)]; return c.map((q, i) => ({ k: 'seg', a: q, b: c[(i + 1) % 4] })); }
       case 'solid': return window.Solid3D ? Solid3D.prims2D(e) : [];
@@ -802,7 +916,7 @@ const Ent = (() => {
       }
       case 'region': return e.loops.flatMap((l) => l.map((q, i) => ({ k: 'seg', a: q, b: l[(i + 1) % l.length] })));
       case 'arc': return [{ k: 'arc', c: P(e.cx, e.cy), r: e.r, a1: e.a1, a2: e.a2 }];
-      case 'text': { const st = tstyle(e.style); return [{ k: 'text', p: P(e.x, e.y), h: e.h, rot: e.rot || 0, s: e.text, align: e.align || 'left', font: st.font, wf: st.width }]; }
+      case 'text': { const st = tstyle(e.style); return richTextPrims(e.text, P(e.x, e.y), e.h, e.rot || 0, { align: e.align || 'left', font: st.font, wf: st.width }); }
       case 'mtext': return mtextPrims(e);
       case 'leader': return leaderPrims(e);
       case 'dim': return dimPrims(e);
@@ -1340,7 +1454,7 @@ const Ent = (() => {
   return {
     clone, fmt, measure, prims, tess, tessAll, textRect, bbox, hitDist, insideRect, crossesRect, snaps, grips,
     transform, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
-    geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, flattenArr, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines,
+    geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, flattenArr, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
     bulgeArc, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, dimLabel, arrowShape,
     setStyleSource(fn) { styleSource = fn; },
     get precision() { return precision; }, set precision(v) { precision = v; },
