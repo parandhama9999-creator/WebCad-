@@ -6,11 +6,11 @@
 'use strict';
 
 const FastLib = (() => {
-  /* Build configuration: ISO/DIN families are included by default. A distributor can exclude
-     them without deleting any data by setting window.WEBCAD_BUILD_CONFIG = { excludeIsoDin: true }
-     before this script loads, or by editing the default below. Excluded families are hidden from
-     the part picker and cannot be opened by name; their tables remain in the source. */
-  const BUILD_CONFIG = Object.assign({ excludeIsoDin: false }, (typeof window !== 'undefined' && window.WEBCAD_BUILD_CONFIG) || {});
+  /* Build configuration: ISO/DIN families are excluded by default for provenance reasons.
+     Re-enable them without deleting any data by setting
+     window.WEBCAD_BUILD_CONFIG = { excludeIsoDin: false } before this script loads, or by
+     changing the default below. The tables and builders remain in the source. */
+  const BUILD_CONFIG = Object.assign({ excludeIsoDin: true }, (typeof window !== 'undefined' && window.WEBCAD_BUILD_CONFIG) || {});
   const EXCLUDE_ISO_DIN = BUILD_CONFIG.excludeIsoDin === true;
   const ISO_DIN_TABLES = new Set(['hexBolt', 'shcs', 'csk', 'nut', 'washer', 'rivet']);
   const ISO_DIN_PARTS = new Set(['hexBolt', 'shcs', 'csk', 'nut', 'washer', 'rivet', 'setScrew', 'buttonScrew',

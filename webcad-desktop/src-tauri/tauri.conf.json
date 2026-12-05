@@ -42,6 +42,7 @@
       "../../LICENSE": "licenses/LICENSE",
       "../../NOTICE": "licenses/NOTICE",
       "../../THIRD_PARTY_LICENSES.md": "licenses/THIRD_PARTY_LICENSES.md",
+      "../../THIRD_PARTY_LICENSES_RUST.md": "licenses/THIRD_PARTY_LICENSES_RUST.md",
       "../../webcad/vendor/occ/LICENSE-opencascade.txt": "licenses/occt/LICENSE-opencascade.txt",
       "../../webcad/vendor/occ/OCCT_LGPL_EXCEPTION.txt": "licenses/occt/OCCT_LGPL_EXCEPTION.txt",
       "../../webcad/vendor/occ/LGPL-COMPLIANCE.md": "licenses/occt/LGPL-COMPLIANCE.md",

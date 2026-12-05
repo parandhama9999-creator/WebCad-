@@ -58,7 +58,8 @@ The ribbon and command line expose the same tools as the desktop version. Highli
 - Mesh-based 3D solids: primitives, extrude, revolve, sweep, loft, helix, booleans,
   slice, 3D move/rotate/mirror, visual styles, ViewCube, orbit and flatshot.
 - Mass properties, density and STL output.
-- Fastener and tool library with 2D and 3D parts.
+- Fastener and tool library with 2D and 3D parts (ISO/DIN families excluded by default pending provenance verification).
+  To re-enable them, set `window.WEBCAD_BUILD_CONFIG = { excludeIsoDin: false }` before `js/fastlib.js` loads, or change `excludeIsoDin: true` to `false` in `webcad/js/fastlib.js`.
 - AI Assistant, Text to Drawing and Markup Assist (bring your own API key or local
   Ollama/LM Studio server — see `AI-SETUP.md`).
 - Automation editor with command scripts (`.scr`) and JavaScript using the `cad` API,

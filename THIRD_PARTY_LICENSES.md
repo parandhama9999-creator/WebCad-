@@ -92,7 +92,7 @@ obligations cannot be met.
 the date a copy of WebCAD is distributed, Parandhama offers any recipient a complete
 machine-readable copy of the corresponding source code for the OCCT component and its build
 scripts, including any modifications, for a charge no more than the cost of physically
-performing the source distribution. Contact `[EMAIL]`. The separate `.wasm` file is loaded
+performing the source distribution. Contact `parandhama9999@gmail.com`. The separate `.wasm` file is loaded
 at run time by `webcad/js/kernel.js` through `locateFile`, so it can be replaced with a
 compatible build without recompiling WebCAD. Exact versions, hashes, upstream source links
 and the full offer are in `webcad/vendor/occ/LGPL-COMPLIANCE.md`.
@@ -148,33 +148,14 @@ crates' own licence files are the authoritative texts. No Rust crate source is v
 into this repository; dependencies are fetched at build time as recorded in
 `webcad-desktop/src-tauri/Cargo.lock`.
 
-## Rust/desktop dependency licences — TO GENERATE BEFORE SALE
+## Rust/desktop dependency licences
 
-**Status: incomplete — must be regenerated with a Rust toolchain before sale.** The
-environment used for this review did not have `cargo`, `cargo-about` or `cargo-license`, so
-the full transitive crate licence list could not be generated. `Cargo.lock` currently pins
-516 packages. The direct dependencies from `Cargo.toml` are listed in the summary table
-above; the transitive crates are not yet enumerated. Direct crates:
-`tauri`, `tauri-plugin-dialog`, `tauri-plugin-single-instance`, `serde`, `serde_json`,
-`base64`, `which`, `tempfile` and `reqwest`; build-time only: `tauri-build`.
-
-### TO GENERATE BEFORE SALE — exact commands
-
-Run these on a machine with a Rust toolchain, then review the output before shipping. The
-result must replace this section (or be saved as `THIRD_PARTY_LICENSES_RUST.md` and linked
-from `NOTICE`):
-
-```bash
-cd webcad-desktop/src-tauri
-cargo install cargo-about
-cargo about generate about.hbs > ../../THIRD_PARTY_LICENSES_RUST.md
-# alternative / cross-check: cargo install cargo-license && cargo license --tsv > ../../THIRD_PARTY_LICENSES_RUST.tsv
-```
-
-Then list any crate whose licence is **not** MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause,
-ISC, Zlib, Unlicense or CC0 separately here. Pay particular attention to any GPL, AGPL,
-LGPL, SSPL or Commons-Clause crate, and to any crate with no licence metadata. No crate
-source is vendored; dependencies are fetched at build time.
+The full transitive crate licence list (normal dependencies only) is generated automatically
+by [`.github/workflows/licences.yml`](.github/workflows/licences.yml) and written to
+[`THIRD_PARTY_LICENSES_RUST.md`](THIRD_PARTY_LICENSES_RUST.md). It is regenerated when
+`webcad-desktop/src-tauri/Cargo.lock` changes or when the workflow is run manually from the
+Actions tab. The direct dependencies are listed in the summary table above. No crate source
+is vendored; dependencies are fetched at build time from the lockfile.
 
 ## External tools, not distributed with WebCAD
 

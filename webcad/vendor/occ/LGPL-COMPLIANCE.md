@@ -55,7 +55,7 @@ that copy a complete machine-readable copy of the corresponding source code for 
 CASCADE Technology component and the build scripts used to produce `replicad_single.wasm`,
 including any modifications, on the same terms as the LGPL-2.1 licence, for a charge no more
 than the cost of physically performing the source distribution. To exercise this offer,
-contact **`[EMAIL]`** and identify the WebCAD version and the OCCT component.
+contact **`parandhama9999@gmail.com`** and identify the WebCAD version and the OCCT component.
 
 The corresponding source is also available directly from upstream at the exact revisions in
 section 1:
@@ -78,7 +78,7 @@ section 1:
 ## 6. Owner checklist before sale
 
 1. Confirm the exact distribution date and keep records for the three-year offer period.
-2. Put a real contact address in place of `[EMAIL]`.
+2. Keep the published contact address current (`parandhama9999@gmail.com`).
 3. If the bundled `.wasm` is rebuilt, update the hashes and versions in this file.
 4. Keep `replicad_single.wasm` as a separate, user-replaceable file in every installer.
 5. Re-check the relinking path after any change to `kernel.js` or the bundle layout.

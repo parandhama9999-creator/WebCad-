@@ -1,5 +1,7 @@
 # Fastener and standards data — source, version and copyright-risk report
 
+Provenance of these tables is pending owner verification.
+
 Status: compliance research note for the owner. This is **not legal advice**. No fastener
 data was removed or changed. This report records where each family lives, how many parts or
 sizes it covers, what kind of data it is, its apparent origin, and the copyright/trademark
@@ -83,37 +85,39 @@ can generate an open-ended range from user-entered dimensions, so the count is n
 
 ## ISO/DIN exclusion switch (build-time / config)
 
-The ISO/DIN families can be excluded from a build **without deleting any data**. In
-`webcad/js/fastlib.js` the default is:
+The ISO/DIN families are excluded from the build by default **without deleting any data**.
+In `webcad/js/fastlib.js` the default is:
 
 ```js
-const BUILD_CONFIG = Object.assign({ excludeIsoDin: false }, window.WEBCAD_BUILD_CONFIG || {});
+const BUILD_CONFIG = Object.assign({ excludeIsoDin: true }, window.WEBCAD_BUILD_CONFIG || {});
 ```
 
-Set it to `true` in either of these ways:
+Set it to `false` in either of these ways to include ISO/DIN families again:
 
 1. **Runtime/config override** — load a small script before `js/fastlib.js`:
    ```html
-   <script>window.WEBCAD_BUILD_CONFIG = { excludeIsoDin: true };</script>
+   <script>window.WEBCAD_BUILD_CONFIG = { excludeIsoDin: false };</script>
    ```
-2. **Build-time default** — change `excludeIsoDin: false` to `excludeIsoDin: true` in
+2. **Build-time default** — change `excludeIsoDin: true` to `excludeIsoDin: false` in
    `webcad/js/fastlib.js` before building the installer.
 
 When enabled, the picker hides these ISO/DIN families and refuses to open them by name:
 `hexBolt`, `shcs`, `csk`, `nut`, `washer`, `rivet`, `setScrew`, `buttonScrew`, `panScrew`,
 `tappingScrew`, `flangeBolt`, `stud`, `dowelPin`, `springPin`, `clevisPin`, `cotterPin`,
 `circlipExt`, `circlipInt`. The ISO/DIN table editor is filtered to match. The tables and
-builders remain in the source, so re-enabling the flag restores them; nothing is removed.
+builders remain in the source, so setting the flag back to `false` restores them; nothing is
+removed.
 
-> Note: the flag currently defaults to **included** (`false`) so existing drawings, scripts
-> and tests behave unchanged. A risk-averse release can set it to `true`; if the owner wants
-> that to be the shipping default, change the literal in `fastlib.js` and rebuild.
+> Note: the flag defaults to **excluded** (`true`). Existing drawings that contain those
+> parts still open, because exclusion only affects the part picker and opening a family by
+> name. The tables and builders remain available in the source for a build that re-enables
+> them.
 
 ## Recommended next steps
 
 1. Record an edition/year and “independently compiled” note for every ISO/DIN table.
 2. Have the owner or a lawyer review any table transcribed from a purchased standard.
-3. Decide whether the shipping build uses `excludeIsoDin: true`; if so, state that in the
-   release notes and the About dialog.
+3. State in the release notes and the About dialog that ISO/DIN families are excluded by
+   default and how to re-enable them.
 4. Keep the trademark attributions in `NOTICE`, `THIRD_PARTY_LICENSES.md` and the About
    dialog in sync with any new brand or standard reference.
