@@ -819,11 +819,47 @@ const Commands = (() => {
     });
   }
   function* PURGE(api) {
-    const used = new Set(api.allEntities().map((e) => e.layer));
-    const del = api.allLayers().filter((l) => l.name !== '0' && l.name !== api.currentLayer() && !used.has(l.name)).map((l) => l.name);
-    if (!del.length) { api.log('No unreferenced layers found.'); return; }
-    api.removeLayers(del); api.markDirty();
-    api.log(`${del.length} layer(s) purged: ${del.join(', ')}`);
+    const d = window.WebCAD.doc, S = api.S;
+    const layoutEnts = [...(d.entities || []), ...(d.layouts || []).flatMap((L) => L.ents || [])];
+    const usedBlocks = Ent.referencedBlocks ? Ent.referencedBlocks(d.blocks || {}, [layoutEnts]) : new Set();
+    const blkList = Object.keys(d.blocks || {}).filter((n) => !n.startsWith('*') && !n.includes('|') && !usedBlocks.has(n));
+    const usedLayers = new Set(['0', d.currentLayer]);
+    const usedT = new Set(['Standard', S.textStyle]); const usedD = new Set(['Standard', S.dimStyle]);
+    const scan = (ents) => { for (const e of ents || []) { if (e.layer) usedLayers.add(e.layer); if (e.style) usedT.add(e.style); if (e.tstyle) usedT.add(e.tstyle); if (e.dimstyle) usedD.add(e.dimstyle); } };
+    scan(layoutEnts);
+    for (const b of Object.values(d.blocks || {})) scan(b.ents);
+    for (const [n, st] of Object.entries(d.dimStyles || {})) if (usedD.has(n) && st.tstyle) usedT.add(st.tstyle);
+    const layList = (d.layers || []).filter((l) => l.name !== '0' && l.name !== d.currentLayer && !usedLayers.has(l.name)).map((l) => l.name);
+    const txtList = Object.keys(d.textStyles || {}).filter((n) => !usedT.has(n));
+    const dimList = Object.keys(d.dimStyles || {}).filter((n) => !usedD.has(n));
+    const k = yield req('keyword', 'Purge unused items [Blocks/Layers/Styles/All] <All>', { options: ['Blocks', 'Layers', 'Styles', 'All'], default: { option: 'All' } });
+    const what = opt(k) || 'All';
+    const plan = [];
+    if (what === 'Blocks' || what === 'All') plan.push([blkList, 'block(s)']);
+    if (what === 'Layers' || what === 'All') plan.push([layList, 'layer(s)']);
+    if (what === 'Styles' || what === 'All') plan.push([[...txtList.map((n) => 'text style ' + n), ...dimList.map((n) => 'dim style ' + n)], 'style(s)']);
+    const total = plan.reduce((a, [list]) => a + list.length, 0);
+    if (!total) { api.log(`PURGE: no unused ${what === 'All' ? 'blocks, layers or styles' : what.toLowerCase() + 's'} found.`); return; }
+    const summary = plan.filter(([list]) => list.length).map(([list, label]) => `${list.length} ${label}`).join(', ');
+    const y = yield req('keyword', `Purge ${summary}? [Yes/No] <Yes>`, { options: ['Yes', 'No'], default: { option: 'Yes' } });
+    if (opt(y) === 'No') { api.log('PURGE cancelled.'); return; }
+    if (what === 'Blocks' || what === 'All') {
+      const nb = { ...d.blocks };
+      blkList.forEach((n) => delete nb[n]);
+      d.blocks = nb;
+      if (blkList.length) api.log(`${blkList.length} block(s) purged: ${blkList.join(', ')}`);
+    }
+    if (what === 'Layers' || what === 'All') {
+      if (layList.length) { api.removeLayers(layList); api.log(`${layList.length} layer(s) purged: ${layList.join(', ')}`); }
+    }
+    if (what === 'Styles' || what === 'All') {
+      if (txtList.length) d.textStyles = Object.fromEntries(Object.entries(d.textStyles || {}).filter(([n]) => !txtList.includes(n)));
+      if (dimList.length) d.dimStyles = Object.fromEntries(Object.entries(d.dimStyles || {}).filter(([n]) => !dimList.includes(n)));
+      if (txtList.length) api.log(`${txtList.length} text style(s) purged: ${txtList.join(', ')}`);
+      if (dimList.length) api.log(`${dimList.length} dim style(s) purged: ${dimList.join(', ')}`);
+    }
+    api.markDirty();
+    api.log(`PURGE complete: ${summary} removed.`);
   }
   function* ID(api) {
     const p = yield req('point', 'Specify point');
@@ -929,6 +965,8 @@ const Commands = (() => {
       const k = yield req('keyword', `Block "${nm}" already exists. Redefine it? <No>`, { options: ['Yes', 'No'] });
       if (opt(k) !== 'Yes') return;
     }
+    const modeR = yield req('keyword', 'Source objects [Convert/Retain/Delete] <Convert>', { options: ['Convert', 'Retain', 'Delete'], default: { option: 'Convert' } });
+    const mode = opt(modeR) || 'Convert';
     const base = yield req('point', 'Specify insertion base point');
     if (!isPt(base)) return;
     const ids = yield* selectObjects(api);
@@ -937,7 +975,9 @@ const Commands = (() => {
     if (ents.some((e) => Ent.usesBlock(e, nm))) { api.log('A block cannot contain a reference to itself.'); return; }
     const layer = api.get(ids[0]).layer;
     api.defineBlock(nm, { base: P(base.x, base.y), ents });
+    if (mode === 'Retain') { api.log(`Block "${nm}" defined with ${ents.length} object(s); the source objects were retained.`); return; }
     ids.forEach((id) => api.remove(id));
+    if (mode === 'Delete') { api.log(`Block "${nm}" defined with ${ents.length} object(s); the source objects were deleted.`); return; }
     api.add({ type: 'insert', name: nm, x: base.x, y: base.y, sx: 1, sy: 1, rot: 0, layer });
     api.log(`Block "${nm}" defined with ${ents.length} object(s).`);
   }

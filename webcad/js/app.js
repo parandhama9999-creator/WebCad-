@@ -382,6 +382,7 @@
     CLEANSCREEN: [() => $('#app').classList.toggle('clean'), 'Clean screen'],
     IMAGEATTACH: [() => imageAttach(), 'Attach a raster image (PNG, JPG…)'], IAT: [() => imageAttach(), 'Attach an image'],
     XATTACH: [() => xAttach(), 'Attach another drawing (DXF/JSON) as a reference'], XA: [() => xAttach(), 'Attach a drawing'],
+    INSERTFILE: [() => insertBlockFromFile(), 'Insert a block from a DWG/DXF/JSON file'],
     STYLE: [() => openTextStyleDlg(), 'Text Style manager'], ST: [() => openTextStyleDlg(), 'Text Style manager'],
     DIMSTYLE: [() => openDimStyleDlg(), 'Dimension Style manager'], D: [() => openDimStyleDlg(), 'Dimension Style manager'],
     QSELECT: [() => openQSelect(), 'Quick Select by type and property'],
@@ -1796,6 +1797,7 @@
     arc: 'Arc', pline: 'Polyline', text: 'Text', mtext: 'MText', leader: 'Leader',
     dim: 'Dimension', ellipse: 'Ellipse', hatch: 'Hatch', insert: 'Block Reference',
     point: 'Point', xline: 'Construction Line', ray: 'Ray', region: 'Region', wipeout: 'Wipeout',
+    gdtol: 'Geometric Tolerance', datum: 'Datum Feature Symbol',
   };
 
   /* AutoCAD-style categorized property definitions per entity type.
@@ -1887,6 +1889,15 @@
         rows: [
           { k: 'dec', label: 'Precision', kind: 'enum', opts: PREC_OPTS, get: (e) => String(e.dec != null ? e.dec : (dimBase(e).dec == null ? S.precision : dimBase(e).dec)), set: (t, v) => { t.dec = Math.max(0, Math.min(8, parseInt(v, 10) || 0)); } },
           { k: 'lfac', label: 'Dim scale linear', kind: 'num', get: (e) => (e.lfac != null ? e.lfac : (dimBase(e).lfac || 1)), set: (t, v) => { if (v <= 0) return false; t.lfac = v; } },
+        ],
+      },
+      {
+        sec: 'Tolerance',
+        rows: [
+          { k: 'tolMode', label: 'Tolerance type', kind: 'enum', opts: [{ v: '', l: 'None' }, { v: 'symmetric', l: 'Symmetric (±)' }, { v: 'limits', l: 'Limits (+upper/-lower)' }, { v: 'basic', l: 'Basic (parenthesised)' }], get: (e) => (e.tolMode != null ? e.tolMode : (dimBase(e).tolMode || '')), set: (t, v) => { t.tolMode = v; } },
+          { k: 'tolUpper', label: 'Upper tolerance', kind: 'num', get: (e) => (e.tolUpper != null ? e.tolUpper : (dimBase(e).tolUpper || 0)), set: (t, v) => { if (v < 0) return false; t.tolUpper = v; } },
+          { k: 'tolLower', label: 'Lower tolerance', kind: 'num', get: (e) => (e.tolLower != null ? e.tolLower : (dimBase(e).tolLower || 0)), set: (t, v) => { if (v < 0) return false; t.tolLower = v; } },
+          { k: 'tolFac', label: 'Tol height factor', kind: 'num', get: (e) => (e.tolFac != null ? e.tolFac : (dimBase(e).tolFac == null ? 1 : dimBase(e).tolFac)), set: (t, v) => { if (v <= 0) return false; t.tolFac = v; } },
         ],
       },
       { sec: 'Geometry', rows: geom },
@@ -2096,6 +2107,25 @@
     ray: () => [{ sec: 'Geometry', rows: [numF('x', 'Base X'), numF('y', 'Base Y'), roF('Dir X', (e) => fmt(e.dx)), roF('Dir Y', (e) => fmt(e.dy))] }],
     region: () => [{ sec: 'Geometry', rows: [roF('Loops', (e) => e.loops.length), roF('Area', (e) => fmt(Math.abs(Ent.hatchArea(e.loops))))] }],
     wipeout: () => [{ sec: 'Geometry', rows: [roF('Vertices', (e) => e.pts.length), roF('Show frame', () => (S.wipeoutFrame !== false ? 'Yes' : 'No'))] }],
+    gdtol: () => [
+      {
+        sec: 'Geometric Tolerance',
+        rows: [
+          { k: 'sym', label: 'Characteristic', kind: 'enum', opts: () => (Ent.GDT_SYMBOLS || []).map((v) => ({ v, l: v })), get: (e) => e.sym || 'Position', set: (t, v) => { t.sym = v; } },
+          strF('tol', 'Tolerance value'),
+          boolF('dia', 'Diameter symbol (⌀)'),
+          { k: 'mat', label: 'Material condition', kind: 'enum', opts: [{ v: '', l: 'None (RFS)' }, { v: 'M', l: 'MMC (Ⓜ)' }, { v: 'L', l: 'LMC (Ⓛ)' }, { v: 'R', l: 'RFS (Ⓡ)' }], get: (e) => e.mat || '', set: (t, v) => { t.mat = v; } },
+          { k: 'datum1', label: 'Datum 1', kind: 'str', get: (e) => (e.datums || [])[0] || '', set: (t, v) => { const a = [...(t.datums || [])]; const val = (v || '').trim().split(/\s+/)[0] || ''; if (val) a[0] = val; else a.splice(0, 1); t.datums = a; } },
+          { k: 'datum2', label: 'Datum 2', kind: 'str', get: (e) => (e.datums || [])[1] || '', set: (t, v) => { const a = [...(t.datums || [])]; while (a.length < 2) a.push(''); const val = (v || '').trim().split(/\s+/)[0] || ''; a[1] = val; t.datums = a.filter((x, i) => x || i < 2); } },
+          { k: 'datum3', label: 'Datum 3', kind: 'str', get: (e) => (e.datums || [])[2] || '', set: (t, v) => { const a = [...(t.datums || [])]; while (a.length < 3) a.push(''); a[2] = (v || '').trim().split(/\s+/)[0] || ''; t.datums = a.filter((x, i) => x || i < 3); } },
+        ],
+      },
+      { sec: 'Geometry', rows: [numF('x', 'Position X'), numF('y', 'Position Y'), degF('rot', 'Rotation'), numF('h', 'Frame height'), roF('Leader point', (e) => (e.leader ? `${fmt(e.leader.x)}, ${fmt(e.leader.y)}` : 'none'))] },
+    ],
+    datum: () => [
+      { sec: 'Datum Feature', rows: [strF('letter', 'Datum letter'), numF('h', 'Symbol height')] },
+      { sec: 'Geometry', rows: [numF('x', 'Apex X'), numF('y', 'Apex Y'), degF('rot', 'Rotation'), roF('Leader point', (e) => (e.leader ? `${fmt(e.leader.x)}, ${fmt(e.leader.y)}` : 'none'))] },
+    ],
     dim: dimSections,
     insert: insertSections,
     solid: solidSections,
@@ -2742,6 +2772,48 @@
     LAYERP: [LAYERP, 'Restores the previous layer settings'],
   });
   Object.assign(Commands.aliases, { BE: 'BEDIT' });
+  /* BSAVEAS: save the block being edited under a new name (AutoCAD Block Editor). */
+  function* BSAVEAS() {
+    const be = blockEdit(); if (!be) { log('BSAVEAS works in the Block Editor (BEDIT).'); return; }
+    const r = yield req('string', `Enter new block name <${be.name}COPY>`, { default: be.name + 'COPY' });
+    let nm = (typeof r === 'string' ? r : '').trim() || (be.name + 'COPY');
+    if (!/^[^<>/\\":;?*|=`,]{1,255}$/.test(nm) || nm.startsWith('*')) { log('Invalid block name.', 'err'); return; }
+    const pi = tabs.findIndex((t) => t.id === be.parentId);
+    if (pi < 0) { log('The drawing that owns this block was closed.', 'err'); return; }
+    const pt = tabs[pi];
+    const hit = Object.keys(pt.doc.blocks || {}).find((n) => n.toUpperCase() === nm.toUpperCase());
+    if (hit && hit !== be.name) {
+      const k = yield req('keyword', `Block "${hit}" already exists. Redefine it? <No>`, { options: ['Yes', 'No'] });
+      if (!((k && k.option) === 'Yes')) { log('BSAVEAS cancelled.'); return; }
+    }
+    if (!saveBlockEditor()) return;
+    pt.doc.blocks = { ...pt.doc.blocks };
+    pt.doc.blocks[hit || nm] = JSON.parse(JSON.stringify(pt.doc.blocks[be.name]));
+    be.name = hit || nm;
+    const et = tabs[activeTab];
+    if (et) et.fileName = `Block Editor \u2013 ${be.name}`;
+    fileName = et ? et.fileName : fileName;
+    renderFileTabs(); render();
+    log(`Block saved as "${be.name}". All commands now edit that definition; references to "${hit || nm}" use it.`);
+  }
+  /* BTESTBLOCK: save the edited block, return to the drawing and insert a test reference. */
+  function* BTESTBLOCK() {
+    const be = blockEdit(); if (!be) { log('BTESTBLOCK works in the Block Editor (BEDIT).'); return; }
+    const p = yield req('point', 'Specify test insertion point (block-editor coordinates)');
+    if (!p || typeof p.x !== 'number') return;
+    const name = be.name, at = P(p.x, p.y);
+    if (!saveBlockEditor()) return;
+    setTimeout(async () => {
+      await closeBlockEditor();
+      addEntity({ type: 'insert', name, x: at.x, y: at.y, sx: 1, sy: 1, rot: 0 });
+      markDirty(); render();
+      log(`Test reference of "${name}" inserted.`);
+    }, 0);
+  }
+  Object.assign(Commands.defs, {
+    BSAVEAS: [BSAVEAS, 'Saves the block being edited under a new name (Block Editor)'],
+    BTESTBLOCK: [BTESTBLOCK, 'Tests the block being edited by inserting a reference (Block Editor)'],
+  });
   function drawBlockEditorFrame() {
     const be = blockEdit(); if (!be) return;
     const s = w2s(be.base);
@@ -3138,6 +3210,14 @@
       if (tp) { h = tp.h || h; at = P(tp.p.x, tp.p.y + h * 1.3); align = tp.align || 'center'; }
       else { at = P(e.ox, e.oy + h * 1.5); align = 'center'; }
       rawValue = e.text || '<>';
+    } else if (e.type === 'gdtol') {
+      const b = Ent.bbox(e);
+      at = P((b.x1 + b.x2) / 2, b.y2 + h * 0.4); align = 'center';
+      const matSym = { M: ' \u24c2', L: ' \u24c1', R: ' \u24c7' }[e.mat] || '';
+      rawValue = `${e.dia ? '\u00d8' : ''}${e.tol == null ? '' : e.tol}${matSym}` + (e.datums || []).filter(Boolean).map((d) => '\n' + d).join('');
+    } else if (e.type === 'datum') {
+      at = P(e.x, e.y + h * 1.6); align = 'center';
+      rawValue = e.letter || 'A';
     } else return null;
     const value = (typeof MText !== 'undefined') ? replaceCtrlCodes(MText.plain(rawValue || '')) : replaceCtrlCodes(rawValue || '');
     return { at, w, h, align, allowAlign, styleMeta, value };
@@ -3154,6 +3234,20 @@
     }
     if (t.type === 'text') t.text = clean.replace(/\s*\n\s*/g, ' ');
     else if (t.type === 'dim') t.text = clean.trim() === '<>' ? '' : clean.trim();
+    else if (t.type === 'gdtol') {
+      const lines = clean.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+      let first = lines[0] || '';
+      t.dia = first.includes('\u00d8') || /%%c/i.test(first);
+      first = first.replace(/\u00d8/g, '').replace(/%%c/gi, '').trim();
+      t.mat = '';
+      if (first.includes('\u24c2') || /\(M|MMC\)/i.test(first)) t.mat = 'M';
+      else if (first.includes('\u24c1') || /\(L|LMC\)/i.test(first)) t.mat = 'L';
+      else if (first.includes('\u24c7') || /\(R|RFS\)/i.test(first)) t.mat = 'R';
+      first = first.replace(/[\u24c2\u24c1\u24c7]/g, '').replace(/\((M|L|R|MMC|LMC|RFS)\)/gi, '').trim();
+      t.tol = first || t.tol || '0.05';
+      t.datums = lines.slice(1).join(' ').split(/\s+/).filter(Boolean).slice(0, 3).map((x) => x.toUpperCase());
+    }
+    else if (t.type === 'datum') t.letter = (clean.trim().split(/\s+/)[0] || 'A').toUpperCase().slice(0, 3);
     else t.text = clean.replace(/\s+$/, '');
   }
   const editTextOf = (e) => {
@@ -3777,6 +3871,55 @@
     }
   }
 
+  /* INSERTFILE (AutoCAD Insert ▸ Block from file): load a DWG/DXF/JSON file as a named block
+     definition in this drawing, then run INSERT so it can be placed/scaled/rotated like any block. */
+  function insertBlockFromFile() {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = '.dwg,.dxf,.json';
+    inp.onchange = async () => {
+      const f = inp.files[0]; if (!f) return;
+      try {
+        let src;
+        if (/\.dwg$/i.test(f.name)) {
+          if (typeof DWG === 'undefined' || !DWG.toDXF) { log('DWG insert requires the built-in DWG converter (WebCAD desktop).', 'err'); return; }
+          log(`Reading ${f.name}\u2026`, 'muted');
+          src = IO.fromDXF(await DWG.toDXF(new Uint8Array(await f.arrayBuffer())));
+        } else if (/\.dxf$/i.test(f.name)) {
+          src = IO.fromDXF(await f.text());
+        } else {
+          const j = JSON.parse(await f.text());
+          src = { entities: j.entities || [], blocks: j.blocks || {}, layers: j.layers || [] };
+        }
+        const base = f.name.replace(/\.(wcad\.json|json|dxf|dwg)$/i, '').replace(/[<>/\\":;?*|=`,]/g, '_') || 'BLOCK';
+        const blocks = { ...doc.blocks };
+        const renameMap = {};
+        for (const bn of Object.keys(src.blocks || {})) {
+          let target = bn;
+          if (blocks[target] && JSON.stringify(blocks[target]) !== JSON.stringify(src.blocks[bn])) {
+            target = base + '|' + bn; let i = 1;
+            while (blocks[target]) target = `${base}|${bn}(${++i})`;
+          }
+          renameMap[bn] = target;
+        }
+        const ren = (e) => (e.type === 'insert' && renameMap[e.name] ? { ...e, name: renameMap[e.name] } : e);
+        for (const [bn, def] of Object.entries(src.blocks || {})) {
+          const target = renameMap[bn];
+          if (!blocks[target]) blocks[target] = { base: def.base || P(0, 0), ents: (def.ents || []).map((x) => { const t = ren(Ent.clone(x)); delete t.id; return t; }), ...(def.dyn ? { dyn: def.dyn } : {}), ...(def.attribs ? { attribs: def.attribs } : {}) };
+        }
+        const mainEnts = (src.entities || []).map((x) => { const t = ren(Ent.clone(x)); delete t.id; return t; });
+        let name = base, i = 1;
+        while (blocks[name] && JSON.stringify(blocks[name].ents) !== JSON.stringify(mainEnts)) name = `${base}(${++i})`;
+        blocks[name] = { base: P(0, 0), ents: mainEnts };
+        for (const l of src.layers || []) if (!doc.layers.some((x) => x.name === l.name)) doc.layers.push(newLayer(l.name, l.color || 7));
+        doc.blocks = blocks;
+        markDirty();
+        log(`Block "${name}" loaded from ${f.name} (${mainEnts.length} objects). Specify its insertion point.`, 'muted');
+        setTimeout(() => startCommand('INSERT:' + name), 0);
+      } catch (err) { log(`Could not insert ${f.name}: ${err.message || err}`, 'err'); }
+    };
+    inp.click();
+  }
+
   /* ================================ Layout tabs ================================ */
   function refreshLayoutTabs() {
     const box = $('#layoutTabs');
@@ -4007,7 +4150,7 @@
   $('#tsClose').onclick = () => { $('#dlgTextStyle').hidden = true; refreshStyleControls(); };
 
   let dsSel = 'Standard';
-  const DS_FIELDS = [['txt', 'Text height'], ['asz', 'Arrow size'], ['exo', 'Extension offset from origin'], ['exe', 'Extension beyond dim line'], ['dec', 'Decimal places'], ['scale', 'Overall scale'], ['lfac', 'Measurement scale factor'], ['prefix', 'Prefix', 's'], ['suffix', 'Suffix', 's']];
+  const DS_FIELDS = [['txt', 'Text height'], ['asz', 'Arrow size'], ['exo', 'Extension offset from origin'], ['exe', 'Extension beyond dim line'], ['dec', 'Decimal places'], ['scale', 'Overall scale'], ['lfac', 'Measurement scale factor'], ['prefix', 'Prefix', 's'], ['suffix', 'Suffix', 's'], ['tolUpper', 'Tolerance upper (DIMTP)'], ['tolLower', 'Tolerance lower (DIMTM)'], ['tolFac', 'Tolerance height factor (DIMTFAC)'], ['tolDec', 'Tolerance decimal places (DIMTDEC)']];
   function openDimStyleDlg() {
     if (!doc.dimStyles[dsSel]) dsSel = S.dimStyle in doc.dimStyles ? S.dimStyle : 'Standard';
     const st = doc.dimStyles[dsSel];
@@ -4015,6 +4158,7 @@
     $('#dsFields').innerHTML = DS_FIELDS.map(([k, l, t]) => `<label>${l} <input data-k="${k}" type="${t ? 'text' : 'number'}" step="any" value="${esc(st[k] == null ? '' : st[k])}"></label>`).join('') +
       `<label>Arrowheads <select data-k="arrow">${['closed', 'open', 'oblique', 'dot', 'none'].map((x) => `<option ${x === st.arrow ? 'selected' : ''}>${x}</option>`).join('')}</select></label>` +
       `<label>Text placement <select data-k="tad">${['above', 'centered'].map((x) => `<option ${x === st.tad ? 'selected' : ''}>${x}</option>`).join('')}</select></label>` +
+      `<label>Tolerance type <select data-k="tolMode">${[['', 'None'], ['symmetric', 'Symmetric (±)'], ['limits', 'Limits (+upper/-lower)'], ['basic', 'Basic (parenthesised)']].map(([v, l]) => `<option value="${v}" ${(st.tolMode || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` +
       `<label>Text style <select data-k="tstyle">${styleOptions(doc.textStyles, st.tstyle)}</select></label>`;
     $$('#dsFields [data-k]').forEach((el) => {
       const applyDimField = () => {

@@ -63,3 +63,6 @@ jobs:
 
       - name: Run 3D dimension overlay tests
         run: node webcad/tests/dim3d-overlay.test.js
+
+      - name: Run block & tolerance tests
+        run: node webcad/tests/block-tolerance.test.js

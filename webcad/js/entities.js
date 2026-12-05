@@ -65,10 +65,10 @@ const FONTS = {
 };
 const DEFAULT_TEXT_STYLES = () => ({ Standard: { font: 'Arial', height: 0, width: 1 } });
 const DEFAULT_DIM_STYLES = () => ({
-  Standard: { txt: 3.5, asz: 3, arrow: 'closed', exo: 1, exe: 2, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1 },
-  'ISO-25': { txt: 2.5, asz: 2.5, arrow: 'closed', exo: 0.625, exe: 1.25, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1 },
-  Annotative: { txt: 2.5, asz: 2.5, arrow: 'closed', exo: 0.625, exe: 1.25, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, anno: true },
-  Architectural: { txt: 2.5, asz: 2.5, arrow: 'oblique', exo: 1, exe: 1.5, dec: 0, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1 },
+  Standard: { txt: 3.5, asz: 3, arrow: 'closed', exo: 1, exe: 2, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 1, tolDec: null },
+  'ISO-25': { txt: 2.5, asz: 2.5, arrow: 'closed', exo: 0.625, exe: 1.25, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 1, tolDec: null },
+  Annotative: { txt: 2.5, asz: 2.5, arrow: 'closed', exo: 0.625, exe: 1.25, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 1, tolDec: null, anno: true },
+  Architectural: { txt: 2.5, asz: 2.5, arrow: 'oblique', exo: 1, exe: 1.5, dec: 0, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 1, tolDec: null },
 });
 
 const Ent = (() => {
@@ -143,7 +143,7 @@ const Ent = (() => {
         dec: e.dec != null ? e.dec : precision,
         prefix: e.prefix != null ? e.prefix : '', suffix: e.suffix != null ? e.suffix : '',
         arrow: e.arrow || 'closed', tad: e.tad || 'above',
-        lfac: e.lfac != null ? e.lfac : 1, font: ts.font, wf: ts.width || 1,
+        lfac: e.lfac != null ? e.lfac : 1, tolMode: e.tolMode || '', tolUpper: e.tolUpper != null ? +e.tolUpper : 0, tolLower: e.tolLower != null ? +e.tolLower : 0, tolFac: e.tolFac != null ? +e.tolFac : 1, tolDec: e.tolDec != null ? +e.tolDec : null, font: ts.font, wf: ts.width || 1,
       };
     }
     const all = styleSource().dimStyles || {};
@@ -159,7 +159,7 @@ const Ent = (() => {
       prefix: e.prefix != null ? e.prefix : (d.prefix || ''),
       suffix: e.suffix != null ? e.suffix : (d.suffix || ''),
       arrow: e.arrow || d.arrow || 'closed', tad: e.tad || d.tad || 'above',
-      lfac: e.lfac != null ? e.lfac : (d.lfac || 1), font: ts.font, wf: ts.width || 1,
+      lfac: e.lfac != null ? e.lfac : (d.lfac || 1), tolMode: e.tolMode != null ? e.tolMode : (d.tolMode || ''), tolUpper: e.tolUpper != null ? +e.tolUpper : (d.tolUpper || 0), tolLower: e.tolLower != null ? +e.tolLower : (d.tolLower || 0), tolFac: e.tolFac != null ? +e.tolFac : (d.tolFac == null ? 1 : +d.tolFac), tolDec: e.tolDec != null ? +e.tolDec : (d.tolDec == null ? null : +d.tolDec), font: ts.font, wf: ts.width || 1,
     };
   }
   function dimValue(e) {
@@ -170,6 +170,19 @@ const Ent = (() => {
     if (e.kind === 'arcl') return e.r * G.arcSpan(e.a1, e.a2);
     return dimGeom(e).value;
   }
+  /* Dimensional tolerance (AutoCAD DIMTOL/DIMLIM/DIMTP/DIMTM): symmetric, limits or basic (parenthesised).
+     tolMode: '' | 'symmetric' | 'limits' | 'basic'; tolUpper/tolLower are positive magnitudes; tolDec falls back to dec. */
+  function dimTolerance(e, ds) {
+    ds = ds || dimStyleOf(e);
+    const mode = ds.tolMode || '';
+    const upper = Math.abs(+ds.tolUpper || 0), lower = Math.abs(+ds.tolLower || 0);
+    const dec = ds.tolDec == null ? ds.dec : Math.max(0, Math.min(8, Math.round(+ds.tolDec || 0)));
+    const f = (x) => (+x).toFixed(dec);
+    let suffix = '';
+    if (mode === 'symmetric') suffix = ' ±' + f(upper);
+    else if (mode === 'limits') suffix = ' +' + f(upper) + '/-' + f(lower);
+    return { mode, upper, lower, dec, suffix, fac: ds.tolFac == null ? 1 : +ds.tolFac };
+  }
   const dimLabel = (e, ds) => {
     ds = ds || dimStyleOf(e);
     let v = dimValue(e);
@@ -177,7 +190,10 @@ const Ent = (() => {
     const n = (+v).toFixed(ds.dec);
     const num = n === '-' + (0).toFixed(ds.dec) ? (0).toFixed(ds.dec) : n;
     const base = e.kind === 'rad' ? 'R' + num : e.kind === 'dia' ? 'Ø' + num : e.kind === 'ang' ? num + '°' : e.kind === 'ord' ? Math.abs(+num).toFixed(ds.dec) : num;
-    const full = ds.prefix + base + ds.suffix;
+    const tol = dimTolerance(e, ds);
+    let inner = ds.prefix + base + tol.suffix + ds.suffix;
+    if (tol.mode === 'basic') inner = '(' + inner + ')';
+    const full = inner;
     return e.text && e.text.length ? e.text.replace('<>', full) : full;
   };
   function arrowShape(tip, dir, size, type) {
@@ -940,6 +956,99 @@ const Ent = (() => {
     for (const pr of out) if (pr.k === 'text' && typeof pr.s === 'string' && pr.s.indexOf('%%') >= 0) pr.s = ctrlCodes(pr.s);
     return out;
   }
+  /* ---- GD&T: geometric-tolerance feature control frames (gdtol) and datum feature symbols (datum) ----
+     Local frame coordinates: entity (x,y) is the left-middle of the frame, +X along the frame, rotated by e.rot. */
+  const GDT_SYMBOLS = ['Position', 'Flatness', 'Straightness', 'Circularity', 'Cylindricity', 'Profile', 'Parallelism', 'Perpendicularity', 'Angularity', 'Concentricity', 'Coaxiality', 'Symmetry', 'Runout', 'TotalRunout'];
+  function gdtSymbolPrims(name, c, s, rot) {
+    const k = s * 0.32, out = [];
+    const cs = Math.cos(rot || 0), sn = Math.sin(rot || 0);
+    const R = (dx, dy) => P(c.x + dx * cs - dy * sn, c.y + dx * sn + dy * cs);
+    const L = (a, b) => out.push({ k: 'seg', a: R(a[0] * k, a[1] * k), b: R(b[0] * k, b[1] * k) });
+    const C = (r) => out.push({ k: 'circ', c: P(c.x, c.y), r: r * k });
+    switch (name) {
+      case 'Position': C(0.7); L([-1, 0], [1, 0]); L([0, -1], [0, 1]); break;
+      case 'Flatness': L([-0.9, -0.5], [0.5, -0.5]); L([0.5, -0.5], [0.9, 0.5]); L([0.9, 0.5], [-0.5, 0.5]); L([-0.5, 0.5], [-0.9, -0.5]); break;
+      case 'Straightness': L([-1, 0], [1, 0]); break;
+      case 'Circularity': C(0.8); break;
+      case 'Cylindricity': C(0.55); L([-0.3, -0.85], [-0.9, 0.85]); L([0.9, -0.85], [0.3, 0.85]); break;
+      case 'Perpendicularity': L([-0.9, -0.8], [0.9, -0.8]); L([0, -0.8], [0, 0.9]); break;
+      case 'Parallelism': L([-0.8, -0.8], [-0.1, 0.8]); L([0.1, -0.8], [0.8, 0.8]); break;
+      case 'Concentricity': case 'Coaxiality': C(0.85); C(0.45); break;
+      case 'Angularity': L([-0.9, -0.8], [0.9, -0.8]); L([-0.9, -0.8], [0.7, 0.8]); break;
+      case 'Symmetry': L([-0.9, 0], [0.9, 0]); L([-0.55, 0.55], [0.55, 0.55]); L([-0.55, -0.55], [0.55, -0.55]); break;
+      case 'Runout': case 'TotalRunout': L([-0.7, -0.8], [0.5, 0.6]); L([0.5, 0.6], [0.15, 0.5]); L([0.5, 0.6], [0.45, 0.25]); if (name === 'TotalRunout') { L([-0.7, -0.8], [0.2, -0.35]); L([0.2, -0.35], [0.45, 0.25]); } break;
+      case 'Profile': { const ac = R(0, -0.4 * k); out.push({ k: 'arc', c: ac, r: 0.9 * k, a1: rot || 0, a2: (rot || 0) + Math.PI }); L([-0.9, -0.4], [0.9, -0.4]); break; }
+      default: break;
+    }
+    return out;
+  }
+  const MAT_SYM = { M: 'Ⓜ', L: 'Ⓛ', R: 'Ⓡ' };
+  function gdtolText(e) {
+    return (e.dia ? 'Ø' : '') + (e.tol == null ? '' : String(e.tol)) + (e.mat && MAT_SYM[e.mat] ? ' ' + MAT_SYM[e.mat] : '');
+  }
+  function gdtolPrims(e) {
+    const h = e.h || 5, rot = e.rot || 0, o = P(e.x || 0, e.y || 0);
+    const cs = Math.cos(rot), sn = Math.sin(rot);
+    const R = (dx, dy) => P(o.x + dx * cs - dy * sn, o.y + dx * sn + dy * cs);
+    const th = h * 0.55;
+    const st = tstyle(e.style);
+    const tolTxt = gdtolText(e);
+    const datums = (e.datums || []).filter((d) => d != null && String(d).trim() !== '').map((d) => String(d).trim()).slice(0, 3);
+    const tolW = Math.max(h * 1.3, measure(tolTxt, th, st.font, st.width || 1) + h * 0.7);
+    const cells = [h, tolW, ...datums.map((d) => Math.max(h, measure(d, th, st.font, st.width || 1) + h * 0.6))];
+    const out = [];
+    let x = 0; const y0 = -h / 2, y1 = h / 2, total = cells.reduce((a, b) => a + b, 0);
+    const corners = [R(0, y0), R(total, y0), R(total, y1), R(0, y1)];
+    for (let i = 0; i < 4; i++) out.push({ k: 'seg', a: corners[i], b: corners[(i + 1) % 4] });
+    cells.forEach((w, i) => {
+      if (i) out.push({ k: 'seg', a: R(x, y0), b: R(x, y1) });
+      const cxc = x + w / 2;
+      if (i === 0) out.push(...gdtSymbolPrims(e.sym || 'Position', R(cxc, 0), h, rot));
+      else {
+        const txt = i === 1 ? tolTxt : datums[i - 2];
+        out.push({ k: 'text', p: R(cxc, th * 0.35), h: th, rot, s: txt, align: 'center', font: st.font, wf: st.width || 1 });
+      }
+      x += w;
+    });
+    if (e.leader && typeof e.leader.x === 'number') {
+      const fp = R(0, 0), lp = P(e.leader.x, e.leader.y);
+      out.push({ k: 'seg', a: fp, b: lp });
+      out.push(...arrowShape(lp, G.norm(G.sub(fp, lp)), h * 0.4, 'closed'));
+    }
+    return out;
+  }
+  function datumPrims(e) {
+    const h = e.h || 5, rot = e.rot || 0, o = P(e.x || 0, e.y || 0);
+    const cs = Math.cos(rot), sn = Math.sin(rot);
+    const R = (dx, dy) => P(o.x + dx * cs - dy * sn, o.y + dx * sn + dy * cs);
+    const st = tstyle(e.style);
+    const bx = h * 0.9, gap = h * 0.25;
+    const out = [{ k: 'tri', pts: [R(0, 0), R(bx, -h / 2), R(bx, h / 2)] }];
+    out.push({ k: 'seg', a: R(bx, 0), b: R(bx + gap, 0) });
+    const x0 = bx + gap, x1 = x0 + h;
+    const bc = [R(x0, -h / 2), R(x1, -h / 2), R(x1, h / 2), R(x0, h / 2)];
+    for (let i = 0; i < 4; i++) out.push({ k: 'seg', a: bc[i], b: bc[(i + 1) % 4] });
+    out.push({ k: 'text', p: R(x0 + h / 2, h * 0.2), h: h * 0.55, rot, s: String(e.letter || 'A'), align: 'center', font: st.font, wf: st.width || 1 });
+    if (e.leader && typeof e.leader.x === 'number') {
+      const ap = R(0, 0), lp = P(e.leader.x, e.leader.y);
+      out.push({ k: 'seg', a: ap, b: lp });
+      out.push(...arrowShape(lp, G.norm(G.sub(ap, lp)), h * 0.4, 'closed'));
+    }
+    return out;
+  }
+  /* Block definitions referenced (transitively) by insert entities in the given entity lists. */
+  function referencedBlocks(blocks, roots) {
+    const used = new Set();
+    const visit = (ents) => { for (const e of ents || []) { if (e && e.type === 'insert' && e.name && !used.has(e.name)) { used.add(e.name); const d = (blocks || {})[e.name]; if (d) visit(d.ents); } } };
+    for (const r of roots || []) visit(Array.isArray(r) ? r : [r]);
+    return used;
+  }
+  function collectBlockDefs(blocks, roots) {
+    const out = {};
+    for (const n of referencedBlocks(blocks, roots)) if (blocks && blocks[n]) out[n] = clone(blocks[n]);
+    return out;
+  }
+
   function primsRaw(e) {
     switch (e.type) {
       case 'line': return [{ k: 'seg', a: P(e.x1, e.y1), b: P(e.x2, e.y2) }];
@@ -990,6 +1099,8 @@ const Ent = (() => {
       case 'text': { const st = tstyle(e.style); return richTextPrims(e.text, P(e.x, e.y), e.h, e.rot || 0, { align: e.align || 'left', font: e.font || st.font, bold: !!e.bold, italic: !!e.italic, wf: st.width }); }
       case 'mtext': return mtextPrims(e);
       case 'leader': return leaderPrims(e);
+      case 'gdtol': return gdtolPrims(e);
+      case 'datum': return datumPrims(e);
       case 'dim': return applyDimBreaks(dimPrims(e), e.breaks);
       case 'ellipse': {
         const pts = ellipsePts(e, 96), out = [];
@@ -1153,6 +1264,14 @@ const Ent = (() => {
       case 'ellipse':
         add(P(e.cx, e.cy), 'cen');
         for (let i = 0; i < 4; i++) add(ellPt(e, i * Math.PI / 2), 'quad');
+        break;
+      case 'gdtol':
+        add(P(e.x, e.y), 'ins');
+        if (e.leader && typeof e.leader.x === 'number') add(P(e.leader.x, e.leader.y), 'node');
+        break;
+      case 'datum':
+        add(P(e.x, e.y), 'node');
+        if (e.leader && typeof e.leader.x === 'number') add(P(e.leader.x, e.leader.y), 'node');
         break;
       case 'insert':
         add(P(e.x, e.y), 'ins');
@@ -1379,6 +1498,12 @@ const Ent = (() => {
         if (e.clip && e.clip.pts) t.clip = { ...e.clip, pts: e.clip.pts.map((q) => mp(q.x, q.y)) };
         break;
       }
+      case 'gdtol': case 'datum': {
+        const p = mp(e.x, e.y);
+        Object.assign(t, { x: p.x, y: p.y, h: (e.h || 5) * s, rot: dirAng(e.rot || 0) });
+        if (e.leader && typeof e.leader.x === 'number') t.leader = mp(e.leader.x, e.leader.y);
+        break;
+      }
       case 'dim': {
         if (e.kind === 'ord') {
           const f0 = mp(e.x1, e.y1), o = mp(e.ox, e.oy), b0 = mp(e.bx || 0, e.by || 0);
@@ -1424,6 +1549,7 @@ const Ent = (() => {
       case 'hatch': t.loops = e.loops.map((l) => l.map((p) => (inR(p.x, p.y) ? P(p.x + dx, p.y + dy) : P(p.x, p.y)))); break;
       case 'circle': case 'arc': case 'ellipse': mv(t, 'cx', 'cy'); break;
       case 'text': case 'mtext': case 'insert': mv(t, 'x', 'y'); break;
+      case 'gdtol': case 'datum': mv(t, 'x', 'y'); if (t.leader && inR(t.leader.x, t.leader.y)) t.leader = P(t.leader.x + dx, t.leader.y + dy); break;
       case 'dim':
         if (e.kind === 'rad' || e.kind === 'dia' || e.kind === 'ord') { mv(t, 'x1', 'y1'); mv(t, 'ox', 'oy'); }
         else if (e.kind === 'arcl') { mv(t, 'cx', 'cy'); mv(t, 'ox', 'oy'); }
@@ -1493,6 +1619,16 @@ const Ent = (() => {
       if (e.pattern === 'SOLID' && !e.pat) return null;
       return hatchSegs(e).map((s) => ({ ...base, type: 'line', x1: s.a.x, y1: s.a.y, x2: s.b.x, y2: s.b.y }));
     }
+    if (e.type === 'gdtol' || e.type === 'datum') {
+      return prims(e).map((pr) => {
+        if (pr.k === 'seg') return { ...base, type: 'line', x1: pr.a.x, y1: pr.a.y, x2: pr.b.x, y2: pr.b.y };
+        if (pr.k === 'text') return { ...base, type: 'text', x: pr.p.x, y: pr.p.y, h: pr.h, rot: pr.rot, text: pr.s, align: pr.align };
+        if (pr.k === 'circ') return { ...base, type: 'circle', cx: pr.c.x, cy: pr.c.y, r: pr.r };
+        if (pr.k === 'arc') return { ...base, type: 'arc', cx: pr.c.x, cy: pr.c.y, r: pr.r, a1: pr.a1, a2: pr.a2 };
+        if (pr.k === 'tri') return { ...base, type: 'hatch', pattern: 'SOLID', loops: [pr.pts.map((q) => P(q.x, q.y))] };
+        return null;
+      }).filter(Boolean);
+    }
     if (!['pline', 'dim', 'leader', 'table'].includes(e.type)) return null;
     return prims(e).map((pr) => {
       if (pr.k === 'seg') return { ...base, type: 'line', x1: pr.a.x, y1: pr.a.y, x2: pr.b.x, y2: pr.b.y };
@@ -1531,7 +1667,7 @@ const Ent = (() => {
     clone, fmt, measure, prims, tess, tessAll, textRect, bbox, hitDist, insideRect, crossesRect, snaps, grips,
     transform, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
     geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, flattenArr, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
-    bulgeArc, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, dimLabel, arrowShape, insertMatrix,
+    bulgeArc, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, dimLabel, dimTolerance, arrowShape, insertMatrix, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
     setStyleSource(fn) { styleSource = fn; },
     get precision() { return precision; }, set precision(v) { precision = v; },
     setBlockSource(fn) { blockSource = fn; },

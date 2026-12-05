@@ -345,7 +345,8 @@ const UI = (() => {
         X('DIMRADIUS', 'Radius Dim', 'dimradius', 'Creates radius dimensions.'),
         X('DIMDIAMETER', 'Diameter Dim', 'dimdiameter', 'Creates diameter dimensions.'),
         X('DIMORDINATE', 'Ordinate Dim', 'dimord', 'Creates X/Y ordinate dimensions.'),
-        X('TOLERANCE', 'Tolerance', 'tolerance', 'Creates a geometric tolerance frame.'),
+        X('TOLERANCE', 'Tolerance', 'tolerance', 'Creates a geometric tolerance frame (GD&T feature control frame).'),
+        X('DATUM', 'Datum', 'tolerance', 'Creates a datum feature symbol (GD&T).'),
         X('CENTERMARK', 'Center Mark', 'centermark', 'Adds center marks to circles and arcs.'),
         X('CENTERLINE', 'Centerline', 'centerline', 'Adds centerlines between lines.'),
       ] },
@@ -355,7 +356,10 @@ const UI = (() => {
       ], drawer: [
         X('BEDIT', 'Block Editor', 'bedit', 'Opens a block definition in the Block Editor.'),
         X('BASE', 'Base Point', 'point', 'Sets the insertion base point of the drawing or block.'),
-        X('WBLOCK', 'Write Block', 'blockcre', 'Writes objects or a block to a separate file.'),
+        X('WBLOCK', 'Write Block', 'blockcre', 'Writes objects or a block to a separate DWG/DXF file.'),
+        X('BSAVEAS', 'Save Block As', 'bedit', 'In the Block Editor: saves the block being edited under a new name.'),
+        X('BTESTBLOCK', 'Test Block', 'bedit', 'In the Block Editor: saves and inserts a test reference of the block.'),
+        X('INSERTFILE', 'From File', 'blockins', 'Loads a DWG/DXF file as a block and inserts it.'),
         X('ATTDEF', 'Define Attrib', 'attdef', 'Creates an attribute definition.'),
         X('EATTEDIT', 'Edit Attrib', 'attedit', 'Edits block attribute values.'),
         X('TITLEBLOCK', 'Title Block', 'titleblk', 'Inserts an ISO A4–A0 title block sheet.'),
@@ -480,7 +484,7 @@ const UI = (() => {
       ] },
       { name: 'Manage', items: [L('PARAMETERS', 'Parameters\nManager', 'params', 'Lists the dimensional constraints and lets you change them with values or expressions (d2 = d1/2). Double-click a constraint value to edit it.'), L('DELCONSTRAINT', 'Delete\nConstraints', 'delcon', 'Removes all constraints from the selected objects.')] },
       { name: 'Block', items: [L('BEDIT', 'Block\nEditor', 'bedit', 'Opens a block definition in the Block Editor. Every reference updates when you save. (Or double-click a block.)'),
-        { t: 'col', items: [S('BPARAMETER', 'Parameter', 'bparam', 'In the Block Editor: adds a Linear (stretch), Flip or Visibility parameter, making the block dynamic.'), S('DYNPROPS', 'Dynamic Props', 'bparam', 'Changes the parameter values of a dynamic block reference (or drag its grips).')] }] },
+        { t: 'col', items: [S('BPARAMETER', 'Parameter', 'bparam', 'In the Block Editor: adds a Linear (stretch), Flip or Visibility parameter, making the block dynamic.'), S('DYNPROPS', 'Dynamic Props', 'bparam', 'Changes the parameter values of a dynamic block reference (or drag its grips).'), S('BATTMAN', 'Attrib Manager', 'attedit', 'Block Attribute Manager: add, edit or delete attribute definitions of a block.')] }] },
     ] },
     { tab: '3D Modeling', panels: [
       { name: 'Primitive', items: [

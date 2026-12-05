@@ -550,55 +550,88 @@
     ds.forEach((d, i) => { if (horiz) d.oy = base.oy + sign * gap * (i + 1); else d.ox = base.ox + sign * gap * (i + 1); api.replace(d.id, d); });
     api.log(`${ds.length} dimension(s) spaced ${f(gap)} apart.`);
   }
-  /* GD&T feature control frame: symbol cell, tolerance cell, datum cells (lines + text, grouped) */
-  const GDT = ['Position', 'Flatness', 'Straightness', 'Circularity', 'Perpendicularity', 'Parallelism', 'Concentricity', 'Angularity', 'Cylindricity', 'Symmetry', 'Runout', 'Profile'];
-  function gdtSymbol(name, c, s) {   // geometry for the symbol, s = cell height
-    const k = s * 0.32, out = [], L = (a, b) => out.push({ type: 'line', x1: c.x + a[0] * k, y1: c.y + a[1] * k, x2: c.x + b[0] * k, y2: c.y + b[1] * k });
-    const C = (r) => out.push({ type: 'circle', cx: c.x, cy: c.y, r: r * k });
-    switch (name) {
-      case 'Position': C(0.7); L([-1, 0], [1, 0]); L([0, -1], [0, 1]); break;
-      case 'Flatness': L([-0.9, -0.5], [0.5, -0.5]); L([0.5, -0.5], [0.9, 0.5]); L([0.9, 0.5], [-0.5, 0.5]); L([-0.5, 0.5], [-0.9, -0.5]); break;
-      case 'Straightness': L([-1, 0], [1, 0]); break;
-      case 'Circularity': C(0.8); break;
-      case 'Perpendicularity': L([-0.9, -0.8], [0.9, -0.8]); L([0, -0.8], [0, 0.9]); break;
-      case 'Parallelism': L([-0.8, -0.8], [-0.1, 0.8]); L([0.1, -0.8], [0.8, 0.8]); break;
-      case 'Concentricity': C(0.85); C(0.45); break;
-      case 'Angularity': L([-0.9, -0.8], [0.9, -0.8]); L([-0.9, -0.8], [0.7, 0.8]); break;
-      case 'Cylindricity': C(0.55); L([-0.3, -0.85], [-0.9, 0.85]); L([0.9, -0.85], [0.3, 0.85]); break;
-      case 'Symmetry': L([-0.9, 0], [0.9, 0]); L([-0.55, 0.55], [0.55, 0.55]); L([-0.55, -0.55], [0.55, -0.55]); break;
-      case 'Runout': L([-0.7, -0.8], [0.5, 0.6]); L([0.5, 0.6], [0.15, 0.5]); L([0.5, 0.6], [0.45, 0.25]); break;
-      case 'Profile': out.push({ type: 'arc', cx: c.x, cy: c.y - 0.4 * k, r: 0.9 * k, a1: 0, a2: Math.PI }); L([-0.9, -0.4], [0.9, -0.4]); break;
-      default: break;
-    }
-    return out;
-  }
+  /* GD&T (AutoCAD 2027 style): geometric tolerance feature control frames are now a single
+     editable 'gdtol' entity (characteristic + tolerance value + diameter/material modifiers + datum
+     references + optional leader), and datum feature symbols are a single 'datum' entity.
+     Double-click either one to edit its values; see entities.js for the drawing geometry. */
+  const GDT = Ent.GDT_SYMBOLS || ['Position', 'Flatness', 'Straightness', 'Circularity', 'Cylindricity', 'Profile', 'Parallelism', 'Perpendicularity', 'Angularity', 'Concentricity', 'Coaxiality', 'Symmetry', 'Runout', 'TotalRunout'];
   function* TOLERANCE(api) {
     const k = yield req('keyword', `Geometric characteristic [${GDT.join('/')}] <Position>`, { options: GDT, default: { option: 'Position' } });
     const sym = opt(k) || 'Position';
-    const t = yield req('string', 'Tolerance value (e.g. %%c0.05 M) ', { default: '' }); const tol = String(t || '').trim() || '0.05';
+    const t = yield req('string', 'Tolerance value (diameter symbol %%c and modifiers allowed, e.g. 0.05) <0.05>', { default: '' });
+    let tol = String(t || '').trim() || '0.05';
+    let dia = false;
+    if (/^%%c/i.test(tol) || tol.startsWith('Ø')) { dia = true; tol = tol.replace(/^%%c/i, '').replace(/^Ø/, '').trim(); }
+    const mk = yield req('keyword', 'Material condition [None/Maximum/Less/Regardless] <None>', { options: ['None', 'Maximum', 'Less', 'Regardless'], default: { option: 'None' } });
+    const mat = { Maximum: 'M', Less: 'L', Regardless: 'R' }[opt(mk) || 'None'] || '';
     const d = yield req('string', 'Datum references (e.g. A B C) <none>', { default: '' });
-    const datums = String(d || '').trim().split(/\s+/).filter(Boolean).slice(0, 3);
-    const h = (api.S.textHeight || 2.5) * 2, th = h * 0.5;
-    const tw = Math.max(h * 1.6, (Ent.ctrlCodes ? Ent.ctrlCodes(tol) : tol).length * th * 0.75 + h * 0.6);
-    const build = (o) => {
-      const out = [], cells = [h, tw, ...datums.map(() => h)];
-      let x = o.x; const y0 = o.y - h / 2, y1 = o.y + h / 2, total = cells.reduce((a, b) => a + b, 0);
-      out.push({ type: 'pline', closed: true, pts: [P(o.x, y0), P(o.x + total, y0), P(o.x + total, y1), P(o.x, y1)] });
-      cells.forEach((w, i) => {
-        if (i) out.push({ type: 'line', x1: x, y1: y0, x2: x, y2: y1 });
-        const c = P(x + w / 2, o.y);
-        if (i === 0) out.push(...gdtSymbol(sym, c, h));
-        else out.push({ type: 'text', x: c.x, y: c.y - th / 2, h: th, rot: 0, text: i === 1 ? tol : datums[i - 2], align: 'center', style: api.S.textStyle });
-        x += w;
-      });
-      return out;
-    };
-    api.preview = (c) => build(c);
-    const p = yield req('point', 'Enter tolerance location'); if (!isPt(p)) return;
-    const ents = build(p).map((e) => api.add(e));
-    const g = api.groups(); let n = 1; while (g['*TOL' + n]) n++;
-    api.setGroup('*TOL' + n, ents.map((e) => e.id));
-    api.log(`Feature control frame: ${sym} ${tol}${datums.length ? ' | ' + datums.join(' | ') : ''}.`);
+    const datums = String(d || '').trim().split(/\s+/).filter(Boolean).slice(0, 3).map((x) => x.toUpperCase());
+    const lk = yield req('keyword', 'Attach a leader to the feature? [Leader/NoLeader] <NoLeader>', { options: ['Leader', 'NoLeader'], default: { option: 'NoLeader' } });
+    const h = (api.S.textHeight || 2.5) * 2;
+    const tmp = (pt, leader) => ({ type: 'gdtol', x: pt.x, y: pt.y, h, rot: 0, sym, tol, dia, mat, datums, leader: leader || null, style: api.S.textStyle });
+    api.preview = (c) => [tmp(c)];
+    const p = yield req('point', 'Enter tolerance location (left-middle of the frame)'); if (!isPt(p)) return;
+    api.preview = null;
+    let leader = null;
+    if (opt(lk) === 'Leader') {
+      const lp = yield req('point', 'Specify feature point (arrow end)');
+      if (isPt(lp)) leader = P(lp.x, lp.y);
+    }
+    api.add(tmp(p, leader));
+    api.log(`Feature control frame: ${sym} ${(dia ? 'Ø' : '') + tol}${mat ? ' ' + mat : ''}${datums.length ? ' | ' + datums.join(' | ') : ''}. Double-click to edit.`);
+  }
+  function* DATUM(api) {
+    const r = yield req('string', 'Enter datum letter <A>', { default: '' });
+    const letter = (String(r || 'A').trim().toUpperCase().split(/\s+/)[0] || 'A').slice(0, 3);
+    const lk = yield req('keyword', 'Attach a leader to the feature? [Leader/NoLeader] <NoLeader>', { options: ['Leader', 'NoLeader'], default: { option: 'NoLeader' } });
+    const h = (api.S.textHeight || 2.5) * 2;
+    const tmp = (pt, leader) => ({ type: 'datum', x: pt.x, y: pt.y, h, rot: 0, letter, leader: leader || null, style: api.S.textStyle });
+    api.preview = (c) => [tmp(c)];
+    const p = yield req('point', 'Specify datum symbol location (triangle apex)'); if (!isPt(p)) return;
+    api.preview = null;
+    let leader = null;
+    if (opt(lk) === 'Leader') {
+      const lp = yield req('point', 'Specify feature point (arrow end)');
+      if (isPt(lp)) leader = P(lp.x, lp.y);
+    }
+    api.add(tmp(p, leader));
+    api.log(`Datum feature symbol ${letter} created. Double-click to edit the letter.`);
+  }
+  /* DIMTOL: set dimensional tolerance (symmetric / limits / basic) on selected dimensions, AutoCAD DDIM style. */
+  function* DIMTOL(api) {
+    const ids = yield req('select', 'Select dimensions to set tolerance on');
+    const dims = (ids || []).map((id) => api.get(id)).filter((e) => e && e.type === 'dim');
+    if (!dims.length) { api.log('No dimensions selected.'); return; }
+    const k = yield req('keyword', 'Tolerance type [None/Symmetric/Limits/Basic] <Symmetric>', { options: ['None', 'Symmetric', 'Limits', 'Basic'], default: { option: 'Symmetric' } });
+    const mode = (opt(k) || 'Symmetric').toLowerCase();
+    let up = 0, lo = 0;
+    if (mode !== 'none') {
+      const u = yield req('number', 'Upper tolerance value <0.1>', { default: 0.1 });
+      up = Math.abs(typeof u === 'number' ? u : 0.1);
+      if (mode === 'limits') {
+        const l = yield req('number', `Lower tolerance value <${up}>`, { default: up });
+        lo = Math.abs(typeof l === 'number' ? l : up);
+      } else lo = up;
+    }
+    for (const d of dims) {
+      if (mode === 'none') { delete d.tolMode; delete d.tolUpper; delete d.tolLower; }
+      else { d.tolMode = mode; d.tolUpper = up; d.tolLower = mode === 'limits' ? lo : up; }
+      api.replace(d.id, d);
+    }
+    api.log(`Dimensional tolerance ${mode === 'none' ? 'removed from' : `set (${mode}) on`} ${dims.length} dimension(s).`);
+  }
+  /* DIMINSPECT (AutoCAD 2024+): report a dimension's measured value, displayed text and tolerance range. */
+  function* DIMINSPECT(api) {
+    const r = yield req('entity', 'Select a dimension to inspect');
+    const d = r && r.id && api.get(r.id);
+    if (!d || d.type !== 'dim') { api.log('Select a dimension.'); return; }
+    const ds = Ent.dimStyleOf(d), tol = Ent.dimTolerance(d, ds);
+    const v = Ent.dimValue(d) * (d.kind === 'ang' ? 1 : ds.lfac);
+    api.log(`DIMINSPECT — measured ${f(v)}${d.kind === 'ang' ? '°' : ''}; displayed "${Ent.dimLabel(d, ds)}".`, 'mono');
+    if (tol.mode === 'symmetric') api.log(`Tolerance: symmetric ±${tol.upper.toFixed(tol.dec)}  →  range ${f(v - tol.upper)} … ${f(v + tol.upper)}`, 'mono');
+    else if (tol.mode === 'limits') api.log(`Tolerance: limits +${tol.upper.toFixed(tol.dec)}/-${tol.lower.toFixed(tol.dec)}  →  range ${f(v - tol.lower)} … ${f(v + tol.upper)}`, 'mono');
+    else if (tol.mode === 'basic') api.log('Tolerance: basic (theoretically exact) dimension.', 'mono');
+    else api.log('Tolerance: none on this dimension (set it in the Dim Style dialog, Properties, or DIMTOL).', 'mono');
   }
   function* DIMEDIT(api) {
     const k = yield req('keyword', 'Enter type of dimension editing [New text/Home/Oblique off] <New text>', { options: ['New text', 'Home'], default: { option: 'New text' } });
@@ -773,11 +806,19 @@
     }
     const moved = ents.map((e, i) => ({ ...Ent.transform(e, G.mTranslate(-base.x, -base.y)), id: i + 1 }));
     const used = new Set(moved.map((e) => e.layer || '0'));
-    const sub = { ...d, entities: moved, layouts: [], layers: d.layers.filter((l) => used.has(l.name) || l.name === '0'), nextId: moved.length + 1, constraints: [], params: [] };
+    const sub = { ...d, entities: moved, layouts: [], layers: d.layers.filter((l) => used.has(l.name) || l.name === '0'), nextId: moved.length + 1, constraints: [], params: [], blocks: Ent.collectBlockDefs ? Ent.collectBlockDefs(d.blocks || {}, [moved]) : (d.blocks || {}) };
+    const fk = yield req('keyword', 'File type [DWG/DXF] <DWG>', { options: ['DWG', 'DXF'], default: { option: 'DWG' } });
+    const fn = String((yield req('string', `Enter file name <${name}>`, { default: '' })) || '').trim().replace(/\.(dwg|dxf)$/i, '');
+    const fname = (fn || name).replace(/[<>/\\":;?*|=`,]/g, '_');
     try {
-      const bytes = yield* waitFor(DWG.fromDXF(IO.toDXF2000(sub)));
-      IO.download(name.replace(/[<>/\\":;?*|=`,]/g, '_') + '.dwg', new Blob([bytes], { type: 'application/acad' }), 'application/acad');
-      api.log(`${moved.length} object(s) written to ${name}.dwg.`);
+      if (opt(fk) === 'DXF') {
+        IO.download(fname + '.dxf', new Blob([IO.toDXF2000(sub)], { type: 'application/dxf' }), 'application/dxf');
+        api.log(`${moved.length} object(s) written to ${fname}.dxf (re-insert it with INSERTFILE).`);
+      } else {
+        const bytes = yield* waitFor(DWG.fromDXF(IO.toDXF2000(sub)));
+        IO.download(fname + '.dwg', new Blob([bytes], { type: 'application/acad' }), 'application/acad');
+        api.log(`${moved.length} object(s) written to ${fname}.dwg.`);
+      }
     } catch (e) { api.log('Could not write the drawing: ' + (e.message || e), 'err'); }
   }
   /* wait for a promise inside a command (the command stays active until it settles) */
@@ -787,6 +828,79 @@
     while (!done) yield req('keyword', 'Working…', { options: [] });
     if (err) throw err;
     return val;
+  }
+  /* BATTMAN (AutoCAD 2027 Block Attribute Manager): add/edit/delete attribute definitions of a block. */
+  function* BATTMAN(api) {
+    const d = W().doc;
+    const names = Object.keys(d.blocks || {}).filter((n) => !n.startsWith('*'));
+    if (!names.length) { api.log('No blocks defined. Use BLOCK (B) to create one first.'); return; }
+    api.log('Blocks: ' + names.join(', '), 'mono');
+    const r = yield req('string', `Enter block name for attribute management <${names[0]}>`, { default: '' });
+    const hit = names.find((n) => n.toUpperCase() === String(r || names[0]).trim().toUpperCase());
+    if (!hit) { api.log('Block not found.'); return; }
+    const def = d.blocks[hit];
+    def.ents = def.ents || [];
+    const sync = () => {
+      const defs = def.ents.filter((e) => e.type === 'attdef');
+      for (const e of api.allEntities().filter((x) => x.type === 'insert' && x.name === hit)) {
+        const t = Ent.clone(e), old = t.attribs || {}, nu = {};
+        for (const a of defs) nu[a.tag] = old[a.tag] != null ? old[a.tag] : (a.def || '');
+        t.attribs = nu; api.replace(e.id, t);
+      }
+      d.blocks = { ...d.blocks, [hit]: def };
+      W().refreshAll && W().refreshAll();
+      api.markDirty();
+    };
+    const list = () => {
+      const defs = def.ents.filter((e) => e.type === 'attdef');
+      api.log(defs.length ? `Attributes of "${hit}": ${defs.map((a) => `${a.tag} (default: ${a.def || ''})`).join(', ')}` : `"${hit}" has no attribute definitions.`, 'mono');
+    };
+    for (;;) {
+      list();
+      const k = yield req('keyword', 'Enter an option [Add/Edit/Delete/Exit] <Exit>', { options: ['Add', 'Edit', 'Delete', 'Exit'], default: { option: 'Exit' } });
+      const o = opt(k) || 'Exit';
+      if (o === 'Exit') { api.log('BATTMAN closed.'); return; }
+      if (o === 'Add') {
+        const tagR = yield req('string', 'Enter attribute tag (no spaces)');
+        const tag = String(tagR || '').trim().toUpperCase();
+        if (!tag || /\s/.test(tag)) { api.log('Invalid tag.'); continue; }
+        if (def.ents.some((e) => e.type === 'attdef' && e.tag === tag)) { api.log(`Tag ${tag} already exists.`); continue; }
+        const promptR = yield req('string', `Enter attribute prompt <${tag}>`, { default: '' });
+        const defR = yield req('string', 'Enter default value <empty>', { default: '' });
+        api.preview = (c) => [{ type: 'attdef', tag, prompt: String(promptR || tag), def: String(defR || ''), x: c.x, y: c.y, h: api.S.textHeight || 2.5, rot: 0, align: 'left', style: api.S.textStyle }];
+        const p = yield req('point', 'Specify attribute location'); if (!isPt(p)) { api.preview = null; continue; }
+        api.preview = null;
+        def.ents.push({ type: 'attdef', tag, prompt: String(promptR || tag), def: String(defR || ''), x: p.x, y: p.y, h: api.S.textHeight || 2.5, rot: 0, align: 'left', style: api.S.textStyle });
+        sync();
+        api.log(`Attribute ${tag} added to "${hit}". All references updated.`);
+      } else if (o === 'Edit') {
+        const defs = def.ents.filter((e) => e.type === 'attdef');
+        if (!defs.length) { api.log('No attributes to edit.'); continue; }
+        const tagR = yield req('string', `Enter tag to edit (${defs.map((a) => a.tag).join(', ')})`);
+        const a = defs.find((x) => x.tag === String(tagR || '').trim().toUpperCase());
+        if (!a) { api.log('Tag not found.'); continue; }
+        const field = yield req('keyword', 'Edit [Prompt/Default] <Prompt>', { options: ['Prompt', 'Default'], default: { option: 'Prompt' } });
+        if (opt(field) === 'Default') {
+          const v = yield req('string', `Enter default value <${a.def || ''}>`, { default: '' });
+          a.def = String(v || '');
+        } else {
+          const v = yield req('string', `Enter attribute prompt <${a.prompt || a.tag}>`, { default: '' });
+          a.prompt = String(v || a.prompt || a.tag);
+        }
+        sync();
+        api.log(`Attribute ${a.tag} updated.`);
+      } else if (o === 'Delete') {
+        const defs = def.ents.filter((e) => e.type === 'attdef');
+        if (!defs.length) { api.log('No attributes to delete.'); continue; }
+        const tagR = yield req('string', `Enter tag to delete (${defs.map((a) => a.tag).join(', ')})`);
+        const tag = String(tagR || '').trim().toUpperCase();
+        const idx = def.ents.findIndex((e) => e.type === 'attdef' && e.tag === tag);
+        if (idx < 0) { api.log('Tag not found.'); continue; }
+        def.ents.splice(idx, 1);
+        sync();
+        api.log(`Attribute ${tag} deleted from "${hit}".`);
+      }
+    }
   }
   function* ATTSYNC(api) {
     const d = W().doc, names = Object.keys(d.blocks).filter((n) => d.blocks[n].ents.some((e) => e.type === 'attdef'));
@@ -861,15 +975,15 @@
     FIND: [FIND, 'Find and replace text in the drawing'], LIST: [LIST, 'Show the properties of selected objects'], MEASUREGEOM: [MEASUREGEOM, 'Measure distance, radius, angle or area'],
     TIME: [TIME, 'Show the time and session duration'], STATUS: [STATUS, 'Drawing statistics and settings'],
     DIMJOGGED: [DIMJOGGED, 'Radius dimension for large arcs'], QDIM: [QDIM, 'Quick continuous dimensions from selected geometry'], DIMSPACE: [DIMSPACE, 'Equal spacing of parallel dimensions'],
-    TOLERANCE: [TOLERANCE, 'Geometric tolerance (GD&T feature control frame)'], DIMEDIT: [DIMEDIT, 'Override or restore dimension text'], DIMTEDIT: [DIMTEDIT, 'Move dimension text'],
+    TOLERANCE: [TOLERANCE, 'Geometric tolerance (GD&T feature control frame)'], DATUM: [DATUM, 'Datum feature symbol (GD&T)'], DIMTOL: [DIMTOL, 'Set dimensional tolerance (symmetric/limits/basic) on dimensions'], DIMINSPECT: [DIMINSPECT, 'Inspect a dimension value and its tolerance range'], DIMEDIT: [DIMEDIT, 'Override or restore dimension text'], DIMTEDIT: [DIMTEDIT, 'Move dimension text'],
     LAYFRZ: [LAYFRZ, 'Freeze the layer of selected objects'], LAYTHW: [LAYTHW, 'Thaw all frozen layers'], LAYUNISO: [LAYUNISO, 'Restore layers hidden by LAYISO'],
     LAYCUR: [LAYCUR, 'Move objects to the current layer'], LAYMCH: [LAYMCH, 'Move objects to the layer of another object'], LAYMRG: [LAYMRG, 'Merge layers into one'], LAYDEL: [LAYDEL, 'Delete a layer and its objects'],
     AUDIT: [AUDIT, 'Check the drawing for errors and fix them'], CAL: [CAL, 'Calculator'], QUICKCALC: [CAL, 'Calculator'], LIMITS: [LIMITS, 'Set drawing limits'],
     RENAME: [RENAME, 'Rename layers or blocks'], LINETYPE: [LINETYPE, 'Set the current linetype'], LTSCALE: [LTSCALE, 'Global linetype scale'], LWEIGHT: [LWEIGHT, 'Set the current lineweight'],
-    COLOR: [COLOR, 'Set the current color'], XREF: [XREF, 'List, attach or detach referenced drawings'], WBLOCK: [WBLOCK, 'Write objects or a block to a new DWG file'],
-    ATTSYNC: [ATTSYNC, 'Update block references to match their attribute definitions'], VIEW: [VIEW, 'Save and restore named views'], '3DARRAY': [ARRAY3D, 'Rectangular or polar array of solids in 3D'],
+    COLOR: [COLOR, 'Set the current color'], XREF: [XREF, 'List, attach or detach referenced drawings'], WBLOCK: [WBLOCK, 'Write objects or a block to a new DWG/DXF file'],
+    ATTSYNC: [ATTSYNC, 'Update block references to match their attribute definitions'], BATTMAN: [BATTMAN, 'Block Attribute Manager: add/edit/delete attribute definitions'], VIEW: [VIEW, 'Save and restore named views'], '3DARRAY': [ARRAY3D, 'Rectangular or polar array of solids in 3D'],
   });
   Object.assign(A, { PO: 'POINT', DIV: 'DIVIDE', ME: 'MEASURE', DO: 'DONUT', BO: 'BOUNDARY', LI: 'LIST', LS: 'LIST', MEA: 'MEASUREGEOM', DJO: 'DIMJOGGED', JOG: 'DIMJOGGED',
-    TOL: 'TOLERANCE', DED: 'DIMEDIT', LTS: 'LTSCALE', LW: 'LWEIGHT', COL: 'COLOR', REN: 'RENAME', W: 'WBLOCK', XR: 'XREF', ED: 'TEXTEDIT', '3A': '3DARRAY', LT: 'LINETYPE', QC: 'QUICKCALC',
+    TOL: 'TOLERANCE', GDTOL: 'TOLERANCE', DDIM: 'DIMSTYLE', DED: 'DIMEDIT', LTS: 'LTSCALE', LW: 'LWEIGHT', COL: 'COLOR', REN: 'RENAME', W: 'WBLOCK', XR: 'XREF', ED: 'TEXTEDIT', '3A': '3DARRAY', LT: 'LINETYPE', QC: 'QUICKCALC', DATUMSYMBOL: 'DATUM', BMAN: 'BATTMAN',
     MLD: 'MLEADER', XC: 'XCLIP', ICL: 'IMAGECLIP' });
 })();
