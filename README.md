@@ -5,7 +5,7 @@ with Rust and Tauri 2.
 
 - **Desktop version:** `webcad-desktop/` — native windows, file dialogs, recent files, crash
   recovery and single-instance file opening.
-- **Version:** 1.1.19
+- **Version:** 1.1.20
 - **Licence:** Commercial End-User License Agreement (EULA). See `LICENSE`,
   `NOTICE` and `THIRD_PARTY_LICENSES.md`.
 
@@ -91,6 +91,13 @@ WebCAD is proprietary commercial software, Copyright (C) 2024–2026 Parandhama.
 Use, copying and deployment require a valid commercial licence under `LICENSE` and any signed customer
 agreement (see `docs/AGREEMENT.md`).
 
+WebCAD itself is **not** open source and is **not** licensed under the GPL or any other
+open-source licence. The open-source references in this repository concern third-party
+components only.
+
+Fastener and standards dimension-table provenance and copyright-risk flags are documented in
+`docs/FASTENER-DATA-SOURCES.md`.
+
 WebCAD is provided **WITHOUT ANY WARRANTY**; without even the implied warranty of MERCHANTABILITY or
 FITNESS FOR A PARTICULAR PURPOSE. See `LICENSE` for the full text.
 
@@ -116,8 +123,7 @@ without warranty of any kind.
 ## Repository layout
 
 ```
-webcad/                 desktop frontend source (plain HTML/CSS/JS) — retained for reference;
-                        DWG support has been removed from the browser build
+webcad/                 shared desktop frontend source (plain HTML/CSS/JS), loaded by Tauri
   index.html            UI shell
   css/style.css
   js/                   geometry, entities, commands, I/O, 3D, AI, automation
@@ -125,7 +131,7 @@ webcad/                 desktop frontend source (plain HTML/CSS/JS) — retained
 webcad-desktop/         Tauri 2 desktop wrapper (Rust)
   src-tauri/            Rust backend and Tauri configuration
 docs/                   agreement and invoice templates
-LICENSE                 GNU GPL v3.0 full text
+LICENSE                 Commercial End-User License Agreement (EULA)
 NOTICE                  copyright, third-party, ODA and trademark notice
 THIRD_PARTY_LICENSES.md full third-party licence inventory
 ```

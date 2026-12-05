@@ -5,6 +5,8 @@ PROPRIETARY COMMERCIAL SOFTWARE
 WebCAD is commercial software licensed under the WebCAD Commercial End-User
 License Agreement (see LICENSE) and any applicable signed Customer Agreement.
 Unauthorized copying, redistribution, resale, or reverse engineering is prohibited.
+WebCAD itself is not licensed under the GPL or any other open-source licence; the
+open-source references below concern third-party components only.
 
 THIRD-PARTY OPEN-SOURCE SOFTWARE
 WebCAD includes third-party open-source components (Open CASCADE Technology via

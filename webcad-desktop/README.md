@@ -114,18 +114,22 @@ Aerospace pins, lockbolts and structural blind rivets are generic, representativ
 
 You can type any model name the provider offers. Each provider's API key is stored in WebCAD's settings file in your user folder (or read from `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` etc.); the page itself never sees the keys. Requests only go to the providers above, to localhost, or to a Custom server you saved. Usage is billed by the provider to your account. Markup Assist needs a model that reads images (Claude, GPT-5, Gemini, `llama3.2-vision` in Ollama…). Larger models draw more accurately; small local models work for simple parts.
 
-## DWG converters (free)
+## DWG support
 
-Install one of these. WebCAD finds it automatically:
+WebCAD reads and writes DWG out of the box through its built-in `acad-ts` (MIT) engine. No
+extra software is required.
+
+Optional external converters can be installed by the user:
 
 - **ODA File Converter**: download it from opendesign.com (free, registration required). WebCAD looks in
   `C:\Program Files\ODA\…`, `/Applications/ODAFileConverter.app`, `/usr/bin` and your `PATH`.
 - **LibreDWG**: `dwg2dxf` and `dxf2dwg` on your `PATH` (GPL; DWG writing in LibreDWG is still marked experimental).
 
-If the converter is somewhere else, run **`DWGSETUP`** and pick the `ODAFileConverter` or `dwg2dxf` program.
-The command line reports which converter is active when the app starts.
+If a converter is somewhere else, run **`DWGSETUP`** and pick the `ODAFileConverter` or
+`dwg2dxf` program. The command line reports which converter is active when the app starts.
 
-Each converter runs as a separate program, so WebCAD's own licence is unaffected by GPL or ODA terms.
+Neither converter is bundled or distributed with WebCAD. Each runs as a separate program, so
+WebCAD's own proprietary licence is unaffected by GPL or ODA terms.
 
 ## Building
 
