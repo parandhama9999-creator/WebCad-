@@ -1,73 +1,158 @@
 WEBCAD COMMERCIAL END-USER LICENSE AGREEMENT (EULA)
+Version 1.0 — December 2026
 Copyright (C) 2024-2026 Parandhama. All Rights Reserved.
 
-IMPORTANT: READ THIS AGREEMENT CAREFULLY BEFORE INSTALLING, COPYING, OR USING WEBCAD.
-BY INSTALLING OR USING THE SOFTWARE, YOU ("CUSTOMER" OR "YOU") AGREE TO BE BOUND BY
-THE TERMS OF THIS AGREEMENT AND ANY APPLICABLE ORDER OR SERVICES AGREEMENT. IF YOU DO NOT
-AGREE, DO NOT INSTALL OR USE THE SOFTWARE.
+IMPORTANT: READ THIS AGREEMENT BEFORE INSTALLING OR USING WEBCAD.
+By installing, copying or using the Software, you agree to this Agreement. If you do not
+agree, do not install or use the Software and delete any copies you have.
 
-1. PROPRIETARY SOFTWARE & GRANT OF LICENSE
-"WebCAD" (including the desktop application, frontend interface, fastener and tooling
-library, 3D modeling modules, documentation, and updates) is proprietary commercial
-software owned by Parandhama ("Licensor"). Subject to timely payment of all applicable
-fees and compliance with this Agreement:
-- Licensor grants Customer a non-exclusive, non-transferable, non-sublicensable license to
-  install and use WebCAD solely for Customer's internal business, engineering, and
-  drafting operations, up to the number of authorized users, workstations, or site scope
-  specified in the applicable Commercial Order, Invoice, or License Agreement.
-- Ownership and all intellectual property rights in WebCAD remain strictly with Licensor.
-  WebCAD is licensed, not sold.
+1. PARTIES AND DEFINITIONS
 
-2. RESTRICTIONS
-Except as expressly permitted by applicable mandatory law or written agreement with Licensor,
-you may NOT:
-- Copy, distribute, sell, rent, lease, lend, sublicense, or transfer WebCAD to third parties;
-- Exceed the authorized seat, workstation, or entity scope covered by your purchase;
-- Decompile, reverse engineer, disassemble, extract source code from, or modify WebCAD;
-- Remove or alter any copyright, trademark, EULA, or third-party notice in WebCAD.
+- "Licensor" means Parandhama, the owner and publisher of WebCAD.
+- "Licensee", "you" and "your" mean the individual or legal entity that installs or uses
+  the Software. If you install or use it for an employer or other organisation, you confirm
+  that you are authorised to bind that organisation to this Agreement.
+- "Software" means the WebCAD desktop application, its installers and front-end files,
+  documentation, updates, upgrades and any accompanying materials, but excludes
+  Third-Party Components.
+- "Order" means the quotation, invoice, purchase order, subscription confirmation or signed
+  agreement that states the licence type, the number of authorised machines or users, the
+  term and the fees.
+- "Third-Party Components" means the open-source and other third-party components listed in
+  THIRD_PARTY_LICENSES.md.
 
-3. THIRD-PARTY OPEN-SOURCE COMPONENTS
-WebCAD incorporates third-party open-source software components listed in
-THIRD_PARTY_LICENSES.md (including Open CASCADE Technology via replicad under LGPL-2.1
-with the OCCT exception, acad-ts and three.js under MIT, pdf.js under Apache-2.0, and
-Tauri/Rust crates under MIT or Apache-2.0). Their copyright notices and license texts are
-included in THIRD_PARTY_LICENSES.md and the vendor/ directory. Nothing in this Agreement
-restricts your rights under those open-source licenses with respect to those third-party
-components themselves.
+2. LICENCE GRANT
 
-4. EXTERNAL DWG CONVERTERS (NOT BUNDLED)
-WebCAD does not bundle or redistribute the Open Design Alliance (ODA) File Converter or
-LibreDWG (dwg2dxf / dxf2dwg). If Customer chooses to install and configure either external
-tool for DWG conversion, Customer obtains and licenses that external tool independently
-directly from its respective provider (Open Design Alliance or GNU/LibreDWG) and assumes
-sole responsibility for complying with its license terms.
+Subject to payment of the applicable fees and your compliance with this Agreement, the
+Licensor grants you a non-exclusive, non-transferable, non-sublicensable, limited licence to
+install and use the Software on up to [N] machines (or the number stated in the Order),
+solely for your internal business, engineering and drafting operations.
 
-5. AEROSPACE, MANUFACTURING & ENGINEERING DISCLAIMER
-ALL DIMENSIONS, GEOMETRIES, SOLID MODELS, MASS PROPERTIES, COLD-FORMING / UPSET CALCULATIONS,
-AND STANDARD FASTENER / TOOLING PROFILES (INCLUDING MS, NAS, AN, ISO, AND DIN REFERENCES)
-GENERATED OR DISPLAYED BY WEBCAD ARE PROVIDED SOLELY AS DRAFTING AND ENGINEERING AIDS.
-CUSTOMER MUST INDEPENDENTLY VERIFY ALL DIMENSIONS, TOLERANCES, MATERIALS, PROCESSES, AND
-EXPORTED FILES (DXF, DWG, STEP, IGES, STL, PDF) AGAINST OFFICIAL GOVERNING SPECIFICATIONS
-BEFORE ANY PRODUCTION, TOOLING, MANUFACTURING, AEROSPACE, SAFETY-CRITICAL, OR REGULATORY USE.
+The licence is either perpetual or subscription, as stated in the Order. A subscription
+licence lasts only for the paid subscription term. If the Order does not state a licence
+type, the licence is a perpetual licence for the number of machines stated in the Order.
 
-6. NO WARRANTY & LIMITATION OF LIABILITY
-TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, WEBCAD IS PROVIDED "AS IS", WITHOUT
-WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING WITHOUT LIMITATION ANY IMPLIED
-WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, ACCURACY, OR
-NON-INFRINGEMENT. IN NO EVENT SHALL LICENSOR BE LIABLE FOR ANY INDIRECT, INCIDENTAL,
-SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, LOST PROFITS, PRODUCTION LOSSES, OR DATA LOSS
-ARISING FROM USE OF WEBCAD. UNLESS OTHERWISE AGREED IN A SIGNED COMMERCIAL AGREEMENT,
-LICENSOR'S MAXIMUM AGGREGATE LIABILITY SHALL NOT EXCEED THE LICENSE FEES ACTUALLY PAID BY
-CUSTOMER FOR WEBCAD IN THE TWELVE (12) MONTHS PRECEDING THE CLAIM.
+No rights are granted except those expressly stated in this Agreement. All other rights are
+reserved by the Licensor.
 
-7. TRADEMARKS
-AutoCAD, DWG, and Autodesk are trademarks or registered trademarks of Autodesk, Inc.
-Other third-party product or standard names (including Hi-Lok, Heli-Coil, Keensert, Torx,
-Phillips, Pozidriv) belong to their respective owners and are used solely for technical
-identification. WebCAD is not affiliated with, sponsored by, or endorsed by Autodesk, Inc.
-or any fastener trademark owner.
+3. RESTRICTIONS
 
-8. GOVERNING LAW
-Unless otherwise stated in a signed Software License Agreement between Licensor and
-Customer, this Agreement is governed by the laws applicable at Licensor's principal place
-of business, without regard to conflict-of-laws rules.
+Except to the limited extent that applicable law expressly prohibits a restriction below,
+you must not:
+
+(a) redistribute, resell, sublicense, rent, lease, lend, publish, publicly host, provide as a
+    service bureau, or otherwise make the Software available to any third party;
+(b) install or use the Software on more machines or for more users than the Order permits,
+    or share licence keys outside your organisation;
+(c) reverse engineer, decompile, disassemble or attempt to derive the source code of the
+    Software, except where that restriction cannot lawfully be imposed and then only to the
+    extent legally permitted;
+(d) remove, obscure or alter any copyright, trademark, licence, EULA or third-party notice
+    in or on the Software or its installers; or
+(e) use the Software to create, distribute or support a competing product, or copy its
+    documentation or user interface for a competing product.
+
+4. OWNERSHIP
+
+The Software is proprietary commercial software. All intellectual property rights in the
+Software, including copyright, trade secrets, trademarks, design rights and database rights,
+remain with the Licensor and its licensors. The Software is licensed, not sold. No title or
+ownership is transferred to you. "All Rights Reserved."
+
+You retain ownership of the drawings, models and data that you create with the Software.
+
+5. THIRD-PARTY COMPONENTS
+
+The Software includes Third-Party Components. Each Third-Party Component is governed by its
+own licence, and the copyright notices and licence texts are included in
+THIRD_PARTY_LICENSES.md and in the webcad/vendor/ directory.
+
+Nothing in this Agreement limits, restricts or replaces your rights under those third-party
+licences with respect to those Third-Party Components. If this Agreement conflicts with a
+third-party licence for a Third-Party Component, that third-party licence governs for that
+component.
+
+6. NO WARRANTY; VERIFY BEFORE USE
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE SOFTWARE IS PROVIDED "AS IS" AND
+"AS AVAILABLE", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING ANY IMPLIED
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE, ACCURACY,
+QUIET ENJOYMENT OR NON-INFRINGEMENT. THE LICENSOR DOES NOT WARRANT THAT THE SOFTWARE WILL BE
+UNINTERRUPTED, ERROR-FREE OR FREE OF HARMFUL COMPONENTS.
+
+The Software is a drafting and engineering aid, not a substitute for professional engineering
+judgment. You must independently verify every drawing, dimension, tolerance, geometry,
+material, calculation and exported file (including DXF, DWG, STEP, IGES, STL and PDF) against
+the official governing specifications before using it for construction, manufacturing,
+tooling, aerospace, safety-critical or regulatory purposes.
+
+7. LIMITATION OF LIABILITY
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE LICENSOR WILL NOT BE LIABLE FOR ANY
+INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY OR PUNITIVE DAMAGES, OR FOR LOST
+PROFITS, LOST REVENUE, LOST DATA, PRODUCTION LOSS OR BUSINESS INTERRUPTION, ARISING OUT OF OR
+RELATING TO THE SOFTWARE OR THIS AGREEMENT, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
+
+The Licensor's total aggregate liability arising out of or relating to the Software or this
+Agreement will not exceed the licence fees actually paid by you for the Software in the
+twelve (12) months immediately before the event giving rise to the claim. For a perpetual
+licence, the cap is the amount paid for that perpetual licence.
+
+Nothing in this Agreement excludes or limits liability that cannot be excluded or limited
+under applicable law, including liability for fraud, wilful misconduct, or death or personal
+injury caused by negligence where the law does not permit that liability to be excluded.
+
+8. TERM AND TERMINATION
+
+This Agreement takes effect when you install or use the Software or when the Order takes
+effect, and continues until terminated.
+
+A subscription licence ends when the paid subscription term ends and is not renewed. The
+Licensor may terminate this Agreement if you materially breach it and do not cure the breach
+within thirty (30) days after written notice. The Licensor may also terminate immediately if
+you breach the restrictions in section 3 in a way that cannot be cured.
+
+On termination, you must stop using the Software and delete or destroy all copies, installers
+and licence keys in your possession or control, and confirm in writing if requested. A fully
+paid perpetual licence for copies already delivered is not clawed back by termination for
+convenience or by the end of a support or update period; those copies may continue to be used
+under this Agreement. Termination for material breach may end your right to use the Software,
+but does not require you to return physical media already delivered.
+
+Sections 4, 5, 6, 7, 9, 10 and 11 survive termination.
+
+9. GOVERNING LAW AND JURISDICTION
+
+This Agreement is governed by the laws of India, without regard to conflict-of-laws rules.
+The courts at [city], India, have exclusive jurisdiction over disputes arising out of or
+relating to this Agreement, subject to any mandatory law that applies to you.
+
+10. TRADEMARKS
+
+AutoCAD, DWG and Autodesk are trademarks or registered trademarks of Autodesk, Inc. WebCAD is
+an independent product and is not affiliated with, sponsored by or endorsed by Autodesk, Inc.
+
+Other product, standard and brand names (including Hi-Lok, Heli-Coil, Keensert, Torx,
+Phillips, Pozidriv, ISO, DIN, SAE, NAS and MS) belong to their respective owners and are used
+only for technical identification. This Agreement does not grant any trademark licence.
+
+11. GENERAL
+
+This Agreement and the applicable Order are the entire agreement between the parties about
+the Software and replace any earlier discussions or representations about it. If they
+conflict, the signed Order prevails over this Agreement, and this Agreement prevails over any
+other document.
+
+You may not assign or transfer this Agreement without the Licensor's prior written consent.
+No waiver of a breach is a waiver of any other breach. If a provision is found unenforceable,
+it will be limited to the minimum extent necessary and the remaining provisions will continue
+in effect.
+
+You are responsible for complying with export-control and sanctions laws that apply to the
+Software. The Licensor may update this Agreement for future releases; the version accepted
+when you installed or renewed your licence continues to govern that licence.
+
+Questions about licensing: [licence contact email].
+
+BY INSTALLING OR USING THE SOFTWARE, YOU CONFIRM THAT YOU HAVE READ THIS AGREEMENT, UNDERSTAND
+IT, AND AGREE TO BE BOUND BY IT.
