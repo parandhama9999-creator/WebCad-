@@ -18,10 +18,11 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 struct Settings {
     recent: Vec<String>,
     converter_path: Option<String>,
-    /// Anthropic API key for the AI Assistant (stored in this user's settings file).
+    /// Legacy plaintext Anthropic key — kept only so startup can migrate it into the OS
+    /// keychain (see migrate_keys_to_keyring); new keys are never written here.
     #[serde(default)]
     ai_key: Option<String>,
-    /// API keys per AI provider ("openai", "gemini", …). The Anthropic key stays in `ai_key`.
+    /// Legacy plaintext per-provider keys — migration source only, as above.
     #[serde(default)]
     ai_keys: std::collections::BTreeMap<String, String>,
     /// Extra AI servers (host names) the user saved as Custom servers.
@@ -275,16 +276,46 @@ async fn ask_user(app: AppHandle, message: String, ok_label: String) -> bool {
         .blocking_show()
 }
 
-/// Store the API key for an AI provider (`provider` omitted = Anthropic, for older frontends).
+const KEYRING_SERVICE: &str = "WebCAD";
+
+fn keyring_entry(provider: &str) -> Option<keyring::Entry> {
+    keyring::Entry::new(KEYRING_SERVICE, &format!("ai-key-{provider}")).ok()
+}
+fn keyring_get(provider: &str) -> Option<String> {
+    keyring_entry(provider)?.get_password().ok().filter(|k| !k.is_empty())
+}
+fn keyring_set(provider: &str, key: &str) -> Result<(), String> {
+    let entry = keyring_entry(provider).ok_or_else(|| "OS keychain unavailable".to_string())?;
+    entry.set_password(key).map_err(|e| format!("Could not save the key to the OS keychain: {e}"))
+}
+
+/// One-time migration: move any plaintext keys left in settings.json into the OS keychain
+/// and clear them from the settings struct (then persist). Keys whose provider cannot be
+/// written to the keychain stay in settings (with a warning) so the user keeps access.
+fn migrate_keys_to_keyring(app: &AppHandle, s: &mut Settings) {
+    let mut pending: Vec<(String, String)> = Vec::new();
+    if let Some(k) = s.ai_key.take() { if !k.trim().is_empty() { pending.push(("anthropic".into(), k)); } }
+    for (p, k) in std::mem::take(&mut s.ai_keys) { if !k.trim().is_empty() { pending.push((p, k)); } }
+    if pending.is_empty() { return; }
+    for (provider, key) in pending {
+        match keyring_set(&provider, &key) {
+            Ok(()) => {}
+            Err(e) => {
+                eprintln!("WebCAD: keychain migration failed for {provider} ({e}); keeping the key in settings.json for now.");
+                if provider == "anthropic" { s.ai_key = Some(key); } else { s.ai_keys.insert(provider, key); }
+            }
+        }
+    }
+    save_settings(app, s);
+}
+
+/// Store the API key for an AI provider in the OS keychain (`provider` omitted = Anthropic, for older frontends).
 #[tauri::command]
-fn ai_set_key(app: AppHandle, state: State<AppState>, key: String, provider: Option<String>) -> Result<(), String> {
+fn ai_set_key(key: String, provider: Option<String>) -> Result<(), String> {
     let key = key.trim().to_string();
     if key.is_empty() { return Err("empty key".into()); }
     let provider = provider.unwrap_or_else(|| "anthropic".into());
-    let mut s = state.settings.lock().unwrap();
-    if provider == "anthropic" { s.ai_key = Some(key); } else { s.ai_keys.insert(provider, key); }
-    save_settings(&app, &s);
-    Ok(())
+    keyring_set(&provider, &key)
 }
 
 /// Whether a key is saved (or set in the environment) for a provider; the key itself never leaves Rust.
@@ -310,8 +341,12 @@ fn ai_key_for(s: &Settings, provider: &str) -> Option<String> {
         "openrouter" => "OPENROUTER_API_KEY", "mistral" => "MISTRAL_API_KEY", "groq" => "GROQ_API_KEY",
         "deepseek" => "DEEPSEEK_API_KEY", "xai" => "XAI_API_KEY", _ => "",
     };
-    let saved = if provider == "anthropic" { s.ai_key.clone() } else { s.ai_keys.get(provider).cloned() };
-    saved.filter(|k| !k.is_empty()).or_else(|| if env_name.is_empty() { None } else { env(env_name) })
+    /* OS keychain first; the settings fields are only a pre-migration fallback for one startup. */
+    let saved = keyring_get(provider).or_else(|| {
+        let legacy = if provider == "anthropic" { s.ai_key.clone() } else { s.ai_keys.get(provider).cloned() };
+        legacy.filter(|k| !k.is_empty())
+    });
+    saved.or_else(|| if env_name.is_empty() { None } else { env(env_name) })
 }
 
 /// Send a request body to an AI provider; the key is added here and never exposed to the page.
@@ -439,7 +474,8 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
-            let settings = load_settings(app.handle());
+            let mut settings = load_settings(app.handle());
+            migrate_keys_to_keyring(app.handle(), &mut settings);
             let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
             let session_dir = backups_root(app.handle()).map(|r| r.join(format!("{stamp}-{}", std::process::id())));
             app.manage(AppState {

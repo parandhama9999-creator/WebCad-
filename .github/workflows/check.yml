@@ -69,3 +69,11 @@ jobs:
 
       - name: Run Text-to-Drawing DSL tests
         run: node webcad/tests/t2d/t2d.test.js
+
+      - name: Run WebCAD Assistant tests
+        run: node webcad/tests/assistant/assistant.test.js
+
+      - name: Help index matches the command registry
+        run: |
+          node webcad/js/assistant/gen-help-index.js
+          git diff --exit-code webcad/js/assistant/help-index.json webcad/js/assistant/help-index.js

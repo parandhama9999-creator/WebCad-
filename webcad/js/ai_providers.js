@@ -66,7 +66,7 @@ const AIProviders = (() => {
     const raw = per.model || PROVIDERS[provider].model;
     const migrated = retired[raw] || raw;
     const model = normalizeModel(provider, migrated);
-    return { provider, model, modelRaw: migrated, modelCorrected: model !== migrated, url: per.url || PROVIDERS[provider].url, all: c };
+    return { provider, model, modelRaw: migrated, modelCorrected: model !== migrated, url: per.url || PROVIDERS[provider].url, companyMode: c.companyMode === true, all: c };
   }
   function saveConfig(provider, model, url) {
     const c = config().all;
@@ -74,6 +74,16 @@ const AIProviders = (() => {
     c.per = c.per || {};
     c.per[provider] = { model, url };
     try { localStorage.setItem(LS, JSON.stringify(c)); } catch (e) { /* ignore */ }
+  }
+  /* Company mode: hosted providers are blocked; only local Ollama / LM Studio may be used. */
+  const COMPANY_LOCAL = ['ollama', 'lmstudio'];
+  function setCompanyMode(on) {
+    const c = config().all;
+    c.companyMode = !!on;
+    try { localStorage.setItem(LS, JSON.stringify(c)); } catch (e) { /* ignore */ }
+  }
+  function companyBlocked(provider) {
+    return config().companyMode && !COMPANY_LOCAL.includes(provider);
   }
   const isDesktop = () => !!(window.WebCADDesktop && window.__TAURI__);
   const TIMEOUT_MS = 120000;
@@ -195,6 +205,7 @@ const AIProviders = (() => {
 
   /* ---------- transport ---------- */
   async function transport(provider, url, body) {
+    if (companyBlocked(provider)) throw new Error(`Company mode is on: hosted provider "${labelFor(provider)}" is blocked. Only Ollama / LM Studio are allowed — switch provider in AI settings (⚙) or turn Company mode off.`);
     if (window.WebCADAI && window.WebCADAI.transport) return window.WebCADAI.transport(body, provider, url);
     if (isDesktop()) {
       try {
@@ -279,6 +290,7 @@ const AIProviders = (() => {
       <label data-ai-row="url">Server address <input data-ai="url" spellcheck="false"></label>
       <label data-ai-row="key">API key <input data-ai="key" type="password" placeholder="leave empty to keep the saved key"></label>
       <div class="small muted" data-ai="hint"></div>
+      <label data-ai-row="company"><input type="checkbox" data-ai="company"> Company mode — local models only (blocks hosted providers)</label>
       <div class="small" data-ai="keystate"></div>
       <div class="ai-set-btns"><button class="btn" data-ai="test">Test connection</button><button class="btn primary" data-ai="save">Save</button></div>
       <div class="small" data-ai="testres" style="white-space:pre-wrap;overflow-wrap:anywhere"></div>
@@ -300,6 +312,7 @@ const AIProviders = (() => {
       const list = root.querySelector('datalist');
       if (list) list.innerHTML = (MODEL_SUGGESTIONS[prov] || []).map((m) => `<option value="${m}"></option>`).join('');
       q('url').value = per.url || P.url;
+      q('company').checked = !!c.companyMode;
       root.querySelector('[data-ai-row="url"]').style.display = ['custom', 'ollama', 'lmstudio'].includes(prov) ? '' : 'none';
       root.querySelector('[data-ai-row="key"]').style.display = P.key || prov === 'custom' ? '' : 'none';
       const notes = [];
@@ -322,6 +335,7 @@ const AIProviders = (() => {
       const prov = q('provider').value, model = normalizeModel(prov, q('model').value), url = q('url').value.trim(), key = q('key').value.trim();
       q('model').value = model;
       saveConfig(prov, model, url);
+      setCompanyMode(q('company').checked);
       try {
         if (isDesktop()) {
           if (['custom', 'ollama', 'lmstudio'].includes(prov) && url) await window.__TAURI__.core.invoke('ai_allow_host', { url });
@@ -329,7 +343,7 @@ const AIProviders = (() => {
         } else if (key) localStorage.setItem('webcad.ai.key.' + prov, key);
         q('key').value = '';
         showKeyState(prov);
-        if (notify && onSaved) onSaved(`AI settings saved: ${PROVIDERS[prov].label}, model ${model}.`);
+        if (notify && onSaved) onSaved(`AI settings saved: ${PROVIDERS[prov].label}, model ${model}.${q('company').checked && !COMPANY_LOCAL.includes(prov) ? ' Company mode is ON — this hosted provider will be blocked until you switch to Ollama/LM Studio.' : ''}`);
         return true;
       } catch (e) { if (onSaved) onSaved('Could not save: ' + e, true); return false; }
     }
@@ -351,5 +365,5 @@ const AIProviders = (() => {
   }
   const label = () => { const c = config(); return `${PROVIDERS[c.provider].label} · ${c.model}`; };
 
-  return { PROVIDERS, config, saveConfig, build, parse, complete, extractJSON, settingsHTML, bindSettings, label, transport, hasKey, noKeyMessage, modelSupportsImages, usageOf, isDev };
+  return { PROVIDERS, config, saveConfig, build, parse, complete, extractJSON, settingsHTML, bindSettings, label, transport, hasKey, noKeyMessage, modelSupportsImages, usageOf, isDev, setCompanyMode, companyBlocked, COMPANY_LOCAL, sessionUsage: () => ({ ...sessionUsage }) };
 })();

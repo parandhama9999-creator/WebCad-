@@ -1083,6 +1083,15 @@ T flange od=150 bore=60 n=6 d=11 pcd=120`;
     const makeCad = w.WebCADAutomation.makeCad;
     const addViaCad = w.WebCADAIExecute && w.WebCADAIExecute.addViaCad;
     if (!addViaCad) throw new Error('WebCADAIExecute is not available');
+    /* AI-made changes land on one layer (the Assistant passes {layerName:'AI'}). */
+    if (deps && deps.layerName) {
+      const ln = deps.layerName;
+      spec = Object.assign({}, spec, {
+        entities: ((spec && spec.entities) || []).map((e) => Object.assign({}, e, { layer: ln })),
+        solids: ((spec && spec.solids) || []).map((s) => Object.assign({}, s, { layer: ln })),
+        layers: [{ name: ln, color: 7 }],
+      });
+    }
     const kernel = w.Kernel;
     let exact = false;
     if (kernel && kernel.load && kernel.ok) {
