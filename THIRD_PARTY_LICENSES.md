@@ -131,6 +131,28 @@ crates' own licence files are the authoritative texts. No Rust crate source is v
 into this repository; dependencies are fetched at build time as recorded in
 `webcad-desktop/src-tauri/Cargo.lock`.
 
+## Rust/desktop dependency licences — TODO before commercial release
+
+**Status: incomplete — must be regenerated with a Rust toolchain before release.** The
+environment used for this review did not have `cargo`, `cargo-about` or `cargo-license`, so
+the full transitive crate licence list could not be generated. `Cargo.lock` currently pins
+516 packages. The direct dependencies from `Cargo.toml` are listed in the summary table
+above; the transitive crates are not yet enumerated.
+
+Run the following on a machine with Rust and fold the result into
+`THIRD_PARTY_LICENSES_RUST.md` (or this file), then link it from `NOTICE`:
+
+```bash
+cd webcad-desktop/src-tauri
+cargo install cargo-about
+cargo about generate about.hbs > ../../THIRD_PARTY_LICENSES_RUST.md
+# alternative: cargo install cargo-license && cargo license --tsv
+```
+
+Review the generated list for any non-permissive licences (for example GPL, AGPL or LGPL)
+that would affect distribution of the desktop binaries. No crate source is vendored;
+dependencies are fetched at build time.
+
 ## External tools, not distributed with WebCAD
 
 WebCAD does not bundle or distribute either of the following DWG converters. Each is
