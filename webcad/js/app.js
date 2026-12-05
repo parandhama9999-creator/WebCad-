@@ -513,7 +513,8 @@
       return;
     }
     const UP = text.toUpperCase();
-    const special = r.type === 'point' && (SNAP_WORDS[UP] || ['FROM', 'FRO', 'M2P', 'MTP', 'TT', 'NONE', 'NON'].includes(UP));
+    const FILT_WORDS = ['.X', '.Y', '.Z', '.XY', '.XZ', '.YZ'];
+    const special = r.type === 'point' && (SNAP_WORDS[UP] || FILT_WORDS.includes(UP) || ['FROM', 'FRO', 'M2P', 'MTP', 'TT', 'NONE', 'NON'].includes(UP));
     const o = special ? null : matchOption(r.options, text);
     if (o) { step({ option: o }); return; }
     switch (r.type) {
@@ -521,6 +522,7 @@
         const U = text.toUpperCase();
         if (U === 'NONE' || U === 'NON') { oneShot = 'none'; log('(snap override: NONE)', 'muted'); updateCursor(); render(); return; }
         if (SNAP_WORDS[U]) { oneShot = SNAP_WORDS[U]; log(`(snap override: ${U})`, 'muted'); updateCursor(); render(); return; }
+        if (FILT_WORDS.includes(U)) { const ax = U.slice(1); ptMod = { type: 'filter', axes: ax, got: null }; log(`of (.${ax}):`, 'muted'); return; }
         if (U === 'FROM' || U === 'FRO') { ptMod = { type: 'from' }; log('Base point:', 'muted'); return; }
         if (U === 'M2P' || U === 'MTP') { ptMod = { type: 'm2p', pts: [] }; log('First point of mid:', 'muted'); return; }
         if (U === 'TT') { ptMod = { type: 'tt' }; log('Specify temporary OTRACK point:', 'muted'); return; }
@@ -684,7 +686,7 @@
     return null;
   }
   let oneShot = null, ptMod = null, tracked = [], trackHit = null, acqTimer = null, acqKey = '';
-  const SNAP_WORDS = { GCE: 'gcen', GCEN: 'gcen', END: 'end', ENDP: 'end', MID: 'mid', CEN: 'cen', INT: 'int', PER: 'per', TAN: 'tan', NEA: 'nea', QUA: 'quad', QUAD: 'quad', INS: 'ins', NOD: 'node', NODE: 'node' };
+  const SNAP_WORDS = { GCE: 'gcen', GCEN: 'gcen', END: 'end', ENDP: 'end', MID: 'mid', CEN: 'cen', INT: 'int', APP: 'appint', APPINT: 'appint', EXT: 'ext', PER: 'per', PAR: 'par', TAN: 'tan', NEA: 'nea', QUA: 'quad', QUAD: 'quad', INS: 'ins', NOD: 'node', NODE: 'node' };
   function feedPoint(p) {
     oneShot = null;
     if (ptMod) {
@@ -701,6 +703,16 @@
         const i = tracked.findIndex((t) => G.dist(t, sh) < 1e-9);
         if (i >= 0) tracked.splice(i, 1); else { tracked.push(sh); if (tracked.length > 7) tracked.shift(); }
         lastPoint = p; updateCursor(); render(); updatePrompt(); return;
+      } else if (ptMod.type === 'filter') {
+        if (!ptMod.got) {
+          ptMod.got = { x: p.x, y: p.y, z: p.z || 0 };
+          const need = ['X', 'Y', 'Z'].filter((k) => !ptMod.axes.includes(k)).join('') || 'YZ';
+          log(`(need ${need}):`, 'muted'); updatePrompt(); return;
+        }
+        const ax = ptMod.axes, g = ptMod.got;
+        p = Object.assign(P(ax.includes('X') ? g.x : p.x, ax.includes('Y') ? g.y : p.y),
+          (ax.includes('Z') || p.z != null || g.z) ? { z: ax.includes('Z') ? g.z : (p.z || 0) } : {});
+        ptMod = null;
       }
     }
     tracked = []; trackHit = null;
@@ -733,16 +745,56 @@
     if (!best && modes.nea) {
       for (const e of nearAll) { const q = Ent.nearestOn(e, p); if (q) { const d = G.dist(p, q); if (d < bd) { bd = d; best = { x: q.x, y: q.y, k: 'nea' }; } } }
     }
-    if (modes.int && near.length > 0) {
+    if ((modes.int || modes.appint) && near.length > 0) {
       const prims = near.map((e) => Ent.geomPrims(e));
       for (let i = 0; i < near.length; i++) for (let j = i; j < near.length; j++) {
         for (const a of prims[i]) for (const b of prims[j]) {
           if (i === j && a === b) continue;
-          for (const x of Ent.primInts(a, b)) {
-            const d = G.dist(p, x);
-            if (d < bd * 1.05) { bd = d; best = { x: x.x, y: x.y, k: 'int' }; }
+          if (modes.int) {
+            for (const x of Ent.primInts(a, b)) {
+              const d = G.dist(p, x);
+              if (d < bd * 1.05) { bd = d; best = { x: x.x, y: x.y, k: 'int' }; }
+            }
+          }
+          if (modes.appint && a.k === 'seg' && b.k === 'seg') {
+            const X = G.llInt(a.a, a.b, b.a, b.b);
+            if (X && X.p) {
+              const d = G.dist(p, X.p);
+              if (d < bd * 1.2) { bd = d; best = { x: X.p.x, y: X.p.y, k: 'appint' }; }
+            }
           }
         }
+      }
+    }
+    if (!best && modes.ext) {
+      for (const e of ents()) {
+        if (!isVisible(e)) continue;
+        for (const pr of Ent.geomPrims(e)) {
+          if (pr.k !== 'seg') continue;
+          const L = G.dist(pr.a, pr.b);
+          if (L < 1e-9) continue;
+          const u = P((pr.b.x - pr.a.x) / L, (pr.b.y - pr.a.y) / L);
+          const t = G.dot(G.sub(p, pr.a), u);
+          const q = P(pr.a.x + u.x * t, pr.a.y + u.y * t);
+          const d = G.dist(p, q);
+          if (d < bd) { bd = d; best = { x: q.x, y: q.y, k: 'ext' }; }
+        }
+      }
+    }
+    if (!best && modes.par && base) {
+      for (const e of nearAll) {
+        for (const pr of Ent.geomPrims(e)) {
+          if (pr.k !== 'seg') continue;
+          const L = G.dist(pr.a, pr.b);
+          if (L < 1e-9) continue;
+          const u = P((pr.b.x - pr.a.x) / L, (pr.b.y - pr.a.y) / L);
+          const t = G.dot(G.sub(p, base), u);
+          if (Math.abs(t) > 1e-9) {
+            best = { x: base.x + u.x * t, y: base.y + u.y * t, k: 'par' };
+            break;
+          }
+        }
+        if (best) break;
       }
     }
     return best;
@@ -1015,7 +1067,7 @@
       default: ctx.arc(p.x, p.y, r, 0, G.TAU); ctx.moveTo(p.x - r, p.y - r); ctx.lineTo(p.x + r, p.y + r); ctx.moveTo(p.x + r, p.y - r); ctx.lineTo(p.x - r, p.y + r);
     }
     ctx.stroke();
-    const names = { gcen: 'Geometric Center', end: 'Endpoint', mid: 'Midpoint', cen: 'Center', quad: 'Quadrant', int: 'Intersection', node: 'Node', per: 'Perpendicular', tan: 'Tangent', nea: 'Nearest', ins: 'Insertion' };
+    const names = { gcen: 'Geometric Center', end: 'Endpoint', mid: 'Midpoint', cen: 'Center', quad: 'Quadrant', int: 'Intersection', appint: 'Apparent Intersection', ext: 'Extension', node: 'Node', per: 'Perpendicular', par: 'Parallel', tan: 'Tangent', nea: 'Nearest', ins: 'Insertion' };
     label(names[s.k] || s.k, p.x + 12, p.y - 32, '#2fd6ff');
   }
   function label(text, x, y, color) {
@@ -1407,23 +1459,54 @@
 
   /* ================================ Context menu ================================ */
   const ctxEl = $('#ctxMenu');
-  function showMenu(el, items, x, y) {
-    el.innerHTML = items.map((it, i) => it === '-' ? '<div class="msep"></div>'
-      : `<div class="mitem ${it.disabled ? 'disabled' : ''}" data-i="${i}">${it.icon ? UI.svg(it.icon) : '<span class="ico"></span>'}<span>${esc(it.label)}</span>${it.key ? `<kbd>${it.key}</kbd>` : ''}</div>`).join('');
+  function fmtMenuLabel(label, ul) {
+    const s = String(label || '');
+    if (ul == null || ul < 0 || ul >= s.length) return esc(s);
+    return esc(s.slice(0, ul)) + '<u>' + esc(s[ul]) + '</u>' + esc(s.slice(ul + 1));
+  }
+  function showMenu(el, items, x, y, cls) {
+    el.classList.toggle('snapmenu', cls === 'snapmenu');
+    const renderItems = (list, path) => list.map((it, i) => {
+      if (it === '-') return '<div class="msep"></div>';
+      const p = path ? `${path}.${i}` : String(i);
+      const subHtml = it.sub ? `<span class="sub-arr">▸</span><div class="popmenu msubmenu">${renderItems(it.sub, p)}</div>` : '';
+      return `<div class="mitem ${it.disabled ? 'disabled' : ''} ${it.sub ? 'has-sub' : ''}" data-p="${p}">${it.icon ? UI.svg(it.icon) : '<span class="ico"></span>'}<span>${fmtMenuLabel(it.label, it.u)}</span>${it.key ? `<kbd>${it.key}</kbd>` : ''}${subHtml}</div>`;
+    }).join('');
+    el.innerHTML = renderItems(items, '');
     el.style.display = 'block';
     const r = el.getBoundingClientRect();
     el.style.left = Math.min(x, innerWidth - r.width - 4) + 'px';
     el.style.top = Math.min(y, innerHeight - r.height - 4) + 'px';
+    const itemAt = (p) => {
+      let cur = items, found = null;
+      for (const idx of p.split('.').map(Number)) { found = cur[idx]; cur = found && found.sub; }
+      return found;
+    };
+    el.querySelectorAll('.mitem.has-sub').forEach((row) => {
+      const sub = row.querySelector('.msubmenu');
+      const placeSub = () => {
+        const rr = row.getBoundingClientRect();
+        sub.style.display = 'block';
+        const sr = sub.getBoundingClientRect();
+        const sx = (rr.right + sr.width <= innerWidth - 4) ? rr.right - 2 : Math.max(4, rr.left - sr.width + 2);
+        const sy = Math.min(rr.top, innerHeight - sr.height - 4);
+        sub.style.left = sx + 'px'; sub.style.top = Math.max(4, sy) + 'px';
+      };
+      row.onmouseenter = placeSub;
+      row.onmouseleave = () => { sub.style.display = ''; };
+    });
     el.onclick = (ev) => {
       const m = ev.target.closest('.mitem');
       if (!m || m.classList.contains('disabled')) return;
+      const it = itemAt(m.dataset.p);
+      if (!it || it.sub) return;
       hideMenus();
-      items[+m.dataset.i].fn();
+      it.fn();
       $('#cmd').focus({ preventScroll: true });
     };
   }
   function hideMenus() { $$('.popmenu').forEach((m) => { m.style.display = 'none'; }); $('#appMenu').classList.remove('open'); }
-  document.addEventListener('pointerdown', (ev) => { if (ev.target !== canvas && !ev.target.closest('.popmenu, .rb-arrow, #appBtn, #appMenu, .layer-dd, #aciPicker, #cmdRecent')) hideMenus(); });
+  document.addEventListener('pointerdown', (ev) => { if (ev.target !== canvas && !ev.target.closest('.popmenu, .rb-arrow, .rp-more, #appBtn, #appMenu, .layer-dd, #aciPicker, #cmdRecent')) hideMenus(); });
 
   function showContextMenu(x, y) {
     const run = (c) => () => startCommand(c);
@@ -1468,32 +1551,41 @@
   }
   function showSnapOverrideMenu(x, y) {
     const pickMod = (fn) => () => { fn(); updateCursor(); render(); };
-    const snapItem = (label, mode) => ({
-      label,
-      icon: 'osnap',
+    const snapItem = (label, u, mode, icon) => ({
+      label, u, icon,
       fn: pickMod(() => { oneShot = mode; log(`(snap override: ${label})`, 'muted'); }),
     });
+    const filterItem = (axes) => ({
+      label: '.' + axes,
+      fn: pickMod(() => { ptMod = { type: 'filter', axes, got: null }; log(`of (.${axes}):`, 'muted'); }),
+    });
     const items = [
-      { label: 'Temporary track point', fn: pickMod(() => { ptMod = { type: 'tt' }; log('Specify temporary OTRACK point:', 'muted'); }) },
-      { label: 'From', fn: pickMod(() => { ptMod = { type: 'from' }; log('Base point:', 'muted'); }) },
-      { label: 'Mid Between 2 Points', fn: pickMod(() => { ptMod = { type: 'm2p', pts: [] }; log('First point of mid:', 'muted'); }) },
+      { label: 'Temporary track point', u: 10, icon: 'snap_tt', fn: pickMod(() => { ptMod = { type: 'tt' }; log('Specify temporary OTRACK point:', 'muted'); }) },
+      { label: 'From', u: 0, icon: 'snap_from', fn: pickMod(() => { ptMod = { type: 'from' }; log('Base point:', 'muted'); }) },
+      { label: 'Mid Between 2 Points', u: 4, fn: pickMod(() => { ptMod = { type: 'm2p', pts: [] }; log('First point of mid:', 'muted'); }) },
+      { label: 'Point Filters', u: 6, sub: ['X', 'Y', 'Z', 'XY', 'XZ', 'YZ'].map(filterItem) },
       '-',
-      snapItem('Endpoint', 'end'),
-      snapItem('Midpoint', 'mid'),
-      snapItem('Center', 'cen'),
-      snapItem('Geometric Center', 'gcen'),
-      snapItem('Node', 'node'),
-      snapItem('Quadrant', 'quad'),
-      snapItem('Intersection', 'int'),
-      snapItem('Insertion', 'ins'),
-      snapItem('Perpendicular', 'per'),
-      snapItem('Tangent', 'tan'),
-      snapItem('Nearest', 'nea'),
+      snapItem('Endpoint', 0, 'end', 'snap_end'),
+      snapItem('Midpoint', 0, 'mid', 'snap_mid'),
+      snapItem('Intersection', 0, 'int', 'snap_int'),
+      snapItem('Apparent Intersect', 0, 'appint', 'snap_appint'),
+      snapItem('Extension', 1, 'ext', 'snap_ext'),
       '-',
-      { label: 'None', fn: pickMod(() => { oneShot = 'none'; log('(snap override: None)', 'muted'); }) },
-      { label: 'Osnap Settings…', icon: 'gear', fn: () => togglePalette('#dlgSettings', true) },
+      snapItem('Center', 0, 'cen', 'snap_cen'),
+      snapItem('Geometric Center', 0, 'gcen', 'snap_gcen'),
+      snapItem('Quadrant', 0, 'quad', 'snap_quad'),
+      snapItem('Tangent', 3, 'tan', 'snap_tan'),
+      '-',
+      snapItem('Perpendicular', 0, 'per', 'snap_per'),
+      snapItem('Parallel', 4, 'par', 'snap_par'),
+      snapItem('Node', 0, 'node', 'snap_nod'),
+      snapItem('Insert', 2, 'ins', 'snap_ins'),
+      snapItem('Nearest', 3, 'nea', 'snap_nea'),
+      { label: 'None', u: 2, icon: 'snap_none', fn: pickMod(() => { oneShot = 'none'; log('(snap override: None)', 'muted'); }) },
+      '-',
+      { label: 'Osnap Settings...', u: 0, icon: 'snap_set', fn: () => togglePalette('#dlgSettings', true) },
     ];
-    showMenu(ctxEl, items, x, y);
+    showMenu(ctxEl, items, x, y, 'snapmenu');
   }
 
   /* ================================ Keyboard & command line ================================ */
@@ -2913,9 +3005,26 @@
     if (b && !b.closest('#ribbonBody .rb-arrow')) { ev.preventDefault(); runUiCmd(b.dataset.cmd); }
   });
 
-  /* split buttons */
-  const splitMenu = $('#splitMenu');
+  /* split buttons & panel drop-down drawers */
+  const splitMenu = $('#splitMenu'), panelDrawer = $('#panelDrawer');
+  let drawerOwner = null;
   $('#ribbonBody').addEventListener('click', (ev) => {
+    const more = ev.target.closest('.rp-more');
+    if (more) {
+      ev.stopPropagation();
+      const wasOpen = panelDrawer.style.display === 'block' && drawerOwner === more;
+      hideMenus();
+      if (wasOpen) { drawerOwner = null; return; }
+      drawerOwner = more;
+      const items = JSON.parse(more.dataset.drawer || '[]');
+      panelDrawer.innerHTML = `<div class="drawer-grid">${items.map((it) => `<button type="button" class="drawer-btn" data-cmd="${esc(it.cmd)}" data-tip="${esc(it.tip || '')}" data-name="${esc(it.label)}">${UI.svg(it.icon)}<span>${esc(it.label)}</span></button>`).join('')}</div>`;
+      panelDrawer.style.display = 'block';
+      const panel = more.closest('.rpanel') || more;
+      const pr = panel.getBoundingClientRect(), dr = panelDrawer.getBoundingClientRect();
+      panelDrawer.style.left = Math.max(4, Math.min(pr.left, innerWidth - dr.width - 4)) + 'px';
+      panelDrawer.style.top = Math.min(pr.bottom + 2, innerHeight - dr.height - 4) + 'px';
+      return;
+    }
     const arrow = ev.target.closest('.rb-arrow'); if (!arrow) return;
     ev.stopPropagation();
     const wrap = arrow.closest('.rb-split');

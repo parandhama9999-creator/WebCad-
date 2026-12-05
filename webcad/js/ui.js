@@ -153,6 +153,24 @@ const UI = (() => {
     dimcont: '<path d="M3 5v12M10 5v12M17 5v12"/><path class="a" d="M3 9h14"/>',
     dimord: '<path d="M3 17h14M3 17V3"/><path class="a" d="M8 17V6M13 17V9"/><text x="8" y="5" font-size="4" text-anchor="middle" stroke="none" class="tfa">20</text>',
     dimarcl: '<path d="M3 16a9 9 0 0114 0"/><path class="a" d="M1 12a11 11 0 0118 0"/><path class="a" d="M7 6.5a3 3 0 016 0"/>',
+    snap_tt: '<path d="M4 10h12M10 4v12" stroke-dasharray="1.8 1.5"/><rect class="a" x="7.5" y="7.5" width="5" height="5"/>',
+    snap_from: '<path d="M4 15v-9h9" stroke-dasharray="2 1.5"/><rect class="a" x="11.5" y="4.5" width="4" height="4"/>',
+    snap_end: '<path d="M3 16L15 4"/><rect class="a" x="13" y="2" width="4.5" height="4.5"/>',
+    snap_mid: '<path d="M3 16L17 4"/><path class="a" d="M10 7.2l3 5.2H7z"/>',
+    snap_int: '<path class="a" d="M4 4l12 12M16 4L4 16"/>',
+    snap_appint: '<path class="a" d="M4 4l12 12M16 4L4 16"/><rect x="7.5" y="7.5" width="5" height="5"/>',
+    snap_ext: '<path d="M2 10h6"/><path class="a" d="M9 10h9" stroke-dasharray="2.2 1.8"/>',
+    snap_cen: '<circle cx="10" cy="10" r="6.5"/><circle class="fa" cx="10" cy="10" r="1.6"/>',
+    snap_gcen: '<rect x="3.5" y="3.5" width="13" height="13"/><rect class="a" x="8" y="8" width="4" height="4"/>',
+    snap_quad: '<circle cx="10" cy="10" r="6"/><path class="a" d="M10 2l2.2 2.2-2.2 2.2-2.2-2.2zM10 13.6l2.2 2.2-2.2 2.2-2.2-2.2zM2 10l2.2-2.2 2.2 2.2-2.2 2.2zM13.6 10l2.2-2.2 2.2 2.2-2.2 2.2z"/>',
+    snap_tan: '<circle cx="9.5" cy="11" r="5.5"/><path class="a" d="M3 5.5h14"/>',
+    snap_per: '<path d="M3 15.5h14M10 15.5V4"/><path class="a" d="M10 11h4.5v4.5"/>',
+    snap_par: '<path class="a" d="M4 16L12 4M9 16L17 4"/>',
+    snap_nod: '<circle class="a" cx="10" cy="10" r="3.5"/><path d="M5 5l10 10M15 5L5 15"/>',
+    snap_ins: '<rect x="2.5" y="7.5" width="7.5" height="7.5"/><rect class="a" x="9.5" y="4.5" width="7.5" height="7.5"/>',
+    snap_nea: '<path class="a" d="M5 4h10l-10 12h10z"/>',
+    snap_none: '<path d="M5.5 16V9.5a4.5 4.5 0 019 0V16"/><path class="a" d="M5.5 13v3M14.5 13v3"/><path class="r" d="M12.5 3.5l4.5 4.5M17 3.5l-4.5 4.5"/>',
+    snap_set: '<path d="M5.5 16V9.5a4.5 4.5 0 019 0V16"/><path class="a" d="M5.5 13v3M14.5 13v3"/><circle class="y" cx="15" cy="6" r="2.2"/>',
     attdef: '<rect x="2" y="5" width="16" height="10" rx="1"/><path class="a" d="M5 12l2-5 2 5M5.7 10.5h2.6"/><path d="M11 8h5M11 11h4"/>',
     attedit: '<rect x="2" y="5" width="16" height="10" rx="1"/><path d="M5 9h6M5 12h4"/><path class="y" d="M12 17l1-3 5-5 2 2-5 5z"/>',
     titleblk: '<rect x="2" y="3" width="16" height="14"/><rect x="3.5" y="4.5" width="13" height="11"/><path class="a" d="M9 15.5v-4h7.5M9 13.5h7.5M12.5 11.5v4"/>',
@@ -258,6 +276,21 @@ const UI = (() => {
           { t: 'S', label: 'XLine', split: [X('XLINE', 'Construction Line', 'xline', 'Creates an infinite construction line (Hor/Ver/Ang/Bisect/Offset).'), X('RAY', 'Ray', 'ray', 'Creates a line that starts at a point and goes to infinity.'), X('MLINE', 'Multiline', 'mline', 'Draws parallel double lines (walls) with mitred corners. Scale sets the width.'), X('WIPEOUT', 'Wipeout', 'wipeout', 'Creates a polygon that hides the objects beneath it.')] },
           { t: 'S', label: 'Point', split: [X('POINT', 'Multiple Points', 'point', 'Creates point objects.'), X('DIVIDE', 'Divide', 'divide', 'Places points or blocks dividing an object into equal parts.'), X('MEASURE', 'Measure', 'measurept', 'Places points or blocks at measured intervals along an object.')] },
         ] },
+      ], drawer: [
+        X('SPLINE', 'Spline', 'spline', 'Creates a smooth curve through fit points.'),
+        X('SPLINEDIT', 'Edit Spline', 'spline', 'Close/open a spline, add, move or delete fit points.'),
+        X('XLINE', 'Construction Line', 'xline', 'Creates an infinite construction line.'),
+        X('RAY', 'Ray', 'ray', 'Creates a line that starts at a point and goes to infinity.'),
+        X('POINT', 'Multiple Points', 'point', 'Creates point objects.'),
+        X('DIVIDE', 'Divide', 'divide', 'Places points dividing an object into equal parts.'),
+        X('MEASURE', 'Measure', 'measurept', 'Places points at measured intervals along an object.'),
+        X('REGION', 'Region', 'region', 'Converts closed objects into 2D regions.'),
+        X('WIPEOUT', 'Wipeout', 'wipeout', 'Creates a polygon that hides objects beneath it.'),
+        X('DONUT', 'Donut', 'circle', 'Creates a filled ring or disc.'),
+        X('BOUNDARY', 'Boundary', 'hatch', 'Creates a closed polyline from an enclosed area.'),
+        X('REVCLOUD', 'Revision Cloud', 'revcloud', 'Draws a revision cloud around geometry.'),
+        X('HELIX', 'Helix', 'm3helix', 'Creates a 2D/3D spiral helix.'),
+        X('MLINE', 'Multiline', 'mline', 'Draws parallel double lines with mitred corners.'),
       ] },
       { name: 'Modify', items: [
         { t: 'col', items: [S('MOVE', 'Move', 'move', 'Moves objects a specified distance in a specified direction.'), S('COPY', 'Copy', 'copy', 'Copies objects a specified distance in a specified direction.'), S('STRETCH', 'Stretch', 'stretch', 'Stretches objects crossed by a crossing window.')] },
@@ -273,6 +306,20 @@ const UI = (() => {
           { t: 'S', label: 'Align', split: [X('ALIGN', 'Align', 'align', 'Moves, rotates and optionally scales objects to align them with other objects.'), X('GROUP', 'Group', 'qselect', 'Groups objects so that they are selected together.')] },
           { t: 'S', label: 'Order', split: [X('DRAWORDER:BACK', 'Send to Back', 'toback', 'Sends objects behind all others.'), X('DRAWORDER:FRONT', 'Bring to Front', 'tofront', 'Brings objects in front of all others.')] },
         ] },
+      ], drawer: [
+        X('LENGTHEN', 'Lengthen', 'lengthen', 'Changes the length of lines and arcs.'),
+        X('PEDIT', 'Edit Polyline', 'pedit', 'Joins, closes, widens or edits polylines.'),
+        X('HATCHEDIT', 'Edit Hatch', 'hatch', 'Changes hatch pattern, scale, angle or gradient.'),
+        X('ARRAYEDIT', 'Edit Array', 'array', 'Edits an associative rectangular/polar/path array.'),
+        X('BREAK', 'Break', 'break', 'Breaks an object between two points.'),
+        X('BREAKATPOINT', 'Break at Point', 'breakat', 'Splits an object into two at a point.'),
+        X('JOIN', 'Join', 'join', 'Joins lines, polylines and arcs end to end.'),
+        X('ALIGN', 'Align', 'align', 'Aligns objects with other objects in 2D/3D.'),
+        X('REVERSE', 'Reverse', 'lengthen', 'Reverses vertices of lines, polylines and splines.'),
+        X('OVERKILL', 'Overkill', 'overkill', 'Deletes duplicate or overlapping objects.'),
+        X('GROUP', 'Group', 'qselect', 'Groups selected objects together.'),
+        X('DRAWORDER:FRONT', 'Bring to Front', 'tofront', 'Brings objects in front of all others.'),
+        X('DRAWORDER:BACK', 'Send to Back', 'toback', 'Sends objects behind all others.'),
       ] },
       { name: 'Annotation', items: [
         { t: 'L', label: 'Text', split: [
@@ -285,10 +332,33 @@ const UI = (() => {
           S('TABLE', 'Table', 'table', 'Creates a table. Double-click a cell to edit it.'),
           { t: 'S', label: 'Continue', split: [X('DIMCONTINUE', 'Continue', 'dimcont', 'Chains dimensions from the last linear dimension.'), X('DIMBREAK', 'Dim Break', 'dimaligned', 'Adds or removes dimension line breaks where dimensions cross objects.')] },
         ] },
+      ], drawer: [
+        X('STYLE', 'Text Style', 'textstyle', 'Creates and modifies text styles.'),
+        X('DIMSTYLE', 'Dim Style', 'dimstyle', 'Creates and modifies dimension styles.'),
+        X('FIND', 'Find Text', 'findtext', 'Finds and replaces text in the drawing.'),
+        X('SCALETEXT', 'Scale Text', 'text', 'Changes text heights in place.'),
+        X('JUSTIFYTEXT', 'Justify Text', 'text', 'Changes text justification in place.'),
+        X('DIMLINEAR', 'Linear Dim', 'dimlinear', 'Creates horizontal or vertical dimensions.'),
+        X('DIMALIGNED', 'Aligned Dim', 'dimaligned', 'Creates aligned dimensions.'),
+        X('DIMANGULAR', 'Angular Dim', 'dimangular', 'Creates angular dimensions.'),
+        X('DIMARC', 'Arc Length', 'dimarcl', 'Creates arc length dimensions.'),
+        X('DIMRADIUS', 'Radius Dim', 'dimradius', 'Creates radius dimensions.'),
+        X('DIMDIAMETER', 'Diameter Dim', 'dimdiameter', 'Creates diameter dimensions.'),
+        X('DIMORDINATE', 'Ordinate Dim', 'dimord', 'Creates X/Y ordinate dimensions.'),
+        X('TOLERANCE', 'Tolerance', 'tolerance', 'Creates a geometric tolerance frame.'),
+        X('CENTERMARK', 'Center Mark', 'centermark', 'Adds center marks to circles and arcs.'),
+        X('CENTERLINE', 'Centerline', 'centerline', 'Adds centerlines between lines.'),
       ] },
       { name: 'Block', items: [
         L('INSERT', 'Insert', 'blockins', 'Inserts a block into the drawing.'),
         { t: 'col', items: [S('BLOCK', 'Create', 'blockcre', 'Creates a block definition from selected objects.'), S('ATTDEF', 'Attributes', 'attdef', 'Creates an attribute definition (an editable field inside a block).'), S('EATTEDIT', 'Edit Attrib', 'attedit', 'Edits the attribute values of a block (or double-click the block).')] },
+      ], drawer: [
+        X('BEDIT', 'Block Editor', 'bedit', 'Opens a block definition in the Block Editor.'),
+        X('BASE', 'Base Point', 'point', 'Sets the insertion base point of the drawing or block.'),
+        X('WBLOCK', 'Write Block', 'blockcre', 'Writes objects or a block to a separate file.'),
+        X('ATTDEF', 'Define Attrib', 'attdef', 'Creates an attribute definition.'),
+        X('EATTEDIT', 'Edit Attrib', 'attedit', 'Edits block attribute values.'),
+        X('TITLEBLOCK', 'Title Block', 'titleblk', 'Inserts an ISO A4–A0 title block sheet.'),
       ] },
       { name: 'Layers', items: [
         { t: 'L', label: 'Layers', split: [
@@ -300,14 +370,37 @@ const UI = (() => {
             'LAYMCUR:laymcur:Makes the layer of a selected object current', 'LAYLCK:laylck:Locks the layer of a selected object', 'LAYULK:layulk:Unlocks the layer of a selected object']
             .map((s) => { const [c, i, t] = s.split(':'); return `<button class="rb-ib" data-cmd="${c}" data-tip="${t}" data-name="${c}">${svg(i)}</button>`; }).join('') +
           '</div></div>' },
+      ], drawer: [
+        X('LAYER', 'Layer Props', 'layers', 'Opens the Layer Properties Manager.'),
+        X('LAYERSTATE', 'Layer States', 'layers', 'Manages saved layer states.'),
+        X('LAYTHW', 'Thaw All', 'layon', 'Thaws all layers in the drawing.'),
+        X('LAYON', 'Turn On All', 'layon', 'Turns on all layers in the drawing.'),
+        X('LAYULK', 'Unlock All', 'layulk', 'Unlocks locked layers.'),
+        X('LAYMRG', 'Merge Layers', 'layers', 'Merges selected layers into a target layer.'),
+        X('LAYDEL', 'Delete Layer', 'overkill', 'Deletes a layer and all objects on it.'),
       ] },
       { name: 'Properties', items: [
         L('MATCHPROP', 'Match\nProps', 'matchprop', 'Applies the properties of a selected object to other objects.'),
         { t: 'custom', html: '<div class="rb-stack props-stack"><select id="rbColor" class="dd" title="Object Color"></select><select id="rbLtype" class="dd" title="Linetype"></select><select id="rbLw" class="dd" title="Lineweight"></select></div>' },
+      ], drawer: [
+        X('PROPERTIES', 'Properties', 'props', 'Shows the Properties palette (Ctrl+1).'),
+        X('MATCHPROP', 'Match Props', 'matchprop', 'Copies object properties to other objects.'),
+        X('LINETYPE', 'Linetype Mgr', 'ltype', 'Loads and manages linetypes.'),
+        X('LIST', 'List', 'props', 'Lists detailed geometry and properties of selected objects.'),
+        X('PURGE', 'Purge', 'purge', 'Removes unused blocks, layers and styles.'),
       ] },
       { name: 'Utilities', items: [
         { t: 'L', label: 'Measure', split: [X('DIST', 'Distance', 'dist', 'Measures the distance and angle between two points.'), X('AREA', 'Area', 'area', 'Calculates the area and perimeter of objects or regions.'), X('MASSPROP', 'Mass Properties', 'm3mass', 'Volume, mass, centroid and moments of inertia of 3D solids.'), X('DENSITY', 'Material (Density)', 'm3mass', 'Chooses the material (steel, aluminium…) or a density used by MASSPROP and the Properties palette.')] },
         { t: 'col', items: [S('SELECTALL', 'Select All', 'selectall', 'Selects all objects that are not on locked or turned-off layers.'), S('QSELECT', 'Quick Select', 'qselect', 'Selects objects by type and property.'), S('SELECTSIMILAR', 'Select Similar', 'selectall', 'Selects all objects of the same type and layer as the selected ones.')] },
+      ], drawer: [
+        X('DIST', 'Distance', 'dist', 'Measures distance and angle between two points.'),
+        X('AREA', 'Area', 'area', 'Calculates area and perimeter.'),
+        X('ID', 'ID Point', 'point', 'Displays UCS coordinates of a specified point.'),
+        X('LIST', 'List', 'props', 'Displays properties and coordinates of selected objects.'),
+        X('QSELECT', 'Quick Select', 'qselect', 'Filters selection by object type and property.'),
+        X('SELECTSIMILAR', 'Select Similar', 'selectall', 'Selects objects matching type and layer.'),
+        X('DSETTINGS', 'Settings', 'gear', 'Opens Drafting Settings (Snap, Grid, Polar, OSNAP).'),
+        X('UNITS', 'Units', 'units', 'Sets coordinate and unit display precision.'),
       ] },
       { name: 'Clipboard', items: [
         L('PASTECLIP', 'Paste', 'paste', 'Inserts objects from the clipboard.'),
@@ -395,12 +488,36 @@ const UI = (() => {
         L('EXTRUDE', 'Extrude', 'm3ext', 'Extrudes closed 2D objects into 3D solids (height, direction, path, taper).'),
         L('PRESSPULL', 'Presspull', 'm3ext', 'Click inside any closed area and pull it into a 3D solid. Closed shapes inside it become holes.'),
         { t: 'col', items: [S('REVOLVE', 'Revolve', 'm3rev', 'Revolves closed 2D objects about an axis.'), S('SWEEP', 'Sweep', 'm3sweep', 'Sweeps closed profiles along a path or helix.'), S('HELIX', 'Helix', 'm3helix', 'Creates a 3D spiral, e.g. as a path for springs and threads.')] },
+      ], drawer: [
+        X('BOX', 'Box', 'm3box', 'Creates a 3D solid box.'),
+        X('CYLINDER', 'Cylinder', 'm3cyl', 'Creates a 3D solid cylinder.'),
+        X('CONE', 'Cone', 'm3cone', 'Creates a 3D solid cone or frustum.'),
+        X('SPHERE', 'Sphere', 'm3sphere', 'Creates a 3D solid sphere.'),
+        X('PYRAMID', 'Pyramid', 'm3pyr', 'Creates a 3D solid pyramid.'),
+        X('WEDGE', 'Wedge', 'm3wedge', 'Creates a 3D solid wedge.'),
+        X('TORUS', 'Torus', 'm3torus', 'Creates a 3D solid torus.'),
+        X('EXTRUDE', 'Extrude', 'm3ext', 'Extrudes closed profiles into solids.'),
+        X('PRESSPULL', 'Presspull', 'm3ext', 'Pulls enclosed boundaries into solids.'),
+        X('REVOLVE', 'Revolve', 'm3rev', 'Revolves closed profiles around an axis.'),
+        X('SWEEP', 'Sweep', 'm3sweep', 'Sweeps profiles along a path.'),
+        X('LOFT', 'Loft', 'm3ext', 'Lofts across cross-section profiles.'),
+        X('HELIX', 'Helix', 'm3helix', 'Creates a 3D spiral path.'),
       ] },
       { name: 'Solid Editing', items: [
         L('UNION', 'Union', 'm3uni', 'Combines solids into one.'),
         { t: 'col', items: [S('SUBTRACT', 'Subtract', 'm3sub', 'Subtracts solids from other solids.'), S('INTERSECT', 'Intersect', 'm3int', 'Keeps the common volume of solids.'), S('SLICE', 'Slice', 'm3slice', 'Cuts solids with a plane.')] },
         { t: 'col', items: [S('FILLETEDGE', 'Fillet Edge', 'm3uni', 'Rounds all sharp edges of a solid.'), S('CHAMFEREDGE', 'Chamfer Edge', 'm3uni', 'Bevels all sharp edges of a solid.'), S('SHELL', 'Shell', 'm3sub', 'Hollows a solid to a specified wall thickness.')] },
         { t: 'col', items: [S('LOFT', 'Loft', 'm3ext', 'Creates a solid by lofting through cross-section profiles.'), S('SECTIONPLANE', 'Section', 'section', 'Cuts the solids with a plane and creates a hatched 2D section block.'), S('VIEWBASE', 'Views', 'section', 'Creates 2D drawing views (front, top, side, iso) of the solids with hidden lines removed.')] },
+      ], drawer: [
+        X('UNION', 'Union', 'm3uni', 'Combines solids into one.'),
+        X('SUBTRACT', 'Subtract', 'm3sub', 'Subtracts solids from other solids.'),
+        X('INTERSECT', 'Intersect', 'm3int', 'Keeps the common volume.'),
+        X('SLICE', 'Slice', 'm3slice', 'Cuts solids with a plane.'),
+        X('FILLETEDGE', 'Fillet Edge', 'm3uni', 'Rounds edges of a solid.'),
+        X('CHAMFEREDGE', 'Chamfer Edge', 'm3uni', 'Bevels edges of a solid.'),
+        X('SHELL', 'Shell', 'm3sub', 'Hollows out a solid.'),
+        X('SECTIONPLANE', 'Section', 'section', 'Creates a 2D section block.'),
+        X('FLATSHOT', 'Flatshot', 'm3flat', 'Creates 2D projection from 3D view.'),
       ] },
       { name: 'Modify', items: [
         { t: 'col', items: [S('3DMOVE', '3D Move', 'move', 'Moves objects in X, Y and Z.'), S('3DROTATE', '3D Rotate', 'rotate', 'Rotates objects about the X, Y or Z axis.'), S('MIRROR3D', '3D Mirror', 'mirror', 'Mirrors objects about the XY, YZ or ZX plane.')] },
@@ -503,8 +620,11 @@ const UI = (() => {
   }
   function build(tabsEl, bodyEl) {
     tabsEl.innerHTML = RIBBON.map((t, i) => `<button class="rtab ${i === 0 ? 'active' : ''}" data-tab="${i}">${t.tab}</button>`).join('');
+    const titleHtml = (p) => p.drawer
+      ? `<button type="button" class="rp-title rp-more" data-drawer='${JSON.stringify(p.drawer).replace(/'/g, '&#39;')}' title="More ${p.name} tools">${p.name} <span class="rp-chev">▾</span></button>`
+      : `<div class="rp-title">${p.name}</div>`;
     bodyEl.innerHTML = RIBBON.map((t, i) => `<div class="rpage ${i === 0 ? 'active' : ''}" data-page="${i}">` +
-      t.panels.map((p) => `<div class="rpanel"><div class="rp-body">${p.items.map(buildItem).join('')}</div><div class="rp-title">${p.name}</div></div>`).join('') +
+      t.panels.map((p) => `<div class="rpanel"><div class="rp-body">${p.items.map(buildItem).join('')}</div>${titleHtml(p)}</div>`).join('') +
       '</div>').join('');
   }
 

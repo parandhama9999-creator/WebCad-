@@ -105,6 +105,14 @@ svg.ico.chev { width: 10px; height: 10px; stroke-width: 2; }
 .rpanel { display: flex; flex-direction: column; border-right: 1px solid #2a313b; box-shadow: 1px 0 0 #485263; min-width: max-content; }
 .rp-body { flex: 1; display: flex; align-items: stretch; gap: 1px; padding: 3px 3px 2px; }
 .rp-title { height: 17px; line-height: 17px; text-align: center; background: var(--panel-title); color: var(--text-dim); font-size: 11px; padding: 0 6px; border-top: 1px solid #2a313b; }
+button.rp-title.rp-more { width: 100%; border: none; border-top: 1px solid #2a313b; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 4px; }
+button.rp-title.rp-more:hover { background: #3b4453; color: #fff; }
+.rp-chev { font-size: 9px; opacity: .85; }
+#panelDrawer { position: fixed; padding: 6px; width: max-content; max-width: min(460px, 92vw); }
+.drawer-grid { display: grid; grid-template-columns: repeat(3, minmax(112px, 1fr)); gap: 3px; }
+.drawer-btn { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px 0 6px; background: transparent; border: 1px solid transparent; border-radius: 2px; color: var(--text); text-align: left; white-space: nowrap; font-size: 11.5px; cursor: pointer; }
+.drawer-btn:hover { background: var(--ribbon-hi); border-color: #5f6b80; }
+.drawer-btn .ico { width: 16px; height: 16px; flex: none; }
 
 .rb-big { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 2px; min-width: 40px; max-width: 60px; padding: 3px 3px 2px; background: transparent; border: 1px solid transparent; border-radius: 2px; }
 .rb-big svg.ico { width: 24px; height: 24px; stroke-width: 1.15; }
@@ -210,14 +218,27 @@ svg.ico.chev { width: 10px; height: 10px; stroke-width: 2; }
 /* ================= Popups / menus ================= */
 .popmenu { position: absolute; display: none; z-index: 300; background: #323a46; border: 1px solid #5d6a80; box-shadow: 0 6px 20px rgba(0,0,0,.5); padding: 3px 0; min-width: 180px; color: var(--text); }
 #ctxMenu, #splitMenu, #layerMenu, #aciPicker { position: fixed; }
-.mitem { display: flex; align-items: center; gap: 10px; padding: 5px 16px 5px 8px; cursor: pointer; white-space: nowrap; }
+.mitem { position: relative; display: flex; align-items: center; gap: 10px; padding: 5px 16px 5px 8px; cursor: pointer; white-space: nowrap; }
 .mitem .ico { width: 16px; height: 16px; }
 .mitem span:nth-child(2) { flex: 1; }
 .mitem kbd { font: 11px "Segoe UI", Arial; color: var(--muted); margin-left: 18px; }
+.mitem .sub-arr { font-size: 10px; margin-left: 16px; color: var(--muted); }
 .mitem:hover { background: var(--accent-soft); }
 .mitem.disabled { opacity: .45; cursor: default; }
 .mitem.disabled:hover { background: transparent; }
 .msep { height: 1px; background: #4b5565; margin: 3px 0; }
+.msubmenu { display: none; position: fixed; z-index: 310; min-width: 110px; padding: 3px 0; }
+.mitem.has-sub:hover > .msubmenu, .mitem.has-sub.open > .msubmenu { display: block; }
+.popmenu.snapmenu, .popmenu.snapmenu .msubmenu { background: #f3f4f6; border: 1px solid #a6aab3; color: #1d232b; box-shadow: 0 5px 18px rgba(0,0,0,.38); min-width: 210px; }
+.popmenu.snapmenu .msubmenu { min-width: 105px; }
+.popmenu.snapmenu .mitem { padding: 4px 14px 4px 8px; gap: 9px; font-size: 12.5px; }
+.popmenu.snapmenu .mitem:hover { background: #d6e7fb; outline: 1px solid #82b4ec; outline-offset: -1px; }
+.popmenu.snapmenu .msep { background: #d7dbe2; margin: 3px 4px 3px 28px; }
+.popmenu.snapmenu .ico { stroke: #555e6b; --ic-accent: #d4711d; }
+.popmenu.snapmenu .ico .fa { fill: #d4711d; }
+.popmenu.snapmenu .ico .a { stroke: #d4711d; }
+.popmenu.snapmenu .ico .r { stroke: #cf2e2e; }
+.popmenu.snapmenu .sub-arr { color: #555e6b; }
 .ac { display: flex; align-items: baseline; gap: 6px; padding: 4px 10px; cursor: pointer; white-space: nowrap; }
 .ac b { font-weight: 600; color: #fff; }
 .ac .al { color: var(--ic-accent); font-size: 11px; }

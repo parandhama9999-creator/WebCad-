@@ -186,4 +186,17 @@ function runCmd(name, api, answers) {
   assert.ok(doc.scaleList.some((x) => Math.abs(x - 200) < 1e-6), 'Reset must restore default scales');
 }
 
+/* 8. Ribbon panel drop-down drawers and Snap override menu icons in ui.js */
+{
+  const uiFull = path.join(__dirname, '..', 'js', 'ui.js');
+  vm.runInThisContext(fs.readFileSync(uiFull, 'utf8'), { filename: uiFull });
+  const tabsEl = { innerHTML: '' }, bodyEl = { innerHTML: '' };
+  UI.build(tabsEl, bodyEl);
+  assert.ok(bodyEl.innerHTML.includes('class="rp-title rp-more"'), 'panels with drawers must render dropdown button');
+  assert.ok(bodyEl.innerHTML.includes('Draw <span class="rp-chev">'), 'Draw panel must have drop-down drawer');
+  for (const k of ['snap_tt', 'snap_from', 'snap_end', 'snap_mid', 'snap_int', 'snap_appint', 'snap_ext', 'snap_cen', 'snap_gcen', 'snap_quad', 'snap_tan', 'snap_per', 'snap_par', 'snap_nod', 'snap_ins', 'snap_nea', 'snap_none', 'snap_set']) {
+    assert.ok(UI.ICONS[k], `missing snap icon ${k}`);
+  }
+}
+
 console.log('acad2024-cmds: all assertions passed');
