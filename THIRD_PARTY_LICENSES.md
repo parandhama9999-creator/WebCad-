@@ -137,7 +137,9 @@ into this repository; dependencies are fetched at build time as recorded in
 environment used for this review did not have `cargo`, `cargo-about` or `cargo-license`, so
 the full transitive crate licence list could not be generated. `Cargo.lock` currently pins
 516 packages. The direct dependencies from `Cargo.toml` are listed in the summary table
-above; the transitive crates are not yet enumerated.
+above; the transitive crates are not yet enumerated. Direct crates:
+`tauri`, `tauri-plugin-dialog`, `tauri-plugin-single-instance`, `serde`, `serde_json`,
+`base64`, `which`, `tempfile` and `reqwest`; build-time only: `tauri-build`.
 
 Run the following on a machine with Rust and fold the result into
 `THIRD_PARTY_LICENSES_RUST.md` (or this file), then link it from `NOTICE`:
