@@ -15,24 +15,25 @@
   'use strict';
 
   const newState = () => ({
-    font: null, height: null, relHeight: null,
-    colorIndex: null, color: null, width: 1, align: null,
+    font: null, bold: false, italic: false, height: null, relHeight: null,
+    colorIndex: null, color: null, width: 1, align: null, paraAlign: null,
     underline: false, overline: false, strike: false,
   });
 
   function sameState(run, st) {
-    return run.font === st.font && run.height === st.height && run.relHeight === st.relHeight &&
+    return run.font === st.font && !!run.bold === !!st.bold && !!run.italic === !!st.italic &&
+      run.height === st.height && run.relHeight === st.relHeight &&
       run.colorIndex === st.colorIndex && run.color === st.color &&
-      run.width === st.width && run.align === st.align &&
+      run.width === st.width && run.align === st.align && run.paraAlign === st.paraAlign &&
       run.underline === st.underline && run.overline === st.overline && run.strike === st.strike;
   }
 
   function makeRun(text, st, stack) {
     return {
       text: text || '',
-      font: st.font, height: st.height, relHeight: st.relHeight,
+      font: st.font, bold: !!st.bold, italic: !!st.italic, height: st.height, relHeight: st.relHeight,
       colorIndex: st.colorIndex, color: st.color,
-      width: st.width, align: st.align,
+      width: st.width, align: st.align, paraAlign: st.paraAlign,
       underline: st.underline, overline: st.overline, strike: st.strike,
       stack: stack || null,
     };
@@ -71,6 +72,7 @@
     const src = String(text == null ? '' : text);
     const paras = [[]];
     const st = newState();
+    const stack = [];
     let i = 0, buf = '';
 
     const par = () => paras[paras.length - 1];
@@ -78,8 +80,14 @@
     const paragraph = () => { flush(); paras.push([]); };
 
     function setFont(v) {
-      const name = String(v).split('|')[0].trim().replace(/^@/, '');
+      const parts = String(v).split('|');
+      const name = parts[0].trim().replace(/^@/, '');
       if (name) st.font = name;
+      for (let j = 1; j < parts.length; j++) {
+        const flag = parts[j].trim().toLowerCase();
+        if (flag === 'b0' || flag === 'b1') st.bold = flag === 'b1';
+        else if (flag === 'i0' || flag === 'i1') st.italic = flag === 'i1';
+      }
     }
 
     while (i < src.length) {
@@ -159,8 +167,14 @@
           } else if (n === 'A' || n === 'a') {
             const m = /^[012]/.exec(v);
             if (m) st.align = +m[0];
+          } else if (n === 'p' || n === 'P') {
+            const m = /(?:^|[,x])q([lcrj])/i.exec(v);
+            if (m) {
+              const q = m[1].toLowerCase();
+              st.paraAlign = q === 'c' ? 'center' : q === 'r' ? 'right' : 'left';
+            }
           }
-          // T (tracking), Q (obliquing) and p (paragraph) are accepted but not stored.
+          // T (tracking), Q (obliquing) are accepted and stripped.
           i = end + 1;
           continue;
         }
@@ -173,7 +187,8 @@
 
       if (c === '\r') { i++; continue; }
       if (c === '\n') { paragraph(); i++; continue; }
-      if (c === '{' || c === '}') { i++; continue; }   // grouping braces
+      if (c === '{') { flush(); stack.push({ ...st }); i++; continue; }
+      if (c === '}') { flush(); if (stack.length) Object.assign(st, stack.pop()); i++; continue; }
 
       buf += c;
       i++;

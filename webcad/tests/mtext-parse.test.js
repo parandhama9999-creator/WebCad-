@@ -80,6 +80,8 @@ assert.strictEqual(run.strike, false);
 /* ---- font, height, colour, width factor and alignment ---- */
 run = first('\\fArial|b1|i0;text');
 assert.strictEqual(run.font, 'Arial');
+assert.strictEqual(run.bold, true);
+assert.strictEqual(run.italic, false);
 
 run = first('\\H5;text');
 assert.strictEqual(run.height, 5);
@@ -128,6 +130,19 @@ assert.strictEqual(first('{grouped}').text, 'grouped');
   const p = MText.parse('first\nsecond');
   assert.strictEqual(p.length, 2);
   assert.strictEqual(p[1][0].text, 'second');
+})();
+
+/* Scoped braces restore formatting and \pxqc sets paragraph alignment */
+(function () {
+  const p = MText.parse('{\\C1;Red} Normal');
+  assert.strictEqual(p[0].length, 2);
+  assert.strictEqual(p[0][0].colorIndex, 1);
+  assert.strictEqual(p[0][1].colorIndex, null);
+
+  const centered = MText.parse('\\pxqc;\\fArial|b1|i0|c0|p34;TAD\\PAEROSPACE');
+  assert.strictEqual(centered[0][0].paraAlign, 'center');
+  assert.strictEqual(centered[0][0].bold, true);
+  assert.strictEqual(MText.plain('\\pxqc;\\fArial|b1|i0|c0|p34;TAD\\PAEROSPACE'), 'TAD\nAEROSPACE');
 })();
 
 console.log('mtext-parse: all assertions passed');

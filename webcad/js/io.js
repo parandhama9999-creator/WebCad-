@@ -219,10 +219,9 @@ const IO = (() => {
       const lt = (get(g, 6) || '').toUpperCase(); if (LINETYPES[lt]) o.lt = lt;
       return o;
     };
-    /* Keep inline MTEXT codes: the renderer parses them (including \S stacks).
-     * Only grouping braces are removed here. */
-    const cleanMText = (s) => String(s).replace(/[{}]/g, '');
-    const cleanText = (s) => String(s).replace(/[{}]/g, '');
+    /* Keep inline MTEXT codes and grouping braces: MText.parse handles grouping & stacks. */
+    const cleanMText = (s) => String(s == null ? '' : s);
+    const cleanText = (s) => String(s == null ? '' : s).replace(/[{}]/g, '');
     /* ---- dimension styles: DIMSTYLE records, header defaults and per-dimension overrides (XDATA "DSTYLE") ---- */
     const dimDefaults = () => {
       const metric = hdr.$MEASUREMENT != null ? +hdr.$MEASUREMENT === 1 : hdr.$INSUNITS != null && +hdr.$INSUNITS !== 1 && +hdr.$INSUNITS !== 2;
@@ -388,12 +387,22 @@ const IO = (() => {
         case 'ARC': return { ...base(g), type: 'arc', cx: getN(g, 10), cy: getN(g, 20), r: getN(g, 40), a1: G.rad(getN(g, 50)), a2: G.rad(getN(g, 51)) };
         case 'TEXT': case 'ATTRIB': {
           if (type === 'ATTRIB' && (parseInt(get(g, 70, '0'), 10) & 1)) return null;
-          const al = parseInt(get(g, 72, '0'), 10);
-          const useAlign = (al === 1 || al === 2 || al === 4) && get(g, 11) != null;
+          const al = parseInt(get(g, 72, '0'), 10) || 0, val = parseInt(get(g, 73, '0'), 10) || 0;
+          const h = getN(g, 40, 2.5) || 2.5;
+          let rot = G.rad(getN(g, 50));
+          const has11 = get(g, 11) != null;
+          if ((al === 3 || al === 5) && has11) {
+            const dx = getN(g, 11) - getN(g, 10), dy = getN(g, 21) - getN(g, 20);
+            if (Math.hypot(dx, dy) > 1e-9) rot = Math.atan2(dy, dx);
+          }
+          const useAlignPt = has11 && (al === 1 || al === 2 || al === 4 || (al === 0 && val !== 0));
+          let x = useAlignPt ? getN(g, 11) : getN(g, 10);
+          let y = useAlignPt ? getN(g, 21) : getN(g, 20);
+          const dyOff = (al === 4 || val === 2) ? -0.35 * h : (val === 3 ? -0.75 * h : 0);
+          if (dyOff) { x -= dyOff * Math.sin(rot); y += dyOff * Math.cos(rot); }
           return {
-            ...base(g), type: 'text', x: useAlign ? getN(g, 11) : getN(g, 10), y: useAlign ? getN(g, 21) : getN(g, 20),
-            h: getN(g, 40, 2.5) || 2.5, rot: G.rad(getN(g, 50)), text: cleanText(get(g, 1, '')),
-            align: useAlign ? (al === 2 ? 'right' : 'center') : 'left',
+            ...base(g), type: 'text', x, y, h, rot, text: cleanText(get(g, 1, '')),
+            align: al === 2 ? 'right' : (al === 1 || al === 4) ? 'center' : 'left',
           };
         }
         case 'MTEXT': {
@@ -404,7 +413,11 @@ const IO = (() => {
           if (get(g, 11) != null) rot = Math.atan2(getN(g, 21), getN(g, 11));
           const col = (att - 1) % 3, row = Math.floor((att - 1) / 3);
           const w = getN(g, 41, 0);
-          const align = col === 1 ? 'center' : col === 2 ? 'right' : 'left';
+          let align = col === 1 ? 'center' : col === 2 ? 'right' : 'left';
+          if (col === 0 && w > 0) {
+            const pm = /\\p(?:[^;]*[,x])?q([lcrj])[^;]*;/i.exec(txt);
+            if (pm) align = pm[1].toLowerCase() === 'c' ? 'center' : pm[1].toLowerCase() === 'r' ? 'right' : 'left';
+          }
           const nLines = Ent.wrapLines(txt, h, w).length;
           const totalH = h + (nLines - 1) * h * 1.667;
           const shiftY = row === 1 ? totalH / 2 : row === 2 ? totalH : 0;
@@ -423,10 +436,14 @@ const IO = (() => {
           return verts.length >= 2 ? plineFrom(base(g), verts, closed) : null;
         }
         case 'ATTDEF': {
-          const al = parseInt(get(g, 72, '0'), 10);
-          const useAlign = (al === 1 || al === 2 || al === 4) && get(g, 11) != null;
-          return { ...base(g), type: 'attdef', tag: get(g, 2, 'TAG'), prompt: get(g, 3, ''), def: cleanText(get(g, 1, '')), x: useAlign ? getN(g, 11) : getN(g, 10), y: useAlign ? getN(g, 21) : getN(g, 20),
-            h: getN(g, 40, 2.5) || 2.5, rot: G.rad(getN(g, 50)), align: useAlign ? (al === 2 ? 'right' : 'center') : 'left', invisible: (parseInt(get(g, 70, '0'), 10) & 1) === 1 };
+          const al = parseInt(get(g, 72, '0'), 10) || 0, val = parseInt(get(g, 73, '0'), 10) || 0;
+          const h = getN(g, 40, 2.5) || 2.5, rot = G.rad(getN(g, 50));
+          const useAlignPt = get(g, 11) != null && (al === 1 || al === 2 || al === 4 || (al === 0 && val !== 0));
+          let x = useAlignPt ? getN(g, 11) : getN(g, 10), y = useAlignPt ? getN(g, 21) : getN(g, 20);
+          const dyOff = (al === 4 || val === 2) ? -0.35 * h : (val === 3 ? -0.75 * h : 0);
+          if (dyOff) { x -= dyOff * Math.sin(rot); y += dyOff * Math.cos(rot); }
+          return { ...base(g), type: 'attdef', tag: get(g, 2, 'TAG'), prompt: get(g, 3, ''), def: cleanText(get(g, 1, '')), x, y,
+            h, rot, align: al === 2 ? 'right' : (al === 1 || al === 4) ? 'center' : 'left', invisible: (parseInt(get(g, 70, '0'), 10) & 1) === 1 };
         }
         case 'SPLINE': {
           const fit = [], ctrl = [], knots = [];

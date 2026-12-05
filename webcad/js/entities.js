@@ -91,8 +91,8 @@ const Ent = (() => {
   if (typeof document !== 'undefined') {
     const mc = document.createElement('canvas').getContext('2d');
     let curFont = '';
-    measure = (s, h, font, wf = 1) => {
-      const f = '100px ' + fontCss(font);
+    measure = (s, h, font, wf = 1, bold = false, italic = false) => {
+      const f = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}100px ${fontCss(font)}`;
       if (f !== curFont) { mc.font = f; curFont = f; }
       return mc.measureText(String(s)).width / 100 * h * (wf || 1);
     };
@@ -347,6 +347,8 @@ const Ent = (() => {
    * opt: { width, align, top, font, wf, lineSpacing } */
   function richTextPrims(text, anchor, h, rot, opt = {}) {
     const font0 = opt.font || 'Arial';
+    const bold0 = !!opt.bold;
+    const italic0 = !!opt.italic;
     const wf0 = opt.wf || 1;
     const align = opt.align || 'left';
     const maxW = opt.width && opt.width > 0 ? opt.width : 0;
@@ -356,33 +358,36 @@ const Ent = (() => {
 
     const runH = (run) => (run.height != null ? run.height : h * (run.relHeight != null ? run.relHeight : 1));
     const runFont = (run) => run.font || font0;
+    const runBold = (run) => !!(run.bold || bold0);
+    const runItalic = (run) => !!(run.italic || italic0);
     const runWf = (run) => wf0 * (run.width || 1);
 
     /* Break paragraphs into positioned lines and segments. */
     const lines = [];
     for (const para of paras) {
-      let line = { segs: [], width: 0 };
-      const pushLine = () => { lines.push(line); line = { segs: [], width: 0 }; };
+      const pAlign = (para.find((r) => r.paraAlign) || {}).paraAlign || align;
+      let line = { segs: [], width: 0, align: pAlign };
+      const pushLine = () => { lines.push(line); line = { segs: [], width: 0, align: pAlign }; };
       for (const run of para) {
-        const rh = runH(run), fn = runFont(run), wf = runWf(run);
+        const rh = runH(run), fn = runFont(run), bd = runBold(run), it = runItalic(run), wf = runWf(run);
         if (run.stack) {
           const ch = rh * 0.7;
-          const nw = measure(run.stack.num, ch, fn, wf);
-          const dw = measure(run.stack.den, ch, fn, wf);
+          const nw = measure(run.stack.num, ch, fn, wf, bd, it);
+          const dw = measure(run.stack.den, ch, fn, wf, bd, it);
           const sw = Math.max(nw, dw, ch * 0.25) + ch * 0.22;
           if (maxW && line.width > 0 && line.width + sw > maxW) pushLine();
-          line.segs.push({ kind: 'stack', x: line.width, w: sw, run, rh, ch, nw, dw });
+          line.segs.push({ kind: 'stack', x: line.width, w: sw, run, rh, ch, nw, dw, bd, it });
           line.width += sw;
           continue;
         }
         const parts = String(run.text).split(/([ \t]+)/);
         for (const part of parts) {
           if (!part) continue;
-          const pw = measure(part, rh, fn, wf);
+          const pw = measure(part, rh, fn, wf, bd, it);
           const blank = /^[ \t]+$/.test(part);
           if (maxW && line.width > 0 && line.width + pw > maxW && !blank) pushLine();
           if (!line.segs.length && blank) continue;
-          line.segs.push({ kind: 'text', x: line.width, w: pw, text: part, run, rh, fn, wf });
+          line.segs.push({ kind: 'text', x: line.width, w: pw, text: part, run, rh, fn, wf, bd, it });
           line.width += pw;
         }
       }
@@ -412,15 +417,18 @@ const Ent = (() => {
 
     lines.forEach((line, li) => {
       const baseDy = (top ? -h : 0) - li * h * spacing;
+      const la = line.align || align;
       const ls = opt.width
-        ? (align === 'center' ? opt.width / 2 - line.width / 2 : align === 'right' ? opt.width - line.width : 0)
-        : (align === 'center' ? -line.width / 2 : align === 'right' ? -line.width : 0);
+        ? (la === 'center' ? opt.width / 2 - line.width / 2 : la === 'right' ? opt.width - line.width : 0)
+        : (la === 'center' ? -line.width / 2 : la === 'right' ? -line.width : 0);
       for (const seg of line.segs) {
         const x = ls + seg.x;
         if (seg.kind === 'text') {
           const col = runColor(seg.run);
           const dy = baseDy + (seg.run.align === 2 ? -0.2 * seg.rh : seg.run.align === 1 ? -0.1 * seg.rh : 0);
           const pr = { k: 'text', p: at(x, dy), h: seg.rh, rot, s: seg.text, align: 'left', font: seg.fn, wf: seg.wf };
+          if (seg.bd) pr.bold = true;
+          if (seg.it) pr.italic = true;
           if (col) pr.color = col;
           out.push(pr);
           decorate(x, dy, seg.w, seg.rh, seg.run);
@@ -431,12 +439,16 @@ const Ent = (() => {
           const col = runColor(seg.run);
           if (seg.run.stack.num) {
             const pr = { k: 'text', p: at(numX, nDy), h: ch, rot, s: seg.run.stack.num, align: 'left', font: runFont(seg.run), wf: runWf(seg.run) };
+            if (seg.bd) pr.bold = true;
+            if (seg.it) pr.italic = true;
             if (col) pr.color = col;
             out.push(pr);
             decorate(numX, nDy, seg.nw, ch, seg.run);
           }
           if (seg.run.stack.den) {
             const pr = { k: 'text', p: at(denX, dDy), h: ch, rot, s: seg.run.stack.den, align: 'left', font: runFont(seg.run), wf: runWf(seg.run) };
+            if (seg.bd) pr.bold = true;
+            if (seg.it) pr.italic = true;
             if (col) pr.color = col;
             out.push(pr);
             decorate(denX, dDy, seg.dw, ch, seg.run);
@@ -468,7 +480,7 @@ const Ent = (() => {
   function mtextPrims(e) {
     const st = tstyle(e.style);
     return richTextPrims(e.text, P(e.x, e.y), e.h, e.rot || 0, {
-      font: st.font, wf: st.width, align: e.align || 'left', width: e.w || 0, top: true,
+      font: e.font || st.font, bold: !!e.bold, italic: !!e.italic, wf: st.width, align: e.align || 'left', width: e.w || 0, top: true,
     });
   }
   function leaderPrims(e) {
@@ -957,7 +969,7 @@ const Ent = (() => {
       }
       case 'region': return e.loops.flatMap((l) => l.map((q, i) => ({ k: 'seg', a: q, b: l[(i + 1) % l.length] })));
       case 'arc': return [{ k: 'arc', c: P(e.cx, e.cy), r: e.r, a1: e.a1, a2: e.a2 }];
-      case 'text': { const st = tstyle(e.style); return richTextPrims(e.text, P(e.x, e.y), e.h, e.rot || 0, { align: e.align || 'left', font: st.font, wf: st.width }); }
+      case 'text': { const st = tstyle(e.style); return richTextPrims(e.text, P(e.x, e.y), e.h, e.rot || 0, { align: e.align || 'left', font: e.font || st.font, bold: !!e.bold, italic: !!e.italic, wf: st.width }); }
       case 'mtext': return mtextPrims(e);
       case 'leader': return leaderPrims(e);
       case 'dim': return applyDimBreaks(dimPrims(e), e.breaks);

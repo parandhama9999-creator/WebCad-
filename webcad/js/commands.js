@@ -207,7 +207,10 @@ const Commands = (() => {
     if (typeof a !== 'number') return;
     api.preview = null;
     const s = yield req('string', 'Enter text');
-    if (s) api.add({ type: 'text', x: p.x, y: p.y, h, rot: G.rad(a), text: s, align: 'left', style: api.S.textStyle });
+    if (s) {
+      const clean = String(s).replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±');
+      api.add({ type: 'text', x: p.x, y: p.y, h, rot: G.rad(a), text: clean, align: 'left', style: api.S.textStyle });
+    }
   }
 
   function* dimCommand(api, linear) {

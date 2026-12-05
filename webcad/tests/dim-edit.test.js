@@ -108,4 +108,18 @@ const emptyTextDoc = {
 const exportedDxf = IO.toDXF2000(emptyTextDoc);
 assert.ok(exportedDxf.includes('CENTERED'), 'DXF2000 export should succeed with empty TEXT and block without base');
 
+/* AutoCAD MTEXT with \pxqc; inside a top-left box (71=1, w=100) and TEXT with vertical alignment (72=0, 73=2) */
+const acadTextDxf = [
+  '0', 'SECTION', '2', 'ENTITIES',
+  '0', 'MTEXT', '8', '0', '10', '50', '20', '20', '40', '5', '41', '100', '71', '1',
+  '1', '{\\pxqc;\\fArial|b1|i0|c0|p34;TAD\\PAEROSPACE}',
+  '0', 'TEXT', '8', '0', '10', '0', '20', '0', '11', '200', '21', '150', '40', '4', '72', '0', '73', '2', '1', 'TITLE',
+  '0', 'ENDSEC', '0', 'EOF',
+].join('\n');
+const importedText = IO.fromDXF(acadTextDxf);
+assert.strictEqual(importedText.entities.length, 2);
+assert.strictEqual(importedText.entities[0].align, 'center', '\\pxqc; inside MTEXT box must resolve to center');
+assert.strictEqual(MText.plain(importedText.entities[0].text), 'TAD\nAEROSPACE');
+assert.ok(importedText.entities[1].x === 200, `Left-Middle TEXT (72=0, 73=2) must use group 11/21 x=200, got ${importedText.entities[1].x}`);
+
 console.log('dim-edit: all assertions passed');

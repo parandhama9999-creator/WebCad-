@@ -933,7 +933,7 @@
         ctx.save();
         ctx.translate(s.x, s.y); ctx.rotate(-pr.rot);
         if (pr.wf && pr.wf !== 1) ctx.scale(pr.wf, 1);
-        ctx.font = `${px}px ${Ent.fontCss(pr.font)}`;
+        ctx.font = `${pr.italic ? 'italic ' : ''}${pr.bold ? 'bold ' : ''}${px}px ${Ent.fontCss(pr.font)}`;
         ctx.textAlign = pr.align || 'left'; ctx.textBaseline = 'alphabetic';
         if (pr.color) { ctx.fillStyle = pr.color; ctx.strokeStyle = pr.color; }
         ctx.fillText(pr.s, 0, 0);
@@ -2486,6 +2486,10 @@
   /* ---------- in-place text editor ---------- */
   let textEd = null;
   const edEl = $('#mtEditor'), edTa = edEl.querySelector('textarea'), edFmt = $('#mtFmt');
+  const replaceCtrlCodes = (s) => String(s == null ? '' : s)
+    .replace(/%%[cC]/g, 'Ø')
+    .replace(/%%[dD]/g, '°')
+    .replace(/%%[pP]/g, '±');
   function syncEditorAlign(align) {
     edTa.style.textAlign = align;
     if (edFmt) edFmt.querySelectorAll('.mt-align').forEach((b) => b.classList.toggle('on', b.dataset.align === align));
@@ -2502,9 +2506,12 @@
     }
     const px = Math.max(12, Math.min(40, o.h * sc));
     let align = o.align || 'left';
+    const styleMeta = o.styleMeta || null;
     if (edFmt) edFmt.hidden = !o.allowAlign;
     edTa.style.fontSize = px + 'px';
     edTa.style.lineHeight = (px * 1.4) + 'px';
+    edTa.style.fontWeight = (styleMeta && styleMeta.bold) ? 'bold' : 'normal';
+    edTa.style.fontStyle = (styleMeta && styleMeta.italic) ? 'italic' : 'normal';
     edTa.style.width = (o.w ? Math.max(140, o.w * sc) : 280) + 'px';
     edTa.value = o.value || '';
     syncEditorAlign(align);
@@ -2519,6 +2526,7 @@
     position();
     textEd = {
       done,
+      styleMeta,
       get align() { return align; },
       setAlign(a) { align = a || 'left'; syncEditorAlign(align); position(); },
     };
@@ -2527,7 +2535,7 @@
   }
   function closeTextEditor(commit, silent) {
     if (!textEd) return false;
-    const d = textEd.done, v = edTa.value, meta = { align: textEd.align };
+    const d = textEd.done, v = edTa.value, meta = { align: textEd.align, styleMeta: textEd.styleMeta };
     textEd = null;
     edEl.hidden = true;
     cmdInput.focus({ preventScroll: true });
@@ -2539,6 +2547,15 @@
       b.onclick = () => { if (textEd) textEd.setAlign(b.dataset.align); edTa.focus({ preventScroll: true }); };
     });
   }
+  edTa.addEventListener('input', () => {
+    const v = edTa.value;
+    if (!/%%[cdp]/i.test(v)) return;
+    const pos = edTa.selectionStart == null ? v.length : edTa.selectionStart;
+    const before = replaceCtrlCodes(v.slice(0, pos));
+    const after = replaceCtrlCodes(v.slice(pos));
+    edTa.value = before + after;
+    edTa.setSelectionRange(before.length, before.length);
+  });
   edTa.addEventListener('keydown', (ev) => {
     ev.stopPropagation();
     if (ev.key === 'Escape') { ev.preventDefault(); closeTextEditor(false); }
@@ -2547,24 +2564,56 @@
   $('#mtOk').onclick = () => closeTextEditor(true);
   $('#mtCancel').onclick = () => closeTextEditor(false);
   const EDITABLE_TEXT_TYPES = new Set(['mtext', 'text', 'leader', 'dim']);
+  function extractMTextMeta(e, raw) {
+    let font = e.font || null, bold = !!e.bold, italic = !!e.italic, paraAlign = null;
+    if (typeof MText !== 'undefined' && raw) {
+      const runs = MText.parse(raw).flat();
+      const first = runs.find((r) => (r.text && r.text.trim()) || r.font || r.bold || r.italic || r.paraAlign) || runs[0];
+      if (first) {
+        if (!font && first.font) font = first.font;
+        if (first.bold) bold = true;
+        if (first.italic) italic = true;
+        if (first.paraAlign) paraAlign = first.paraAlign;
+      }
+    }
+    return { font, bold, italic, paraAlign };
+  }
   function editorSpecFor(e) {
-    let at, value, h = e.h || S.textHeight, w = 0, align = 'left', allowAlign = false;
-    if (e.type === 'mtext') { at = P(e.x, e.y); value = e.text; w = e.w; align = e.align || 'left'; allowAlign = true; }
-    else if (e.type === 'text') { at = P(e.x, e.y + e.h * 1.3); value = e.text; align = e.align || 'left'; allowAlign = true; }
-    else if (e.type === 'leader') { const l = e.pts[e.pts.length - 1]; at = P(l.x + h * 1.4, l.y + h * 0.5); value = e.text || ''; }
-    else if (e.type === 'dim') {
+    let at, rawValue, h = e.h || S.textHeight, w = 0, align = 'left', allowAlign = false, styleMeta = null;
+    if (e.type === 'mtext') {
+      at = P(e.x, e.y); rawValue = e.text; w = e.w; allowAlign = true;
+      const m = extractMTextMeta(e, e.text);
+      align = (e.align && e.align !== 'left') ? e.align : (m.paraAlign || e.align || 'left');
+      styleMeta = { font: m.font, bold: m.bold, italic: m.italic };
+    } else if (e.type === 'text') {
+      at = P(e.x, e.y + e.h * 1.3); rawValue = e.text; allowAlign = true;
+      const m = extractMTextMeta(e, e.text);
+      align = e.align || 'left';
+      styleMeta = { font: m.font, bold: m.bold, italic: m.italic };
+    } else if (e.type === 'leader') {
+      const l = e.pts[e.pts.length - 1]; at = P(l.x + h * 1.4, l.y + h * 0.5); rawValue = e.text || '';
+    } else if (e.type === 'dim') {
       const tp = Ent.prims(e).find((pr) => pr.k === 'text');
       if (tp) { h = tp.h || h; at = P(tp.p.x, tp.p.y + h * 1.3); align = tp.align || 'center'; }
       else { at = P(e.ox, e.oy + h * 1.5); align = 'center'; }
-      value = e.text || '<>';
+      rawValue = e.text || '<>';
     } else return null;
-    return { at, w, h, align, allowAlign, value };
+    const value = (typeof MText !== 'undefined') ? replaceCtrlCodes(MText.plain(rawValue || '')) : replaceCtrlCodes(rawValue || '');
+    return { at, w, h, align, allowAlign, styleMeta, value };
   }
   function applyTextEdit(t, v, meta) {
-    if ((t.type === 'text' || t.type === 'mtext') && meta && meta.align) t.align = meta.align;
-    if (t.type === 'text') t.text = v.replace(/\s*\n\s*/g, ' ');
-    else if (t.type === 'dim') t.text = v.trim() === '<>' ? '' : v.trim();
-    else t.text = v.replace(/\s+$/, '');
+    const clean = replaceCtrlCodes(v);
+    if (t.type === 'text' || t.type === 'mtext') {
+      if (meta && meta.align) t.align = meta.align;
+      if (meta && meta.styleMeta) {
+        if (meta.styleMeta.font) t.font = meta.styleMeta.font;
+        if (meta.styleMeta.bold) t.bold = true;
+        if (meta.styleMeta.italic) t.italic = true;
+      }
+    }
+    if (t.type === 'text') t.text = clean.replace(/\s*\n\s*/g, ' ');
+    else if (t.type === 'dim') t.text = clean.trim() === '<>' ? '' : clean.trim();
+    else t.text = clean.replace(/\s+$/, '');
   }
   const editTextOf = (e) => {
     if (!e || !isEditable(e)) return false;

@@ -215,8 +215,9 @@
     for (;;) {
       const r = yield req('entity', 'Select a text, dimension or attribute definition <exit>'); if (!r || !r.id) return;
       const e = api.get(r.id);
-      if (isText(e)) { const v = yield req('string', `New text <${e.text}>`, { default: '' }); if (typeof v === 'string' && v.length) { e.text = v; api.replace(e.id, e); } }
-      else if (e.type === 'dim') { const v = yield req('string', `New dimension text, <> = measured value <${e.text || '<>'}>`, { default: '' }); if (typeof v === 'string' && v.length) { e.text = v === '<>' ? '' : v; api.replace(e.id, e); } }
+      const fmtTxt = (s) => String(s).replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±');
+      if (isText(e)) { const v = yield req('string', `New text <${e.text}>`, { default: '' }); if (typeof v === 'string' && v.length) { e.text = fmtTxt(v); api.replace(e.id, e); } }
+      else if (e.type === 'dim') { const v = yield req('string', `New dimension text, <> = measured value <${e.text || '<>'}>`, { default: '' }); if (typeof v === 'string' && v.length) { e.text = v === '<>' ? '' : fmtTxt(v); api.replace(e.id, e); } }
       else if (e.type === 'attdef') { const v = yield req('string', `New tag <${e.tag}>`, { default: '' }); if (typeof v === 'string' && v.trim()) { e.tag = v.trim().toUpperCase(); api.replace(e.id, e); } }
       else api.log('That object has no text to edit.');
     }

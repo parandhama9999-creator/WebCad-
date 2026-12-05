@@ -67,6 +67,8 @@
         text.setAttribute('fill', pr.color || col);
         text.setAttribute('font-family', (Ent.fontCss && Ent.fontCss(pr.font)) || 'Arial, sans-serif');
         text.setAttribute('font-size', Math.max(9, Math.min(72, pxH)).toFixed(1) + 'px');
+        if (pr.bold) text.setAttribute('font-weight', 'bold');
+        if (pr.italic) text.setAttribute('font-style', 'italic');
         text.setAttribute('text-anchor', pr.align === 'center' ? 'middle' : pr.align === 'right' ? 'end' : 'start');
         text.setAttribute('dominant-baseline', 'alphabetic');
         if (Math.abs(angDeg) > 0.2) text.setAttribute('transform', `rotate(${angDeg.toFixed(2)} ${p.x.toFixed(1)} ${p.y.toFixed(1)})`);
