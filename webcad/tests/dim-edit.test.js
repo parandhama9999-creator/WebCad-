@@ -122,6 +122,25 @@ assert.strictEqual(importedText.entities[0].align, 'center', '\\pxqc; inside MTE
 assert.strictEqual(MText.plain(importedText.entities[0].text), 'TAD\nAEROSPACE');
 assert.ok(importedText.entities[1].x === 200, `Left-Middle TEXT (72=0, 73=2) must use group 11/21 x=200, got ${importedText.entities[1].x}`);
 
+/* Per-dimension overrides on dimStyleOf / dimLabel / dimPrims */
+const ovDim = {
+  type: 'dim', dimstyle: 'Standard', x1: 0, y1: 0, x2: 50, y2: 0, ox: 25, oy: -12, rot: 0,
+  h: 6, asz: 4, arrow: 'oblique', exo: 1.5, exe: 2.5, dec: 3, prefix: 'Ø', suffix: ' mm', lfac: 2, scale: 1.5, tad: 'centered',
+};
+const ovStyle = Ent.dimStyleOf(ovDim);
+assert.strictEqual(ovStyle.txt, 9);
+assert.strictEqual(ovStyle.asz, 6);
+assert.strictEqual(ovStyle.exo, 2.25);
+assert.strictEqual(ovStyle.exe, 3.75);
+assert.strictEqual(ovStyle.dec, 3);
+assert.strictEqual(ovStyle.arrow, 'oblique');
+assert.strictEqual(ovStyle.tad, 'centered');
+assert.strictEqual(ovStyle.lfac, 2);
+assert.strictEqual(Ent.dimLabel(ovDim), 'Ø100.000 mm');
+const ovPrims = Ent.prims(ovDim);
+assert.strictEqual(ovPrims.filter((p) => p.k === 'text').map((p) => p.s).join(''), 'Ø100.000 mm');
+assert.strictEqual(ovPrims.find((p) => p.k === 'text').h, 9);
+
 /* Built-in DWG <-> DXF conversion via dwg.js + acad-ts (MIT) */
 (async () => {
   global.__ACAD_TS__ = await import(path.join(__dirname, '..', 'vendor', 'acad-ts', 'acad-ts.min.js'));

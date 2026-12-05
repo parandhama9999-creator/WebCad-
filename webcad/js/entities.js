@@ -133,16 +133,34 @@ const Ent = (() => {
     return { v, p1, p2, o, s, en, r: Math.max(G.dist(v, o), 1e-9), value: G.arcSpan(s, en) };
   }
   function dimStyleOf(e) {
+    const af = e._af || 1;
     if (e.h && !e.dimstyle) {
-      const h = e.h;
-      return { txt: h, asz: h, exo: h * 0.3, exe: h * 0.5, dec: precision, prefix: '', suffix: '', arrow: 'closed', tad: 'above', lfac: 1, font: 'Arial', wf: 1 };
+      const sc = e.scale != null ? e.scale : 1, k = sc * af, h = e.h * sc;
+      const ts = tstyle(e.tstyle);
+      return {
+        txt: h, asz: e.asz != null ? e.asz * k : h,
+        exo: e.exo != null ? e.exo * k : h * 0.3, exe: e.exe != null ? e.exe * k : h * 0.5,
+        dec: e.dec != null ? e.dec : precision,
+        prefix: e.prefix != null ? e.prefix : '', suffix: e.suffix != null ? e.suffix : '',
+        arrow: e.arrow || 'closed', tad: e.tad || 'above',
+        lfac: e.lfac != null ? e.lfac : 1, font: ts.font, wf: ts.width || 1,
+      };
     }
     const all = styleSource().dimStyles || {};
     const d = all[e.dimstyle] || all.Standard || DEFAULT_DIM_STYLES().Standard;
-    const k = (d.scale || 1) * (e._af || 1);
-    const ts = tstyle(d.tstyle);
-    return { txt: d.txt * k, asz: d.asz * k, exo: d.exo * k, exe: d.exe * k, dec: d.dec == null ? precision : d.dec, prefix: d.prefix || '', suffix: d.suffix || '',
-      arrow: d.arrow || 'closed', tad: d.tad || 'above', lfac: d.lfac || 1, font: ts.font, wf: ts.width || 1 };
+    const sc = e.scale != null ? e.scale : (d.scale || 1), k = sc * af;
+    const ts = tstyle(e.tstyle || d.tstyle);
+    return {
+      txt: e.h != null ? e.h * sc : d.txt * k,
+      asz: (e.asz != null ? e.asz : d.asz) * k,
+      exo: (e.exo != null ? e.exo : d.exo) * k,
+      exe: (e.exe != null ? e.exe : d.exe) * k,
+      dec: e.dec != null ? e.dec : (d.dec == null ? precision : d.dec),
+      prefix: e.prefix != null ? e.prefix : (d.prefix || ''),
+      suffix: e.suffix != null ? e.suffix : (d.suffix || ''),
+      arrow: e.arrow || d.arrow || 'closed', tad: e.tad || d.tad || 'above',
+      lfac: e.lfac != null ? e.lfac : (d.lfac || 1), font: ts.font, wf: ts.width || 1,
+    };
   }
   function dimValue(e) {
     if (e.kind === 'rad') return e.r;

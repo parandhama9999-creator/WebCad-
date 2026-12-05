@@ -1746,43 +1746,25 @@
     (withByLayer ? `<option value="" ${val == null ? 'selected' : ''}>ByLayer</option>` : '') +
     LINEWEIGHTS.map((w) => `<option value="${w}" ${val != null && Math.abs(val - w) < 1e-9 ? 'selected' : ''}>${w.toFixed(2)} mm</option>`).join('');
 
-  const FIELDS = {
-    line: [['x1', 'Start X'], ['y1', 'Start Y'], ['x2', 'End X'], ['y2', 'End Y'],
-      ['Delta X', (e) => fmt(e.x2 - e.x1)], ['Delta Y', (e) => fmt(e.y2 - e.y1)],
-      ['Length', (e) => fmt(Ent.length(e))], ['Angle', (e) => fmt(G.deg(G.normAng(Math.atan2(e.y2 - e.y1, e.x2 - e.x1)))) + '°']],
-    circle: [['cx', 'Center X'], ['cy', 'Center Y'], ['r', 'Radius'],
-      ['Diameter', (e) => fmt(e.r * 2)], ['Circumference', (e) => fmt(Ent.length(e))], ['Area', (e) => fmt(Math.PI * e.r * e.r)]],
-    arc: [['cx', 'Center X'], ['cy', 'Center Y'], ['r', 'Radius'], ['a1', 'Start angle', 'deg'], ['a2', 'End angle', 'deg'],
-      ['Total angle', (e) => fmt(G.deg(G.arcSpan(e.a1, e.a2))) + '°'], ['Arc length', (e) => fmt(Ent.length(e))]],
-    pline: [['closed', 'Closed', 'bool'], ['Vertices', (e) => e.pts.length], ['Length', (e) => fmt(Ent.length(e))],
-      ['Area', (e) => (e.closed ? fmt(Math.abs(G.polyArea(e.pts))) : '—')]],
-    ellipse: [['cx', 'Center X'], ['cy', 'Center Y'], ['ra', 'Major radius'], ['rb', 'Minor radius'], ['rot', 'Rotation', 'deg'],
-      ['Perimeter', (e) => fmt(Ent.length(e))], ['Area', (e) => fmt(Math.PI * e.ra * e.rb)]],
-    text: [['text', 'Contents', 'str'], ['x', 'Position X'], ['y', 'Position Y'], ['h', 'Height'], ['rot', 'Rotation', 'deg'], ['anno', 'Annotative', 'bool']],
-    dim: [['h', 'Text height'], ['text', 'Text override', 'str'], ['anno', 'Annotative', 'bool'], ['Measurement', (e) => (e.kind === 'ang' ? fmt(Ent.dimValue(e)) + '°' : fmt(Ent.dimValue(e)))]],
-    mtext: [['text', 'Contents', 'mstr'], ['x', 'Position X'], ['y', 'Position Y'], ['h', 'Text height'], ['w', 'Defined width'], ['rot', 'Rotation', 'deg'],
-      ['align', 'Justify', 'enum', ['left', 'center', 'right']], ['anno', 'Annotative', 'bool']],
-    leader: [['text', 'Contents', 'mstr'], ['h', 'Text height'], ['anno', 'Annotative', 'bool'], ['Vertices', (e) => e.pts.length]],
-    hatch: [['pattern', 'Pattern', 'enum', () => Object.keys(HATCH_PATTERNS)], ['scale', 'Scale'], ['angle', 'Angle', 'deg'], ['anno', 'Annotative', 'bool'],
-      ['Area', (e) => fmt(Math.abs(Ent.hatchArea(e.loops)))], ['Boundaries', (e) => e.loops.length]],
-    spline: [['closed', 'Closed', 'bool'], ['Fit points', (e) => e.pts.length], ['Length', (e) => fmt(Ent.length(e))]],
-    attdef: [['tag', 'Tag', 'str'], ['prompt', 'Prompt', 'str'], ['def', 'Default', 'str'], ['h', 'Height'], ['invisible', 'Invisible', 'bool'], ['x', 'Position X'], ['y', 'Position Y']],
-    table: [['th', 'Text height'], ['Columns', (e) => e.cols.length], ['Rows', (e) => e.rows.length], ['titleRow', 'Title row', 'bool']],
-    image: [['Name', (e) => esc(e.name || '')], ['x', 'Position X'], ['y', 'Position Y'], ['w', 'Width'], ['h', 'Height'], ['rot', 'Rotation', 'deg'], ['fade', 'Fade (0-100)']],
-    vport: [['scaleText', 'Standard scale', 'enum', ['1:1', '1:2', '1:5', '1:10', '1:20', '1:25', '1:50', '1:100', '1:200', '1:250', '1:500', '1:1000', '2:1', '5:1', '10:1']], ['locked', 'Display locked', 'bool'], ['cx', 'View center X'], ['cy', 'View center Y'],
-      ['Size', (e) => `${fmt(e.x2 - e.x1)} × ${fmt(e.y2 - e.y1)} mm`]],
-    insert: [['Name', (e) => esc(e.name)], ['x', 'Position X'], ['y', 'Position Y'], ['sx', 'Scale X'], ['sy', 'Scale Y'], ['rot', 'Rotation', 'deg'],
-      ['Objects in block', (e) => (doc.blocks[e.name] ? doc.blocks[e.name].ents.length : 0)]],
-    solid: [
-      ['Volume', (e) => { const m = solidMass(e); return m ? `${fmt(m.volume)} mm³` : '—'; }],
-      ['Mass', (e) => { const m = solidMass(e); return m ? massText(m.volume * densityOf()) : '—'; }],
-      ['Surface area', (e) => { const m = solidMass(e); return m ? `${fmt(m.area)} mm²` : '—'; }],
-      ['Size', (e) => { const m = solidMass(e); if (!m) return '—'; const b = m.bbox; return `${fmt(b.x2 - b.x1)} × ${fmt(b.y2 - b.y1)} × ${fmt(b.z2 - b.z1)} mm`; }],
-      ['Centroid', (e) => { const m = solidMass(e); return m ? `X ${fmt(m.centroid[0])}  Y ${fmt(m.centroid[1])}  Z ${fmt(m.centroid[2])}` : '—'; }],
-      ['Density', () => `${fmt(densityOf() * 1000)} g/cm³  (DENSITY to change)`],
-      ['Full report', () => '<button class="btn" style="padding:2px 8px" data-cmd="MASSPROP">Mass Properties…</button>'],
-    ],
+  const ARROW_OPTS = [
+    { v: 'closed', l: 'Closed filled' },
+    { v: 'open', l: 'Open' },
+    { v: 'oblique', l: 'Architectural tick' },
+    { v: 'dot', l: 'Dot' },
+    { v: 'none', l: 'None' },
+  ];
+  const ALIGN_OPTS = [{ v: 'left', l: 'Left' }, { v: 'center', l: 'Center' }, { v: 'right', l: 'Right' }];
+  const TAD_OPTS = [{ v: 'above', l: 'Above' }, { v: 'centered', l: 'Centered' }];
+  const PREC_OPTS = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ v: String(n), l: (0).toFixed(n) }));
+  const textStyleOpts = () => Object.keys(doc.textStyles || DEFAULT_TEXT_STYLES());
+  const dimStyleOpts = () => Object.keys(doc.dimStyles || DEFAULT_DIM_STYLES());
+  const dimBase = (e) => {
+    const all = doc.dimStyles || DEFAULT_DIM_STYLES();
+    return all[e.dimstyle] || all.Standard || DEFAULT_DIM_STYLES().Standard;
   };
+  const dimKindKey = (e) => (e.kind === 'rad' || e.kind === 'dia' ? 'radial' : e.kind || 'linear');
+  const dimKindLabel = (e) => ({ rad: 'Radius', dia: 'Diameter', ang: 'Angular', ord: 'Ordinate', arcl: 'Arc Length' }[e.kind] || (e.rot == null ? 'Aligned' : 'Linear'));
+
   /* Mass properties for the Properties palette, using the same numbers as MASSPROP. */
   const densityOf = () => S.density || 7.85e-3;   // g/mm³ (steel)
   const massText = (g) => (g >= 1000 ? `${fmt(g / 1000)} kg` : `${fmt(g)} g`);
@@ -1803,83 +1785,496 @@
     if (mp) massCache.set(e, mp);
     return mp;
   }
-  const TYPE_NAMES = { solid: '3D Solid', helix: 'Helix', spline: 'Spline', attdef: 'Attribute Definition', table: 'Table', image: 'Raster Image', vport: 'Viewport', line: 'Line', circle: 'Circle', arc: 'Arc', pline: 'Polyline', text: 'Text', mtext: 'MText', leader: 'Leader', dim: 'Dimension', ellipse: 'Ellipse', hatch: 'Hatch', insert: 'Block Reference' };
+
+  const TYPE_NAMES = {
+    solid: '3D Solid', helix: 'Helix', spline: 'Spline', attdef: 'Attribute Definition',
+    table: 'Table', image: 'Raster Image', vport: 'Viewport', line: 'Line', circle: 'Circle',
+    arc: 'Arc', pline: 'Polyline', text: 'Text', mtext: 'MText', leader: 'Leader',
+    dim: 'Dimension', ellipse: 'Ellipse', hatch: 'Hatch', insert: 'Block Reference',
+    point: 'Point', xline: 'Construction Line', ray: 'Ray', region: 'Region', wipeout: 'Wipeout',
+  };
+
+  /* AutoCAD-style categorized property definitions per entity type.
+     Each entry: { sec, rows: [...] } or (ents) => [...]. */
+  const numF = (k, label, min, positive) => ({
+    k, label, kind: 'num',
+    get: (e) => (e[k] == null ? 0 : e[k]),
+    set: (t, v) => { if (positive && v <= 0) return false; if (min != null && v < min) return false; t[k] = v; },
+  });
+  const degF = (k, label) => ({
+    k, label, kind: 'deg',
+    get: (e) => G.deg(G.normAng(e[k] || 0)),
+    set: (t, v) => { t[k] = G.rad(v); },
+  });
+  const strF = (k, label, multi) => ({
+    k, label, kind: multi ? 'mstr' : 'str',
+    get: (e) => (e[k] == null ? '' : String(e[k])),
+    set: (t, v) => { t[k] = v; },
+  });
+  const boolF = (k, label) => ({
+    k, label, kind: 'bool',
+    get: (e) => (e[k] ? '1' : '0'),
+    set: (t, v) => { t[k] = v === '1'; },
+  });
+  const enumF = (k, label, opts, fallback = '') => ({
+    k, label, kind: 'enum', opts,
+    get: (e) => (e[k] == null ? fallback : String(e[k])),
+    set: (t, v) => { t[k] = v; },
+  });
+  const roF = (label, fn) => ({ label, kind: 'ro', get: fn });
+
+  function dimSections(ents) {
+    const dmKinds = new Set(ents.map(dimKindKey));
+    const singleKind = dmKinds.size === 1 ? [...dmKinds][0] : null;
+    const geom = [roF('Measurement', (e) => (e.kind === 'ang' ? fmt(Ent.dimValue(e)) + '°' : fmt(Ent.dimValue(e))))];
+    if (singleKind === 'linear') {
+      geom.push(
+        numF('x1', 'Def point 1 X'), numF('y1', 'Def point 1 Y'),
+        numF('x2', 'Def point 2 X'), numF('y2', 'Def point 2 Y'),
+        numF('ox', 'Dim line X'), numF('oy', 'Dim line Y'),
+        { k: 'rot', label: 'Dim line rotation', kind: 'deg', get: (e) => G.deg(G.normAng(Ent.dimGeom(e).rot)), set: (t, v) => { t.rot = G.rad(v); } }
+      );
+    } else if (singleKind === 'radial') {
+      geom.push(numF('x1', 'Center X'), numF('y1', 'Center Y'), numF('r', 'Radius', 0, true), numF('ox', 'Leader pt X'), numF('oy', 'Leader pt Y'));
+    } else if (singleKind === 'ang') {
+      geom.push(numF('vx', 'Vertex X'), numF('vy', 'Vertex Y'), numF('x1', 'Point 1 X'), numF('y1', 'Point 1 Y'), numF('x2', 'Point 2 X'), numF('y2', 'Point 2 Y'), numF('ox', 'Arc pos X'), numF('oy', 'Arc pos Y'));
+    } else if (singleKind === 'ord') {
+      geom.push(enumF('axis', 'Axis', [{ v: 'x', l: 'X ordinate' }, { v: 'y', l: 'Y ordinate' }], 'x'), numF('x1', 'Feature X'), numF('y1', 'Feature Y'), numF('ox', 'Leader end X'), numF('oy', 'Leader end Y'), numF('bx', 'Datum X'), numF('by', 'Datum Y'));
+    } else if (singleKind === 'arcl') {
+      geom.push(numF('cx', 'Center X'), numF('cy', 'Center Y'), numF('r', 'Radius', 0, true), numF('ox', 'Arc pos X'), numF('oy', 'Arc pos Y'));
+    }
+    return [
+      {
+        sec: 'Misc',
+        rows: [
+          enumF('dimstyle', 'Dim style', dimStyleOpts, 'Standard'),
+          boolF('anno', 'Annotative'),
+          roF('Dim type', dimKindLabel),
+        ],
+      },
+      {
+        sec: 'Lines & Arrows',
+        rows: [
+          { k: 'arrow', label: 'Arrowhead', kind: 'enum', opts: ARROW_OPTS, get: (e) => e.arrow || dimBase(e).arrow || 'closed', set: (t, v) => { t.arrow = v; } },
+          { k: 'asz', label: 'Arrow size', kind: 'num', get: (e) => (e.asz != null ? e.asz : dimBase(e).asz), set: (t, v) => { if (v <= 0) return false; t.asz = v; } },
+          { k: 'exe', label: 'Ext line ext', kind: 'num', get: (e) => (e.exe != null ? e.exe : dimBase(e).exe), set: (t, v) => { if (v < 0) return false; t.exe = v; } },
+          { k: 'exo', label: 'Ext line offset', kind: 'num', get: (e) => (e.exo != null ? e.exo : dimBase(e).exo), set: (t, v) => { if (v < 0) return false; t.exo = v; } },
+        ],
+      },
+      {
+        sec: 'Text',
+        rows: [
+          { k: 'tstyle', label: 'Text style', kind: 'enum', opts: textStyleOpts, get: (e) => e.tstyle || dimBase(e).tstyle || 'Standard', set: (t, v) => { t.tstyle = v; } },
+          { k: 'tad', label: 'Text pos vert', kind: 'enum', opts: TAD_OPTS, get: (e) => e.tad || dimBase(e).tad || 'above', set: (t, v) => { t.tad = v; } },
+          { k: 'h', label: 'Text height', kind: 'num', get: (e) => (e.h != null ? e.h : dimBase(e).txt), set: (t, v) => { if (v <= 0) return false; t.h = v; } },
+          strF('text', 'Text override'),
+          { k: 'prefix', label: 'Text prefix', kind: 'str', get: (e) => (e.prefix != null ? e.prefix : (dimBase(e).prefix || '')), set: (t, v) => { t.prefix = v; } },
+          { k: 'suffix', label: 'Text suffix', kind: 'str', get: (e) => (e.suffix != null ? e.suffix : (dimBase(e).suffix || '')), set: (t, v) => { t.suffix = v; } },
+        ],
+      },
+      {
+        sec: 'Fit',
+        rows: [
+          { k: 'scale', label: 'Dim scale overall', kind: 'num', get: (e) => (e.scale != null ? e.scale : (dimBase(e).scale || 1)), set: (t, v) => { if (v <= 0) return false; t.scale = v; } },
+        ],
+      },
+      {
+        sec: 'Primary Units',
+        rows: [
+          { k: 'dec', label: 'Precision', kind: 'enum', opts: PREC_OPTS, get: (e) => String(e.dec != null ? e.dec : (dimBase(e).dec == null ? S.precision : dimBase(e).dec)), set: (t, v) => { t.dec = Math.max(0, Math.min(8, parseInt(v, 10) || 0)); } },
+          { k: 'lfac', label: 'Dim scale linear', kind: 'num', get: (e) => (e.lfac != null ? e.lfac : (dimBase(e).lfac || 1)), set: (t, v) => { if (v <= 0) return false; t.lfac = v; } },
+        ],
+      },
+      { sec: 'Geometry', rows: geom },
+    ];
+  }
+
+  function insertSections(ents) {
+    const names = new Set(ents.map((e) => e.name));
+    const singleName = names.size === 1 ? [...names][0] : null;
+    const secs = [
+      { sec: 'Misc', rows: [roF('Name', (e) => esc(e.name)), roF('Block objects', (e) => (doc.blocks[e.name] ? doc.blocks[e.name].ents.length : 0))] },
+      {
+        sec: 'Geometry',
+        rows: [
+          numF('x', 'Position X'), numF('y', 'Position Y'),
+          { k: 'sx', label: 'Scale X', kind: 'num', get: (e) => (e.sx == null ? 1 : e.sx), set: (t, v) => { if (Math.abs(v) < 1e-12) return false; t.sx = v; } },
+          { k: 'sy', label: 'Scale Y', kind: 'num', get: (e) => (e.sy == null ? 1 : e.sy), set: (t, v) => { if (v <= 0) return false; t.sy = v; } },
+          degF('rot', 'Rotation'),
+        ],
+      },
+    ];
+    if (singleName) {
+      const blk = doc.blocks[singleName];
+      const tags = [];
+      if (blk) blk.ents.forEach((k) => { if (k.type === 'attdef' && k.tag && !tags.includes(k.tag)) tags.push(k.tag); });
+      ents.forEach((e) => Object.keys(e.attribs || {}).forEach((t) => { if (!tags.includes(t)) tags.push(t); }));
+      if (tags.length) {
+        secs.push({
+          sec: 'Attributes',
+          rows: tags.map((tag) => ({
+            k: 'attr:' + tag, label: tag, kind: 'str',
+            get: (e) => {
+              if (e.attribs && e.attribs[tag] != null) return String(e.attribs[tag]);
+              const def = blk && blk.ents.find((k) => k.type === 'attdef' && k.tag === tag);
+              return def ? (def.def || '') : '';
+            },
+            set: (t, v) => { t.attribs = { ...(t.attribs || {}), [tag]: v }; },
+          })),
+        });
+      }
+    }
+    return secs;
+  }
+
+  function solidSections(ents) {
+    const ms = ents.map(solidMass).filter(Boolean);
+    const totalVol = ms.reduce((a, m) => a + m.volume, 0);
+    const totalArea = ms.reduce((a, m) => a + m.area, 0);
+    const single = ents.length === 1;
+    const rows = [
+      roF('Solid type', (e) => esc(e.kind || 'Solid')),
+      roF(single ? 'Volume' : 'Total volume', () => (ms.length ? `${fmt(totalVol)} mm³` : '—')),
+      roF(single ? 'Mass' : 'Total mass', () => (ms.length ? massText(totalVol * densityOf()) : '—')),
+      roF(single ? 'Surface area' : 'Total area', () => (ms.length ? `${fmt(totalArea)} mm²` : '—')),
+    ];
+    if (single && ms[0]) {
+      const b = ms[0].bbox, c = ms[0].centroid;
+      rows.push(
+        roF('Size', () => `${fmt(b.x2 - b.x1)} × ${fmt(b.y2 - b.y1)} × ${fmt(b.z2 - b.z1)} mm`),
+        roF('Centroid', () => `X ${fmt(c[0])}  Y ${fmt(c[1])}  Z ${fmt(c[2])}`),
+      );
+    }
+    rows.push(
+      roF('Density', () => `${fmt(densityOf() * 1000)} g/cm³`),
+      { label: 'Report', kind: 'btn', cmd: 'MASSPROP', text: 'Mass Properties…' },
+    );
+    return [{ sec: '3D Geometry & Mass', rows }];
+  }
+
+  const SECTIONS = {
+    line: () => [{
+      sec: 'Geometry',
+      rows: [
+        numF('x1', 'Start X'), numF('y1', 'Start Y'), numF('x2', 'End X'), numF('y2', 'End Y'),
+        roF('Delta X', (e) => fmt(e.x2 - e.x1)), roF('Delta Y', (e) => fmt(e.y2 - e.y1)),
+        roF('Length', (e) => fmt(Ent.length(e))),
+        roF('Angle', (e) => fmt(G.deg(G.normAng(Math.atan2(e.y2 - e.y1, e.x2 - e.x1)))) + '°'),
+      ],
+    }],
+    circle: () => [{
+      sec: 'Geometry',
+      rows: [
+        numF('cx', 'Center X'), numF('cy', 'Center Y'),
+        numF('r', 'Radius', 0, true),
+        { k: 'dia', label: 'Diameter', kind: 'num', get: (e) => e.r * 2, set: (t, v) => { if (v <= 0) return false; t.r = v / 2; } },
+        roF('Circumference', (e) => fmt(Ent.length(e))),
+        roF('Area', (e) => fmt(Math.PI * e.r * e.r)),
+      ],
+    }],
+    arc: () => [{
+      sec: 'Geometry',
+      rows: [
+        numF('cx', 'Center X'), numF('cy', 'Center Y'),
+        numF('r', 'Radius', 0, true),
+        degF('a1', 'Start angle'), degF('a2', 'End angle'),
+        roF('Total angle', (e) => fmt(G.deg(G.arcSpan(e.a1, e.a2))) + '°'),
+        roF('Arc length', (e) => fmt(Ent.length(e))),
+      ],
+    }],
+    pline: () => [
+      { sec: 'Misc', rows: [boolF('closed', 'Closed')] },
+      {
+        sec: 'Geometry',
+        rows: [
+          roF('Vertices', (e) => e.pts.length),
+          { k: 'sx0', label: 'Start X', kind: 'num', get: (e) => (e.pts[0] ? e.pts[0].x : 0), set: (t, v) => { if (t.pts[0]) t.pts[0].x = v; } },
+          { k: 'sy0', label: 'Start Y', kind: 'num', get: (e) => (e.pts[0] ? e.pts[0].y : 0), set: (t, v) => { if (t.pts[0]) t.pts[0].y = v; } },
+          { k: 'ex0', label: 'End X', kind: 'num', get: (e) => (e.pts.length ? e.pts[e.pts.length - 1].x : 0), set: (t, v) => { if (t.pts.length) t.pts[t.pts.length - 1].x = v; } },
+          { k: 'ey0', label: 'End Y', kind: 'num', get: (e) => (e.pts.length ? e.pts[e.pts.length - 1].y : 0), set: (t, v) => { if (t.pts.length) t.pts[t.pts.length - 1].y = v; } },
+          roF('Length', (e) => fmt(Ent.length(e))),
+          roF('Area', (e) => (e.closed ? fmt(Math.abs(G.polyArea(e.pts))) : '—')),
+        ],
+      },
+    ],
+    ellipse: () => [{
+      sec: 'Geometry',
+      rows: [
+        numF('cx', 'Center X'), numF('cy', 'Center Y'),
+        numF('ra', 'Major radius', 0, true), numF('rb', 'Minor radius', 0, true),
+        roF('Radius ratio', (e) => fmt(e.ra ? e.rb / e.ra : 0)),
+        degF('rot', 'Rotation'),
+        roF('Perimeter', (e) => fmt(Ent.length(e))),
+        roF('Area', (e) => fmt(Math.PI * e.ra * e.rb)),
+      ],
+    }],
+    text: () => [
+      {
+        sec: 'Text',
+        rows: [
+          strF('text', 'Contents'),
+          enumF('style', 'Style', textStyleOpts, 'Standard'),
+          enumF('align', 'Justify', ALIGN_OPTS, 'left'),
+          numF('h', 'Height', 0, true),
+          degF('rot', 'Rotation'),
+          boolF('bold', 'Bold'),
+          boolF('italic', 'Italic'),
+          boolF('anno', 'Annotative'),
+        ],
+      },
+      { sec: 'Geometry', rows: [numF('x', 'Position X'), numF('y', 'Position Y')] },
+    ],
+    mtext: () => [
+      {
+        sec: 'Text',
+        rows: [
+          strF('text', 'Contents', true),
+          enumF('style', 'Style', textStyleOpts, 'Standard'),
+          enumF('align', 'Justify', ALIGN_OPTS, 'left'),
+          numF('h', 'Text height', 0, true),
+          numF('w', 'Defined width', 0),
+          degF('rot', 'Rotation'),
+          boolF('bold', 'Bold'),
+          boolF('italic', 'Italic'),
+          boolF('anno', 'Annotative'),
+        ],
+      },
+      { sec: 'Geometry', rows: [numF('x', 'Position X'), numF('y', 'Position Y')] },
+    ],
+    leader: () => [
+      { sec: 'Text', rows: [strF('text', 'Contents', true), numF('h', 'Text height', 0, true), numF('w', 'Defined width', 0)] },
+      { sec: 'Misc', rows: [{ k: 'landingDist', label: 'Landing dist', kind: 'num', get: (e) => (e.landingDist != null ? e.landingDist : (e.h || 3.5)), set: (t, v) => { if (v < 0) return false; t.landingDist = v; } }, boolF('anno', 'Annotative')] },
+      { sec: 'Geometry', rows: [roF('Vertices', (e) => e.pts.length), { k: 'lx0', label: 'Arrow X', kind: 'num', get: (e) => (e.pts[0] ? e.pts[0].x : 0), set: (t, v) => { if (t.pts[0]) t.pts[0].x = v; } }, { k: 'ly0', label: 'Arrow Y', kind: 'num', get: (e) => (e.pts[0] ? e.pts[0].y : 0), set: (t, v) => { if (t.pts[0]) t.pts[0].y = v; } }] },
+    ],
+    hatch: () => [
+      { sec: 'Pattern', rows: [enumF('pattern', 'Pattern name', () => Object.keys(HATCH_PATTERNS), 'ANSI31'), degF('angle', 'Angle'), numF('scale', 'Scale', 0, true)] },
+      { sec: 'Misc', rows: [boolF('anno', 'Annotative')] },
+      { sec: 'Geometry', rows: [roF('Area', (e) => fmt(Math.abs(Ent.hatchArea(e.loops)))), roF('Boundaries', (e) => e.loops.length)] },
+    ],
+    spline: () => [
+      { sec: 'Misc', rows: [boolF('closed', 'Closed')] },
+      { sec: 'Geometry', rows: [roF('Fit points', (e) => e.pts.length), roF('Length', (e) => fmt(Ent.length(e)))] },
+    ],
+    attdef: () => [
+      { sec: 'Text', rows: [strF('tag', 'Tag'), strF('prompt', 'Prompt'), strF('def', 'Default'), enumF('style', 'Style', textStyleOpts, 'Standard'), enumF('align', 'Justify', ALIGN_OPTS, 'left'), numF('h', 'Height', 0, true), degF('rot', 'Rotation')] },
+      { sec: 'Misc', rows: [boolF('invisible', 'Invisible')] },
+      { sec: 'Geometry', rows: [numF('x', 'Position X'), numF('y', 'Position Y')] },
+    ],
+    table: () => [
+      { sec: 'Table', rows: [enumF('style', 'Text style', textStyleOpts, 'Standard'), numF('th', 'Text height', 0, true), boolF('titleRow', 'Title row'), roF('Columns', (e) => e.cols.length), roF('Rows', (e) => e.rows.length)] },
+      { sec: 'Geometry', rows: [numF('x', 'Position X'), numF('y', 'Position Y')] },
+    ],
+    image: () => [
+      { sec: 'Misc', rows: [roF('Name', (e) => esc(e.name || '')), { k: 'fade', label: 'Fade (0-100)', kind: 'num', get: (e) => e.fade || 0, set: (t, v) => { t.fade = Math.max(0, Math.min(100, v)); } }] },
+      { sec: 'Geometry', rows: [numF('x', 'Position X'), numF('y', 'Position Y'), numF('w', 'Width', 0, true), numF('h', 'Height', 0, true), degF('rot', 'Rotation')] },
+    ],
+    vport: () => [
+      {
+        sec: 'Misc',
+        rows: [
+          { k: 'scaleText', label: 'Standard scale', kind: 'enum', opts: () => ['1:1', '1:2', '1:5', '1:10', '1:20', '1:25', '1:50', '1:100', '1:200', '1:250', '1:500', '1:1000', '2:1', '5:1', '10:1'], get: (e) => fmtScale(e.k), set: (t, v) => { const kk = parseScale(v); if (!kk) return false; t.k = kk; syncMap(); } },
+          boolF('locked', 'Display locked'),
+        ],
+      },
+      { sec: 'Geometry', rows: [numF('cx', 'View center X'), numF('cy', 'View center Y'), roF('Size', (e) => `${fmt(e.x2 - e.x1)} × ${fmt(e.y2 - e.y1)} mm`)] },
+    ],
+    helix: () => [{
+      sec: 'Geometry',
+      rows: [
+        numF('cx', 'Center X'), numF('cy', 'Center Y'), numF('z', 'Elevation Z'),
+        numF('r1', 'Base radius', 0, true), numF('r2', 'Top radius', 0),
+        numF('h', 'Height'), numF('turns', 'Turns', 0, true),
+        { k: 'ccw', label: 'Twist', kind: 'enum', opts: [{ v: '1', l: 'CCW' }, { v: '0', l: 'CW' }], get: (e) => (e.ccw !== false ? '1' : '0'), set: (t, v) => { t.ccw = v === '1'; } },
+      ],
+    }],
+    point: () => [{ sec: 'Geometry', rows: [numF('x', 'Position X'), numF('y', 'Position Y')] }],
+    xline: () => [{ sec: 'Geometry', rows: [numF('x', 'Base X'), numF('y', 'Base Y'), roF('Dir X', (e) => fmt(e.dx)), roF('Dir Y', (e) => fmt(e.dy))] }],
+    ray: () => [{ sec: 'Geometry', rows: [numF('x', 'Base X'), numF('y', 'Base Y'), roF('Dir X', (e) => fmt(e.dx)), roF('Dir Y', (e) => fmt(e.dy))] }],
+    region: () => [{ sec: 'Geometry', rows: [roF('Loops', (e) => e.loops.length), roF('Area', (e) => fmt(Math.abs(Ent.hatchArea(e.loops))))] }],
+    wipeout: () => [{ sec: 'Geometry', rows: [roF('Vertices', (e) => e.pts.length), roF('Show frame', () => (S.wipeoutFrame !== false ? 'Yes' : 'No'))] }],
+    dim: dimSections,
+    insert: insertSections,
+    solid: solidSections,
+  };
+
+  let propTypeFilter = '*';
+  const propCollapsed = new Set();
 
   function updateProps() {
     const el = $('#props');
-    const ents = [...selection].map(byId).filter(Boolean);
-    const common = (k) => { const v = [...new Set(ents.map((e) => (e[k] == null ? '' : String(e[k]))))]; return v.length === 1 ? v[0] : '*'; };
-    const sec = (t) => `<div class="psec">${t}</div>`;
-    const row = (label, ctrl) => `<div class="prow"><label>${label}</label><div>${ctrl}</div></div>`;
+    const allEnts = [...selection].map(byId).filter(Boolean);
+    const typeCounts = new Map();
+    for (const e of allEnts) typeCounts.set(e.type, (typeCounts.get(e.type) || 0) + 1);
+    if (propTypeFilter !== '*' && !typeCounts.has(propTypeFilter)) propTypeFilter = '*';
+    const ents = propTypeFilter === '*' ? allEnts : allEnts.filter((e) => e.type === propTypeFilter);
+
+    const sec = (title, body) => {
+      const col = propCollapsed.has(title);
+      return `<div class="psec" data-sec="${esc(title)}"><span class="pchev">${col ? '▸' : '▾'}</span><span>${esc(title)}</span></div><div class="psec-body${col ? ' collapsed' : ''}">${body}</div>`;
+    };
+    const row = (label, ctrl) => `<div class="prow"><label title="${esc(label)}">${esc(label)}</label><div>${ctrl}</div></div>`;
+
     let head;
-    if (!ents.length) head = '<option>No selection</option>';
-    else {
-      const types = [...new Set(ents.map((e) => e.type))];
-      head = `<option>${ents.length === 1 ? TYPE_NAMES[ents[0].type] : types.length === 1 ? `${TYPE_NAMES[types[0]]} (${ents.length})` : `All (${ents.length})`}</option>`;
-    }
-    let html = `<select class="ptype" disabled>${head}</select>` + sec('General');
-    if (!ents.length) {
-      html += row('Color', `<select data-gen="color">${colorOptions(doc.curColor, true)}</select>`);
-      html += row('Layer', `<select data-gen="layer">${doc.layers.map((l) => `<option ${l.name === doc.currentLayer ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>`);
-      html += row('Linetype', `<select data-gen="lt">${ltOptions(doc.curLt, true)}</select>`);
-      html += row('Lineweight', `<select data-gen="lw">${lwOptions(doc.curLw, true)}</select>`);
-      html += row('Linetype scale', `<span class="ro">${S.ltScale}</span>`);
-      html += sec('View') + row('Space', `<span class="ro">${space.mode === 'model' ? 'Model' : space.mode === 'paper' ? 'Paper (' + esc(curLayout().name) + ')' : 'Model through viewport'}</span>`) + row('Objects', `<span class="ro">${(space.mode === 'paper' ? curLayout().ents : doc.entities).length}</span>`);
+    if (!allEnts.length) head = '<option value="*">No selection</option>';
+    else if (typeCounts.size === 1) {
+      const t = allEnts[0].type;
+      head = `<option value="*">${TYPE_NAMES[t] || t}${allEnts.length > 1 ? ` (${allEnts.length})` : ''}</option>`;
     } else {
+      head = `<option value="*" ${propTypeFilter === '*' ? 'selected' : ''}>All (${allEnts.length})</option>` +
+        [...typeCounts.entries()].map(([t, n]) => `<option value="${t}" ${propTypeFilter === t ? 'selected' : ''}>${TYPE_NAMES[t] || t} (${n})</option>`).join('');
+    }
+    let html = `<select class="ptype" ${typeCounts.size <= 1 ? 'disabled' : ''}>${head}</select>`;
+
+    if (!allEnts.length) {
+      const curColorHex = doc.curColor != null && ACI[doc.curColor] ? ACI[doc.curColor] : ACI[layerOf(doc.currentLayer).color];
+      const annoOpts = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 0.5, 0.2, 0.1];
+      const curAnno = annoModel();
+      if (!annoOpts.some((x) => Math.abs(x - curAnno) < 1e-9)) annoOpts.unshift(curAnno);
+      html += sec('General',
+        row('Color', `<div class="pcolor-wrap"><span class="pcolor-sw" style="background:${curColorHex || '#fff'}"></span><select data-gen="color">${colorOptions(doc.curColor, true)}</select></div>`) +
+        row('Layer', `<select data-gen="layer">${doc.layers.map((l) => `<option ${l.name === doc.currentLayer ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>`) +
+        row('Linetype', `<select data-gen="lt">${ltOptions(doc.curLt, true)}</select>`) +
+        row('Lineweight', `<select data-gen="lw">${lwOptions(doc.curLw, true)}</select>`) +
+        row('Linetype scale', `<input type="number" step="any" data-doc="ltScale" value="${S.ltScale}">`)
+      );
+      html += sec('Text & Dimension',
+        row('Text style', `<select data-doc="textStyle">${textStyleOpts().map((n) => `<option ${n === S.textStyle ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`) +
+        row('Text height', `<input type="number" step="any" data-doc="textHeight" value="${S.textHeight}">`) +
+        row('Dim style', `<select data-doc="dimStyle">${dimStyleOpts().map((n) => `<option ${n === S.dimStyle ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`) +
+        row('Precision', `<select data-doc="precision">${PREC_OPTS.map((o) => `<option value="${o.v}" ${+o.v === S.precision ? 'selected' : ''}>${o.l}</option>`).join('')}</select>`)
+      );
+      html += sec('View',
+        row('Annotation scale', `<select data-doc="annoScale">${annoOpts.map((f) => `<option value="${f}" ${Math.abs(f - curAnno) < 1e-9 ? 'selected' : ''}>${scaleLabel(f)}</option>`).join('')}</select>`) +
+        row('Space', `<span class="ro">${space.mode === 'model' ? 'Model' : space.mode === 'paper' ? 'Paper (' + esc(curLayout().name) + ')' : 'Model through viewport'}</span>`) +
+        row('Center X', `<span class="ro">${fmt(view.cx)}</span>`) +
+        row('Center Y', `<span class="ro">${fmt(view.cy)}</span>`) +
+        row('Objects', `<span class="ro">${(space.mode === 'paper' ? curLayout().ents : doc.entities).length}</span>`)
+      );
+    } else {
+      const common = (k) => { const v = [...new Set(ents.map((e) => (e[k] == null ? '' : String(e[k]))))]; return v.length === 1 ? v[0] : '*'; };
       const c = common('color'), lay = common('layer'), lt = common('lt'), lw = common('lw');
-      html += row('Color', `<select data-gen="color">${c === '*' ? '<option value="*" selected>*VARIES*</option>' : ''}${colorOptions(c === '*' ? -1 : (c === '' ? null : +c), true)}</select>`);
-      html += row('Layer', `<select data-gen="layer">${lay === '*' ? '<option value="*" selected>*VARIES*</option>' : ''}${doc.layers.map((l) => `<option ${l.name === lay ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>`);
-      html += row('Linetype', `<select data-gen="lt">${lt === '*' ? '<option value="*" selected>*VARIES*</option>' : ''}${ltOptions(lt === '*' ? '#' : lt, true)}</select>`);
-      html += row('Lineweight', `<select data-gen="lw">${lw === '*' ? '<option value="*" selected>*VARIES*</option>' : ''}${lwOptions(lw === '*' ? -1 : (lw === '' ? null : +lw), true)}</select>`);
-      if (ents.length === 1) {
-        const e = ents[0];
-        html += sec(e.type === 'text' ? 'Text' : e.type === 'dim' ? 'Text & Measurement' : 'Geometry');
-        for (const f of FIELDS[e.type] || []) {
-          if (typeof f[1] === 'function') { html += row(f[0], `<span class="ro">${f[1](e)}</span>`); continue; }
-          const [key, lbl, kind] = f;
-          let v = e[key];
-          if (kind === 'bool') html += row(lbl, `<select data-k="${key}" data-kind="bool"><option value="0" ${v ? '' : 'selected'}>No</option><option value="1" ${v ? 'selected' : ''}>Yes</option></select>`);
-          else if (kind === 'enum') { if (key === 'scaleText') v = fmtScale(e.k); const opts = typeof f[3] === 'function' ? f[3]() : f[3]; html += row(lbl, `<select data-k="${key}" data-kind="str">${opts.includes(v) ? '' : `<option selected>${esc(v)}</option>`}${opts.map((o) => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('')}</select>`); }
-          else if (kind === 'mstr') html += row(lbl, `<textarea data-k="${key}" data-kind="str" rows="2">${esc(v || '')}</textarea>`);
-          else if (kind === 'str') html += row(lbl, `<input type="text" data-k="${key}" data-kind="str" value="${esc(v || '')}">`);
-          else { if (kind === 'deg') v = G.deg(G.normAng(v || 0)); html += row(lbl, `<input type="number" step="any" data-k="${key}" data-kind="${kind || 'num'}" value="${+(+v).toFixed(6)}">`); }
+      const swColor = c === '*' ? 'transparent' : (c === '' ? ACI[layerOf(lay === '*' ? doc.currentLayer : lay).color] : ACI[+c]);
+      html += sec('General',
+        row('Color', `<div class="pcolor-wrap"><span class="pcolor-sw" style="background:${swColor || '#fff'}"></span><select data-gen="color" class="${c === '*' ? 'varies' : ''}">${c === '*' ? '<option value="*" selected>*VARIES*</option>' : ''}${colorOptions(c === '*' ? -1 : (c === '' ? null : +c), true)}</select></div>`) +
+        row('Layer', `<select data-gen="layer" class="${lay === '*' ? 'varies' : ''}">${lay === '*' ? '<option value="*" selected>*VARIES*</option>' : ''}${doc.layers.map((l) => `<option ${l.name === lay ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>`) +
+        row('Linetype', `<select data-gen="lt" class="${lt === '*' ? 'varies' : ''}">${lt === '*' ? '<option value="*" selected>*VARIES*</option>' : ''}${ltOptions(lt === '*' ? '#' : lt, true)}</select>`) +
+        row('Lineweight', `<select data-gen="lw" class="${lw === '*' ? 'varies' : ''}">${lw === '*' ? '<option value="*" selected>*VARIES*</option>' : ''}${lwOptions(lw === '*' ? -1 : (lw === '' ? null : +lw), true)}</select>`)
+      );
+
+      const activeTypes = [...new Set(ents.map((e) => e.type))];
+      const fieldMap = new Map();
+      if (activeTypes.length === 1) {
+        const specFn = SECTIONS[activeTypes[0]];
+        const secs = specFn ? specFn(ents) : [];
+        let idx = 0;
+        for (const s of secs) {
+          let body = '';
+          for (const f of s.rows) {
+            if (f.kind === 'btn') {
+              body += row(f.label, `<button class="btn" style="padding:2px 8px" data-cmd="${esc(f.cmd)}">${esc(f.text)}</button>`);
+              continue;
+            }
+            if (f.kind === 'ro') {
+              const vals = [...new Set(ents.map((e) => String(f.get(e))))];
+              body += row(f.label, `<span class="ro">${vals.length === 1 ? vals[0] : '*VARIES*'}</span>`);
+              continue;
+            }
+            const fid = 'pf' + (++idx);
+            fieldMap.set(fid, f);
+            const rawVals = ents.map((e) => f.get(e));
+            const normKey = (v) => (f.kind === 'num' || f.kind === 'deg' ? String(+(+v).toFixed(6)) : String(v == null ? '' : v));
+            const uniq = [...new Set(rawVals.map(normKey))];
+            const varies = uniq.length > 1;
+            const cur = varies ? '' : rawVals[0];
+            if (f.kind === 'bool' || f.kind === 'enum') {
+              const optsRaw = f.kind === 'bool' ? [{ v: '0', l: 'No' }, { v: '1', l: 'Yes' }] : (typeof f.opts === 'function' ? f.opts() : f.opts);
+              const opts = optsRaw.map((o) => (typeof o === 'string' ? { v: o, l: o } : o));
+              const hasCur = !varies && opts.some((o) => o.v === String(cur));
+              body += row(f.label,
+                `<select data-fid="${fid}" class="${varies ? 'varies' : ''}">` +
+                (varies ? '<option value="*" selected>*VARIES*</option>' : '') +
+                (varies || hasCur ? '' : `<option value="${esc(cur)}" selected>${esc(cur)}</option>`) +
+                opts.map((o) => `<option value="${esc(o.v)}" ${!varies && o.v === String(cur) ? 'selected' : ''}>${esc(o.l)}</option>`).join('') +
+                '</select>'
+              );
+            } else if (f.kind === 'mstr') {
+              body += row(f.label, `<textarea data-fid="${fid}" rows="2" class="${varies ? 'varies' : ''}" placeholder="${varies ? '*VARIES*' : ''}">${varies ? '' : esc(cur)}</textarea>`);
+            } else if (f.kind === 'str') {
+              body += row(f.label, `<input type="text" data-fid="${fid}" class="${varies ? 'varies' : ''}" placeholder="${varies ? '*VARIES*' : ''}" value="${varies ? '' : esc(cur)}">`);
+            } else {
+              const valStr = varies ? '' : String(+(+cur).toFixed(6));
+              body += row(f.label, `<input type="number" step="any" data-fid="${fid}" class="${varies ? 'varies' : ''}" placeholder="${varies ? '*VARIES*' : ''}" value="${valStr}">`);
+            }
+          }
+          html += sec(s.sec, body);
         }
-      } else if (ents.every((e) => e.type === 'solid')) {
-        const ms = ents.map(solidMass).filter(Boolean);
+      } else {
+        const ms = ents.every((e) => e.type === 'solid') ? ents.map(solidMass).filter(Boolean) : [];
         if (ms.length) {
           const vol = ms.reduce((a, m) => a + m.volume, 0);
-          html += sec('Geometry') + row('Solids', `<span class="ro">${ms.length}</span>`);
-          html += row('Total volume', `<span class="ro">${fmt(vol)} mm³</span>`);
-          html += row('Total mass', `<span class="ro">${massText(vol * densityOf())}</span>`);
-          html += row('Material', `<span class="ro">${fmt(densityOf() * 1000)} g/cm³</span>`);
-          html += row('Full report', '<button class="btn" style="padding:2px 8px" data-cmd="MASSPROP">Mass Properties…</button>');
+          html += sec('3D Geometry & Mass',
+            row('Solids', `<span class="ro">${ms.length}</span>`) +
+            row('Total volume', `<span class="ro">${fmt(vol)} mm³</span>`) +
+            row('Total mass', `<span class="ro">${massText(vol * densityOf())}</span>`) +
+            row('Full report', '<button class="btn" style="padding:2px 8px" data-cmd="MASSPROP">Mass Properties…</button>')
+          );
         }
       }
+
+      el.innerHTML = html;
+      const ids = ents.map((e) => e.id);
+      const editAll = (fn) => recordChange(() => ids.forEach((id) => { const e = byId(id); if (e && isEditable(e)) { const t = Ent.clone(e); if (fn(t) !== false) replaceEntity(id, t); } }));
+      el.querySelectorAll('[data-fid]').forEach((inp) => {
+        inp.onchange = () => {
+          const f = fieldMap.get(inp.dataset.fid);
+          if (!f) return;
+          if ((f.kind === 'enum' || f.kind === 'bool') && inp.value === '*') return;
+          let v = inp.value;
+          if (f.kind === 'num' || f.kind === 'deg') {
+            v = parseFloat(v);
+            if (!isFinite(v)) { updateProps(); return; }
+          }
+          editAll((t) => f.set(t, v));
+        };
+      });
     }
-    el.innerHTML = html;
-    const ids = ents.map((e) => e.id);
-    const editAll = (fn) => recordChange(() => ids.forEach((id) => { const e = byId(id); if (e && isEditable(e)) { const t = Ent.clone(e); fn(t); replaceEntity(id, t); } }));
-    el.querySelectorAll('select[data-gen]').forEach((s) => {
-      s.onchange = () => applyGeneral(s.dataset.gen, s.value, s);
+
+    if (!allEnts.length) el.innerHTML = html;
+
+    el.querySelector('.ptype').onchange = (ev) => { propTypeFilter = ev.target.value; updateProps(); };
+    el.querySelectorAll('.psec[data-sec]').forEach((h) => {
+      h.onclick = () => {
+        const s = h.dataset.sec;
+        const body = h.nextElementSibling;
+        const collapsed = propCollapsed.has(s);
+        if (collapsed) propCollapsed.delete(s); else propCollapsed.add(s);
+        if (body) body.classList.toggle('collapsed', !collapsed);
+        const chev = h.querySelector('.pchev');
+        if (chev) chev.textContent = collapsed ? '▾' : '▸';
+      };
     });
-    el.querySelectorAll('[data-k]').forEach((inp) => {
+    el.querySelectorAll('select[data-gen]').forEach((s) => {
+      s.onchange = () => applyGeneral(s.dataset.gen, s.value, s, allEnts.length ? ents : null);
+    });
+    el.querySelectorAll('[data-doc]').forEach((inp) => {
       inp.onchange = () => {
-        const k = inp.dataset.k, kind = inp.dataset.kind;
-        let v;
-        if (kind === 'bool') v = inp.value === '1';
-        else if (kind === 'str') v = inp.value;
-        else { v = parseFloat(inp.value); if (!isFinite(v)) return; if (kind === 'deg') v = G.rad(v); if (['r', 'h', 'ra', 'rb', 'scale'].includes(k) && v <= 0) return; if ((k === 'sx' || k === 'sy') && Math.abs(v) < 1e-12) return; if (k === 'sy' && v < 0) return; }
-        if (k === 'scaleText') { const kk = parseScale(v); if (kk) editAll((t) => { t.k = kk; }); syncMap(); return; }
-        if (k === 'fade') v = Math.max(0, Math.min(100, v));
-        editAll((t) => { t[k] = v; });
+        const k = inp.dataset.doc;
+        if (k === 'ltScale') { const v = parseFloat(inp.value); if (isFinite(v) && v > 0) S.ltScale = v; }
+        else if (k === 'textHeight') { const v = parseFloat(inp.value); if (isFinite(v) && v > 0) S.textHeight = v; }
+        else if (k === 'textStyle') S.textStyle = inp.value;
+        else if (k === 'dimStyle') S.dimStyle = inp.value;
+        else if (k === 'precision') { S.precision = Math.max(0, Math.min(8, parseInt(inp.value, 10) || 0)); Ent.precision = S.precision; }
+        else if (k === 'annoScale') { const v = parseFloat(inp.value); if (isFinite(v) && v > 0) recordChange(() => { doc.annoScale = v; }); }
+        styleVersion++;
+        autosave(); refreshStyleControls(); refreshAll();
       };
     });
   }
-  /* General property change: applies to selection, or sets the current default when nothing is selected */
-  function applyGeneral(key, value, srcEl) {
+  /* General property change: applies to selection (or filtered subset), or sets the current default when nothing is selected */
+  function applyGeneral(key, value, srcEl, subset) {
     if (value === '*') return;
-    if (key === 'color' && value === 'more') { openAciPicker(srcEl, (c) => applyGeneral('color', String(c))); refreshPropControls(); return; }
-    const ents = [...selection].map(byId).filter(Boolean);
+    if (key === 'color' && value === 'more') { openAciPicker(srcEl, (c) => applyGeneral('color', String(c), null, subset)); refreshPropControls(); return; }
+    const ents = subset || [...selection].map(byId).filter(Boolean);
     const conv = (v) => (v === '' ? undefined : key === 'color' ? +v : key === 'lw' ? +v : v);
     if (!ents.length) {
       if (key === 'layer') doc.currentLayer = value;
@@ -3103,6 +3498,24 @@
   $('#viewcube').addEventListener('click', (ev) => { if (ev.target.closest('.vc-face, .vc-home')) zoomExtents(); });
   $$('.ltab[disabled]').forEach((b) => { b.title = 'Paper space layouts are not available in WebCAD'; });
   $('#cmdHistToggle').onclick = () => { histEl.classList.toggle('expanded'); histEl.classList.remove('faded'); histEl.scrollTop = histEl.scrollHeight; };
+  $('#cmdBar').addEventListener('click', (ev) => {
+    if (ev.target.closest('button, #prompt a')) return;
+    cmdInput.focus();
+    histEl.classList.remove('faded');
+    if (histEl.children.length) histEl.classList.add('expanded');
+    clearTimeout(fadeTimer);
+    histEl.scrollTop = histEl.scrollHeight;
+  });
+  cmdInput.addEventListener('focus', () => {
+    histEl.classList.remove('faded');
+    clearTimeout(fadeTimer);
+    histEl.scrollTop = histEl.scrollHeight;
+  });
+  cmdInput.addEventListener('blur', () => {
+    clearTimeout(fadeTimer);
+    fadeTimer = setTimeout(() => { if (!histEl.classList.contains('expanded')) histEl.classList.add('faded'); }, 9000);
+  });
+  cv.addEventListener('pointerdown', () => histEl.classList.remove('expanded'));
   $('#cmdRecent').onclick = (ev) => {
     ev.stopPropagation();
     const items = recentCmds.length ? recentCmds.map((c) => ({ label: c, icon: 'cmdline', fn: () => startCommand(c) })) : [{ label: 'No recent commands', disabled: true, fn: () => {} }];
