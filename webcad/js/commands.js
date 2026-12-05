@@ -1061,8 +1061,9 @@ const Commands = (() => {
     if (!isPt(b)) return;
     const w = Math.abs(b.x - a.x), top = P(Math.min(a.x, b.x), Math.max(a.y, b.y));
     api.preview = null;
-    const s = yield req('mtext', 'Type the text. Ctrl+Enter or click outside to finish, Esc to cancel', { at: top, w, h, align });
-    if (s && s.trim()) api.add({ type: 'mtext', x: top.x, y: top.y, w, h, rot: 0, text: s.replace(/\s+$/, ''), align, style: api.S.textStyle });
+    const mr = req('mtext', 'Type the text. Ctrl+Enter or click outside to finish, Esc to cancel', { at: top, w, h, align, allowAlign: true });
+    const s = yield mr;
+    if (s && s.trim()) api.add({ type: 'mtext', x: top.x, y: top.y, w, h, rot: 0, text: s.replace(/\s+$/, ''), align: mr.align || align, style: api.S.textStyle });
   }
 
   function* LEADER(api) {

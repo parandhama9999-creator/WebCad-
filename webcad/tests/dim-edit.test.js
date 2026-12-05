@@ -7,7 +7,7 @@ const path = require('path');
 const vm = require('vm');
 
 global.window = global;
-for (const rel of ['geometry.js', 'mtext.js', 'entities.js', 'io.js']) {
+for (const rel of ['geometry.js', 'mtext.js', 'entities.js', 'io.js', 'dxf2000.js']) {
   const full = path.join(__dirname, '..', 'js', rel);
   vm.runInThisContext(fs.readFileSync(full, 'utf8'), { filename: full });
 }
@@ -89,5 +89,23 @@ const m = Ent.insertMatrix(dArcBlk, blk.base || { x: 0, y: 0 });
 const worldMtext = Ent.transform(blk.ents[1], m);
 assert.strictEqual(worldMtext.type, 'mtext');
 assert.ok(Ent.hitDist(worldMtext, { x: 20, y: 20 }, 1) <= 1, 'transformed MTEXT inside *D2 must be pickable');
+
+/* Empty TEXT entities and blocks without .base must export via DXF2000 without throwing */
+const emptyTextDoc = {
+  layers: [{ name: '0', visible: true, locked: false, color: 7 }],
+  entities: [
+    { id: 100, type: 'text', x: 10, y: 20, h: 3, rot: 0, text: '', align: 'left', layer: '0' },
+    { id: 101, type: 'text', x: 10, y: 30, h: 3, rot: 0, text: 'CENTERED', align: 'center', layer: '0' },
+    { id: 102, type: 'insert', name: 'NOBASE', x: 5, y: 5, sx: 1, sy: 1, rot: 0, layer: '0' },
+  ],
+  blocks: {
+    NOBASE: { ents: [{ type: 'attdef', x: 0, y: 0, h: 2, tag: 'T', def: 'v', layer: '0' }] },
+  },
+  dimStyles: res.dimStyles,
+  textStyles: { Standard: { font: 'Arial', height: 0, width: 1 } },
+  currentLayer: '0',
+};
+const exportedDxf = IO.toDXF2000(emptyTextDoc);
+assert.ok(exportedDxf.includes('CENTERED'), 'DXF2000 export should succeed with empty TEXT and block without base');
 
 console.log('dim-edit: all assertions passed');

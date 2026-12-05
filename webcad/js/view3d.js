@@ -553,6 +553,11 @@ const View3D = (() => {
         return;
       }
       if (ev.button === 2) {
+        if (ev.ctrlKey || ev.shiftKey) {
+          ev.preventDefault();
+          if (I().showSnapOverrideMenu) I().showSnapOverrideMenu(ev.clientX, ev.clientY);
+          return;
+        }
         if ($('#cmd').value.trim() || (r && ['select', 'entity', 'point', 'keyword', 'distance', 'angle', 'number'].includes(r.type))) W().submit($('#cmd').value);
         return;
       }

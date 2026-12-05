@@ -204,6 +204,12 @@
 
     <!-- in-place text editor -->
     <div id="mtEditor" hidden>
+      <div id="mtFmt" class="mt-fmt">
+        <span class="muted small">Align:</span>
+        <button type="button" class="btn mt-align" data-align="left" title="Align Left">Left</button>
+        <button type="button" class="btn mt-align" data-align="center" title="Align Center">Center</button>
+        <button type="button" class="btn mt-align" data-align="right" title="Align Right">Right</button>
+      </div>
       <textarea spellcheck="false"></textarea>
       <div class="mt-bar"><span class="muted small">Ctrl+Enter = OK · Esc = Cancel</span><button id="mtCancel" class="btn">Cancel</button><button id="mtOk" class="btn primary">OK</button></div>
     </div>

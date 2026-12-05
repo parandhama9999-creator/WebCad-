@@ -330,7 +330,9 @@
     updatePrompt(); updateCursor(); updateTooltip(); render();
     if (cmd.req.type === 'mtext') {
       const r = cmd.req, c = cmd;
-      openTextEditor({ at: r.at, w: r.w, h: r.h, align: r.align, value: r.value || '' }, (v) => { if (cmd === c) step(v); });
+      openTextEditor({ at: r.at, w: r.w, h: r.h, align: r.align, allowAlign: !!r.allowAlign, value: r.value || '' }, (v, meta) => {
+        if (cmd === c) { if (meta && meta.align) r.align = meta.align; step(v); }
+      });
     }
   }
   function finishCommand() {
@@ -511,15 +513,17 @@
       return;
     }
     const UP = text.toUpperCase();
-    const special = r.type === 'point' && (SNAP_WORDS[UP] || ['FROM', 'FRO', 'M2P', 'MTP'].includes(UP));
+    const special = r.type === 'point' && (SNAP_WORDS[UP] || ['FROM', 'FRO', 'M2P', 'MTP', 'TT', 'NONE', 'NON'].includes(UP));
     const o = special ? null : matchOption(r.options, text);
     if (o) { step({ option: o }); return; }
     switch (r.type) {
       case 'point': {
         const U = text.toUpperCase();
-        if (SNAP_WORDS[U]) { oneShot = SNAP_WORDS[U]; log(`(snap override: ${U})`, 'muted'); return; }
+        if (U === 'NONE' || U === 'NON') { oneShot = 'none'; log('(snap override: NONE)', 'muted'); updateCursor(); render(); return; }
+        if (SNAP_WORDS[U]) { oneShot = SNAP_WORDS[U]; log(`(snap override: ${U})`, 'muted'); updateCursor(); render(); return; }
         if (U === 'FROM' || U === 'FRO') { ptMod = { type: 'from' }; log('Base point:', 'muted'); return; }
         if (U === 'M2P' || U === 'MTP') { ptMod = { type: 'm2p', pts: [] }; log('First point of mid:', 'muted'); return; }
+        if (U === 'TT') { ptMod = { type: 'tt' }; log('Specify temporary OTRACK point:', 'muted'); return; }
         const p = parsePoint(text, ptMod && ptMod.type === 'from' && ptMod.base ? { ...r, base: ptMod.base } : r);
         if (p) { feedPoint(p); }
         else if (r.acceptNumber && isNum(text)) step(+text);
@@ -691,6 +695,12 @@
         ptMod.pts.push(p);
         if (ptMod.pts.length < 2) { log('Second point of mid:', 'muted'); return; }
         p = G.mid(ptMod.pts[0], ptMod.pts[1]); ptMod = null;
+      } else if (ptMod.type === 'tt') {
+        ptMod = null;
+        const sh = { x: p.x, y: p.y };
+        const i = tracked.findIndex((t) => G.dist(t, sh) < 1e-9);
+        if (i >= 0) tracked.splice(i, 1); else { tracked.push(sh); if (tracked.length > 7) tracked.shift(); }
+        lastPoint = p; updateCursor(); render(); updatePrompt(); return;
       }
     }
     tracked = []; trackHit = null;
@@ -745,7 +755,7 @@
     snapHit = null; polarHit = null; hoverGrip = null; hoverId = null;
     let p = raw;
     if (wantsPointReq(r)) {
-      if ((S.osnap || oneShot) && !r.noSnap) snapHit = findSnap(raw, r.base || (ptMod && ptMod.base) || null);
+      if ((S.osnap || oneShot) && oneShot !== 'none' && !r.noSnap) snapHit = findSnap(raw, r.base || (ptMod && ptMod.base) || null);
       if (S.otrack && snapHit) {
         const key = snapHit.x.toFixed(9) + ',' + snapHit.y.toFixed(9);
         if (key !== acqKey) {
@@ -759,7 +769,7 @@
         }
       } else { acqKey = ''; clearTimeout(acqTimer); }
       trackHit = null;
-      if (S.otrack && !snapHit && tracked.length) {
+      if ((S.otrack || tracked.length) && !snapHit && tracked.length) {
         const tolW = 8 / MAP.s;
         const angs = [0, Math.PI / 2];
         if (S.polar) for (let k = 1; k * S.polarInc < 180; k++) if ((k * S.polarInc) % 90) angs.push(G.rad(k * S.polarInc));
@@ -1165,7 +1175,7 @@
       ctx.strokeStyle = '#3fd36b'; ctx.setLineDash([2, 4]); ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(far.x, far.y); ctx.stroke(); ctx.setLineDash([]);
     }
-    if (cmd && cmd.req && wantsPointReq(cmd.req) && S.otrack) {
+    if (cmd && cmd.req && wantsPointReq(cmd.req) && (S.otrack || tracked.length)) {
       ctx.strokeStyle = '#3fd36b'; ctx.lineWidth = 1.5;
       for (const t of tracked) { const s = w2s(t); ctx.beginPath(); ctx.moveTo(s.x - 4, s.y); ctx.lineTo(s.x + 4, s.y); ctx.moveTo(s.x, s.y - 4); ctx.lineTo(s.x, s.y + 4); ctx.stroke(); }
       if (trackHit && mouse.inside) {
@@ -1314,6 +1324,7 @@
       return;
     }
     if (ev.button === 2) {
+      if (ev.ctrlKey || ev.shiftKey) { ev.preventDefault(); showSnapOverrideMenu(ev.clientX, ev.clientY); return; }
       if (win) { win = null; render(); return; }
       if ($('#cmd').value.trim() || (r && (r.type === 'select' || r.type === 'entity' || r.type === 'pan'))) { submit($('#cmd').value); return; }
       showContextMenu(ev.clientX, ev.clientY);
@@ -1453,6 +1464,35 @@
       ].filter(Boolean);
       if (items[0] === '-') items.shift();
     }
+    showMenu(ctxEl, items, x, y);
+  }
+  function showSnapOverrideMenu(x, y) {
+    const pickMod = (fn) => () => { fn(); updateCursor(); render(); };
+    const snapItem = (label, mode) => ({
+      label,
+      icon: 'osnap',
+      fn: pickMod(() => { oneShot = mode; log(`(snap override: ${label})`, 'muted'); }),
+    });
+    const items = [
+      { label: 'Temporary track point', fn: pickMod(() => { ptMod = { type: 'tt' }; log('Specify temporary OTRACK point:', 'muted'); }) },
+      { label: 'From', fn: pickMod(() => { ptMod = { type: 'from' }; log('Base point:', 'muted'); }) },
+      { label: 'Mid Between 2 Points', fn: pickMod(() => { ptMod = { type: 'm2p', pts: [] }; log('First point of mid:', 'muted'); }) },
+      '-',
+      snapItem('Endpoint', 'end'),
+      snapItem('Midpoint', 'mid'),
+      snapItem('Center', 'cen'),
+      snapItem('Geometric Center', 'gcen'),
+      snapItem('Node', 'node'),
+      snapItem('Quadrant', 'quad'),
+      snapItem('Intersection', 'int'),
+      snapItem('Insertion', 'ins'),
+      snapItem('Perpendicular', 'per'),
+      snapItem('Tangent', 'tan'),
+      snapItem('Nearest', 'nea'),
+      '-',
+      { label: 'None', fn: pickMod(() => { oneShot = 'none'; log('(snap override: None)', 'muted'); }) },
+      { label: 'Osnap Settings…', icon: 'gear', fn: () => togglePalette('#dlgSettings', true) },
+    ];
     showMenu(ctxEl, items, x, y);
   }
 
@@ -2445,7 +2485,11 @@
 
   /* ---------- in-place text editor ---------- */
   let textEd = null;
-  const edEl = $('#mtEditor'), edTa = edEl.querySelector('textarea');
+  const edEl = $('#mtEditor'), edTa = edEl.querySelector('textarea'), edFmt = $('#mtFmt');
+  function syncEditorAlign(align) {
+    edTa.style.textAlign = align;
+    if (edFmt) edFmt.querySelectorAll('.mt-align').forEach((b) => b.classList.toggle('on', b.dataset.align === align));
+  }
   function openTextEditor(o, done) {
     closeTextEditor(false, true);
     let s = w2s(o.at), sc = MAP.s;
@@ -2457,29 +2501,43 @@
       if (q && q2) sc = Math.max(0.01, Math.hypot(q2[0] - q[0], q2[1] - q[1]) / h0);
     }
     const px = Math.max(12, Math.min(40, o.h * sc));
+    let align = o.align || 'left';
+    if (edFmt) edFmt.hidden = !o.allowAlign;
     edTa.style.fontSize = px + 'px';
     edTa.style.lineHeight = (px * 1.4) + 'px';
     edTa.style.width = (o.w ? Math.max(140, o.w * sc) : 280) + 'px';
-    edTa.style.textAlign = o.align || 'left';
     edTa.value = o.value || '';
+    syncEditorAlign(align);
     edEl.hidden = false;
-    const ew = edEl.offsetWidth, eh = edEl.offsetHeight;
-    let x = o.align === 'right' ? s.x - ew : o.align === 'center' ? s.x - ew / 2 : s.x;
-    let y = s.y;
-    x = Math.max(4, Math.min(W - ew - 4, x)); y = Math.max(4, Math.min(H - eh - 4, y));
-    edEl.style.left = x + 'px'; edEl.style.top = y + 'px';
-    textEd = { done };
+    const position = () => {
+      const ew = edEl.offsetWidth, eh = edEl.offsetHeight;
+      let x = o.w ? s.x : (align === 'right' ? s.x - ew : align === 'center' ? s.x - ew / 2 : s.x);
+      let y = s.y;
+      x = Math.max(4, Math.min(W - ew - 4, x)); y = Math.max(4, Math.min(H - eh - 4, y));
+      edEl.style.left = x + 'px'; edEl.style.top = y + 'px';
+    };
+    position();
+    textEd = {
+      done,
+      get align() { return align; },
+      setAlign(a) { align = a || 'left'; syncEditorAlign(align); position(); },
+    };
     edTa.focus();
     setTimeout(() => { edTa.focus(); edTa.setSelectionRange(edTa.value.length, edTa.value.length); }, 0);
   }
   function closeTextEditor(commit, silent) {
     if (!textEd) return false;
-    const d = textEd.done, v = edTa.value;
+    const d = textEd.done, v = edTa.value, meta = { align: textEd.align };
     textEd = null;
     edEl.hidden = true;
     cmdInput.focus({ preventScroll: true });
-    if (!silent) d(commit ? v : null);
+    if (!silent) d(commit ? v : null, meta);
     return true;
+  }
+  if (edFmt) {
+    edFmt.querySelectorAll('.mt-align').forEach((b) => {
+      b.onclick = () => { if (textEd) textEd.setAlign(b.dataset.align); edTa.focus({ preventScroll: true }); };
+    });
   }
   edTa.addEventListener('keydown', (ev) => {
     ev.stopPropagation();
@@ -2490,9 +2548,9 @@
   $('#mtCancel').onclick = () => closeTextEditor(false);
   const EDITABLE_TEXT_TYPES = new Set(['mtext', 'text', 'leader', 'dim']);
   function editorSpecFor(e) {
-    let at, value, h = e.h || S.textHeight, w = 0, align = 'left';
-    if (e.type === 'mtext') { at = P(e.x, e.y); value = e.text; w = e.w; align = e.align || 'left'; }
-    else if (e.type === 'text') { at = P(e.x, e.y + e.h * 1.3); value = e.text; align = e.align || 'left'; }
+    let at, value, h = e.h || S.textHeight, w = 0, align = 'left', allowAlign = false;
+    if (e.type === 'mtext') { at = P(e.x, e.y); value = e.text; w = e.w; align = e.align || 'left'; allowAlign = true; }
+    else if (e.type === 'text') { at = P(e.x, e.y + e.h * 1.3); value = e.text; align = e.align || 'left'; allowAlign = true; }
     else if (e.type === 'leader') { const l = e.pts[e.pts.length - 1]; at = P(l.x + h * 1.4, l.y + h * 0.5); value = e.text || ''; }
     else if (e.type === 'dim') {
       const tp = Ent.prims(e).find((pr) => pr.k === 'text');
@@ -2500,9 +2558,10 @@
       else { at = P(e.ox, e.oy + h * 1.5); align = 'center'; }
       value = e.text || '<>';
     } else return null;
-    return { at, w, h, align, value };
+    return { at, w, h, align, allowAlign, value };
   }
-  function applyTextEdit(t, v) {
+  function applyTextEdit(t, v, meta) {
+    if ((t.type === 'text' || t.type === 'mtext') && meta && meta.align) t.align = meta.align;
     if (t.type === 'text') t.text = v.replace(/\s*\n\s*/g, ' ');
     else if (t.type === 'dim') t.text = v.trim() === '<>' ? '' : v.trim();
     else t.text = v.replace(/\s+$/, '');
@@ -2511,11 +2570,11 @@
     if (!e || !isEditable(e)) return false;
     const spec = editorSpecFor(e);
     if (!spec) return false;
-    openTextEditor(spec, (v) => {
+    openTextEditor(spec, (v, meta) => {
       if (v == null) return;
       recordChange(() => {
         const t = Ent.clone(e);
-        applyTextEdit(t, v);
+        applyTextEdit(t, v, meta);
         if ((e.type === 'text' || e.type === 'mtext') && !t.text.trim()) { removeEntity(e.id); return; }
         replaceEntity(e.id, t);
       });
@@ -2578,7 +2637,7 @@
     if (!target) return false;
     const spec = editorSpecFor(target.worldChild);
     if (!spec) return false;
-    openTextEditor(spec, (v) => {
+    openTextEditor(spec, (v, meta) => {
       if (v == null) return;
       recordChange(() => {
         const newBlocks = {};
@@ -2588,7 +2647,7 @@
           const src = newBlocks[blockName] || doc.blocks[blockName];
           if (!src || !src.ents || !src.ents[idx]) return;
           const nb = { ...src, ents: src.ents.map(Ent.clone) };
-          if (j === target.path.length - 1) applyTextEdit(nb.ents[idx], v);
+          if (j === target.path.length - 1) applyTextEdit(nb.ents[idx], v, meta);
           else if (renamedFrom) nb.ents[idx].name = renamedTo;
           const shared = j === 0
             ? isBlockReferencedElsewhere(blockName, e.id)
@@ -3355,7 +3414,7 @@
     api, recordChange, refreshAll, runGen, cancelCommand, togglePalette,
     get busy() { return !!cmd; }, get prompt() { return cmd && cmd.req ? promptText() : ''; },
     viewRect: () => api.viewRect(), extents: () => extents(), colorOf, layerOf, newLayer,
-    _int: { feedPoint, step, req: () => cmd && cmd.req, refreshSelectionUI, render, groupMembers, editEntityAt, closeTextEditor },
+    _int: { feedPoint, step, req: () => cmd && cmd.req, refreshSelectionUI, render, groupMembers, editEntityAt, closeTextEditor, showSnapOverrideMenu },
   };
   setTimeout(() => { try { if (window.View3D) View3D.labelMenus(); } catch (e) { /* ignore */ } }, 0);
 })();

@@ -55,6 +55,7 @@
       };
       const P3 = (c, p) => { W(c, num(p.x)); W(c + 10, num(p.y)); W(c + 20, 0); };
       const textEnt = (pr, layerEnt, style) => {
+        if (!pr || !pr.p) return;
         W(0, 'TEXT'); W(5, H()); W(330, owner); W(100, 'AcDbEntity'); W(8, layerEnt.layer || '0');
         if (layerEnt.color != null) W(62, layerEnt.color);
         W(100, 'AcDbText'); P3(10, pr.p); W(40, num(pr.h)); W(1, txt(pr.s)); W(50, deg(pr.rot || 0));
@@ -144,7 +145,12 @@
           W(210, 0); W(220, 0); W(230, 1); W(40, num(Math.min(1, e.rb / e.ra))); W(41, 0); W(42, num(G.TAU));
           break;
         }
-        case 'text': textEnt(Ent.prims(e)[0], e, e.style); break;
+        case 'text': {
+          const prs = Ent.prims(e);
+          if (!prs.length) break;
+          prs.forEach((pr) => (pr.k === 'text' ? textEnt(pr, e, e.style) : primToEnts(pr, { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, style: e.style })));
+          break;
+        }
         case 'mtext': {
           head('MTEXT', 'AcDbMText'); P3(10, { x: e.x, y: e.y }); W(40, num(e.h)); W(41, num(e.w || 0));
           W(71, e.align === 'center' ? 2 : e.align === 'right' ? 3 : 1); W(72, 1);
@@ -170,8 +176,9 @@
           W(2, e.name); P3(10, { x: e.x, y: e.y }); W(41, num(e.sx == null ? 1 : e.sx)); W(42, num(e.sy == null ? 1 : e.sy)); W(43, 1); W(50, deg(e.rot || 0));
           if (atts.length) {
             const co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0), sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy;
+            const base = def.base || { x: 0, y: 0 };
             const m = [co * sx, si * sx, -si * sy, co * sy, 0, 0];
-            m[4] = e.x - (m[0] * def.base.x + m[2] * def.base.y); m[5] = e.y - (m[1] * def.base.x + m[3] * def.base.y);
+            m[4] = e.x - (m[0] * base.x + m[2] * base.y); m[5] = e.y - (m[1] * base.x + m[3] * base.y);
             for (const a of atts) {
               const p = G.ap(m, { x: a.x, y: a.y });
               W(0, 'ATTRIB'); W(5, H()); W(330, insH); W(100, 'AcDbEntity'); W(8, a.layer === '0' || !a.layer ? (e.layer || '0') : a.layer);
@@ -246,7 +253,7 @@
           else if (pr.k === 'text') tmp.push({ ...base, type: 'text', x: pr.p.x, y: pr.p.y, h: pr.h, rot: pr.rot, text: pr.s, align: pr.align });
         }
         tmp.forEach((t) => emit(b.body, t, b.rec));
-      } else b.ents.forEach((t) => emit(b.body, t, b.rec));
+      } else (b.ents || []).forEach((t) => emit(b.body, t, b.rec));
     }
     // dimension blocks created while emitting user blocks
     for (const b of blocks) if (!b.body) { b.body = []; }
