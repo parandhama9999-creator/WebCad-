@@ -1,12 +1,12 @@
 # WebCAD
 
-WebCAD is a free, AutoCAD-style 2D/3D CAD program. It runs as a native desktop app built
+WebCAD is a commercial, AutoCAD-style 2D/3D CAD program. It runs as a native desktop app built
 with Rust and Tauri 2.
 
 - **Desktop version:** `webcad-desktop/` — native windows, file dialogs, recent files, crash
   recovery and single-instance file opening.
-- **Version:** 1.1.5
-- **Licence:** GNU General Public License v3.0 or later (`GPL-3.0-or-later`). See `LICENSE`,
+- **Version:** 1.1.18
+- **Licence:** Commercial End-User License Agreement (EULA). See `LICENSE`,
   `NOTICE` and `THIRD_PARTY_LICENSES.md`.
 
 ## Features
@@ -45,14 +45,10 @@ The ribbon and command line expose the same tools as the desktop version. Highli
 - Native `.wcad.json` drawings with autosave and crash recovery.
 - **DXF** import and export (AutoCAD 2000 DXF; R12 export is also available). DXF works
   with no extra software.
-- **DWG** open/save requires an externally installed converter, which the desktop app
-  locates automatically. Install one of:
-  - **LibreDWG** (`dwg2dxf` / `dxf2dwg`, GPL): Linux — install the `libredwg-tools`
-    package; Windows/macOS — build or download from https://www.gnu.org/software/libredwg/
-  - **ODA File Converter** (proprietary): download from
-    https://www.opendesign.com/guestfiles/oda_file_converter
-  The converter is not distributed with WebCAD and must be obtained and licensed by the
-  user directly.
+- **DWG** open/save works **out of the box** via WebCAD's built-in `acad-ts` (MIT)
+  DWG ↔ DXF engine (AutoCAD 2000–2018+). An externally installed converter
+  (**ODA File Converter** or **LibreDWG**) can optionally be configured via `DWGSETUP`
+  for legacy/encrypted DWGs, and is not distributed with WebCAD.
 - **PDF** import (via pdf.js) and vector PDF export.
 - **STEP** import/export and STL output for 3D solids.
 - Attach raster images and other drawings as references.
@@ -91,30 +87,31 @@ The desktop backend lives in `webcad-desktop/src-tauri/`. See
 
 ## Licence
 
-WebCAD is free software: you can redistribute it and/or modify it under the terms of the
-**GNU General Public License as published by the Free Software Foundation, either version 3
-of the License, or (at your option) any later version**.
+WebCAD is proprietary commercial software, Copyright (C) 2024–2026 Parandhama. All Rights Reserved.
+Use, copying and deployment require a valid commercial licence under `LICENSE` and any signed customer
+agreement (see `docs/AGREEMENT.md`).
 
-WebCAD is distributed in the hope that it will be useful, but **WITHOUT ANY WARRANTY**;
-without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-See `LICENSE` for the full text.
+WebCAD is provided **WITHOUT ANY WARRANTY**; without even the implied warranty of MERCHANTABILITY or
+FITNESS FOR A PARTICULAR PURPOSE. See `LICENSE` for the full text.
 
-Third-party components and their licences are documented in `THIRD_PARTY_LICENSES.md`.
-The ODA File Converter is proprietary, is not bundled, and must be obtained separately
-from the Open Design Alliance under its own terms. LibreDWG (`dwg2dxf` / `dxf2dwg`) is
-also not distributed with WebCAD and must be installed separately by the user.
+Third-party open-source components and their licences are documented in `THIRD_PARTY_LICENSES.md`.
+The ODA File Converter is proprietary, is not bundled, and must be obtained separately from the
+Open Design Alliance under its own terms (including commercial licensing where required). LibreDWG
+(`dwg2dxf` / `dxf2dwg`) is also not distributed with WebCAD and must be installed separately by the user.
 
 ### Trademarks
 
 AutoCAD, DWG and Autodesk are trademarks or registered trademarks of Autodesk, Inc.
-WebCAD is an independent project, not affiliated with, sponsored by or endorsed by
-Autodesk, Inc.
+Hi-Lok, Heli-Coil, Keensert, Torx, Phillips and Pozidriv belong to their respective owners and are
+used solely for technical identification. WebCAD is an independent product, not affiliated with,
+sponsored by or endorsed by Autodesk, Inc. or any fastener brand owner.
 
-### Safety notice
+### Aerospace & manufacturing safety notice
 
-Verify all dimensions, geometry and exported files independently before using them for
-construction, manufacturing, engineering, medical, safety-critical or regulatory purposes.
-The software is provided “AS IS”, without warranty of any kind.
+Verify all dimensions, tolerances, materials, geometry and exported files independently against
+governing MS, NAS, AN, ISO, or DIN standards before using them for aerospace, tooling,
+manufacturing, engineering, safety-critical or regulatory purposes. The software is provided “AS IS”,
+without warranty of any kind.
 
 ## Repository layout
 

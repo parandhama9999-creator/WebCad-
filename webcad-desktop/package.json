@@ -1,9 +1,9 @@
 {
   "name": "webcad-desktop",
   "private": true,
-  "version": "1.1.17",
-  "description": "WebCAD desktop app (Rust + Tauri) with native file dialogs and DWG support",
-  "license": "GPL-3.0-or-later",
+  "version": "1.1.18",
+  "description": "WebCAD desktop CAD application (Rust + Tauri) with native file dialogs and DWG support",
+  "license": "UNLICENSED",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",

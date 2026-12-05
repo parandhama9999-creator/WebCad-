@@ -122,4 +122,16 @@ assert.strictEqual(importedText.entities[0].align, 'center', '\\pxqc; inside MTE
 assert.strictEqual(MText.plain(importedText.entities[0].text), 'TAD\nAEROSPACE');
 assert.ok(importedText.entities[1].x === 200, `Left-Middle TEXT (72=0, 73=2) must use group 11/21 x=200, got ${importedText.entities[1].x}`);
 
-console.log('dim-edit: all assertions passed');
+/* Built-in DWG <-> DXF conversion via dwg.js + acad-ts (MIT) */
+(async () => {
+  global.__ACAD_TS__ = await import(path.join(__dirname, '..', 'vendor', 'acad-ts', 'acad-ts.min.js'));
+  const dwgFull = path.join(__dirname, '..', 'js', 'dwg.js');
+  vm.runInThisContext(fs.readFileSync(dwgFull, 'utf8'), { filename: dwgFull });
+  const dwgBytes = await DWG.fromDXF(exportedDxf, 'AC1032');
+  assert.ok(dwgBytes instanceof Uint8Array && dwgBytes.length > 100);
+  assert.strictEqual(DWG.version(dwgBytes), 'AutoCAD 2018+');
+  const roundtripDxf = await DWG.toDXF(dwgBytes);
+  const re = IO.fromDXF(roundtripDxf);
+  assert.ok(re.entities.some((e) => e.type === 'text' && e.text === 'CENTERED'), 'built-in DWG roundtrip must preserve entities');
+  console.log('dim-edit: all assertions passed');
+})().catch((e) => { console.error(e); process.exit(1); });

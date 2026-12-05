@@ -116,7 +116,7 @@ jobs:
 
             ### Windows SmartScreen note
             The installer may show a SmartScreen warning because it is not yet code-signed with an EV certificate.
-            This is normal for open-source software. Click **"More info"** → **"Run anyway"** to proceed.
+            This can appear if an installer is not yet Authenticode-signed. Click **"More info"** → **"Run anyway"** to proceed.
 
             ### First run
             - Windows Firewall may ask to allow WebCAD network access (needed for the AI assistant feature). Click **Allow**.

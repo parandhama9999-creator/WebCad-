@@ -341,43 +341,42 @@
     <div class="about-head">
       <div>
         <div class="about-title" id="aboutTitle">WebCAD</div>
-        <div class="about-sub">Version 1.1.5 · GNU GPL v3.0 or later</div>
+        <div class="about-sub" id="aboutSub">Version 1.1.18 · Commercial Edition</div>
       </div>
       <button class="about-x" data-about-close aria-label="Close">&times;</button>
     </div>
     <div class="about-body">
-      <p>WebCAD is a free, AutoCAD-style 2D/3D CAD program for the browser and the desktop.<br>
-         Copyright (C) 2026 Parandhama. Licensed under the GNU General Public License, version 3 or later.</p>
+      <p>WebCAD is a commercial, AutoCAD-style 2D/3D CAD program for desktop engineering and fastener design.<br>
+         Copyright (C) 2024–2026 Parandhama. All Rights Reserved.</p>
 
-      <h3>Licence and source</h3>
-      <p>You may use, copy, modify and redistribute WebCAD under the terms of the GPL-3.0-or-later.
-         The complete licence text is in <code>LICENSE</code>; notices are in <code>NOTICE</code> and
-         <code>THIRD_PARTY_LICENSES.md</code>. Source code:
-         <span class="about-url">https://github.com/parandhama9999-creator/WebCad-</span></p>
+      <h3>Commercial Licence</h3>
+      <p>Licensed under the <b>WebCAD Commercial End-User License Agreement (EULA)</b>.
+         See <code>LICENSE</code> for EULA terms, <code>NOTICE</code> for product notices, and
+         <code>THIRD_PARTY_LICENSES.md</code> for third-party open-source attributions.
+         Unauthorized copying, resale, or redistribution is prohibited.</p>
 
       <h3>Third-party components</h3>
       <ul>
-        <li>LibreDWG 0.14 — GPL-3.0-or-later (WebAssembly DWG engine)</li>
-        <li>Open CASCADE Technology via replicad — LGPL-2.1 with OCCT exception / MIT</li>
-        <li>acad-ts — MIT</li>
+        <li>Open CASCADE Technology via replicad — LGPL-2.1 with OCCT exception / MIT (standalone WASM module)</li>
+        <li>acad-ts — MIT (DWG/DXF writer)</li>
         <li>pdf.js 4.10.38 — Apache-2.0</li>
         <li>three.js r147 — MIT</li>
         <li>Tauri and Rust crates — MIT or Apache-2.0</li>
       </ul>
       <p class="about-muted">Copyright notices and full licence texts are listed in THIRD_PARTY_LICENSES.md and in the webcad/vendor/ folder.</p>
 
-      <h3>ODA File Converter</h3>
-      <p>The ODA File Converter is <b>not</b> distributed with WebCAD. If you choose to use it, download it
-         from the Open Design Alliance and accept its licence terms yourself.</p>
+      <h3>External DWG converters</h3>
+      <p>Neither the <b>ODA File Converter</b> nor <b>LibreDWG</b> is bundled or distributed with WebCAD.
+         If configured via <code>DWGSETUP</code>, customers obtain and license those external tools directly from their providers.</p>
 
       <h3>Trademarks</h3>
       <p>AutoCAD, DWG and Autodesk are trademarks or registered trademarks of Autodesk, Inc.
-         WebCAD is not affiliated with, sponsored by, or endorsed by Autodesk, Inc.</p>
+         Hi-Lok, Heli-Coil, Keensert, Torx, Phillips and Pozidriv belong to their respective owners and are used solely for technical identification.
+         WebCAD is not affiliated with, sponsored by, or endorsed by Autodesk, Inc. or any fastener brand owner.</p>
 
-      <h3>No warranty</h3>
-      <p class="about-warn">WebCAD is provided “AS IS”, without warranty of any kind. Verify all dimensions,
-         geometry and exported files independently before using them for construction, manufacturing,
-         engineering, medical, safety-critical or regulatory purposes.</p>
+      <h3>Aerospace &amp; engineering notice (No warranty)</h3>
+      <p class="about-warn">WebCAD and its fastener/tooling reference profiles (MS, NAS, AN, ISO, DIN) and upset calculations are provided “AS IS”, without warranty of any kind.
+         Verify all dimensions, tolerances, materials, geometry and exported files independently against governing standards prior to aerospace, tooling, manufacturing, or regulatory use.</p>
     </div>
     <div class="about-foot"><button class="btn primary" data-about-close>Close</button></div>
   </div>

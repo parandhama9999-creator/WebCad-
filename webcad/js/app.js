@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
 /* WebCAD — application: view, rendering, input engine, AutoCAD-style UI */
 'use strict';
 
@@ -355,7 +355,7 @@
 
   const IMMEDIATE = {
     UNDO: [undo, 'Reverses the most recent action'], U: [undo, 'Undo'], REDO: [redo, 'Reverses the previous UNDO'],
-    NEW: [newDrawing, 'Creates a new drawing'], OPEN: [() => (window.WebCADDesktop ? window.WebCADDesktop.open() : $('#fileInput').click()), 'Opens a drawing (.dwg in the desktop app / .dxf / .json)'],
+    NEW: [newDrawing, 'Creates a new drawing'], OPEN: [() => (window.WebCADDesktop ? window.WebCADDesktop.open() : $('#fileInput').click()), 'Opens a drawing (.dwg / .dxf / .json)'],
     SAVE: [quickSave, 'Saves the drawing'], QSAVE: [quickSave, 'Saves the drawing'],
     SAVEAS: [saveAsDialog, 'Saves the drawing under a new name and file type (DWG, DXF, WebCAD)'],
     SAVEDWG: [() => (window.WebCADDesktop ? window.WebCADDesktop.saveDWG() : downloadDWG()), 'Saves the drawing as AutoCAD DWG'],
@@ -425,6 +425,10 @@
   function showAbout() {
     const dlg = document.getElementById('aboutDlg');
     if (!dlg || !dlg.hidden) return;
+    const sub = document.getElementById('aboutSub');
+    if (sub && window.__TAURI__ && window.__TAURI__.app && window.__TAURI__.app.getVersion) {
+      window.__TAURI__.app.getVersion().then((v) => { if (v) sub.textContent = `Version ${v} · Commercial Edition`; }).catch(() => {});
+    }
     dlg.hidden = false;
 
     const close = () => {
@@ -2355,7 +2359,8 @@
         let p;
         if (t.ext === 'dwg') {
           const dxf = IO.toDXF2000(doc);
-          p = await inv('save_dwg', { path, suggested, dxf });
+          const bytes = await DWG.fromDXF(dxf, t.ver || 'AC1032');
+          p = await inv('save_dwg', { path, suggested, dxf, bytesB64: bytesToB64(bytes) });
         } else if (t.ext === 'json') {
           p = await inv('save_text', { path, suggested, ext: 'json', content: JSON.stringify({ app: 'WebCAD', version: 3, ...doc }) });
         } else {
@@ -2942,8 +2947,9 @@
   async function openDWGBytes(name, bytes, path) {
     log(`Reading ${name}…`, 'muted');
     try {
-      const W = () => window.WebCAD;
-      if (W() && W().log) W().log('DWG open requires the desktop app file dialog. Use Open to select a DWG file.', 'err');
+      const dxfText = await DWG.toDXF(bytes);
+      loadText(name.replace(/\.dwg$/i, '.dxf'), dxfText, name, path);
+      log(`Opened DWG (built-in converter): ${path || name}.`, 'muted');
     } catch (err) {
       log(`Could not open ${name}: ${err.message || err}`, 'err');
     }

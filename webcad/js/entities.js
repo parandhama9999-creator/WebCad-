@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
 /* WebCAD — entity model: primitives, hit-testing, snaps, grips, transforms */
 'use strict';
 

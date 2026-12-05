@@ -1,23 +1,23 @@
 # WebCAD Desktop (Rust + Tauri)
 
-**This is the main WebCAD product:** a free, AutoCAD-style 2D CAD desktop application for Windows, macOS and Linux.
+**This is the main WebCAD product:** a commercial, AutoCAD-style 2D/3D CAD and fastener-tooling desktop application for Windows, macOS and Linux.
 
-## Where WebCAD is better than AutoCAD (and where it isn't)
+## WebCAD Desktop Overview
 
-| | WebCAD Desktop | AutoCAD 2026 |
+| | WebCAD Desktop | AutoCAD |
 |---|---|---|
-| Price | **Free** | Paid subscription |
-| Installer size | **≈ 2.5 MB** (Linux .deb) | Several GB |
-| Linux | **Native app** | No native desktop version |
-| Startup | **About a second** | Much slower to start |
-| Source code | **Yours to change** | Closed |
+| Licensing | **Commercial licence (per-seat / site)** | Subscription |
+| Installer size | **Small footprint** | Several GB |
+| Linux | **Native app** | Not supported |
+| Startup | **Fast native startup** | Slower |
+| Offline operation | **Fully offline desktop app** | Cloud/login checks |
 | Crash protection | Backs up every unsaved drawing each minute and offers recovery after a crash | Autosave and backup files (.sv$, .bak) |
 | 2D drafting tools | Most everyday tools (see `../webcad/README.md`) | Complete |
-| DWG | Open/save through the free ODA File Converter or LibreDWG | Native |
+| DWG | Built-in DWG ↔ DXF converter (AutoCAD 2000–2018+, MIT); optional external converter fallback | Native |
 | 3D | **3D solids** (mesh-based): primitives, extrude, revolve, sweep, helix, booleans, slice, views, visual styles, ViewCube, orbit, flatshot, mass properties, STL | Full ACIS solids, surfaces, meshes, rendering, fillet/shell edits |
 | Dynamic blocks, LISP, cloud | **Not available** | Yes |
 
-WebCAD is a lighter, free alternative for 2D drafting. It doesn't replace AutoCAD for 3D, heavy customization or company-wide CAD standards.
+WebCAD is a fast commercial alternative for 2D/3D CAD drafting and fastener engineering. Verify critical production and aerospace geometries against governing specifications.
 
 WebCAD Desktop runs the full WebCAD interface from [`../webcad`](../webcad) in a native window.
 A small Rust backend adds the things a browser can't do:
@@ -25,8 +25,8 @@ A small Rust backend adds the things a browser can't do:
 | Feature | How |
 |---|---|
 | **Native Open / Save dialogs** | `Ctrl+O`, `Ctrl+S` and Save As save directly to disk, with no browser downloads |
-| **Open DWG** | The DWG is converted to DXF with **ODA File Converter** or **LibreDWG** (`dwg2dxf`) and loaded |
-| **Save DWG** (`SAVEDWG`, Output tab → *Save DWG*) | WebCAD writes AutoCAD 2000 DXF, then the converter produces a DWG (ODA writes AutoCAD 2018 DWG) |
+| **Open DWG** | Built-in `acad-ts` (MIT) converts DWG directly in-app (with optional external converter fallback if configured) |
+| **Save DWG** (`SAVEDWG`, Output tab → *Save DWG*) | WebCAD converts AutoCAD 2000 DXF directly to DWG bytes in-app (`AC1015`–`AC1032`, AutoCAD 2000–2018+) |
 | **Save back to the same format** | After opening a `.dwg` or `.dxf`, `Ctrl+S` saves to that file in its own format |
 | **Recent documents** | Shown in the application menu |
 | **File associations** | Double-click `.dxf` / `.dwg` files to open them in WebCAD (set up by the installers) |

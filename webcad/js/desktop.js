@@ -24,9 +24,21 @@
     } catch (e) { /* permission missing */ }
   }
 
-  async function saveDwgFile(path) {
+  const bytesToB64 = (u8) => {
+    let s = '';
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  };
+  const b64ToBytes = (b64) => {
+    const bin = atob(b64), u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return u8;
+  };
+
+  async function saveDwgFile(path, ver) {
     const w = W(), dxf = w.dxf2000(), suggested = w.fileName + '.dwg';
-    return invoke('save_dwg', { path, suggested, dxf });
+    const bytes = await DWG.fromDXF(dxf, ver || 'AC1032');
+    return invoke('save_dwg', { path, suggested, dxf, bytesB64: bytesToB64(bytes) });
   }
 
   window.WebCADDesktop = {
@@ -34,8 +46,14 @@
       try {
         const f = await invoke('open_drawing', { path: path || null });
         if (!f) return;
-        W().loadText(f.name.replace(/\.dwg$/i, '.dxf'), f.text, f.name, f.path);
-        if (f.ext === 'dwg') say(`Opened DWG through the converter: ${f.path}`, 'muted');
+        let dxfText = f.text;
+        let via = 'external converter';
+        if (f.ext === 'dwg' && !dxfText && f.data_b64) {
+          dxfText = await DWG.toDXF(b64ToBytes(f.data_b64));
+          via = 'built-in converter';
+        }
+        W().loadText(f.name.replace(/\.dwg$/i, '.dxf'), dxfText, f.name, f.path);
+        if (f.ext === 'dwg') say(`Opened DWG (${via}): ${f.path}`, 'muted');
         setTitle();
       } catch (e) { say('Could not open the file: ' + e, 'err'); }
     },

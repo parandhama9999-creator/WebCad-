@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
 /* WebCAD — AI Assistant and Markup Import / Markup Assist, for any AI provider (see ai_providers.js).
  * Anthropic Claude uses native tool calls; other providers use a JSON plan ({reply, description, commands}).
  * Drawing changes always wait for the user's approval. */

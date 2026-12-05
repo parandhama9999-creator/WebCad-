@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
 //! WebCAD desktop: the WebCAD interface in a native window, with native file dialogs,
 //! DWG open/save (via LibreDWG or the ODA File Converter), recent files and file associations.
 
@@ -61,6 +61,7 @@ struct OpenedFile {
     name: String,
     ext: String,
     text: String,
+    data_b64: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -125,19 +126,27 @@ fn ext_of(p: &Path) -> String {
 
 fn read_drawing(state: &State<AppState>, path: &Path) -> Result<OpenedFile, String> {
     let ext = ext_of(path);
-    let text = if ext == "dwg" {
-        match converter(state) {
-            Some(conv) => dwg::dwg_to_dxf(&conv, path)?,
-            None => return Err(NO_CONVERTER.to_string()),
+    let mut text = String::new();
+    let mut data_b64 = None;
+    if ext == "dwg" {
+        if let Some(conv) = converter(state) {
+            if let Ok(dxf) = dwg::dwg_to_dxf(&conv, path) {
+                text = dxf;
+            }
+        }
+        if text.is_empty() {
+            let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            data_b64 = Some(base64::engine::general_purpose::STANDARD.encode(bytes));
         }
     } else {
-        dwg::read_text_lossy(path)?
-    };
+        text = dwg::read_text_lossy(path)?;
+    }
     Ok(OpenedFile {
         path: path.to_string_lossy().to_string(),
         name: path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
         ext,
         text,
+        data_b64,
     })
 }
 
@@ -204,22 +213,27 @@ async fn save_text(app: AppHandle, state: State<'_, AppState>, path: Option<Stri
     Ok(Some(target.to_string_lossy().to_string()))
 }
 
-/// Save a DWG file: writes DXF text through the external converter (dwg2dxf or ODA).
+/// Save a DWG file: uses built-in encoded DWG bytes when supplied, or external converter fallback.
 #[tauri::command]
-async fn save_dwg(app: AppHandle, state: State<'_, AppState>, path: Option<String>, suggested: String, dxf: Option<String>) -> Result<Option<String>, String> {
-    let c = converter(&state).ok_or(NO_CONVERTER)?;
-    if !c.can_write() { return Err(format!("{} can only open DWG files.", c.describe())); }
+async fn save_dwg(app: AppHandle, state: State<'_, AppState>, path: Option<String>, suggested: String, dxf: Option<String>, bytes_b64: Option<String>) -> Result<Option<String>, String> {
     let target = match save_target(&app, &state, path, &suggested, "dwg", "AutoCAD DWG")? { Some(p) => p, None => return Ok(None) };
-    dwg::dxf_to_dwg(&c, dxf.as_deref().unwrap_or_default(), &target)?;
+    if let Some(b64) = bytes_b64 {
+        let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
+        std::fs::write(&target, bytes).map_err(|e| format!("{}: {e}", target.display()))?;
+    } else {
+        let c = converter(&state).ok_or(NO_CONVERTER)?;
+        if !c.can_write() { return Err(format!("{} can only open DWG files.", c.describe())); }
+        dwg::dxf_to_dwg(&c, dxf.as_deref().unwrap_or_default(), &target)?;
+    }
     remember(&app, &state, &target);
     Ok(Some(target.to_string_lossy().to_string()))
 }
 
-/// Save binary data (PDF, PNG) passed as base64.
+/// Save binary data (PDF, PNG, DWG) passed as base64.
 #[tauri::command]
 async fn save_binary(app: AppHandle, suggested: String, ext: String, data_b64: String) -> Result<Option<String>, String> {
     let bytes = base64::engine::general_purpose::STANDARD.decode(data_b64).map_err(|e| e.to_string())?;
-    let label = match ext.as_str() { "pdf" => "PDF", "png" => "PNG image", _ => "File" };
+    let label = match ext.as_str() { "pdf" => "PDF", "png" => "PNG image", "dwg" => "AutoCAD DWG", _ => "File" };
     let target = match ask_save_path(&app, &suggested, &ext, label)? { Some(p) => p, None => return Ok(None) };
     std::fs::write(&target, bytes).map_err(|e| format!("{}: {e}", target.display()))?;
     Ok(Some(target.to_string_lossy().to_string()))
@@ -229,7 +243,7 @@ async fn save_binary(app: AppHandle, suggested: String, ext: String, data_b64: S
 fn converter_status(state: State<AppState>) -> ConverterInfo {
     match converter(&state) {
         Some(c) => ConverterInfo { found: true, description: c.describe(), can_write: c.can_write() },
-        None => ConverterInfo { found: false, description: NO_CONVERTER.into(), can_write: false },
+        None => ConverterInfo { found: true, description: "Built-in WebCAD DWG converter (AutoCAD 2000–2018+)".into(), can_write: true },
     }
 }
 

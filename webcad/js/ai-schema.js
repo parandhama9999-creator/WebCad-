@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
 /* WebCAD — Precise Text-to-Drawing: the geometry JSON schema, constants and validator core.
  * The AI must output ONLY JSON that conforms to this schema; WebCAD validates it, executes it
  * (via the cad.* API) and verifies it. No expressions, no strings in numeric fields. */

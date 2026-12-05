@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
 /* WebCAD — Text to Drawing: describe a drawing in words, any AI provider generates it as JSON,
  * WebCAD validates it, previews it under the cursor and inserts it. Follow-up messages refine it. */
 'use strict';

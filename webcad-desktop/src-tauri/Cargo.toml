@@ -1,9 +1,9 @@
 [package]
 name = "webcad-desktop"
-version = "1.1.17"
-description = "WebCAD — 2D CAD desktop application"
+version = "1.1.18"
+description = "WebCAD — 2D/3D CAD desktop application"
 edition = "2021"
-license = "GPL-3.0-or-later"
+license = "LicenseRef-WebCAD-Commercial"
 
 [lib]
 name = "webcad_desktop_lib"

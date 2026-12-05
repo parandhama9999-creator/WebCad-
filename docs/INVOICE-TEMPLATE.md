@@ -1,67 +1,69 @@
-# WebCAD Invoice (template)
+# WebCAD Commercial Invoice (template)
 
-> **Template only.** Replace bracketed fields, add your tax details, and follow the
-> invoicing rules of your jurisdiction. Keep a copy for your records.
+> **Template only.** Replace bracketed fields, add your company tax/GST/VAT details, and
+> follow the invoicing rules of your jurisdiction. Keep a copy for your records.
 
 ---
 
-**INVOICE**
+**COMMERCIAL INVOICE**
 
 | | |
 | --- | --- |
 | **Invoice number** | [INV-YYYY-NNN] |
 | **Invoice date** | [YYYY-MM-DD] |
 | **Due date** | [YYYY-MM-DD] |
-| **Agreement / PO** | [AGREEMENT-YYYY-NNN / PO number] |
+| **Agreement / PO** | [AGREEMENT-YYYY-NNN / Customer PO] |
 
-**From**
+**From (Licensor / Supplier)**
 
-[Your legal name / company]
+Parandhama / [Your Legal Company Name]
 [Street address]
 [City, postal code, country]
 [Email] · [Phone]
 [Tax / VAT / GST ID]
 
-**Bill to**
+**Bill to (Licensee / Customer)**
 
-[Customer legal name]
+[Customer legal company name]
 [Street address]
 [City, postal code, country]
 [Contact name and email]
-[Customer tax ID, if required]
+[Customer tax / GST / VAT ID, if required]
 
-## Services
+## Licensed Software & Services
 
 | Description | Quantity | Unit price | Amount |
 | --- | ---: | ---: | ---: |
-| WebCAD installation and DWG/DXF workflow setup | 1 | [currency] [0.00] | [currency] [0.00] |
-| WebCAD training ([hours] hours, [participants] participants) | [hours] | [currency] [0.00] | [currency] [0.00] |
-| Customisation: [short description] | [hours] | [currency] [0.00] | [currency] [0.00] |
-| Support: [period] | 1 | [currency] [0.00] | [currency] [0.00] |
+| WebCAD Desktop Commercial License ([Perpetual/Annual], [Version]) | [seats] | [currency] [0.00] | [currency] [0.00] |
+| Aerospace Fasteners & Cold-Forming Tooling Table Setup | 1 | [currency] [0.00] | [currency] [0.00] |
+| Installation, DWG/DXF/STEP Workflow Config & Training ([hours] hrs) | [hours] | [currency] [0.00] | [currency] [0.00] |
+| Annual Support & Maintenance ([start] to [end]) | 1 | [currency] [0.00] | [currency] [0.00] |
 
 | | |
 | --- | ---: |
 | **Subtotal** | [currency] [0.00] |
 | Discount | [currency] [0.00] |
-| Tax / VAT ([rate]%) | [currency] [0.00] |
+| Tax / VAT / GST ([rate]%) | [currency] [0.00] |
 | **Total due** | **[currency] [0.00]** |
 
 ## Payment
 
-- **Bank / payment details:** [account name, IBAN, BIC or payment link]
+- **Bank / payment details:** [account name, bank, account/IBAN, IFSC/SWIFT]
 - **Reference:** please quote the invoice number.
 - **Terms:** [30] days from the invoice date.
 - **Currency:** [currency].
 
-## Notes
+## Commercial & Legal Notes
 
-- WebCAD itself is free software under **GPL-3.0-or-later**. This invoice is for services
-  only; it does not sell or relicense WebCAD and does not include any proprietary right
-  to it. Source code: https://github.com/parandhama9999-creator/WebCad-
-- The **ODA File Converter** is proprietary software from the Open Design Alliance. It is
-  not supplied with WebCAD and is not included in this invoice. Customers who want it
-  must obtain it from the Open Design Alliance and accept its licence.
-- Third-party components are covered by the licences in `THIRD_PARTY_LICENSES.md`.
-- Expenses: [none / itemised on a separate line with receipts].
+- **License:** WebCAD is commercial software licensed (not sold) to the Customer for the
+  seat/site scope above under `LICENSE` (Commercial EULA) and Agreement `[AGREEMENT-YYYY-NNN]`.
+- **External DWG converters:** Neither the Open Design Alliance (ODA) File Converter nor
+  LibreDWG is distributed or sublicensed with WebCAD. If Customer chooses to use external DWG
+  conversion, Customer obtains and licenses those tools independently.
+- **Engineering verification:** Standard fastener profiles (`MS`, `NAS`, `AN`, `ISO`, `DIN`)
+  and calculations are drafting aids; verify all production tolerances independently prior to
+  aerospace/manufacturing use.
+- **Third-party notices:** Open-source components incorporated in WebCAD remain governed by
+  the notices in `THIRD_PARTY_LICENSES.md`.
 
 **Thank you for your business.**

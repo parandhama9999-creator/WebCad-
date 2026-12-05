@@ -1,31 +1,40 @@
 WebCAD
-Copyright (C) 2026 Parandhama (github.com/parandhama9999-creator)
+Copyright (C) 2024-2026 Parandhama. All Rights Reserved.
 
-WebCAD is free software licensed under the GNU General Public License v3.0 or later.
-You may use, copy, modify and redistribute it under the terms of that licence.
-Source code: https://github.com/parandhama9999-creator/WebCad-
+PROPRIETARY COMMERCIAL SOFTWARE
+WebCAD is commercial software licensed under the WebCAD Commercial End-User
+License Agreement (see LICENSE) and any applicable signed Customer Agreement.
+Unauthorized copying, redistribution, resale, or reverse engineering is prohibited.
 
-THIRD-PARTY SOFTWARE
-WebCAD includes third-party open-source components (Open CASCADE Technology,
-replicad, acad-ts, pdf.js, three.js, Tauri). Their copyright notices and licence terms
-are listed in THIRD_PARTY_LICENSES.md and in the webcad/vendor/ folder.
+THIRD-PARTY OPEN-SOURCE SOFTWARE
+WebCAD includes third-party open-source components (Open CASCADE Technology via
+replicad under LGPL-2.1 with the OCCT exception, acad-ts, pdf.js, three.js, Tauri
+and Rust crates). Their copyright notices and full licence texts are listed in
+THIRD_PARTY_LICENSES.md and in the webcad/vendor/ folder.
 
 EXTERNAL TOOLS (not distributed with WebCAD)
-LibreDWG (dwg2dxf / dxf2dwg, GPL-3.0-or-later) — not included with WebCAD. Users who want
-DWG support must install it separately:
-- Linux: install the libredwg-tools package
-- Windows/macOS: build or download from https://www.gnu.org/software/libredwg/
+LibreDWG (dwg2dxf / dxf2dwg, GPL-3.0-or-later) — NOT included with WebCAD.
+Customers who choose to install it do so independently:
+- Linux: libredwg-tools package
+- Windows/macOS: https://www.gnu.org/software/libredwg/
 - Upstream: https://github.com/LibreDWG/libredwg
 
 ODA FILE CONVERTER
-The ODA File Converter is NOT distributed with WebCAD. If you choose to use it, you
-must download it from the Open Design Alliance and accept its licence terms yourself.
+The ODA File Converter is proprietary software from the Open Design Alliance. It is
+NOT distributed or sublicensed with WebCAD. Customers who choose to use it must
+obtain and license it directly from the Open Design Alliance (including commercial
+membership/licensing if required by ODA terms).
 
 TRADEMARKS
 AutoCAD, DWG and Autodesk are trademarks or registered trademarks of Autodesk, Inc.
-WebCAD is not affiliated with, sponsored by, or endorsed by Autodesk, Inc.
+Hi-Lok, Heli-Coil, Keensert, Torx, Phillips, Pozidriv and other third-party product
+names belong to their respective owners and are referenced solely for technical
+identification. WebCAD is not affiliated with, sponsored by, or endorsed by
+Autodesk, Inc. or any referenced third-party brand.
 
-NO WARRANTY
-WebCAD is provided "AS IS", without warranty of any kind. Verify all dimensions,
-geometry and exported files independently before using them for construction,
-manufacturing, engineering, medical, safety-critical or regulatory purposes.
+AEROSPACE & MANUFACTURING VERIFICATION / NO WARRANTY
+WebCAD is provided "AS IS", without warranty of any kind. Standard fastener profiles
+(MS, NAS, AN, ISO, DIN) and upset/tooling calculations are reference drafting aids
+only. Verify all dimensions, tolerances, materials, geometry and exported files
+independently against official governing specifications before manufacturing,
+tooling, aerospace, safety-critical or regulatory use.

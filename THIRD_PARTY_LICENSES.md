@@ -1,11 +1,14 @@
 # Third-party licences and notices
 
-WebCAD itself is licensed under the **GNU General Public License, version 3 or later**
-(`GPL-3.0-or-later`). See `LICENSE` and `NOTICE`.
+WebCAD itself is proprietary commercial software Copyright (C) 2024-2026 Parandhama,
+licensed under `LICENSE` (Commercial EULA). See `LICENSE` and `NOTICE`.
 
-This file lists the third-party components that are included in, linked into or used to
-build WebCAD. The full licence texts that ship with the source tree are in the
-`webcad/vendor/` folder; the corresponding copyright lines are reproduced below.
+This file lists the third-party open-source components that are included in, linked into
+or used to build WebCAD. Their licences allow commercial distribution of WebCAD provided
+the copyright notices and licence texts below and in `webcad/vendor/` are preserved.
+The standalone Open CASCADE WebAssembly binary (`webcad/vendor/occ/replicad_single.wasm`,
+LGPL-2.1 with OCCT exception) is kept separate and relinkable/replaceable alongside its
+upstream OCCT source reference below.
 
 ## Summary
 

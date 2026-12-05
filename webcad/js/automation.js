@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
 /* WebCAD — Automation: command scripts (.scr style), JavaScript with a `cad` API, and an action recorder. */
 'use strict';
 

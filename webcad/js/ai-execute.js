@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
 /* WebCAD — Precise Text-to-Drawing: execute validated geometry JSON through the cad.* API. */
 'use strict';
 

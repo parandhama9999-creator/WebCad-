@@ -605,6 +605,7 @@ const FastLib = (() => {
           <textarea id="flTabText" rows="8" spellcheck="false"></textarea>
           <div class="fl-btns"><button class="btn" id="flTabSave">Save table</button><button class="btn" id="flTabReset">Reset to built-in</button></div>
         </details>
+        <div class="small muted fl-disc" style="margin-top:4px;line-height:1.35">Engineering notice: Standard fastener/tooling profiles (MS, NAS, AN, ISO, DIN) and upset calculations are drafting references only. Verify tolerances and dimensions against governing standards before production. Third-party marks (e.g. Hi-Lok, Torx) belong to their respective owners.</div>
         <div id="flMsg" class="small"></div>
       </div>`;
     document.getElementById('viewport').appendChild(panel);

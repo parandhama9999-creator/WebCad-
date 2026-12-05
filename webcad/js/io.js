@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
 /* WebCAD — file I/O: DXF (R12 ASCII) import/export, vector PDF & SVG plotting */
 'use strict';
 
