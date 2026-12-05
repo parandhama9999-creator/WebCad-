@@ -32,10 +32,12 @@ jobs:
 
           cargo license --json --avoid-dev-deps --avoid-build-deps > /tmp/rust-licences.json
 
-          # The lockfile must not change while generating the report.
+          # `cargo metadata` may rewrite Cargo.lock (for example to update its format).
+          # Keep the lockfile exactly as committed and commit only the report.
           if ! git diff --quiet -- Cargo.lock; then
-            echo "Cargo.lock changed during licence generation; refusing to continue." >&2
-            exit 1
+            echo "Cargo.lock was rewritten by cargo metadata; restoring the committed lockfile."
+            git diff --stat -- Cargo.lock
+            git checkout -- Cargo.lock
           fi
 
           {
