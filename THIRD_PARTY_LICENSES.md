@@ -7,14 +7,15 @@ This file lists the third-party open-source components that are included in, lin
 or used to build WebCAD. Their licences allow commercial distribution of WebCAD provided
 the copyright notices and licence texts below and in `webcad/vendor/` are preserved.
 The standalone Open CASCADE WebAssembly binary (`webcad/vendor/occ/replicad_single.wasm`,
-LGPL-2.1 with OCCT exception) is kept separate and relinkable/replaceable alongside its
-upstream OCCT source reference below.
+LGPL-2.1 with the OCCT exception) is kept as a separate, replaceable file. See the OCCT
+section below for the exact exception text and the LGPL-2.1 section 6 obligations that still
+apply.
 
 ## Summary
 
 | Component | Version | Licence | Location in this repository | Bundled / distributed | Upstream |
 | --- | --- | --- | --- | --- | --- |
-| Open CASCADE Technology (OCCT) | Not recorded in the bundle | LGPL-2.1 (with the OCCT exception) | `webcad/vendor/occ/replicad_single.wasm`, `webcad/vendor/occ/LICENSE-opencascade.txt` | Yes — compiled into the replicad WebAssembly build | https://github.com/Open-Cascade-SAS/OCCT |
+| Open CASCADE Technology (OCCT) | Not recorded in the bundle | LGPL-2.1 (with the OCCT exception) | `webcad/vendor/occ/replicad_single.wasm`, `webcad/vendor/occ/LICENSE-opencascade.txt`, `webcad/vendor/occ/OCCT_LGPL_EXCEPTION.txt` | Yes — compiled into the replicad WebAssembly build as a separate replaceable file | https://github.com/Open-Cascade-SAS/OCCT |
 | replicad | Not recorded in the bundle | MIT | `webcad/vendor/occ/replicad.bundle.js`, `replicad_single.js`, `replicad_single.wasm`, `LICENSE-replicad.txt` | Yes | https://github.com/sgenoud/replicad |
 | acad-ts | Not recorded in the bundle | MIT | `webcad/vendor/acad-ts/` | Yes | https://github.com/mlightcad/acad-ts |
 | pdf.js | 4.10.38 | Apache-2.0 | `webcad/vendor/pdfjs/` | Yes | https://github.com/mozilla/pdf.js |
@@ -45,9 +46,39 @@ version 2.1, beginning with:
 Copyright (C) 1991, 1999 Free Software Foundation, Inc.
 ```
 
+The bundled licence file does **not** itself contain the OCCT exception. The exact exception
+text from upstream is therefore included separately in
+`webcad/vendor/occ/OCCT_LGPL_EXCEPTION.txt`:
+
+```
+Open CASCADE Exception (version 1.0) to GNU LGPL version 2.1.
+
+The object code (i.e. not a source) form of a "work that uses the Library"
+can incorporate material from a header file that is part of the Library.
+As a special exception to the GNU Lesser General Public License version 2.1,
+you may distribute such object code incorporating material from header files
+provided with the Open CASCADE Technology libraries (including code of CDL
+generic classes) under terms of your choice, provided that you give
+prominent notice in supporting documentation to this code that it makes use
+of or is based on facilities provided by the Open CASCADE Technology software.
+```
+
 Open CASCADE Technology itself is Copyright Open CASCADE SAS and is distributed under
-LGPL-2.1 with the OCCT exception. The OCCT wasm build is included inside replicad's
+LGPL-2.1 with that exception. The OCCT wasm build is included inside replicad's
 `replicad_single.wasm`.
+
+**Does the exception permit static/WASM linking into a proprietary app without the LGPL
+relinking obligation? No.** The exception is narrow: it only permits object code that
+incorporates material from OCCT **header files** to be distributed under terms of your
+choice, provided a prominent notice is given. It does not waive the LGPL-2.1 section 6
+requirements for linking the library itself. Because OCCT is compiled into
+`replicad_single.wasm`, shipping that WASM in the closed-source app still requires: (a) a
+prominent notice that OCCT is used, (b) a copy of the LGPL text, (c) the corresponding OCCT
+source or a valid written offer, and (d) a practical way for the user to run the app with a
+modified OCCT (relinking). Keeping the `.wasm` as a separate, replaceable file helps with
+(d), but the owner must verify the relinking path and publish the source/offer before
+release. A commercial OCCT licence from Open CASCADE is the alternative if those
+obligations cannot be met.
 
 ### replicad
 
