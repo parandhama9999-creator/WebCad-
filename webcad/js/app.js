@@ -1090,8 +1090,8 @@
   }
   const ANNO_SCALES = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000, 0.5, 0.2, 0.1];
   function draw() {
-    if (window.View3D && View3D.active()) { View3D.draw(); return; }
-    try { drawInner(); } finally { workAnno(); }
+    if (window.View3D && View3D.active()) { View3D.draw(); if (window.Dim3DOverlay) Dim3DOverlay.sync(); return; }
+    try { drawInner(); } finally { workAnno(); if (window.Dim3DOverlay) Dim3DOverlay.sync(); }
   }
   function drawInner() {
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -1537,6 +1537,7 @@
     if (fkeys[ev.key]) { ev.preventDefault(); toggle(fkeys[ev.key]); return; }
     if (ev.key === 'F1') { ev.preventDefault(); showHelp(); return; }
     if (ev.key === 'F2') { ev.preventDefault(); histEl.classList.toggle('expanded'); histEl.classList.remove('faded'); histEl.scrollTop = histEl.scrollHeight; return; }
+    if (ev.key === 'F5') { ev.preventDefault(); render(); log('Display refreshed.', 'muted'); return; }
     if (ev.key === 'Escape') {
       ev.preventDefault();
       hideMenus(); hideAC();
@@ -1556,6 +1557,7 @@
         n: newDrawing, p: plot, 1: () => togglePalette('#palProps'), 9: () => toggle('cmdLine'), 0: () => $('#app').classList.toggle('clean'),
         a: selectAll, c: () => startCommand('COPYCLIP'), x: () => startCommand('CUTCLIP'), v: () => startCommand('PASTECLIP'),
         tab: () => switchTab((activeTab + (ev.shiftKey ? tabs.length - 1 : 1)) % tabs.length), w: () => closeTab(activeTab),
+        ...(ev.shiftKey ? {} : { r: () => { render(); log('Display refreshed.', 'muted'); } }),
       };
       if (map[k] && !(t === cmdInput && cmdInput.value && 'cxva'.includes(k))) { ev.preventDefault(); map[k](); }
       return;
@@ -2446,11 +2448,18 @@
   const edEl = $('#mtEditor'), edTa = edEl.querySelector('textarea');
   function openTextEditor(o, done) {
     closeTextEditor(false, true);
-    const s = w2s(o.at);
-    const px = Math.max(12, Math.min(40, o.h * MAP.s));
+    let s = w2s(o.at), sc = MAP.s;
+    if (window.View3D && View3D.active() && View3D.toScreen) {
+      const q = View3D.toScreen([o.at.x, o.at.y, o.at.z || 0]);
+      if (q) s = P(q[0], q[1]);
+      const h0 = o.h || 2.5;
+      const q2 = View3D.toScreen([o.at.x, o.at.y + h0, o.at.z || 0]);
+      if (q && q2) sc = Math.max(0.01, Math.hypot(q2[0] - q[0], q2[1] - q[1]) / h0);
+    }
+    const px = Math.max(12, Math.min(40, o.h * sc));
     edTa.style.fontSize = px + 'px';
     edTa.style.lineHeight = (px * 1.4) + 'px';
-    edTa.style.width = (o.w ? Math.max(140, o.w * MAP.s) : 280) + 'px';
+    edTa.style.width = (o.w ? Math.max(140, o.w * sc) : 280) + 'px';
     edTa.style.textAlign = o.align || 'left';
     edTa.value = o.value || '';
     edEl.hidden = false;
@@ -2464,12 +2473,13 @@
     setTimeout(() => { edTa.focus(); edTa.setSelectionRange(edTa.value.length, edTa.value.length); }, 0);
   }
   function closeTextEditor(commit, silent) {
-    if (!textEd) return;
+    if (!textEd) return false;
     const d = textEd.done, v = edTa.value;
     textEd = null;
     edEl.hidden = true;
     cmdInput.focus({ preventScroll: true });
     if (!silent) d(commit ? v : null);
+    return true;
   }
   edTa.addEventListener('keydown', (ev) => {
     ev.stopPropagation();
@@ -2554,9 +2564,17 @@
     if ((ins.name.startsWith('*D') && textCands.length) || textCands.length === 1) return textCands[0];
     return null;
   }
+  function editEntityAt(id, wpt) {
+    const e = byId(id);
+    if (!e || !isEditable(e)) return false;
+    if (cmd && cmd.name === 'GRIP') cancelCommand();
+    if (e.type === 'insert' && doc.blocks[e.name] && e.name.startsWith('*')) return editAnonBlockText(e, wpt);
+    return editTextOf(e);
+  }
   function editAnonBlockText(e, worldPt) {
     if (!e || e.type !== 'insert' || !isEditable(e) || !e.name.startsWith('*') || !doc.blocks[e.name]) return false;
-    const target = findAnonBlockText(e, worldPt, 6 / MAP.s);
+    const tol = (window.View3D && View3D.active()) ? 1e9 : 6 / MAP.s;
+    const target = findAnonBlockText(e, worldPt, tol);
     if (!target) return false;
     const spec = editorSpecFor(target.worldChild);
     if (!spec) return false;
@@ -3337,7 +3355,7 @@
     api, recordChange, refreshAll, runGen, cancelCommand, togglePalette,
     get busy() { return !!cmd; }, get prompt() { return cmd && cmd.req ? promptText() : ''; },
     viewRect: () => api.viewRect(), extents: () => extents(), colorOf, layerOf, newLayer,
-    _int: { feedPoint, step, req: () => cmd && cmd.req, refreshSelectionUI, render, groupMembers },
+    _int: { feedPoint, step, req: () => cmd && cmd.req, refreshSelectionUI, render, groupMembers, editEntityAt, closeTextEditor },
   };
   setTimeout(() => { try { if (window.View3D) View3D.labelMenus(); } catch (e) { /* ignore */ } }, 0);
 })();

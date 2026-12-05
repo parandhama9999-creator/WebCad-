@@ -60,3 +60,6 @@ jobs:
 
       - name: Run AutoCAD 2024 command tests
         run: node webcad/tests/acad2024-cmds.test.js
+
+      - name: Run 3D dimension overlay tests
+        run: node webcad/tests/dim3d-overlay.test.js

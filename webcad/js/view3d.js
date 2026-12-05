@@ -18,7 +18,7 @@ const View3D = (() => {
   let ready = false, renderer, canvas, scene, camO, camP, gSolids, g2d, gPrev, gSel, gGrid, gHover, light, raycaster;
   let vcRenderer, vcScene, vcCam, vcCube, vcCanvas, ucsScene, ucsCam;
   const objCache = new WeakMap();
-  let lastEnts = [], lines2d = null, seg2d = null, segIds = [], snapPts = [], lastSelKey = '', anim = null, hoverId = null;
+  let lastEnts = [], lines2d = null, seg2d = null, segIds = [], textBoxes = [], snapPts = [], lastSelKey = '', anim = null, hoverId = null;
 
   /* ---------------- state ---------------- */
   const active = () => ready && !(st.view === 'Top' && st.style === '2D Wireframe') && !(W().api.inLayout && W().api.inLayout());
@@ -286,14 +286,17 @@ const View3D = (() => {
     }
     for (const o of gSolids.children.slice()) if (!keep.has(o)) gSolids.remove(o);
     // 2D geometry (and helixes) as one line buffer with per-vertex colour
-    const pos = [], col = [], ids = []; snapPts = [];
+    const pos = [], col = [], ids = []; textBoxes = []; snapPts = [];
     for (const e of ents) {
       if (e.type === 'solid') continue;
       const c = colorOf(e);
       const add = (a, b, za = 0, zb = 0) => { pos.push(a.x, a.y, za, b.x, b.y, zb); col.push(c.r, c.g, c.b, c.r, c.g, c.b); ids.push(e.id); };
       if (e.type === 'helix') { const p = Solid3D.helixPath(e); for (let i = 0; i < p.length - 1; i++) add({ x: p[i][0], y: p[i][1] }, { x: p[i + 1][0], y: p[i + 1][1] }, p[i][2], p[i + 1][2]); continue; }
       let pr; try { pr = Ent.prims(e); } catch (er) { continue; }
-      for (const q of pr) { if (q.k === 'text') continue; for (const pl of Ent.tessAll(q)) for (let i = 0; i < pl.length - 1; i++) add(pl[i], pl[i + 1]); }
+      for (const q of pr) {
+        if (q.k === 'text') { try { textBoxes.push({ id: e.id, poly: Ent.textRect(q) }); } catch (er) {} continue; }
+        for (const pl of Ent.tessAll(q)) for (let i = 0; i < pl.length - 1; i++) add(pl[i], pl[i + 1]);
+      }
       if (snapPts.length < 40000) try { for (const s of Ent.snaps(e)) snapPts.push([s.x, s.y, 0, s.k]); } catch (er) { /* ignore */ }
     }
     for (const o of gSolids.children) {
@@ -470,10 +473,19 @@ const View3D = (() => {
       const d = Math.hypot(sx - ax - t * dx, sy - ay - t * dy);
       if (d < bd) { bd = d; best = segIds[k]; }
     }
+    if (best != null) return best;
+    const pt = { x: sx, y: sy };
+    for (let i = textBoxes.length - 1; i >= 0; i--) {
+      const tb = textBoxes[i];
+      const sp = tb.poly.map((q) => { v.set(q.x, q.y, 0).project(c); return { x: (v.x + 1) / 2 * r.width, y: (1 - v.y) / 2 * r.height, z: v.z }; });
+      if (sp.some((q) => q.z < -1 || q.z > 1)) continue;
+      if (G.pointInPoly(pt, sp)) return tb.id;
+      for (let j = 0; j < sp.length; j++) if (G.distPtSeg(pt, sp[j], sp[(j + 1) % sp.length]) < 7) return tb.id;
+    }
     return best;
   }
-  function pickEntity(cx, cy) { const h = pickSolid(cx, cy), id2 = pick2D(cx, cy); if (id2 != null && (!h || pick2DCloser(cx, cy, h))) return id2; return h ? h.object.userData.id : null; }
-  const pick2DCloser = () => false;
+  function pickEntity(cx, cy) { const h = pickSolid(cx, cy), id2 = pick2D(cx, cy); if (id2 != null && (!h || pick2DCloser(cx, cy, h, id2))) return id2; return h ? h.object.userData.id : null; }
+  const pick2DCloser = (cx, cy, h, id2) => st.style.includes('Wireframe') || ['dim', 'leader', 'text', 'mtext', 'insert'].includes((W().api.get(id2) || {}).type);
   function planePoint(cx, cy, z0 = 0) {
     raycaster.setFromCamera(ndcOf(cx, cy), cam());
     const ray = raycaster.ray;
@@ -522,9 +534,17 @@ const View3D = (() => {
   function finishQuiet() { updateLabel(); I().render(); }
   function bindEvents() {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    canvas.addEventListener('dblclick', (ev) => {
+      if (ev.button !== 0 || st.orbit) return;
+      const id = pickEntity(ev.clientX, ev.clientY);
+      if (id == null) return;
+      const p = compute3DPoint(ev.clientX, ev.clientY);
+      if (I().editEntityAt && I().editEntityAt(id, { x: p.x, y: p.y })) ev.preventDefault();
+    });
     canvas.addEventListener('pointerdown', (ev) => {
       const r = req();
       $('#cmd').focus({ preventScroll: true });
+      if (I().closeTextEditor && I().closeTextEditor(true)) return;
       if (ev.button === 1 || (ev.button === 0 && st.orbit)) {
         ev.preventDefault();
         if (ev.shiftKey || st.orbit) orbitDrag = { x: ev.clientX, y: ev.clientY };
