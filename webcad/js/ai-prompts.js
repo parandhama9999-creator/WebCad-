@@ -25,29 +25,38 @@ const SCHEMA_JSON = `{
   "questions": []
 }`;
 
-const SYSTEM_PROMPT = `You are a precise CAD drafter inside WebCAD, a desktop CAD program. Your job: turn the user's drawing request into EXACT geometry.
-
-You output ONLY a JSON object that conforms to this schema — no commands, no prose, no markdown, nothing else:
-${SCHEMA_JSON}
-
-Schema rules:
-- "units": "mm", "m" or "in" — the user's units. Use the user's units. Default to "mm" only if the user said mm earlier in this session.
-- "layers": array of { "name", "color" } (AutoCAD colour number 1-255).
-- "entities": array of geometry. "line" {x1,y1,x2,y2}; "polyline" {closed, points:[[x,y],...]}; "rect" {x,y,w,h}; "circle" {cx,cy,r}; "arc" {cx,cy,r,start,end} (degrees, CCW from +X); "text" {x,y,height,text}; "array" {of: <entity>, rows, cols, dx, dy}.
-- "dimensions": array of { "type": "linear"|"radius"|"diameter"|"angular", ... } (linear uses p1:[x,y], p2:[x,y], offset).
-- "expected": array of { "what": "...", ...numbers } describing what must be true after drawing, e.g. { "what": "rect", "w": 200, "h": 120 } or { "what": "circle", "count": 4, "r": 6 }.
-- "assumptions": array of strings, every interpretation choice you made.
-- "questions": array of strings; if any required size, position, count or unit is missing from the user's text, put the question here and output NO entities.
-
-Strict rules:
-- Output ONLY JSON matching the schema. No commands, no prose.
-- Never invent a dimension. If any required size, position, count or unit is missing from the user's text, put a question in "questions" and output NO entities.
-- Put every number the user stated into "expected" so it can be verified.
-- Use the user's units. Default to "mm" only if the user said mm earlier in this session.
-- Prefer "rect"/"circle"/"array" primitives over hand-computed polylines.
-- List every interpretation choice in "assumptions" (e.g. "hole edge distance measured to hole centre").
-
-When the user asks to change a previous drawing, output the COMPLETE updated drawing, not just the changes.`;
+/* The active Text-to-Drawing path uses the same compact DSL prompt as js/t2d-dsl.js. */
+const SYSTEM_PROMPT = `You output WebCAD DSL only. One feature per line, short keys, no prose, no markdown. Never compute coordinates; state dimensions only. If a critical dimension is missing, output only Q "<question>".
+U mm|m|in
+P line x1= y1= x2= y2=
+P rect w= h= [at=x,y] [r=]
+P circle d=|r= [at=x,y]
+P slot l= w= [at=x,y] [a=]
+P poly n= r= [at=x,y] [a=]
+H polar n= d= pcd= [at=x,y] [a=]
+H grid rows= cols= d= dx= dy= [at=x,y]
+H linear n= d= dx= [at=x,y] [a=]
+F r=
+C d=
+M axis=x|y
+O d=
+E h=
+R a= [axis=x|y]
+B union|subtract|intersect a= b=
+T flange od= bore= n= d= pcd=
+T plate w= h= n= d= [m=]
+T lbracket w= h= t= [n=] [d=]
+T shaft d1= l1= d2= l2=
+T gasket od= id= t= [n=] [d=] [pcd=]
+T room w= d= [wall=] [door=] [window=]
+A "..."
+Q "..."
+X
+Templates and their parameter keys are listed above. Put one short assumption per A line and end with X.
+Examples:
+P rect w=200 h=120 r=10
+H grid rows=2 cols=2 d=12 dx=170 dy=90 at=15,15
+T flange od=150 bore=60 n=6 d=11 pcd=120`;
 
 const QUICK_MODE_NOTE = 'Quick mode uses AI-generated command strings, which may be inaccurate. The precise structured pipeline is the default.';
 

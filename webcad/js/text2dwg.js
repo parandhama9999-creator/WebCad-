@@ -214,6 +214,101 @@ Rules:
     };
   }
 
+  /* ---------- compact-DSL path: local fast path first, then the model, one repair round ---------- */
+  const r2 = (v) => Math.round(v * 100) / 100;
+  function selectedSummary(text) {
+    if (!/\b(this|these|that|it|selected|selection|them|existing|previous)\b/i.test(text || '')) return null;
+    const w = W();
+    const ids = (w && w.selection) ? [...w.selection] : [];
+    if (!ids.length) return null;
+    const all = (w.api && w.api.allEntities) ? w.api.allEntities() : [];
+    const sel = ids.map((id) => all.find((e) => e.id === id)).filter(Boolean).slice(0, 60);
+    if (!sel.length) return null;
+    const brief = (e) => {
+      const o = { id: e.id, type: e.type, layer: e.layer };
+      for (const k of ['x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'x', 'y', 'h', 'w', 'text', 'kind']) if (e[k] != null) o[k] = typeof e[k] === 'number' ? r2(e[k]) : e[k];
+      if (e.a1 != null) { o.startDeg = r2(G.deg(e.a1)); o.endDeg = r2(G.deg(e.a2)); }
+      if (e.pts) o.pts = e.pts.slice(0, 40).map((p) => [r2(p.x), r2(p.y)]);
+      return o;
+    };
+    return JSON.stringify(sel.map(brief));
+  }
+
+  /* Preview card: assumptions + measured summary. Accept executes (one undo step);
+     Edit params rebuilds the DSL locally — no model call. */
+  function showPreview(built) {
+    const D = window.WebCADT2DDSL;
+    const spec = built.spec || {};
+    const assumptions = (built.assumptions || spec.assumptions || []).filter((a) => typeof a === 'string' && a.trim());
+    const questions = (built.questions || spec.questions || []).filter((q) => typeof q === 'string' && q.trim());
+    const summary = (built.measure && built.measure.summary) || [];
+    const mismatches = (built.checks && !built.checks.ok) ? built.checks.mismatches : [];
+    const el = document.createElement('div');
+    el.className = 't2d-msg';
+    el.innerHTML = `<b>Preview</b> — ${esc(built.source === 'local' ? 'local fast path (no AI call)' : 'DSL')}
+      ${assumptions.length ? `<div><b>Assumptions:</b><ul>${assumptions.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>` : ''}
+      ${summary.length ? `<div><b>Measured:</b><ul>${summary.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
+      ${mismatches.length ? `<div class="err"><b>Checks failed:</b><ul>${mismatches.map((m) => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}
+      ${questions.length ? `<div class="err"><b>Questions:</b><ul>${questions.map((q) => `<li>${esc(q)}</li>`).join('')}</ul></div>` : ''}
+      <details><summary class="small muted">DSL</summary><pre class="t2d-dsl">${esc(built.dsl || '')}</pre></details>
+      ${questions.length && !spec.entities.length ? '<div class="small muted">Answer the questions and ask again.</div>' : `<div class="t2d-btns"><button class="btn primary" data-acc>Accept</button><button class="btn" data-edit>Edit params</button><button class="btn" data-can>Cancel</button></div>`}
+      <div class="t2d-edit" hidden></div><div class="t2d-done small muted"></div>`;
+    panel.querySelector('#t2dOut').appendChild(el);
+    el.scrollIntoView({ block: 'nearest' });
+
+    const done = el.querySelector('.t2d-done');
+    el.querySelector('[data-can]').onclick = () => { el.remove(); };
+    const acc = el.querySelector('[data-acc]');
+    if (acc) acc.onclick = async () => {
+      acc.disabled = true;
+      try {
+        const res = await D.execute(spec);
+        last = spec;
+        done.innerHTML = `Inserted ${res.added.length} object(s)${res.exact ? ' (exact OCC solid)' : ''}. <button class="btn" data-undo>Undo</button>`;
+        done.querySelector('[data-undo]').onclick = () => { const w = W(); if (w.undo) w.undo(); done.textContent = 'Drawing undone.'; };
+      } catch (e) {
+        done.innerHTML = `<span class="err">Failed: ${esc(e && e.message ? e.message : e)}</span>`;
+        acc.disabled = false;
+      }
+    };
+    const editBtn = el.querySelector('[data-edit]');
+    if (editBtn) editBtn.onclick = () => {
+      const box = el.querySelector('.t2d-edit');
+      if (!box.hidden) { box.hidden = true; return; }
+      box.hidden = false;
+      box.innerHTML = '';
+      const lines = String(built.dsl || '').split('\n');
+      lines.forEach((line, li) => {
+        if (!/^[A-Z]\s/.test(line) || /^(A|Q|U|X)\b/.test(line)) return;
+        const row = document.createElement('div');
+        row.className = 't2d-paramrow';
+        const label = document.createElement('span');
+        label.textContent = `L${li + 1} ${line.split('=')[0].replace(/^[A-Z]\s+\S+\s+/, '')}: `;
+        row.appendChild(label);
+        line.replace(/([\w]+)=([^\s]+)/g, (whole, k, v) => {
+          const inp = document.createElement('input');
+          inp.className = 't2d-param'; inp.dataset.line = li; inp.dataset.key = k; inp.value = v; inp.size = 8;
+          inp.title = `${k}= (line ${li + 1})`;
+          row.appendChild(document.createTextNode(`${k}=`)); row.appendChild(inp); row.appendChild(document.createTextNode(' '));
+          return whole;
+        });
+        box.appendChild(row);
+      });
+      const rebuild = document.createElement('button');
+      rebuild.className = 'btn primary'; rebuild.textContent = 'Rebuild';
+      rebuild.onclick = () => {
+        const next = lines.slice();
+        box.querySelectorAll('.t2d-param').forEach((inp) => { next[+inp.dataset.line] = next[+inp.dataset.line].replace(new RegExp(`\\b${inp.dataset.key}=[^\\s]+`), `${inp.dataset.key}=${inp.value}`); });
+        const rebuilt = D.build(next.join('\n'));
+        if (!rebuilt.ok) { done.innerHTML = `<span class="err">${esc((rebuilt.errors || []).join('; '))}</span>`; return; }
+        el.remove();
+        showPreview(rebuilt);
+      };
+      box.appendChild(rebuild);
+    };
+    return el;
+  }
+
   async function generate(text) {
     text = (text || '').trim();
     if (!text || busy) return;
@@ -221,29 +316,32 @@ Rules:
     busy = true;
     panel.querySelector('#t2dGo').disabled = true;
     status(`<b>You:</b> ${esc(text)}`);
-    const wait = status(`Generating with ${esc(AIProviders.label())} via the precise pipeline: WebCADAIValidate.validateDrawing → convert → execute → verify…`);
-    const messages = [...convo, { role: 'user', text: last ? `Change the previous drawing: ${text}` : text }];
+    const D = window.WebCADT2DDSL;
     try {
-      const res = await WebCADAIValidate.validateDrawing(text, convo);
-      const spec = res && res.spec;
-      if (!spec || typeof spec !== 'object') throw new Error((res && res.errors && res.errors.join('; ')) || 'No drawing in the reply.');
-      const hasQuestions = Array.isArray(spec.questions) && spec.questions.some((q) => typeof q === 'string' && q.trim());
-      const hasEntities = Array.isArray(spec.entities) && spec.entities.length > 0;
-      if (!hasQuestions && !hasEntities) throw new Error('The reply contained no usable drawing objects.');
-      convo = [...messages, { role: 'assistant', text: JSON.stringify(spec) }].slice(-8);
-      if (hasEntities) last = spec;
-      wait.remove();
-      const card = status(proposalCardHTML(spec));
-      const insBtn = card.querySelector('[data-ins]');
-      if (insBtn) insBtn.onclick = () => runInsert(spec);
-      const againBtn = card.querySelector('[data-again]');
-      if (againBtn) againBtn.onclick = () => { convo = convo.slice(0, -2); last = convo.length ? last : null; generate(text); };
+      /* 1. zero-token local fast path */
+      const local = (window.WebCADT2DLocal && WebCADT2DLocal.tryParse(text)) || null;
+      if (local && local.ok) {
+        convo = [...convo, { role: 'user', text }, { role: 'assistant', text: local.dsl }].slice(-8);
+        showPreview(local);
+      } else {
+        /* 2. compact DSL from the model (temperature 0, max 300 tokens, prompt caching on) */
+        const wait = status(`Generating compact DSL with ${esc(AIProviders.label())}…`);
+        const context = selectedSummary(text);
+        let res = await WebCADAIValidate.generateDSL(text, convo, { context });
+        if (!res.ok) throw new Error((res.errors || []).join('; ') || 'No valid DSL in the reply.');
+        let built = res;
+        /* 3. one repair round only, only when X checks fail */
+        if (built.hasX && built.checks && !built.checks.ok && built.checks.mismatches.length) {
+          const fixed = await WebCADAIValidate.repairDSL(built.dsl, built.checks.mismatches, {});
+          if (fixed && fixed.ok) built = fixed;
+        }
+        wait.remove();
+        convo = [...convo, { role: 'user', text }, { role: 'assistant', text: built.dsl }].slice(-8);
+        showPreview(built);
+      }
       panel.querySelector('#t2dText').value = '';
-      panel.querySelector('#t2dText').placeholder = hasQuestions
-        ? 'Answer the questions above, or click New to start over'
-        : 'Describe a change (e.g. “make the holes Ø14 and add a chamfer”), or click New to start over';
+      panel.querySelector('#t2dText').placeholder = 'Describe a change (e.g. “make the holes Ø14 and add a chamfer”), or click New to start over';
     } catch (e) {
-      wait.remove();
       status('Failed: ' + esc(e && e.message ? e.message : e), true);
     }
     panel.querySelector('#t2dGo').disabled = false;

@@ -66,3 +66,6 @@ jobs:
 
       - name: Run block & tolerance tests
         run: node webcad/tests/block-tolerance.test.js
+
+      - name: Run Text-to-Drawing DSL tests
+        run: node webcad/tests/t2d/t2d.test.js

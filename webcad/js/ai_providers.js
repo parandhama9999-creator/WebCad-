@@ -97,29 +97,35 @@ const AIProviders = (() => {
     `No API key saved for ${labelFor(provider)}. Open the AI settings (⚙), paste a key from ${PROVIDERS[provider].hint} and press Save.`;
 
   /* ---------- request builders (pure, testable) ---------- */
-  function build(provider, model, url, { system, messages, json, maxTokens = 16000 }) {
+  function build(provider, model, url, { system, messages, json, maxTokens = 16000, temperature = 0, cache = true }) {
     const P = PROVIDERS[provider];
     if (P.shape === 'anthropic') {
+      const sysText = json ? system + '\n\nReply with a single JSON object only, no other text.' : system;
       const body = {
-        model, max_tokens: maxTokens, system: json ? system + '\n\nReply with a single JSON object only, no other text.' : system,
+        model, max_tokens: maxTokens, temperature,
+        /* Anthropic prompt caching: cache_control marks the stable system prefix as reusable.
+           Short prompts are simply not cached by the provider; long ones are. */
+        system: cache ? [{ type: 'text', text: sysText, cache_control: { type: 'ephemeral' } }] : sysText,
         messages: messages.map((m) => ({ role: m.role, content: [...(m.images || []).map((d) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: d } })), { type: 'text', text: m.text }] })),
       };
       if (CLAUDE_FALLBACK_MODELS.includes(model)) body.fallbacks = 'default';
       return { url, body };
     }
     if (P.shape === 'gemini') {
+      const generationConfig = { temperature, maxOutputTokens: maxTokens };
+      if (json) generationConfig.responseMimeType = 'application/json';
       return {
         url: url.replace('{model}', encodeURIComponent(model)),
         body: {
           systemInstruction: { parts: [{ text: system }] },
           contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [...(m.images || []).map((d) => ({ inline_data: { mime_type: 'image/jpeg', data: d } })), { text: m.text }] })),
-          generationConfig: json ? { responseMimeType: 'application/json' } : {},
+          generationConfig,
         },
       };
     }
     // OpenAI-compatible chat completions
     const body = {
-      model,
+      model, temperature,
       messages: [{ role: 'system', content: system + (json ? '\n\nReply with a single JSON object only.' : '') }, ...messages.map((m) => ({
         role: m.role,
         content: m.images && m.images.length ? [{ type: 'text', text: m.text }, ...m.images.map((d) => ({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + d } }))] : m.text,
@@ -127,7 +133,32 @@ const AIProviders = (() => {
     };
     if (json && P.json) body.response_format = { type: 'json_object' };
     if (provider === 'openai') body.max_completion_tokens = maxTokens;
+    else body.max_tokens = maxTokens;
+    if (cache && provider === 'openai') body.prompt_cache_key = 'webcad-t2d';
     return { url, body };
+  }
+
+  /* Dev-only token accounting. Set WebCAD_DEV=1, ?dev=1 or localStorage webcad.dev=1. */
+  function isDev() {
+    try {
+      if (typeof globalThis !== 'undefined' && globalThis.WebCAD_DEV) return true;
+      if (typeof location !== 'undefined' && /(?:^|[?&])dev=1(?:&|$)/.test(location.search || '')) return true;
+      if (typeof localStorage !== 'undefined' && localStorage.getItem('webcad.dev') === '1') return true;
+      if (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname || '')) return true;
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+  function usageOf(provider, res) {
+    const P = PROVIDERS[provider] || {};
+    if (P.shape === 'anthropic' && res.usage) return { input: res.usage.input_tokens, output: res.usage.output_tokens, cached: res.usage.cache_read_input_tokens };
+    if (P.shape === 'gemini' && res.usageMetadata) return { input: res.usageMetadata.promptTokenCount, output: res.usageMetadata.candidatesTokenCount, cached: res.usageMetadata.cachedContentTokenCount };
+    if (res.usage) return { input: res.usage.prompt_tokens, output: res.usage.completion_tokens, cached: res.usage.prompt_tokens_details && res.usage.prompt_tokens_details.cached_tokens };
+    return null;
+  }
+  function logUsage(provider, usage) {
+    if (!usage || !isDev()) return;
+    const cached = usage.cached ? ` cached=${usage.cached}` : '';
+    console.info(`[T2D] ${provider} tokens in=${usage.input == null ? '?' : usage.input} out=${usage.output == null ? '?' : usage.output}${cached}`);
   }
   function parse(provider, res) {
     const P = PROVIDERS[provider];
@@ -173,7 +204,7 @@ const AIProviders = (() => {
     const key = savedKey(provider);
     if (PROVIDERS[provider].key && !key) throw new Error(noKeyMessage(provider));
     const headers = { 'content-type': 'application/json' };
-    if (provider === 'anthropic') Object.assign(headers, { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'anthropic-beta': 'server-side-fallback-2026-07-01', 'anthropic-dangerous-direct-browser-access': 'true' });
+    if (provider === 'anthropic') Object.assign(headers, { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'anthropic-beta': 'server-side-fallback-2026-07-01,prompt-caching-2024-07-31', 'anthropic-dangerous-direct-browser-access': 'true' });
     else if (provider === 'gemini') headers['x-goog-api-key'] = key;
     else if (key) headers.authorization = 'Bearer ' + key;
     /* a stalled connection must not leave the panel spinning forever */
@@ -211,6 +242,7 @@ const AIProviders = (() => {
     if (P.key && !(await hasKey(c.provider))) throw new Error(noKeyMessage(c.provider));
     const { url, body } = build(c.provider, c.model, c.url, opts);
     const res = await transport(c.provider, url, body);
+    logUsage(c.provider, usageOf(c.provider, res));
     return parse(c.provider, res);
   }
   /* pull the first JSON object out of a reply (models sometimes add fences or prose) */
@@ -313,5 +345,5 @@ const AIProviders = (() => {
   }
   const label = () => { const c = config(); return `${PROVIDERS[c.provider].label} · ${c.model}`; };
 
-  return { PROVIDERS, config, saveConfig, build, parse, complete, extractJSON, settingsHTML, bindSettings, label, transport, hasKey, noKeyMessage, modelSupportsImages };
+  return { PROVIDERS, config, saveConfig, build, parse, complete, extractJSON, settingsHTML, bindSettings, label, transport, hasKey, noKeyMessage, modelSupportsImages, usageOf, isDev };
 })();
