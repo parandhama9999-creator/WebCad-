@@ -14,6 +14,15 @@ replicad under LGPL-2.1 with the OCCT exception, acad-ts, pdf.js, three.js, Taur
 and Rust crates). Their copyright notices and full licence texts are listed in
 THIRD_PARTY_LICENSES.md and in the webcad/vendor/ folder.
 
+LGPL-2.1 WRITTEN OFFER — OPEN CASCADE TECHNOLOGY
+The Open CASCADE Technology kernel (OCCT V8_0_1) is bundled as a separate,
+replaceable WebAssembly file (webcad/vendor/occ/replicad_single.wasm). For at
+least three (3) years from the date of distribution, Parandhama offers the
+corresponding source code for that component and its build scripts, including
+any modifications, for a charge no more than the cost of physically performing
+the source distribution. Contact [EMAIL]. Exact versions, hashes, relinking
+instructions and the full offer are in webcad/vendor/occ/LGPL-COMPLIANCE.md.
+
 EXTERNAL TOOLS (not distributed with WebCAD)
 LibreDWG (dwg2dxf / dxf2dwg, GPL-3.0-or-later) — NOT included with WebCAD.
 Customers who choose to install it do so independently:
@@ -29,10 +38,13 @@ membership/licensing if required by ODA terms).
 
 TRADEMARKS
 AutoCAD, DWG and Autodesk are trademarks or registered trademarks of Autodesk, Inc.
-Hi-Lok, Heli-Coil, Keensert, Torx, Phillips, Pozidriv and other third-party product
-names belong to their respective owners and are referenced solely for technical
-identification. WebCAD is not affiliated with, sponsored by, or endorsed by
-Autodesk, Inc. or any referenced third-party brand.
+Hi-Lok, Heli-Coil, Keensert, Huck, Torx, Phillips, Pozidriv, Nyloc, Belleville,
+Seeger and other third-party product names belong to their respective owners and are
+referenced solely for technical identification. ISO and DIN are the names of their
+respective standards bodies; ISO, DIN, ASME, SAE, NAS and MS standards are referenced
+only for technical identification and are not reproduced or sublicensed. WebCAD is
+not affiliated with, sponsored by, or endorsed by Autodesk, Inc., any standards body
+or any referenced third-party brand.
 
 AEROSPACE & MANUFACTURING VERIFICATION / NO WARRANTY
 WebCAD is provided "AS IS", without warranty of any kind. Standard fastener profiles

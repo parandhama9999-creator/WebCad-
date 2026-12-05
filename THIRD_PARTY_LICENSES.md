@@ -15,8 +15,8 @@ apply.
 
 | Component | Version | Licence | Location in this repository | Bundled / distributed | Upstream |
 | --- | --- | --- | --- | --- | --- |
-| Open CASCADE Technology (OCCT) | Not recorded in the bundle | LGPL-2.1 (with the OCCT exception) | `webcad/vendor/occ/replicad_single.wasm`, `webcad/vendor/occ/LICENSE-opencascade.txt`, `webcad/vendor/occ/OCCT_LGPL_EXCEPTION.txt` | Yes — compiled into the replicad WebAssembly build as a separate replaceable file | https://github.com/Open-Cascade-SAS/OCCT |
-| replicad | Not recorded in the bundle | MIT | `webcad/vendor/occ/replicad.bundle.js`, `replicad_single.js`, `replicad_single.wasm`, `LICENSE-replicad.txt` | Yes | https://github.com/sgenoud/replicad |
+| Open CASCADE Technology (OCCT) | V8_0_1 (commit `b8f597c`) | LGPL-2.1 (with the OCCT exception) | `webcad/vendor/occ/replicad_single.wasm`, `webcad/vendor/occ/LICENSE-opencascade.txt`, `webcad/vendor/occ/OCCT_LGPL_EXCEPTION.txt` | Yes — compiled into the replicad WebAssembly build as a separate replaceable file | https://github.com/Open-Cascade-SAS/OCCT |
+| replicad | 1.2.1 | MIT | `webcad/vendor/occ/replicad.bundle.js`, `replicad_single.js`, `replicad_single.wasm`, `LICENSE-replicad.txt` | Yes | https://github.com/sgenoud/replicad |
 | acad-ts | Not recorded in the bundle | MIT | `webcad/vendor/acad-ts/` | Yes | https://github.com/mlightcad/acad-ts |
 | pdf.js | 4.10.38 | Apache-2.0 | `webcad/vendor/pdfjs/` | Yes | https://github.com/mozilla/pdf.js |
 | three.js | r147 | MIT | `webcad/vendor/three.min.js`, `webcad/vendor/three.LICENSE` | Yes | https://github.com/mrdoob/three.js |
@@ -35,6 +35,14 @@ apply.
 contain a readable version string. The files are redistributed as they were received; the
 upstream project is the authoritative source for their exact revision.
 
+The OCCT and replicad versions above were determined from build evidence, not guessed:
+`replicad_single.js` and `replicad_single.wasm` are byte-identical (SHA-256) to
+`replicad-opencascadejs@1.2.1`; that package's build script uses
+`ghcr.io/taucad/opencascade.js:3.1.0-single-threaded`; `opencascade.js` v3.1.0 records
+OCCT `V8_0_1` at commit `b8f597c677811d1f9f4d8a97f5ae2825c0353a42`; and
+`replicad.bundle.js` contains the 1.2.1-specific `finally { transformer.delete() }` fix
+and the 1.2.1 export surface. See `webcad/vendor/occ/LGPL-COMPLIANCE.md`.
+
 ## Copyright notices
 
 ### Open CASCADE Technology (OCCT)
@@ -51,7 +59,7 @@ text from upstream is therefore included separately in
 `webcad/vendor/occ/OCCT_LGPL_EXCEPTION.txt`:
 
 ```
-Open CASCADE Exception (version 1.0) to GNU LGPL version 2.1.
+Open CASCADE exception (version 1.0) to GNU LGPL version 2.1.
 
 The object code (i.e. not a source) form of a "work that uses the Library"
 can incorporate material from a header file that is part of the Library.
@@ -79,6 +87,15 @@ modified OCCT (relinking). Keeping the `.wasm` as a separate, replaceable file h
 (d), but the owner must verify the relinking path and publish the source/offer before
 release. A commercial OCCT licence from Open CASCADE is the alternative if those
 obligations cannot be met.
+
+**Written offer and relinking (LGPL-2.1 section 6).** For at least three (3) years from
+the date a copy of WebCAD is distributed, Parandhama offers any recipient a complete
+machine-readable copy of the corresponding source code for the OCCT component and its build
+scripts, including any modifications, for a charge no more than the cost of physically
+performing the source distribution. Contact `[EMAIL]`. The separate `.wasm` file is loaded
+at run time by `webcad/js/kernel.js` through `locateFile`, so it can be replaced with a
+compatible build without recompiling WebCAD. Exact versions, hashes, upstream source links
+and the full offer are in `webcad/vendor/occ/LGPL-COMPLIANCE.md`.
 
 ### replicad
 
@@ -131,9 +148,9 @@ crates' own licence files are the authoritative texts. No Rust crate source is v
 into this repository; dependencies are fetched at build time as recorded in
 `webcad-desktop/src-tauri/Cargo.lock`.
 
-## Rust/desktop dependency licences — TODO before commercial release
+## Rust/desktop dependency licences — TO GENERATE BEFORE SALE
 
-**Status: incomplete — must be regenerated with a Rust toolchain before release.** The
+**Status: incomplete — must be regenerated with a Rust toolchain before sale.** The
 environment used for this review did not have `cargo`, `cargo-about` or `cargo-license`, so
 the full transitive crate licence list could not be generated. `Cargo.lock` currently pins
 516 packages. The direct dependencies from `Cargo.toml` are listed in the summary table
@@ -141,19 +158,23 @@ above; the transitive crates are not yet enumerated. Direct crates:
 `tauri`, `tauri-plugin-dialog`, `tauri-plugin-single-instance`, `serde`, `serde_json`,
 `base64`, `which`, `tempfile` and `reqwest`; build-time only: `tauri-build`.
 
-Run the following on a machine with Rust and fold the result into
-`THIRD_PARTY_LICENSES_RUST.md` (or this file), then link it from `NOTICE`:
+### TO GENERATE BEFORE SALE — exact commands
+
+Run these on a machine with a Rust toolchain, then review the output before shipping. The
+result must replace this section (or be saved as `THIRD_PARTY_LICENSES_RUST.md` and linked
+from `NOTICE`):
 
 ```bash
 cd webcad-desktop/src-tauri
 cargo install cargo-about
 cargo about generate about.hbs > ../../THIRD_PARTY_LICENSES_RUST.md
-# alternative: cargo install cargo-license && cargo license --tsv
+# alternative / cross-check: cargo install cargo-license && cargo license --tsv > ../../THIRD_PARTY_LICENSES_RUST.tsv
 ```
 
-Review the generated list for any non-permissive licences (for example GPL, AGPL or LGPL)
-that would affect distribution of the desktop binaries. No crate source is vendored;
-dependencies are fetched at build time.
+Then list any crate whose licence is **not** MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause,
+ISC, Zlib, Unlicense or CC0 separately here. Pay particular attention to any GPL, AGPL,
+LGPL, SSPL or Commons-Clause crate, and to any crate with no licence metadata. No crate
+source is vendored; dependencies are fetched at build time.
 
 ## External tools, not distributed with WebCAD
 
@@ -183,8 +204,12 @@ separately and must accept the Open Design Alliance's terms themselves.
 ## Trademarks
 
 AutoCAD, DWG and Autodesk are trademarks or registered trademarks of Autodesk, Inc.
-WebCAD is an independent project, not affiliated with, sponsored by or endorsed by
-Autodesk, Inc.
+Hi-Lok, Heli-Coil, Keensert, Huck, Torx, Phillips, Pozidriv, Nyloc, Belleville and Seeger
+are trademarks or trade names of their respective owners. ISO and DIN are the names of their
+respective standards bodies; ISO, DIN, ASME, SAE, NAS and MS standards are referenced only
+for technical identification and are not reproduced or sublicensed. WebCAD is an independent
+project, not affiliated with, sponsored by or endorsed by Autodesk, Inc., any standards body
+or any referenced third-party brand.
 
 ## No warranty
 
