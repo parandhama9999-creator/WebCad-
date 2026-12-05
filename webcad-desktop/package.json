@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.1.20",
   "description": "WebCAD desktop CAD application (Rust + Tauri) with native file dialogs and DWG support",
-  "license": "UNLICENSED",
+  "license": "LicenseRef-Proprietary",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
