@@ -6,6 +6,16 @@
 'use strict';
 
 const FastLib = (() => {
+  /* Build configuration: ISO/DIN families are included by default. A distributor can exclude
+     them without deleting any data by setting window.WEBCAD_BUILD_CONFIG = { excludeIsoDin: true }
+     before this script loads, or by editing the default below. Excluded families are hidden from
+     the part picker and cannot be opened by name; their tables remain in the source. */
+  const BUILD_CONFIG = Object.assign({ excludeIsoDin: false }, (typeof window !== 'undefined' && window.WEBCAD_BUILD_CONFIG) || {});
+  const EXCLUDE_ISO_DIN = BUILD_CONFIG.excludeIsoDin === true;
+  const ISO_DIN_TABLES = new Set(['hexBolt', 'shcs', 'csk', 'nut', 'washer', 'rivet']);
+  const ISO_DIN_PARTS = new Set(['hexBolt', 'shcs', 'csk', 'nut', 'washer', 'rivet', 'setScrew', 'buttonScrew',
+    'panScrew', 'tappingScrew', 'flangeBolt', 'stud', 'dowelPin', 'springPin', 'clevisPin', 'cotterPin', 'circlipExt', 'circlipInt']);
+
   const P = (x, y) => ({ x, y });
   const W = () => window.WebCAD;
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -635,7 +645,7 @@ const FastLib = (() => {
       msg(`<code>${esc(line)}</code> (copied — paste it into the Automation editor)`);
     };
     const tabSel = q('#flTab');
-    const fillTabs = () => { tabSel.innerHTML = Object.keys(tables).map((k) => `<option>${k}</option>`).join(''); };
+    const fillTabs = () => { tabSel.innerHTML = Object.keys(tables).filter((k) => !EXCLUDE_ISO_DIN || !ISO_DIN_TABLES.has(k)).map((k) => `<option>${k}</option>`).join(''); };
     const showTab = () => { q('#flTabText').value = JSON.stringify(tables[tabSel.value], null, 1).replace(/\[\n\s+([^\]]*?)\n\s*\]/g, (m, a) => '[' + a.replace(/\s*\n\s*/g, ' ') + ']'); };
     fillTabs(); showTab();
     tabSel.onchange = showTab;
@@ -677,6 +687,7 @@ const FastLib = (() => {
     const sel = q('#flType'), cur = keep || sel.value, f = String(filter || '').toLowerCase().trim();
     const groups = {};
     for (const [k, d] of Object.entries(PARTS)) {
+      if (EXCLUDE_ISO_DIN && ISO_DIN_PARTS.has(k)) continue;
       const hay = `${d.cat} ${d.label} ${d.tags || ''} ${k}`.toLowerCase();
       if (f && !f.split(/\s+/).every((w) => hay.includes(w))) continue;
       (groups[d.cat] = groups[d.cat] || []).push(`<option value="${k}">${esc(d.label)}</option>`);
@@ -685,8 +696,10 @@ const FastLib = (() => {
     if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
   }
   function renderParams() {
-    if (!PARTS[q('#flType').value]) { q('#flParams').innerHTML = ''; q('#flStd').textContent = 'No part matches the search.'; return; }
-    const t = q('#flType').value, def = PARTS[t], d = defaults(t);
+    const t = q('#flType').value, def = PARTS[t];
+    if (!def) { q('#flParams').innerHTML = ''; q('#flStd').textContent = 'No part matches the search.'; return; }
+    if (EXCLUDE_ISO_DIN && ISO_DIN_PARTS.has(t)) { q('#flParams').innerHTML = ''; q('#flStd').textContent = 'ISO/DIN fastener families are excluded in this build (WEBCAD_BUILD_CONFIG.excludeIsoDin).'; return; }
+    const d = defaults(t);
     q('#flStd').textContent = def.note || (def.table ? `Sizes from ${tables[def.table].std} (edit under “Edit tables”)` : def.cat === 'Tooling' ? 'Axis vertical, origin at the bottom centre; right half in section.' : def.cat === 'Cold forming' ? 'Rule-of-thumb planning; check against your process data.' : '');
     q('#flParams').innerHTML = def.params.map((p) => {
       const id = 'flp_' + p.k;
@@ -735,6 +748,11 @@ const FastLib = (() => {
   function run(fn) { try { msg(''); fn(); } catch (e) { msg(esc(e.message || e), true); } }
   function open(type) {
     if (!panel) build();
+    if (type && EXCLUDE_ISO_DIN && ISO_DIN_PARTS.has(type)) {
+      panel.hidden = false;
+      msg(`The ${esc((PARTS[type] && PARTS[type].label) || type)} family is excluded in this build (ISO/DIN exclusion flag).`, true);
+      return;
+    }
     if (type && PARTS[type]) { q('#flFind').value = ''; fillTypes('', type); q('#flType').value = type; renderParams(); }
     else if (type) { q('#flFind').value = type; fillTypes(type); renderParams(); }
     panel.hidden = false;
