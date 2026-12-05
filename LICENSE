@@ -52,6 +52,12 @@ you must not:
 (e) use the Software to create, distribute or support a competing product, or copy its
     documentation or user interface for a competing product.
 
+Nothing in this section 3 limits, restricts or replaces any right you have under the GNU
+Lesser General Public License version 2.1 (including the OCCT exception) in respect of the
+separate Open CASCADE Technology WebAssembly component identified in
+THIRD_PARTY_LICENSES.md, including your right to modify that component and to relink it
+with the Software.
+
 4. OWNERSHIP
 
 The Software is proprietary commercial software. All intellectual property rights in the
@@ -124,7 +130,7 @@ Sections 4, 5, 6, 7, 9, 10 and 11 survive termination.
 9. GOVERNING LAW AND JURISDICTION
 
 This Agreement is governed by the laws of India, without regard to conflict-of-laws rules.
-The courts at [city], India, have exclusive jurisdiction over disputes arising out of or
+The courts at [CITY], India, have exclusive jurisdiction over disputes arising out of or
 relating to this Agreement, subject to any mandatory law that applies to you.
 
 10. TRADEMARKS
@@ -152,7 +158,7 @@ You are responsible for complying with export-control and sanctions laws that ap
 Software. The Licensor may update this Agreement for future releases; the version accepted
 when you installed or renewed your licence continues to govern that licence.
 
-Questions about licensing: [licence contact email].
+Questions about licensing: [EMAIL].
 
 BY INSTALLING OR USING THE SOFTWARE, YOU CONFIRM THAT YOU HAVE READ THIS AGREEMENT, UNDERSTAND
 IT, AND AGREE TO BE BOUND BY IT.

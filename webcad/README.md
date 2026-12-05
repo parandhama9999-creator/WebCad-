@@ -52,18 +52,22 @@ WebCAD's screen follows AutoCAD's layout, so AutoCAD users will know where every
 | **References** | **Attach images** (PNG/JPG…, which also plot to PDF). **Attach drawings** (DXF/JSON) as a reference block; the referenced drawing is copied into this file, so re-attach it to update. |
 
 ### Still out of reach for a browser app
-- **Native DWG read/write.** Use the free ODA File Converter (see above). Built-in DWG support needs the planned Rust/Tauri desktop version with LibreDWG.
+- **Native DWG read/write in the browser build.** Use the desktop app for built-in DWG support, or an
+  externally installed DWG converter (see below).
 - **Modern DXF entities on export.** DXF export is R12, so dimensions, multiline text, hatches and tables become lines and text.
 - **3D modelling, dynamic blocks, associative (live-updating) dimensions and hatches, and LISP scripting.**
 
 ### Desktop app and DWG
-The **Rust/Tauri desktop app** in [`../webcad-desktop`](../webcad-desktop/README.md) opens and saves **DWG** directly, using the free ODA File Converter or LibreDWG, with native file dialogs and recent files. DXF export now writes **AutoCAD 2000 DXF** with real dimensions, multiline text, hatches, polylines and block attributes. The old R12 format is still available as `DXFOUTR12`.
+The **Rust/Tauri desktop app** in [`../webcad-desktop`](../webcad-desktop/README.md) opens and saves **DWG**
+directly with its built-in `acad-ts` (MIT) DWG ↔ DXF engine. An externally installed **ODA File Converter** or
+**LibreDWG** can optionally be configured via `DWGSETUP` for legacy or encrypted files; neither is distributed
+with WebCAD. DXF export now writes **AutoCAD 2000 DXF** with real dimensions, multiline text, hatches, polylines
+and block attributes. The old R12 format is still available as `DXFOUTR12`.
 
 ### Working with DWG files in the browser
-WebCAD reads and writes **DXF**. To exchange **DWG** files (AutoCAD's native format), use the free
-**ODA File Converter** from the Open Design Alliance:
-- convert DWG → DXF, open the DXF in WebCAD, and edit;
-- save as DXF from WebCAD, then convert DXF → DWG.
+WebCAD reads and writes **DXF**. The desktop app also reads and writes **DWG** through its built-in `acad-ts`
+engine. For legacy or encrypted DWG files, an externally installed **ODA File Converter** or **LibreDWG** can
+optionally be used; each is obtained and licensed separately by the user and is not bundled with WebCAD.
 
 ## Features
 

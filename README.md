@@ -5,7 +5,7 @@ with Rust and Tauri 2.
 
 - **Desktop version:** `webcad-desktop/` — native windows, file dialogs, recent files, crash
   recovery and single-instance file opening.
-- **Version:** 1.1.20
+- **Version:** 1.1.21
 - **Licence:** Commercial End-User License Agreement (EULA). See `LICENSE`,
   `NOTICE` and `THIRD_PARTY_LICENSES.md`.
 
@@ -91,9 +91,9 @@ WebCAD is proprietary commercial software, Copyright (C) 2024–2026 Parandhama.
 Use, copying and deployment require a valid commercial licence under `LICENSE` and any signed customer
 agreement (see `docs/AGREEMENT.md`).
 
-WebCAD itself is **not** open source and is **not** licensed under the GPL or any other
-open-source licence. The open-source references in this repository concern third-party
-components only.
+WebCAD is proprietary commercial software and is **not** licensed under the GNU GPL or any
+other copyleft licence. Third-party components remain under their own licences as documented
+in `THIRD_PARTY_LICENSES.md` and `NOTICE`.
 
 Fastener and standards dimension-table provenance and copyright-risk flags are documented in
 `docs/FASTENER-DATA-SOURCES.md`.

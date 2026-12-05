@@ -115,8 +115,7 @@ jobs:
             | **Linux** | `.deb` / `.rpm` | Use your package manager. |
 
             ### Windows SmartScreen note
-            The installer may show a SmartScreen warning because it is not yet code-signed with an EV certificate.
-            This can appear if an installer is not yet Authenticode-signed. Click **"More info"** → **"Run anyway"** to proceed.
+            This build is not yet code-signed. If SmartScreen warns, click **"More info"** → **"Run anyway"** to proceed.
 
             ### First run
             - Windows Firewall may ask to allow WebCAD network access (needed for the AI assistant feature). Click **Allow**.
