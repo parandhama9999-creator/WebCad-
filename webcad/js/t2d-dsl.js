@@ -481,7 +481,7 @@ T flange od=150 bore=60 n=6 d=11 pcd=120`;
       parts,
       entities: parts.flatMap((x) => x.entities),
       solids: [{ kind: 'extrude', profile: outer, h: t, holes: [circleEnt(P(0, 0), id / 2, 'BORE')].concat(holeEntities(centres, d, 'HOLES')), layer: 'SOLID' }],
-      expected: [{ what: 'bbox', w: od, h: od }, { what: 'holes', count: n, d }, { what: 'volume', value: volume, tol: 0.01 }],
+      expected: [{ what: 'bbox', w: od, h: od }, { what: 'holes', count: n, d }, ...(n > 0 && pcd > 0 ? [{ what: 'pcd', value: pcd }] : []), { what: 'volume', value: volume, tol: 0.01 }],
       assumptions: [`gasket ${t} thick, Ø${od} outside, Ø${id} inside`],
       volume,
     };

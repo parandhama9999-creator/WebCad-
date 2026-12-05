@@ -155,10 +155,16 @@ const AIProviders = (() => {
     if (res.usage) return { input: res.usage.prompt_tokens, output: res.usage.completion_tokens, cached: res.usage.prompt_tokens_details && res.usage.prompt_tokens_details.cached_tokens };
     return null;
   }
+  const sessionUsage = { input: 0, output: 0, cached: 0, requests: 0 };
   function logUsage(provider, usage) {
     if (!usage || !isDev()) return;
+    if (usage.input != null) sessionUsage.input += usage.input;
+    if (usage.output != null) sessionUsage.output += usage.output;
+    if (usage.cached != null) sessionUsage.cached += usage.cached;
+    sessionUsage.requests += 1;
     const cached = usage.cached ? ` cached=${usage.cached}` : '';
-    console.info(`[T2D] ${provider} tokens in=${usage.input == null ? '?' : usage.input} out=${usage.output == null ? '?' : usage.output}${cached}`);
+    const total = ` session in=${sessionUsage.input} out=${sessionUsage.output}${sessionUsage.cached ? ` cached=${sessionUsage.cached}` : ''} (${sessionUsage.requests} request${sessionUsage.requests === 1 ? '' : 's'})`;
+    console.info(`[T2D] ${provider} tokens in=${usage.input == null ? '?' : usage.input} out=${usage.output == null ? '?' : usage.output}${cached}${total}`);
   }
   function parse(provider, res) {
     const P = PROVIDERS[provider];

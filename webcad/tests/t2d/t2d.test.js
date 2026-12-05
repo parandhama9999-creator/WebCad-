@@ -15,7 +15,7 @@ const CASES = [
   { name: 'plate template', dsl: 'T plate w=200 h=120 n=4 d=12 m=15\nX', check: (r) => r.measure.holes.length === 4 && approx(r.measure.minEdge, 9) },
   { name: 'lbracket template bbox', dsl: 'T lbracket w=120 h=90 t=10\nX', check: (r) => approx(r.measure.bbox.w, 120) && approx(r.measure.bbox.h, 90) && approx(r.measure.bbox.x1, 0) },
   { name: 'shaft template volume', dsl: 'T shaft d1=40 l1=100 d2=25 l2=60\nX', check: (r) => r.spec.solids.length === 1 && approx(r.measure.volume, 155116.14, 0.05) },
-  { name: 'gasket template', dsl: 'T gasket od=100 id=50 t=3 n=4 d=8 pcd=75\nX', check: (r) => r.spec.solids.length === 1 && r.measure.holes.length === 4 && approx(r.measure.volume, 17068.27, 0.05) },
+  { name: 'gasket template', dsl: 'T gasket od=100 id=50 t=3 n=4 d=8 pcd=75\nX', check: (r) => r.spec.solids.length === 1 && r.measure.holes.length === 4 && approx(r.measure.volume, 17068.27, 0.05) && approx(r.measure.pcds[0], 75) && r.measure.summary.some((s) => s.includes('Pitch circle Ø75')) },
   { name: 'room template bbox', dsl: 'T room w=4000 d=3000 wall=100 door=900 window=1200\nX', check: (r) => approx(r.measure.bbox.w, 4000) && approx(r.measure.bbox.h, 3000) },
   { name: 'polar holes standalone', dsl: 'H polar n=6 d=12 pcd=90', check: (r) => r.measure.holes.length === 6 && approx(r.measure.pcds[0], 90) && approx(r.measure.minWeb, 33) },
   { name: 'linear holes', dsl: 'H linear n=5 d=8 dx=20 at=10,10', check: (r) => r.measure.holes.length === 5 && approx(r.measure.minWeb, 12) && approx(r.measure.bbox.w, 88) },
