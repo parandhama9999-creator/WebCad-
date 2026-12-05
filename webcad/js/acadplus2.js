@@ -137,7 +137,8 @@
     const S = api.S;
     S.gradType = S.gradType || 'linear'; S.gradC1 = S.gradC1 || '#1e64c8'; S.gradC2 = S.gradC2 || '#ffffff'; if (S.gradAngle == null) S.gradAngle = 0;
     const groups = [];
-    const mk = () => ({ type: 'hatch', pattern: 'SOLID', loops: groups.flat(), grad: { type: S.gradType, c1: S.gradC1, c2: S.gradC2, angle: G.rad(S.gradAngle) } });
+    const mk = (extraLoops) => ({ type: 'hatch', pattern: 'SOLID', loops: extraLoops || groups.flat(), grad: { type: S.gradType, c1: S.gradC1, c2: S.gradC2, angle: G.rad(S.gradAngle) } });
+    const hoverFind = Commands.hoverBoundary ? Commands.hoverBoundary(api) : () => null;
     const colorIn = function* (label, cur) {
       const v = yield req('string', `${label}: ACI number (1-255) or #rrggbb <${cur}>`, { default: cur });
       const s = String(v || '').trim();
@@ -146,7 +147,12 @@
       return cur;
     };
     for (;;) {
-      api.preview = groups.length ? () => [mk()] : null;
+      api.preview = (c) => {
+        const out = groups.length ? [mk()] : [];
+        const hr = hoverFind(c);
+        if (hr && hr.loops) out.push({ ...mk(hr.loops), _dash: [4, 3], _color: '#6ec6ff' });
+        return out;
+      };
       const r = yield req('point', `Pick internal point or [Select/Type/Colors/Angle/Undo] (${S.gradType}, ${S.gradC1} → ${S.gradC2}, ${S.gradAngle}°)`, { options: ['Select', 'Type', 'Colors', 'Angle', 'Undo'], noSnap: true });
       if (r == null) break;
       const o = opt(r);

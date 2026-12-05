@@ -141,6 +141,11 @@ const ovPrims = Ent.prims(ovDim);
 assert.strictEqual(ovPrims.filter((p) => p.k === 'text').map((p) => p.s).join(''), 'Ø100.000 mm');
 assert.strictEqual(ovPrims.find((p) => p.k === 'text').h, 9);
 
+/* Patterned hatch hitDist must succeed anywhere inside the hatch boundary (not only stripes) */
+const patHatch = { type: 'hatch', pattern: 'ANSI31', scale: 50, angle: 0, loops: [[{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]] };
+assert.ok(Ent.hitDist(patHatch, { x: 50, y: 50 }, 5) < 5, 'clicking/dblclicking inside large-scale patterned hatch must hit');
+assert.ok(Ent.hitDist(patHatch, { x: 200, y: 200 }, 5) > 5, 'point outside hatch boundary must miss');
+
 /* Built-in DWG <-> DXF conversion via dwg.js + acad-ts (MIT) */
 (async () => {
   global.__ACAD_TS__ = await import(path.join(__dirname, '..', 'vendor', 'acad-ts', 'acad-ts.min.js'));

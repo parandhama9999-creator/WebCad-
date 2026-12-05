@@ -439,6 +439,7 @@
     let e = preselected(['hatch']);
     if (!e) { const pick = yield req('entity', 'Select hatch object'); if (!pick || !pick.id) return; e = api.get(pick.id); }
     if (!e || e.type !== 'hatch') { api.log('Select a hatch or gradient fill.'); return; }
+    if (api.openHatchEditor) { api.openHatchEditor(e.id); return; }
     const id = e.id;
     const hexOf = (s, cur) => { s = String(s || '').trim(); if (/^\d+$/.test(s) && ACI[+s]) return ACI[+s]; if (/^#?[0-9a-f]{6}$/i.test(s)) return '#' + s.replace('#', '').toLowerCase(); return cur; };
     for (;;) {

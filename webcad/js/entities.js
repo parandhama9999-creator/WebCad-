@@ -1067,12 +1067,7 @@ const Ent = (() => {
   function hitDist(e, p, tol = 0) {
     if (e.type === 'hatch') {
       const edge = loopsEdgeDist(e.loops, p);
-      if (pointInLoops(p, e.loops)) {
-        if (e.pattern === 'SOLID' && !e.pat) return Math.min(edge, tol * 0.6);
-        let m = edge;
-        for (const s of hatchSegs(e)) { const d = G.distPtSeg(p, s.a, s.b); if (d < m) m = d; if (m < tol * 0.2) break; }
-        return m;
-      }
+      if (pointInLoops(p, e.loops)) return Math.min(edge, tol * 0.6);
       return edge;
     }
     if (e.type === 'insert') {

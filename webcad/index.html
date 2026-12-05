@@ -184,21 +184,25 @@
         <div class="dlg-buttons"><button id="dsOk" class="btn primary">OK</button><button id="dsCancel" class="btn">Cancel</button></div>
       </div>
     </div>
-    <!-- Hatch creation (contextual panel shown during HATCH) -->
+    <!-- Hatch creation & editor (contextual panel shown during HATCH or double-clicking a hatch) -->
     <div id="palHatch" class="palette" hidden>
-      <div class="pal-head"><span>HATCH CREATION</span><button class="pal-close" title="Close">×</button></div>
+      <div class="pal-head"><span id="htTitle">HATCH CREATION</span><button class="pal-close" title="Close">×</button></div>
       <div class="pal-body ht">
         <canvas id="htPreview" width="64" height="64"></canvas>
         <div class="ht-fields">
           <label>Pattern <select id="htPattern"></select></label>
-          <label>Scale <input id="htScale" type="number" step="any" min="0"></label>
+          <label id="htScaleRow">Scale <input id="htScale" type="number" step="any" min="0"></label>
           <label>Angle <input id="htAngle" type="number" step="any"></label>
+          <label id="htGradTypeRow" hidden>Gradient <select id="htGradType"><option value="linear">Linear</option><option value="radial">Radial</option></select></label>
+          <label id="htGradColRow" hidden>Colors <span class="ht-cols"><input id="htGradC1" type="color" value="#1e64c8"><input id="htGradC2" type="color" value="#ffffff"></span></label>
+          <label>Annotative <select id="htAnno"><option value="0">No</option><option value="1">Yes</option></select></label>
         </div>
         <div class="ht-btns">
           <button id="htSelect" class="btn" title="Select closed objects as boundaries">Select objects</button>
+          <button id="htCancel" class="btn" hidden title="Discard edits (Esc)">Cancel</button>
           <button id="htClose" class="btn primary" title="Finish (Enter)">Close Hatch Creation</button>
         </div>
-        <div class="muted small ht-tip">Click inside closed areas to hatch them. Press Enter when done.</div>
+        <div id="htTip" class="muted small ht-tip">Click inside closed areas to hatch them. Press Enter when done.</div>
       </div>
     </div>
 

@@ -440,56 +440,163 @@ const Commands = (() => {
     return undefined;
   }
 
+  function trimCutSegments(e, pick, prims) {
+    const eps = 1e-7;
+    if (e.type === 'line') {
+      const a = P(e.x1, e.y1), b = P(e.x2, e.y2);
+      const ts = [];
+      for (const pr of prims) for (const t of Ent.lineVsPrim(a, b, pr)) if (t > eps && t < 1 - eps) ts.push(t);
+      if (!ts.length) return [];
+      const tp = G.projT(pick, a, b);
+      const lo = Math.max(0, ...ts.filter((t) => t < tp)), hi = Math.min(1, ...ts.filter((t) => t > tp));
+      const p1 = G.lerp(a, b, lo), p2 = G.lerp(a, b, hi);
+      return [{ type: 'line', x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, _color: '#ff6b6b', _dash: [5, 3], _width: 2.5 }];
+    }
+    if (e.type === 'circle' || e.type === 'arc') {
+      const c = P(e.cx, e.cy);
+      if (e.type === 'circle') {
+        const angs = [];
+        for (const pr of prims) for (const p of Ent.circleVsPrim(c, e.r, pr)) angs.push(G.normAng(G.angle(c, p)));
+        const uniq = [...new Set(angs.map((a) => a.toFixed(9)))].map(Number).sort((x, y) => x - y);
+        if (uniq.length < 2) return [];
+        const ap = G.normAng(G.angle(c, pick));
+        for (let i = 0; i < uniq.length; i++) {
+          const a1 = uniq[i], a2 = uniq[(i + 1) % uniq.length];
+          if (G.angInArc(ap, a1, a2)) return [{ type: 'arc', cx: e.cx, cy: e.cy, r: e.r, a1, a2, _color: '#ff6b6b', _dash: [5, 3], _width: 2.5 }];
+        }
+      } else {
+        const span = G.arcSpan(e.a1, e.a2), ss = [];
+        for (const pr of prims) for (const p of Ent.circleVsPrim(c, e.r, pr)) {
+          const s = G.normAng(G.angle(c, p) - e.a1);
+          if (s > eps && s < span - eps) ss.push(s);
+        }
+        if (!ss.length) return [];
+        const sp = G.normAng(G.angle(c, pick) - e.a1);
+        const lo = Math.max(0, ...ss.filter((s) => s < sp)), hi = Math.min(span, ...ss.filter((s) => s > sp));
+        return [{ type: 'arc', cx: e.cx, cy: e.cy, r: e.r, a1: e.a1 + lo, a2: e.a1 + hi, _color: '#ff6b6b', _dash: [5, 3], _width: 2.5 }];
+      }
+    }
+    return [];
+  }
+
   function* TRIM(api) {
     const ids = yield req('select', 'Select cutting edges or <select all>');
     const edgeIds = ids && ids.length ? ids : null;
     api.highlight = edgeIds || [];
-    for (;;) {
-      const r = yield req('entity', 'Select object to trim or <exit>');
-      if (!r || !r.id) break;
-      let e = api.get(r.id);
-      if (!api.editable(e.id)) { api.log('Object is on a locked layer.'); continue; }
-      let extra = [];
-      if (e.type === 'pline') {
-        // explode polyline, trim the picked segment
-        const parts = Ent.explode(e);
-        let best = 0, bd = Infinity;
-        parts.forEach((p, i) => { const d = Ent.hitDist(p, r.pt); if (d < bd) { bd = d; best = i; } });
-        extra = parts.filter((_, i) => i !== best);
-        e = { ...parts[best], id: e.id };
+    try {
+      for (;;) {
+        api.preview = (c) => {
+          const hid = api.pickAt ? api.pickAt(c, true) : null;
+          if (!hid) return [];
+          let he = api.get(hid);
+          if (!he) return [];
+          if (he.type === 'pline') {
+            const parts = Ent.explode(he);
+            let best = 0, bd = Infinity;
+            parts.forEach((p, i) => { const d = Ent.hitDist(p, c); if (d < bd) { bd = d; best = i; } });
+            he = parts[best];
+          }
+          return he ? trimCutSegments(he, c, cuttingPrims(api, edgeIds, hid)) : [];
+        };
+        const r = yield req('entity', 'Select object to trim or <exit>');
+        if (!r || !r.id) break;
+        let e = api.get(r.id);
+        if (!api.editable(e.id)) { api.log('Object is on a locked layer.'); continue; }
+        let extra = [];
+        if (e.type === 'pline') {
+          // explode polyline, trim the picked segment
+          const parts = Ent.explode(e);
+          let best = 0, bd = Infinity;
+          parts.forEach((p, i) => { const d = Ent.hitDist(p, r.pt); if (d < bd) { bd = d; best = i; } });
+          extra = parts.filter((_, i) => i !== best);
+          e = { ...parts[best], id: e.id };
+        }
+        const res = trimEntity(e, r.pt, cuttingPrims(api, edgeIds, r.id));
+        if (res === undefined) { api.log('Cannot trim that object.'); continue; }
+        if (res === null) { api.log('Object does not intersect a cutting edge.'); continue; }
+        api.remove(r.id);
+        [...extra, ...res].forEach((x) => { const t = { ...x }; delete t.id; api.add(t); });
       }
-      const res = trimEntity(e, r.pt, cuttingPrims(api, edgeIds, r.id));
-      if (res === undefined) { api.log('Cannot trim that object.'); continue; }
-      if (res === null) { api.log('Object does not intersect a cutting edge.'); continue; }
-      api.remove(r.id);
-      [...extra, ...res].forEach((x) => { const t = { ...x }; delete t.id; api.add(t); });
+    } finally { api.preview = null; api.highlight = []; }
+  }
+
+  function extendLinePt(api, edgeIds, e, pt) {
+    if (!e || e.type !== 'line') return null;
+    const a = P(e.x1, e.y1), b = P(e.x2, e.y2);
+    const atEnd = G.projT(pt, a, b) >= 0.5;
+    let best = null;
+    for (const pr of cuttingPrims(api, edgeIds, e.id)) {
+      for (const t of Ent.lineVsPrim(a, b, pr)) {
+        if (atEnd && t > 1 + 1e-7 && (best == null || t < best)) best = t;
+        if (!atEnd && t < -1e-7 && (best == null || t > best)) best = t;
+      }
     }
-    api.highlight = [];
+    return best == null ? null : { atEnd, p: G.lerp(a, b, best) };
   }
 
   function* EXTEND(api) {
     const ids = yield req('select', 'Select boundary edges or <select all>');
     const edgeIds = ids && ids.length ? ids : null;
     api.highlight = edgeIds || [];
-    for (;;) {
-      const r = yield req('entity', 'Select line to extend or <exit>');
-      if (!r || !r.id) break;
-      const e = api.get(r.id);
-      if (e.type !== 'line') { api.log('Only lines can be extended.'); continue; }
-      const a = P(e.x1, e.y1), b = P(e.x2, e.y2);
-      const atEnd = G.projT(r.pt, a, b) >= 0.5;
-      let best = null;
-      for (const pr of cuttingPrims(api, edgeIds, e.id)) {
-        for (const t of Ent.lineVsPrim(a, b, pr)) {
-          if (atEnd && t > 1 + 1e-7 && (best == null || t < best)) best = t;
-          if (!atEnd && t < -1e-7 && (best == null || t > best)) best = t;
-        }
+    try {
+      for (;;) {
+        api.preview = (c) => {
+          const hid = api.pickAt ? api.pickAt(c, true) : null;
+          const he = hid ? api.get(hid) : null;
+          const ext = extendLinePt(api, edgeIds, he, c);
+          if (!ext) return [];
+          const q = ext.atEnd ? P(he.x2, he.y2) : P(he.x1, he.y1);
+          return [{ type: 'line', x1: q.x, y1: q.y, x2: ext.p.x, y2: ext.p.y, _color: '#4fc3f7', _dash: [5, 3], _width: 2 }];
+        };
+        const r = yield req('entity', 'Select line to extend or <exit>');
+        if (!r || !r.id) break;
+        const e = api.get(r.id);
+        if (e.type !== 'line') { api.log('Only lines can be extended.'); continue; }
+        const ext = extendLinePt(api, edgeIds, e, r.pt);
+        if (!ext) { api.log('No boundary found in that direction.'); continue; }
+        api.replace(e.id, ext.atEnd ? { ...e, x2: ext.p.x, y2: ext.p.y } : { ...e, x1: ext.p.x, y1: ext.p.y });
       }
-      if (best == null) { api.log('No boundary found in that direction.'); continue; }
-      const p = G.lerp(a, b, best);
-      api.replace(e.id, atEnd ? { ...e, x2: p.x, y2: p.y } : { ...e, x1: p.x, y1: p.y });
+    } finally { api.preview = null; api.highlight = []; }
+  }
+
+  function cornerGeom(e1, pt1, e2, pt2, R, isF) {
+    const a1 = P(e1.x1, e1.y1), b1 = P(e1.x2, e1.y2), a2 = P(e2.x1, e2.y1), b2 = P(e2.x2, e2.y2);
+    const X = G.llInt(a1, b1, a2, b2);
+    if (!X) return { err: 'Lines are parallel.' };
+    const x = X.p;
+    const dirFrom = (a, b, pick) => {
+      const pp = G.lerp(a, b, G.projT(pick, a, b));
+      let u = G.norm(G.sub(pp, x));
+      if (G.len(u) < 0.5) u = G.norm(G.sub(G.dist(a, x) > G.dist(b, x) ? a : b, x));
+      const far = G.dot(G.sub(a, x), u) > G.dot(G.sub(b, x), u) ? a : b;
+      return { u, far };
+    };
+    const s1 = dirFrom(a1, b1, pt1), s2 = dirFrom(a2, b2, pt2);
+    if (R <= 1e-9) {
+      return {
+        l1: { x1: x.x, y1: x.y, x2: s1.far.x, y2: s1.far.y },
+        l2: { x1: x.x, y1: x.y, x2: s2.far.x, y2: s2.far.y },
+        join: null,
+      };
     }
-    api.highlight = [];
+    const th = Math.acos(Math.max(-1, Math.min(1, G.dot(s1.u, s2.u))));
+    if (th < 1e-6 || th > Math.PI - 1e-6) return { err: 'Cannot process these lines.' };
+    const t = isF ? R / Math.tan(th / 2) : R;
+    const T1 = G.add(x, G.mul(s1.u, t)), T2 = G.add(x, G.mul(s2.u, t));
+    let join;
+    if (isF) {
+      const C = G.add(x, G.mul(G.norm(G.add(s1.u, s2.u)), R / Math.sin(th / 2)));
+      let A1 = G.angle(C, T1), A2 = G.angle(C, T2);
+      if (G.normAng(A2 - A1) > Math.PI) [A1, A2] = [A2, A1];
+      join = { type: 'arc', cx: C.x, cy: C.y, r: R, a1: A1, a2: A2 };
+    } else {
+      join = { type: 'line', x1: T1.x, y1: T1.y, x2: T2.x, y2: T2.y };
+    }
+    return {
+      l1: { x1: T1.x, y1: T1.y, x2: s1.far.x, y2: s1.far.y },
+      l2: { x1: T2.x, y1: T2.y, x2: s2.far.x, y2: s2.far.y },
+      join,
+    };
   }
 
   function* corner(api, mode) {
@@ -508,45 +615,33 @@ const Commands = (() => {
     if (!first || !first.id) return;
     const e1 = api.get(first.id);
     if (e1.type !== 'line') { api.log(`${mode.toUpperCase()} works on lines.`); return; }
+    const R = isF ? api.S.filletRadius : api.S.chamferDist;
     api.highlight = [e1.id];
+    api.preview = (c) => {
+      const hid = api.pickAt ? api.pickAt(c, true) : null;
+      if (!hid || hid === e1.id) return [];
+      const e2 = api.get(hid);
+      if (!e2 || e2.type !== 'line') return [];
+      const g = cornerGeom(e1, first.pt, e2, c, R, isF);
+      if (g.err) return [];
+      const out = [
+        { type: 'line', ...g.l1, _color: '#6ec6ff', _dash: [4, 3] },
+        { type: 'line', ...g.l2, _color: '#6ec6ff', _dash: [4, 3] },
+      ];
+      if (g.join) out.push({ ...g.join, _color: '#f2c66d', _width: 2 });
+      return out;
+    };
     const second = yield req('entity', 'Select second line');
+    api.preview = null;
     api.highlight = [];
     if (!second || !second.id || second.id === e1.id) return;
     const e2 = api.get(second.id);
     if (e2.type !== 'line') { api.log(`${mode.toUpperCase()} works on lines.`); return; }
-    const a1 = P(e1.x1, e1.y1), b1 = P(e1.x2, e1.y2), a2 = P(e2.x1, e2.y1), b2 = P(e2.x2, e2.y2);
-    const X = G.llInt(a1, b1, a2, b2);
-    if (!X) { api.log('Lines are parallel.'); return; }
-    const x = X.p;
-    const dirFrom = (a, b, pick) => {
-      const pp = G.lerp(a, b, G.projT(pick, a, b));
-      let u = G.norm(G.sub(pp, x));
-      if (G.len(u) < 0.5) u = G.norm(G.sub(G.dist(a, x) > G.dist(b, x) ? a : b, x));
-      const far = G.dot(G.sub(a, x), u) > G.dot(G.sub(b, x), u) ? a : b;
-      return { u, far };
-    };
-    const s1 = dirFrom(a1, b1, first.pt), s2 = dirFrom(a2, b2, second.pt);
-    const R = isF ? api.S.filletRadius : api.S.chamferDist;
-    if (R <= 1e-9) {
-      api.replace(e1.id, { ...e1, x1: x.x, y1: x.y, x2: s1.far.x, y2: s1.far.y });
-      api.replace(e2.id, { ...e2, x1: x.x, y1: x.y, x2: s2.far.x, y2: s2.far.y });
-      return;
-    }
-    const th = Math.acos(Math.max(-1, Math.min(1, G.dot(s1.u, s2.u))));
-    if (th < 1e-6 || th > Math.PI - 1e-6) { api.log('Cannot process these lines.'); return; }
-    const t = isF ? R / Math.tan(th / 2) : R;
-    const T1 = G.add(x, G.mul(s1.u, t)), T2 = G.add(x, G.mul(s2.u, t));
-    api.replace(e1.id, { ...e1, x1: T1.x, y1: T1.y, x2: s1.far.x, y2: s1.far.y });
-    api.replace(e2.id, { ...e2, x1: T2.x, y1: T2.y, x2: s2.far.x, y2: s2.far.y });
-    const props = { layer: e1.layer };
-    if (isF) {
-      const C = G.add(x, G.mul(G.norm(G.add(s1.u, s2.u)), R / Math.sin(th / 2)));
-      let A1 = G.angle(C, T1), A2 = G.angle(C, T2);
-      if (G.normAng(A2 - A1) > Math.PI) [A1, A2] = [A2, A1];
-      api.add({ type: 'arc', cx: C.x, cy: C.y, r: R, a1: A1, a2: A2, ...props });
-    } else {
-      api.add({ type: 'line', x1: T1.x, y1: T1.y, x2: T2.x, y2: T2.y, ...props });
-    }
+    const g = cornerGeom(e1, first.pt, e2, second.pt, R, isF);
+    if (g.err) { api.log(g.err); return; }
+    api.replace(e1.id, { ...e1, ...g.l1 });
+    api.replace(e2.id, { ...e2, ...g.l2 });
+    if (g.join) api.add({ ...g.join, layer: e1.layer });
   }
   function* FILLET(api) { yield* corner(api, 'fillet'); }
   function* CHAMFER(api) { yield* corner(api, 'chamfer'); }
@@ -1019,14 +1114,37 @@ const Commands = (() => {
     return null;
   }
 
+  function hoverBoundary(api) {
+    let lastPt = null, lastRes = null, lastErr = false;
+    return (c) => {
+      if (!isPt(c)) return null;
+      if (lastRes && lastRes.loops && Ent.pointInLoops(c, lastRes.loops)) return lastRes;
+      const step = api.pxToWorld ? api.pxToWorld(6) : 2;
+      if (lastPt && G.dist(c, lastPt) < step && !lastRes && !lastErr) return null;
+      lastPt = c;
+      const res = findBoundary(api, c);
+      lastErr = !!(res && res.error);
+      lastRes = res && res.loops ? res : null;
+      return lastRes;
+    };
+  }
+
   function* HATCH(api) {
     const groups = [];
     const S = api.S;
-    const mk = () => ({ type: 'hatch', pattern: S.hatchPattern || 'ANSI31', scale: S.hatchScale || 1, angle: G.rad(S.hatchAngle || 0), loops: groups.flat() });
+    const mk = (extraLoops) => S.hatchPattern === 'GRADIENT'
+      ? { type: 'hatch', pattern: 'SOLID', grad: { type: S.gradType || 'linear', c1: S.gradC1 || '#1e64c8', c2: S.gradC2 || '#ffffff', angle: G.rad(S.hatchAngle || 0) }, anno: !!S.annoNew, loops: extraLoops || groups.flat() }
+      : { type: 'hatch', pattern: S.hatchPattern || 'ANSI31', scale: S.hatchScale || 1, angle: G.rad(S.hatchAngle || 0), anno: !!S.annoNew, loops: extraLoops || groups.flat() };
+    const hoverFind = hoverBoundary(api);
     api.showHatchPanel(true);
     try {
       for (;;) {
-        api.preview = groups.length ? () => [mk()] : null;
+        api.preview = (c) => {
+          const out = groups.length ? [mk()] : [];
+          const hr = hoverFind(c);
+          if (hr && hr.loops) out.push({ ...mk(hr.loops), _color: '#6ec6ff', _dash: [4, 3] });
+          return out;
+        };
         const r = yield req('point', groups.length ? 'Pick internal point or <done>' : 'Pick internal point', { options: groups.length ? ['Select', 'Undo'] : ['Select'], noSnap: true });
         if (r == null) break;
         if (opt(r) === 'Undo') { groups.pop(); continue; }
@@ -1843,5 +1961,5 @@ const Commands = (() => {
     ATE: 'EATTEDIT', ATTEDIT: 'EATTEDIT', MV: 'MVIEW', TITLE: 'TITLEBLOCK',
   };
 
-  return { defs, aliases, GRIP, titleBlockDef, SHEETS, selectObjects, findBoundary };
+  return { defs, aliases, GRIP, titleBlockDef, SHEETS, selectObjects, findBoundary, hoverBoundary };
 })();

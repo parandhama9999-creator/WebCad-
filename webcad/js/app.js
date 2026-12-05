@@ -288,8 +288,10 @@
     blocks: () => doc.blocks,
     defineBlock: (name, def) => { doc.blocks = { ...doc.blocks, [name]: def }; markDirty(); },
     pxToWorld: (px) => px / MAP.s,
+    pickAt: (p, editableOnly) => pickAt(p, editableOnly),
     viewRect: () => { const a = s2w(0, 0), b = s2w(W, H); return { x1: a.x, y1: b.y, x2: b.x, y2: a.y }; },
-    showHatchPanel: (on) => { $('#palHatch').hidden = !on; if (on) syncHatchPanel(); },
+    showHatchPanel: (on) => { if (!on) editHatchId = null; $('#palHatch').hidden = !on; if (on) syncHatchPanel(); },
+    openHatchEditor: (id) => setTimeout(() => openHatchEditor(id), 0),
     editAttributes: (id) => setTimeout(() => editAttributes(id), 0),
     reorder: (ids, where) => {
       const L = ents(), set = new Set(ids);
@@ -1243,7 +1245,7 @@
     if (cmd && api.preview && mouse.inside) {
       let temp = [];
       try { temp = api.preview(cursor) || []; } catch (err) { console.error(err); }
-      for (const t of temp) drawEntity({ ...t, layer: t.layer || doc.currentLayer }, '#f2c66d', { noLw: true });
+      for (const t of temp) drawEntity({ ...t, layer: t.layer || doc.currentLayer }, t._color || '#f2c66d', { noLw: true, dash: t._dash, width: t._width, forceColor: !!t._color });
     }
     if (r && r.base && mouse.inside && wantsPointReq(r)) {
       const a = w2s(r.base), b = w2s(cursor);
@@ -1677,6 +1679,8 @@
     if (ev.key === 'Escape') {
       ev.preventDefault();
       hideMenus(); hideAC();
+      if (propLiveSnap) { restore(propLiveSnap); propLiveSnap = null; refreshAll(); if (inField) t.blur(); return; }
+      if (editHatchId != null && !$('#palHatch').hidden) { finishHatchEditor(false); return; }
       if (inField) { t.blur(); return; }
       cmdInput.value = '';
       if (cmd) cancelCommand();
@@ -2098,10 +2102,12 @@
   };
 
   let propTypeFilter = '*';
+  let propLiveSnap = null;
   const propCollapsed = new Set();
 
   function updateProps() {
     const el = $('#props');
+    propLiveSnap = null;
     const allEnts = [...selection].map(byId).filter(Boolean);
     const typeCounts = new Map();
     for (const e of allEnts) typeCounts.set(e.type, (typeCounts.get(e.type) || 0) + 1);
@@ -2163,10 +2169,15 @@
 
       const activeTypes = [...new Set(ents.map((e) => e.type))];
       const fieldMap = new Map();
+      const roList = [];
       if (activeTypes.length === 1) {
         const specFn = SECTIONS[activeTypes[0]];
         const secs = specFn ? specFn(ents) : [];
-        let idx = 0;
+        let idx = 0, ridx = 0;
+        const roText = (f) => {
+          const vals = [...new Set(ents.map((e) => String(f.get(e))))];
+          return vals.length === 1 ? vals[0] : '*VARIES*';
+        };
         for (const s of secs) {
           let body = '';
           for (const f of s.rows) {
@@ -2175,8 +2186,9 @@
               continue;
             }
             if (f.kind === 'ro') {
-              const vals = [...new Set(ents.map((e) => String(f.get(e))))];
-              body += row(f.label, `<span class="ro">${vals.length === 1 ? vals[0] : '*VARIES*'}</span>`);
+              const rid = 'pr' + (++ridx);
+              roList.push([rid, f]);
+              body += row(f.label, `<span class="ro" data-rid="${rid}">${roText(f)}</span>`);
               continue;
             }
             const fid = 'pf' + (++idx);
@@ -2223,18 +2235,52 @@
 
       el.innerHTML = html;
       const ids = ents.map((e) => e.id);
-      const editAll = (fn) => recordChange(() => ids.forEach((id) => { const e = byId(id); if (e && isEditable(e)) { const t = Ent.clone(e); if (fn(t) !== false) replaceEntity(id, t); } }));
-      el.querySelectorAll('[data-fid]').forEach((inp) => {
-        inp.onchange = () => {
-          const f = fieldMap.get(inp.dataset.fid);
-          if (!f) return;
-          if ((f.kind === 'enum' || f.kind === 'bool') && inp.value === '*') return;
-          let v = inp.value;
-          if (f.kind === 'num' || f.kind === 'deg') {
-            v = parseFloat(v);
-            if (!isFinite(v)) { updateProps(); return; }
+      const applyLive = (f, raw, commit) => {
+        if ((f.kind === 'enum' || f.kind === 'bool') && raw === '*') return;
+        let v = raw;
+        if (f.kind === 'num' || f.kind === 'deg') {
+          if (String(raw).trim() === '' || raw === '-' || raw === '.') return;
+          v = parseFloat(raw);
+          if (!isFinite(v)) { if (commit) updateProps(); return; }
+        }
+        if (!propLiveSnap) propLiveSnap = serialize();
+        let changed = false;
+        ids.forEach((id) => {
+          const cur = byId(id);
+          if (cur && isEditable(cur)) {
+            const t = Ent.clone(cur);
+            if (f.set(t, v) !== false) { replaceEntity(id, t); changed = true; }
           }
-          editAll((t) => f.set(t, v));
+        });
+        if (!changed) return;
+        const liveEnts = ids.map(byId).filter(Boolean);
+        for (const [rid, rf] of roList) {
+          const sp = el.querySelector(`[data-rid="${rid}"]`);
+          if (sp) {
+            const vals = [...new Set(liveEnts.map((e) => String(rf.get(e))))];
+            sp.innerHTML = vals.length === 1 ? vals[0] : '*VARIES*';
+          }
+        }
+        render();
+        if (commit) {
+          if (propLiveSnap && serialize() !== propLiveSnap) {
+            if (window.Cons && !Cons.afterEdit(doc, propLiveSnap)) restore(propLiveSnap);
+            else { pushUndo(propLiveSnap); autosave(); }
+          }
+          propLiveSnap = null;
+          refreshAll();
+        }
+      };
+      el.querySelectorAll('[data-fid]').forEach((inp) => {
+        const f = fieldMap.get(inp.dataset.fid);
+        if (!f) return;
+        if (inp.tagName !== 'SELECT') inp.oninput = () => applyLive(f, inp.value, false);
+        inp.onchange = () => applyLive(f, inp.value, true);
+        inp.onblur = () => {
+          if (propLiveSnap) {
+            if (serialize() !== propLiveSnap) { pushUndo(propLiveSnap); autosave(); }
+            propLiveSnap = null;
+          }
         };
       });
     }
@@ -2257,17 +2303,19 @@
       s.onchange = () => applyGeneral(s.dataset.gen, s.value, s, allEnts.length ? ents : null);
     });
     el.querySelectorAll('[data-doc]').forEach((inp) => {
-      inp.onchange = () => {
+      const applyDoc = (commit) => {
         const k = inp.dataset.doc;
-        if (k === 'ltScale') { const v = parseFloat(inp.value); if (isFinite(v) && v > 0) S.ltScale = v; }
-        else if (k === 'textHeight') { const v = parseFloat(inp.value); if (isFinite(v) && v > 0) S.textHeight = v; }
+        if (k === 'ltScale') { const v = parseFloat(inp.value); if (isFinite(v) && v > 0) S.ltScale = v; else if (!commit) return; }
+        else if (k === 'textHeight') { const v = parseFloat(inp.value); if (isFinite(v) && v > 0) S.textHeight = v; else if (!commit) return; }
         else if (k === 'textStyle') S.textStyle = inp.value;
         else if (k === 'dimStyle') S.dimStyle = inp.value;
         else if (k === 'precision') { S.precision = Math.max(0, Math.min(8, parseInt(inp.value, 10) || 0)); Ent.precision = S.precision; }
         else if (k === 'annoScale') { const v = parseFloat(inp.value); if (isFinite(v) && v > 0) recordChange(() => { doc.annoScale = v; }); }
         styleVersion++;
-        autosave(); refreshStyleControls(); refreshAll();
+        if (commit) { autosave(); refreshStyleControls(); refreshAll(); } else render();
       };
+      if (inp.tagName !== 'SELECT') inp.oninput = () => applyDoc(false);
+      inp.onchange = () => applyDoc(true);
     });
   }
   /* General property change: applies to selection (or filtered subset), or sets the current default when nothing is selected */
@@ -2461,6 +2509,7 @@
     const el = $(id);
     if (!el) return;
     el.value = S[key];
+    el.oninput = () => { const v = parseFloat(el.value); if (isFinite(v) && v > 0) { S[key] = v; if (after) after(); render(); } };
     el.onchange = () => { const v = parseFloat(el.value); if (isFinite(v) && v > 0) { S[key] = v; autosave(); if (after) after(); render(); } else el.value = S[key]; };
   }
 
@@ -3237,7 +3286,8 @@
     if (e.type === 'insert' && doc.blocks[e.name] && doc.blocks[e.name].ents.some((k) => k.type === 'attdef')) { editAttributes(id); return; }
     if (e.type === 'insert' && doc.blocks[e.name] && !e.name.startsWith('*')) { startCommand('BEDIT:' + e.name); return; }
     if (e.type === 'insert' && doc.blocks[e.name] && e.name.startsWith('*') && editAnonBlockText(e, wpt)) return;
-    if (e.type === 'hatch' || e.type === 'spline') { selection.clear(); selection.add(id); refreshSelectionUI(); startCommand(e.type === 'hatch' ? 'HATCHEDIT' : 'SPLINEDIT'); return; }
+    if (e.type === 'hatch') { openHatchEditor(id); return; }
+    if (e.type === 'spline') { selection.clear(); selection.add(id); refreshSelectionUI(); startCommand('SPLINEDIT'); return; }
     if (e.type === 'table') {
       const cell = Ent.tableCellAt(e, wpt);
       if (cell) {
@@ -3254,28 +3304,127 @@
     if (!editTextOf(e)) { selection.clear(); selection.add(id); refreshSelectionUI(); togglePalette('#palProps', true); render(); }
   });
 
-  /* ---------- Hatch creation panel ---------- */
-  function syncHatchPanel() {
-    $('#htPattern').innerHTML = Object.keys(HATCH_PATTERNS).map((p) => `<option ${p === S.hatchPattern ? 'selected' : ''}>${p}</option>`).join('');
-    $('#htScale').value = S.hatchScale; $('#htAngle').value = S.hatchAngle;
+  /* ---------- Hatch creation & editor panel ---------- */
+  let editHatchId = null, hatchEditSnap = null;
+  function drawHatchSwatch(h) {
     const cv = $('#htPreview'), pc = cv.getContext('2d');
     const dpr = window.devicePixelRatio || 1;
     cv.width = 64 * dpr; cv.height = 64 * dpr; pc.setTransform(dpr, 0, 0, dpr, 0, 0);
     pc.fillStyle = '#1d232b'; pc.fillRect(0, 0, 64, 64);
-    const h = { type: 'hatch', pattern: S.hatchPattern, scale: 1.6, angle: G.rad(S.hatchAngle), loops: [[P(0, 0), P(40, 0), P(40, 40), P(0, 40)]] };
+    if (h.grad) {
+      const a = h.grad.angle || 0, r = 34;
+      const gr = h.grad.type === 'radial'
+        ? pc.createRadialGradient(32, 32, 0, 32, 32, r)
+        : pc.createLinearGradient(32 - Math.cos(a) * r, 32 + Math.sin(a) * r, 32 + Math.cos(a) * r, 32 - Math.sin(a) * r);
+      gr.addColorStop(0, h.grad.c1 || '#1e64c8'); gr.addColorStop(1, h.grad.c2 || '#ffffff');
+      pc.fillStyle = gr; pc.fillRect(4, 4, 56, 56);
+      return;
+    }
+    const sample = { type: 'hatch', pattern: h.pattern || 'ANSI31', scale: 1.6, angle: h.angle || 0, loops: [[P(0, 0), P(40, 0), P(40, 40), P(0, 40)]] };
     pc.strokeStyle = pc.fillStyle = '#d7dce4'; pc.lineWidth = 1;
     const T = (p) => [4 + p.x * 1.4, 60 - p.y * 1.4];
     pc.beginPath();
-    for (const pr of Ent.prims(h)) {
+    for (const pr of Ent.prims(sample)) {
       if (pr.k === 'seg') { pc.moveTo(...T(pr.a)); pc.lineTo(...T(pr.b)); }
       else if (pr.k === 'fill') { pc.fillRect(4, 4, 56, 56); }
     }
     pc.stroke();
   }
-  $('#htPattern').onchange = (ev) => { S.hatchPattern = ev.target.value; syncHatchPanel(); autosave(); render(); };
-  $('#htScale').onchange = (ev) => { const v = parseFloat(ev.target.value); if (v > 0) S.hatchScale = v; syncHatchPanel(); autosave(); render(); };
-  $('#htAngle').onchange = (ev) => { const v = parseFloat(ev.target.value); if (isFinite(v)) S.hatchAngle = v; syncHatchPanel(); autosave(); render(); };
-  $('#htClose').onclick = () => { if (cmd && cmd.name === 'HATCH') submit(''); };
+  function syncHatchPanel(override) {
+    const h = override || (editHatchId != null ? byId(editHatchId) : null);
+    const isEdit = !!(h && editHatchId != null);
+    const isGrad = !!(h && h.grad) || (!isEdit && S.hatchPattern === 'GRADIENT');
+    const patVal = isGrad ? 'GRADIENT' : (h ? (h.pattern || 'ANSI31') : (S.hatchPattern || 'ANSI31'));
+    const pats = Object.keys(HATCH_PATTERNS);
+    $('#htTitle').textContent = isEdit ? 'HATCH EDITOR' : 'HATCH CREATION';
+    $('#htSelect').hidden = isEdit;
+    $('#htCancel').hidden = !isEdit;
+    $('#htClose').textContent = isEdit ? 'Apply & Close' : 'Close Hatch Creation';
+    $('#htTip').textContent = isEdit ? 'Changes preview live on canvas. Enter/Apply to save, Esc to cancel.' : 'Hover inside closed areas for live preview. Press Enter when done.';
+    $('#htPattern').innerHTML = pats.map((p) => `<option value="${p}" ${p === patVal ? 'selected' : ''}>${p}</option>`).join('') +
+      `<option value="GRADIENT" ${patVal === 'GRADIENT' ? 'selected' : ''}>GRADIENT</option>`;
+    if (document.activeElement !== $('#htScale')) $('#htScale').value = isEdit ? +(+(h.scale || 1)).toFixed(6) : S.hatchScale;
+    const angDeg = isEdit ? G.deg(G.normAng(h.grad ? (h.grad.angle || 0) : (h.angle || 0))) : S.hatchAngle;
+    if (document.activeElement !== $('#htAngle')) $('#htAngle').value = +(+angDeg).toFixed(6);
+    $('#htScaleRow').hidden = patVal === 'SOLID' || patVal === 'GRADIENT';
+    $('#htGradTypeRow').hidden = !isGrad;
+    $('#htGradColRow').hidden = !isGrad;
+    if (isGrad) {
+      const g = (h && h.grad) || { type: S.gradType || 'linear', c1: S.gradC1 || '#1e64c8', c2: S.gradC2 || '#ffffff', angle: G.rad(S.gradAngle || 0) };
+      $('#htGradType').value = g.type || 'linear';
+      $('#htGradC1').value = g.c1 || '#1e64c8';
+      $('#htGradC2').value = g.c2 || '#ffffff';
+    }
+    $('#htAnno').value = isEdit ? (h.anno ? '1' : '0') : (S.annoNew ? '1' : '0');
+    drawHatchSwatch(isEdit ? h : { pattern: patVal, scale: S.hatchScale, angle: G.rad(S.hatchAngle), grad: isGrad ? { type: S.gradType || 'linear', c1: S.gradC1 || '#1e64c8', c2: S.gradC2 || '#ffffff', angle: G.rad(S.hatchAngle || 0) } : null });
+  }
+  function openHatchEditor(id) {
+    const h = byId(id);
+    if (!h || h.type !== 'hatch') return;
+    if (cmd) cancelCommand();
+    editHatchId = id;
+    hatchEditSnap = serialize();
+    selection.clear(); selection.add(id); refreshSelectionUI();
+    const p = $('#palHatch');
+    p.hidden = false; p.style.zIndex = ++zTop;
+    syncHatchPanel(h);
+    render();
+  }
+  function finishHatchEditor(save) {
+    if (editHatchId == null) { $('#palHatch').hidden = true; return; }
+    const snap = hatchEditSnap;
+    editHatchId = null; hatchEditSnap = null;
+    $('#palHatch').hidden = true;
+    if (!save && snap) restore(snap);
+    else if (save && snap && serialize() !== snap) { pushUndo(snap); autosave(); }
+    refreshAll(); cmdInput.focus();
+  }
+  function applyHatchFields() {
+    const pat = $('#htPattern').value;
+    const sc = parseFloat($('#htScale').value);
+    const ang = parseFloat($('#htAngle').value);
+    const gt = $('#htGradType').value;
+    const c1 = $('#htGradC1').value;
+    const c2 = $('#htGradC2').value;
+    const anno = $('#htAnno').value === '1';
+    if (editHatchId != null) {
+      const h = byId(editHatchId);
+      if (!h || !isEditable(h)) return;
+      const t = Ent.clone(h);
+      if (pat === 'GRADIENT') {
+        t.pattern = 'SOLID'; delete t.pat;
+        t.grad = { type: gt || 'linear', c1: c1 || '#1e64c8', c2: c2 || '#ffffff', angle: isFinite(ang) ? G.rad(ang) : (h.grad ? h.grad.angle || 0 : 0) };
+      } else {
+        delete t.grad;
+        if (pat !== t.pattern) delete t.pat;
+        t.pattern = pat;
+        if (isFinite(sc) && sc > 0) t.scale = sc;
+        if (isFinite(ang)) t.angle = G.rad(ang);
+      }
+      t.anno = anno;
+      replaceEntity(editHatchId, t);
+      syncHatchPanel(t);
+      if (!$('#palProps').hidden && !$('#palProps').contains(document.activeElement)) updateProps();
+      render();
+      return;
+    }
+    S.hatchPattern = pat;
+    if (isFinite(sc) && sc > 0) S.hatchScale = sc;
+    if (isFinite(ang)) S.hatchAngle = ang;
+    if (pat === 'GRADIENT') { S.gradType = gt; S.gradC1 = c1; S.gradC2 = c2; }
+    S.annoNew = anno;
+    syncHatchPanel(); autosave(); render();
+  }
+  ['#htPattern', '#htGradType', '#htAnno'].forEach((s) => { $(s).onchange = applyHatchFields; });
+  ['#htScale', '#htAngle', '#htGradC1', '#htGradC2'].forEach((s) => { $(s).oninput = applyHatchFields; $(s).onchange = applyHatchFields; });
+  $('#palHatch').addEventListener('keydown', (ev) => {
+    if (editHatchId == null) return;
+    if (ev.key === 'Enter') { ev.preventDefault(); finishHatchEditor(true); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); finishHatchEditor(false); }
+  });
+  $('#htClose').onclick = () => { if (editHatchId != null) finishHatchEditor(true); else if (cmd && cmd.name === 'HATCH') submit(''); };
+  $('#htCancel').onclick = () => finishHatchEditor(false);
+  $('#palHatch .pal-close').onclick = () => { if (editHatchId != null) finishHatchEditor(true); else if (cmd && cmd.name === 'HATCH') submit(''); else $('#palHatch').hidden = true; };
   $('#htSelect').onclick = () => { if (cmd && cmd.name === 'HATCH' && cmd.req && cmd.req.options) { log('Select', 'muted'); step({ option: 'Select' }); } };
 
   /* the drawing's paper-space objects (title block, notes, viewports) as Layout1, on the smallest sheet that holds them */
@@ -3840,11 +3989,18 @@
     togglePalette('#dlgTextStyle', true);
   }
   $('#tsList').addEventListener('click', (ev) => { const it = ev.target.closest('.sitem'); if (it) { tsSel = it.dataset.n; openTextStyleDlg(); } });
-  const tsApply = () => recordChange(() => {
-    doc.textStyles = { ...doc.textStyles, [tsSel]: { font: $('#tsFont').value, height: Math.max(0, +$('#tsHeight').value || 0), width: Math.max(0.1, +$('#tsWidth').value || 1) } };
+  const tsPreviewUpdate = () => {
+    const f = $('#tsFont').value, w = Math.max(0.1, +$('#tsWidth').value || 1), h = Math.max(0, +$('#tsHeight').value || 0);
+    doc.textStyles = { ...doc.textStyles, [tsSel]: { font: f, height: h, width: w } };
     styleVersion++;
+    $('#tsPreview').style.fontFamily = Ent.fontCss(f); $('#tsPreview').style.transform = `scaleX(${w})`;
+    render();
+  };
+  const tsApply = () => recordChange(tsPreviewUpdate);
+  ['#tsFont', '#tsHeight', '#tsWidth'].forEach((id) => {
+    $(id).addEventListener('input', tsPreviewUpdate);
+    $(id).addEventListener('change', () => { tsApply(); openTextStyleDlg(); });
   });
-  ['#tsFont', '#tsHeight', '#tsWidth'].forEach((id) => $(id).addEventListener('change', () => { tsApply(); openTextStyleDlg(); }));
   $('#tsNew').onclick = async () => { const n = await askText('New text style name:', 'Style' + Object.keys(doc.textStyles).length); if (!n || doc.textStyles[n]) return; recordChange(() => { doc.textStyles = { ...doc.textStyles, [n]: { ...doc.textStyles[tsSel] } }; }); tsSel = n; openTextStyleDlg(); refreshStyleControls(); };
   $('#tsDel').onclick = () => { if (tsSel === 'Standard') { log('Standard cannot be deleted.', 'err'); return; } const used = [...doc.entities, ...doc.layouts.flatMap((L) => L.ents)].some((e) => e.style === tsSel); if (used) { log('Style is in use.', 'err'); return; } recordChange(() => { const t = { ...doc.textStyles }; delete t[tsSel]; doc.textStyles = t; }); if (S.textStyle === tsSel) S.textStyle = 'Standard'; tsSel = 'Standard'; openTextStyleDlg(); refreshStyleControls(); };
   $('#tsCur').onclick = () => { S.textStyle = tsSel; autosave(); openTextStyleDlg(); refreshStyleControls(); };
@@ -3860,16 +4016,18 @@
       `<label>Arrowheads <select data-k="arrow">${['closed', 'open', 'oblique', 'dot', 'none'].map((x) => `<option ${x === st.arrow ? 'selected' : ''}>${x}</option>`).join('')}</select></label>` +
       `<label>Text placement <select data-k="tad">${['above', 'centered'].map((x) => `<option ${x === st.tad ? 'selected' : ''}>${x}</option>`).join('')}</select></label>` +
       `<label>Text style <select data-k="tstyle">${styleOptions(doc.textStyles, st.tstyle)}</select></label>`;
-    $$('#dsFields [data-k]').forEach((el) => el.addEventListener('change', () => {
-      recordChange(() => {
+    $$('#dsFields [data-k]').forEach((el) => {
+      const applyDimField = () => {
         const ns = { ...doc.dimStyles[dsSel] };
         const k = el.dataset.k;
         ns[k] = el.type === 'number' ? (k === 'dec' ? Math.max(0, Math.min(8, Math.round(+el.value || 0))) : Math.max(0, +el.value || 0)) : el.value;
         doc.dimStyles = { ...doc.dimStyles, [dsSel]: ns };
         styleVersion++;
-      });
-      drawDimPreview();
-    }));
+        drawDimPreview();
+      };
+      if (el.tagName !== 'SELECT') el.addEventListener('input', () => { applyDimField(); render(); });
+      el.addEventListener('change', () => recordChange(applyDimField));
+    });
     togglePalette('#dlgDimStyle', true);
     drawDimPreview();
   }
