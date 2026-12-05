@@ -57,3 +57,6 @@ jobs:
 
       - name: Run layer & text command tests
         run: node webcad/tests/layer-text-cmds.test.js
+
+      - name: Run AutoCAD 2024 command tests
+        run: node webcad/tests/acad2024-cmds.test.js

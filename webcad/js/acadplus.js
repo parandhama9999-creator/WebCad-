@@ -279,6 +279,158 @@
     });
     api.log(`${ts.length} text object(s) oriented.`);
   }
+  function* MLEADER(api) {
+    const h = (api.S && api.S.textHeight) || 2.5;
+    const first = yield req('point', 'Specify leader arrowhead location or [Content first]', { options: ['Content first'] });
+    const pts = [];
+    let text = '';
+    if (opt(first) === 'Content first') {
+      const tp = yield req('point', 'Specify text location');
+      if (!isPt(tp)) return;
+      const s = yield req('mtext', 'Type the multileader text. Ctrl+Enter to finish', { at: tp, w: 0, h, align: 'left' });
+      text = (s || '').replace(/\s+$/, '');
+      const head = yield req('point', 'Specify leader arrowhead location', { base: tp });
+      if (!isPt(head)) return;
+      pts.push(head, tp);
+    } else {
+      if (!isPt(first)) return;
+      pts.push(first);
+      for (;;) {
+        api.preview = (c) => [{ type: 'leader', pts: [...pts, c], h, landingDist: h * 1.5 }];
+        const nxt = yield req('point', pts.length < 2 ? 'Specify leader landing location' : 'Specify next point <text>', { base: pts[pts.length - 1] });
+        if (!isPt(nxt)) break;
+        pts.push(nxt);
+        if (pts.length >= 4) break;
+      }
+      if (pts.length < 2) return;
+      api.preview = () => [{ type: 'leader', pts, h, landingDist: h * 1.5 }];
+      const last = pts[pts.length - 1], dir = last.x >= pts[pts.length - 2].x ? 1 : -1;
+      const s = yield req('mtext', 'Type the multileader text. Ctrl+Enter to finish', { at: P(last.x + dir * h * 1.9, last.y + h * 0.5), w: 0, h, align: dir > 0 ? 'left' : 'right' });
+      text = (s || '').replace(/\s+$/, '');
+    }
+    api.preview = null;
+    api.add({ type: 'leader', pts, text, h, landingDist: h * 1.5 });
+  }
+  function* clipEntityCmd(api, kind, noun) {
+    const ids = (yield* sel(api, `Select ${noun} to clip`)) || [];
+    const targets = ids.map((id) => api.get(id)).filter((e) => e && e.type === kind);
+    if (!targets.length) { api.log(`No ${noun} selected.`); return; }
+    const mode = opt(yield req('keyword', 'Enter clipping option [ON/OFF/Delete/New boundary] <New boundary>', { options: ['ON', 'OFF', 'Delete', 'New boundary'], default: { option: 'New boundary' } })) || 'New boundary';
+    if (mode === 'Delete') {
+      targets.forEach((e) => { const t = Ent.clone(e); delete t.clip; api.replace(t.id, t); });
+      api.log(`Clipping boundary deleted from ${targets.length} ${noun}(s).`);
+      return;
+    }
+    if (mode === 'ON' || mode === 'OFF') {
+      let n = 0;
+      targets.forEach((e) => { if (e.clip) { const t = Ent.clone(e); t.clip.off = mode === 'OFF'; api.replace(t.id, t); n++; } });
+      api.log(n ? `Clipping ${mode} for ${n} ${noun}(s).` : `Selected ${noun}(s) have no clipping boundary.`);
+      return;
+    }
+    const a = yield req('point', 'Specify first corner of clipping boundary'); if (!isPt(a)) return;
+    api.preview = (c) => [{ type: 'pline', closed: true, pts: [P(a.x, a.y), P(c.x, a.y), P(c.x, c.y), P(a.x, c.y)] }];
+    const b = yield req('point', 'Specify opposite corner', { base: a });
+    api.preview = null;
+    if (!isPt(b)) return;
+    const x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x), y1 = Math.min(a.y, b.y), y2 = Math.max(a.y, b.y);
+    if (x2 - x1 < 1e-9 || y2 - y1 < 1e-9) { api.log('Clipping rectangle cannot have zero area.'); return; }
+    const pts = [P(x1, y1), P(x2, y1), P(x2, y2), P(x1, y2)];
+    targets.forEach((e) => { const t = Ent.clone(e); t.clip = { pts: pts.map((q) => P(q.x, q.y)), off: false }; api.replace(t.id, t); });
+    api.log(`Clipped ${targets.length} ${noun}(s).`);
+  }
+  function* XCLIP(api) { yield* clipEntityCmd(api, 'insert', 'block/xref'); }
+  function* IMAGECLIP(api) { yield* clipEntityCmd(api, 'image', 'image'); }
+  function* BURST(api) {
+    const ids = (yield* sel(api, 'Select block references to burst')) || [];
+    const ins = ids.map((id) => api.get(id)).filter((e) => e && e.type === 'insert');
+    if (!ins.length) { api.log('No block references selected.'); return; }
+    let count = 0;
+    for (const e of ins) {
+      const parts = Ent.explode(e);
+      if (!parts) continue;
+      api.remove(e.id);
+      parts.forEach((p) => api.add(p));
+      count++;
+    }
+    api.log(`Burst ${count} block reference(s).`);
+  }
+  function flattenNested(e, depth = 0) {
+    if (depth > 8) return [];
+    if (e.type !== 'insert') return [e];
+    const out = [];
+    for (const k of Ent.children(e)) out.push(...flattenNested(k, depth + 1));
+    return out;
+  }
+  function* NCOPY(api) {
+    for (;;) {
+      const r = yield req('entity', 'Select nested object to copy <exit>');
+      if (!r || !r.id) return;
+      const e = api.get(r.id);
+      if (!e) return;
+      let picked = null;
+      if (e.type === 'insert') {
+        const flat = flattenNested(e);
+        let bd = Infinity;
+        for (const c of flat) {
+          const d = Ent.hitDist(c, r.pt || P(e.x, e.y));
+          if (d < bd) { bd = d; picked = c; }
+        }
+      } else picked = e;
+      if (!picked) { api.log('No nested object found there.'); continue; }
+      const clone = Ent.clone(picked); delete clone.id;
+      const base = yield req('point', 'Specify base point', { default: r.pt || P(0, 0) });
+      if (!isPt(base)) return;
+      api.preview = (c) => [Ent.transform(clone, G.mTranslate(c.x - base.x, c.y - base.y))];
+      const dest = yield req('point', 'Specify second point', { base });
+      api.preview = null;
+      if (!isPt(dest)) return;
+      api.add(Ent.transform(clone, G.mTranslate(dest.x - base.x, dest.y - base.y)));
+      api.log('Nested object copied.');
+    }
+  }
+  function* DIMBREAK(api) {
+    const r = yield req('entity', 'Select dimension to add or remove break');
+    if (!r || !r.id) return;
+    const e = api.get(r.id);
+    if (!e || e.type !== 'dim') { api.log('Select a dimension object.'); return; }
+    const mode = opt(yield req('keyword', 'Enter break option [Auto/Manual/Remove] <Auto>', { options: ['Auto', 'Manual', 'Remove'], default: { option: 'Auto' } })) || 'Auto';
+    const t = Ent.clone(e);
+    if (mode === 'Remove') {
+      delete t.breaks;
+      api.replace(e.id, t);
+      api.log('Dimension breaks removed.');
+      return;
+    }
+    if (mode === 'Manual') {
+      const a = yield req('point', 'Specify first break point'); if (!isPt(a)) return;
+      const b = yield req('point', 'Specify second break point', { base: a }); if (!isPt(b)) return;
+      t.breaks = [...(t.breaks || []), { a: P(a.x, a.y), b: P(b.x, b.y) }];
+      api.replace(e.id, t);
+      api.log('Manual dimension break added.');
+      return;
+    }
+    const dimSegs = Ent.prims(e).filter((pr) => pr.k === 'seg');
+    const gap = Math.max(0.5, ((Ent.dimStyleOf(e).txt || 2.5) * 0.6));
+    const found = [];
+    const nearEnd = (pt, seg) => G.dist(pt, seg.a) < 1e-4 || G.dist(pt, seg.b) < 1e-4;
+    for (const other of api.allEntities()) {
+      if (other.id === e.id) continue;
+      if (other.type === 'hatch') continue;
+      const oPrims = Ent.prims(other).filter((pr) => pr.k === 'seg' || pr.k === 'circ' || pr.k === 'arc');
+      for (const ds of dimSegs) {
+        for (const op of oPrims) {
+          for (const pt of Ent.primInts(ds, op)) {
+            if (nearEnd(pt, ds)) continue;
+            if (!found.some((f) => G.dist(f, pt) < 1e-4)) found.push({ x: pt.x, y: pt.y, r: gap });
+          }
+        }
+      }
+    }
+    if (!found.length) { api.log('No intersecting objects found for dimension break.'); return; }
+    t.breaks = found;
+    api.replace(e.id, t);
+    api.log(`Added ${found.length} dimension break(s).`);
+  }
   function* FIND(api) {
     const fnd = yield req('string', 'Find what'); const what = String(fnd || ''); if (!what) return;
     const rep = yield req('string', 'Replace with <leave unchanged: only find>', { default: '' });
@@ -702,6 +854,9 @@
     SCALETEXT: [SCALETEXT, 'Change the height of text objects'], JUSTIFYTEXT: [JUSTIFYTEXT, 'Change text justification without moving it'],
     TEXTEDIT: [TEXTEDIT, 'Edit text, dimension text or attribute tags'], DDEDIT: [TEXTEDIT, 'Edit text'], TXT2MTXT: [TXT2MTXT, 'Combine single-line texts into multiline text'],
     TCOUNT: [TCOUNT, 'Add sequential numbering to selected text objects'], TORIENT: [TORIENT, 'Rotate text objects to most readable or a given angle'],
+    MLEADER: [MLEADER, 'Create a multileader with landing and multiline text'], XCLIP: [XCLIP, 'Clip a block or xref insert to a rectangular boundary'],
+    IMAGECLIP: [IMAGECLIP, 'Clip a raster image to a rectangular boundary'], BURST: [BURST, 'Explode blocks converting attributes into text values'],
+    NCOPY: [NCOPY, 'Copy nested objects from a block or xref into the drawing'], DIMBREAK: [DIMBREAK, 'Add or remove breaks where dimensions cross other objects'],
     FIND: [FIND, 'Find and replace text in the drawing'], LIST: [LIST, 'Show the properties of selected objects'], MEASUREGEOM: [MEASUREGEOM, 'Measure distance, radius, angle or area'],
     TIME: [TIME, 'Show the time and session duration'], STATUS: [STATUS, 'Drawing statistics and settings'],
     DIMJOGGED: [DIMJOGGED, 'Radius dimension for large arcs'], QDIM: [QDIM, 'Quick continuous dimensions from selected geometry'], DIMSPACE: [DIMSPACE, 'Equal spacing of parallel dimensions'],
@@ -714,5 +869,6 @@
     ATTSYNC: [ATTSYNC, 'Update block references to match their attribute definitions'], VIEW: [VIEW, 'Save and restore named views'], '3DARRAY': [ARRAY3D, 'Rectangular or polar array of solids in 3D'],
   });
   Object.assign(A, { PO: 'POINT', DIV: 'DIVIDE', ME: 'MEASURE', DO: 'DONUT', BO: 'BOUNDARY', LI: 'LIST', LS: 'LIST', MEA: 'MEASUREGEOM', DJO: 'DIMJOGGED', JOG: 'DIMJOGGED',
-    TOL: 'TOLERANCE', DED: 'DIMEDIT', LTS: 'LTSCALE', LW: 'LWEIGHT', COL: 'COLOR', REN: 'RENAME', W: 'WBLOCK', XR: 'XREF', ED: 'TEXTEDIT', '3A': '3DARRAY', LT: 'LINETYPE', QC: 'QUICKCALC' });
+    TOL: 'TOLERANCE', DED: 'DIMEDIT', LTS: 'LTSCALE', LW: 'LWEIGHT', COL: 'COLOR', REN: 'RENAME', W: 'WBLOCK', XR: 'XREF', ED: 'TEXTEDIT', '3A': '3DARRAY', LT: 'LINETYPE', QC: 'QUICKCALC',
+    MLD: 'MLEADER', XC: 'XCLIP', ICL: 'IMAGECLIP' });
 })();

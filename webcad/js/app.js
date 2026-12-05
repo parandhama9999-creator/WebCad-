@@ -859,11 +859,31 @@
   }
   function drawEntity(e, color, opt = {}) {
     if (e.type === 'insert') {
+      const clipped = e.clip && !e.clip.off && Array.isArray(e.clip.pts) && e.clip.pts.length >= 3;
+      if (clipped) {
+        ctx.save();
+        ctx.beginPath();
+        e.clip.pts.forEach((q, i) => { const s = w2s(q); i ? ctx.lineTo(s.x, s.y) : ctx.moveTo(s.x, s.y); });
+        ctx.closePath();
+        ctx.clip();
+      }
       for (const k of Ent.children(e)) {
         if (layerOf(k.layer).visible === false) continue;
         let c = colorOf(k);
         if (exportMode || opt.forceDark) { if (c === '#ffffff') c = '#000000'; else if (c === '#ffff00') c = '#a89200'; }
         drawEntity(k, opt.forceColor || c, opt);
+      }
+      if (clipped) {
+        ctx.restore();
+        if (!exportMode) {
+          ctx.save();
+          ctx.strokeStyle = color; ctx.lineWidth = opt.width || 1;
+          ctx.setLineDash(opt.dash || []);
+          ctx.beginPath();
+          e.clip.pts.forEach((q, i) => { const s = w2s(q); i ? ctx.lineTo(s.x, s.y) : ctx.moveTo(s.x, s.y); });
+          ctx.closePath(); ctx.stroke();
+          ctx.restore();
+        }
       }
       return;
     }
@@ -1046,7 +1066,14 @@
       const img = imageFor(e.src);
       if (!img || !img.complete || !img.naturalWidth) continue;
       const p = w2s(P(e.x, e.y)), s = MAP.s;
-      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(-(e.rot || 0));
+      ctx.save();
+      if (e.clip && !e.clip.off && Array.isArray(e.clip.pts) && e.clip.pts.length >= 3) {
+        ctx.beginPath();
+        e.clip.pts.forEach((q, i) => { const sp = w2s(q); i ? ctx.lineTo(sp.x, sp.y) : ctx.moveTo(sp.x, sp.y); });
+        ctx.closePath();
+        ctx.clip();
+      }
+      ctx.translate(p.x, p.y); ctx.rotate(-(e.rot || 0));
       ctx.globalAlpha = e.fade != null ? 1 - e.fade / 100 : 1;
       ctx.drawImage(img, 0, -e.h * s, e.w * s, e.h * s);
       ctx.restore();
@@ -1447,13 +1474,18 @@
   /* --- autocomplete --- */
   const acEl = $('#acList');
   let acItems = [], acIdx = -1;
-  const AC_SOURCE = (() => {
+  let acCache = null, acCacheKey = '';
+  function getACSource() {
+    const key = Object.keys(Commands.defs).length + ':' + Object.keys(Commands.aliases).length + ':' + (Commands.aliases.REV || '');
+    if (acCache && acCacheKey === key) return acCache;
     const rev = {};
     for (const [a, n] of Object.entries(Commands.aliases)) (rev[n] = rev[n] || []).push(a);
     const list = Object.entries(Commands.defs).map(([n, [, d]]) => ({ name: n, aliases: rev[n] || [], desc: d }));
     for (const [n, [, d]] of Object.entries(IMMEDIATE)) if (!list.some((x) => x.aliases.includes(n)) && n.length > 2 && !n.startsWith('AI_')) list.push({ name: n, aliases: [], desc: d });
+    acCache = list;
+    acCacheKey = key;
     return list;
-  })();
+  }
   function updateAC() {
     const t = cmdInput.value.trim().toUpperCase();
     if (cmd || !t || /[^A-Z_?]/.test(t)) { hideAC(); return; }
@@ -1464,7 +1496,7 @@
       if (it.name.includes(t)) return 3;
       return 9;
     };
-    acItems = AC_SOURCE.map((it) => ({ it, s: score(it) })).filter((x) => x.s < 9).sort((a, b) => a.s - b.s || a.it.name.localeCompare(b.it.name)).slice(0, 9).map((x) => x.it);
+    acItems = getACSource().map((it) => ({ it, s: score(it) })).filter((x) => x.s < 9).sort((a, b) => a.s - b.s || a.it.name.localeCompare(b.it.name)).slice(0, 9).map((x) => x.it);
     if (!acItems.length) { hideAC(); return; }
     acIdx = 0;
     renderAC();
@@ -1921,8 +1953,9 @@
   const OSNAP_ITEMS = [['end', 'Endpoint'], ['mid', 'Midpoint'], ['cen', 'Center'], ['gcen', 'Geometric Center'], ['node', 'Node'], ['quad', 'Quadrant'], ['int', 'Intersection'], ['ins', 'Insertion'], ['per', 'Perpendicular'], ['tan', 'Tangent'], ['nea', 'Nearest']];
   $('#annoBtn').onclick = (ev) => {
     if (space.mode !== 'model') { log('In a layout, annotative objects follow each viewport\'s scale (select the viewport and set its scale in Properties).', 'muted'); }
-    const items = ANNO_SCALES.map((f) => ({ label: `${annoModel() === f ? '✓' : ' '}  ${scaleLabel(f)}`, fn: () => { recordChange(() => { doc.annoScale = f; }); styleVersion++; render(); log(`Annotation scale: ${scaleLabel(f)}`, 'muted'); } }));
-    items.push('-', { label: 'Custom…', fn: () => startCommand('CANNOSCALE') }, { label: `${S.annoNew ? '✓' : ' '}  New text/dims/hatch are annotative`, fn: () => { S.annoNew = !S.annoNew; autosave(); log(`New annotation objects are ${S.annoNew ? '' : 'not '}annotative.`, 'muted'); } });
+    const scales = (Array.isArray(doc.scaleList) && doc.scaleList.length) ? doc.scaleList : ANNO_SCALES;
+    const items = scales.map((f) => ({ label: `${annoModel() === f ? '✓' : ' '}  ${scaleLabel(f)}`, fn: () => { recordChange(() => { doc.annoScale = f; }); styleVersion++; render(); log(`Annotation scale: ${scaleLabel(f)}`, 'muted'); } }));
+    items.push('-', { label: 'Custom…', fn: () => startCommand('CANNOSCALE') }, { label: 'Edit Scale List…', fn: () => startCommand('SCALELISTEDIT') }, { label: `${S.annoNew ? '✓' : ' '}  New text/dims/hatch are annotative`, fn: () => { S.annoNew = !S.annoNew; autosave(); log(`New annotation objects are ${S.annoNew ? '' : 'not '}annotative.`, 'muted'); } });
     menuAbove(ev.currentTarget, items);
   };
   $('#osnapArrow').onclick = (ev) => {
@@ -2815,7 +2848,7 @@
   search.addEventListener('input', () => {
     const q = search.value.trim().toUpperCase();
     if (!q) { sres.style.display = 'none'; return; }
-    const hits = AC_SOURCE.filter((it) => it.name.includes(q) || it.aliases.includes(q) || it.desc.toUpperCase().includes(q)).slice(0, 8);
+    const hits = getACSource().filter((it) => it.name.includes(q) || it.aliases.includes(q) || it.desc.toUpperCase().includes(q)).slice(0, 8);
     sres.innerHTML = hits.length ? hits.map((it) => `<div class="ac" data-cmd="${it.name}"><b>${it.name}</b><span class="ad">${esc(it.desc)}</span></div>`).join('') : '<div class="ac muted">No matching commands</div>';
     sres.style.display = 'block';
   });

@@ -280,7 +280,11 @@ const UI = (() => {
           X('TEXT', 'Single Line', 'text', 'Creates single-line text.'),
         ] },
         { t: 'L', label: 'Dimension', split: DIMS },
-        { t: 'col', items: [S('LEADER', 'Leader', 'leader', 'Creates a leader line with an arrow and text.'), S('TABLE', 'Table', 'table', 'Creates a table. Double-click a cell to edit it.'), S('DIMCONTINUE', 'Continue', 'dimcont', 'Chains dimensions from the last linear dimension.')] },
+        { t: 'col', items: [
+          { t: 'S', label: 'Leader', split: [X('MLEADER', 'Multileader', 'leader', 'Creates a multileader with landing and multiline text.'), X('LEADER', 'Leader', 'leader', 'Creates a leader line with an arrow and text.')] },
+          S('TABLE', 'Table', 'table', 'Creates a table. Double-click a cell to edit it.'),
+          { t: 'S', label: 'Continue', split: [X('DIMCONTINUE', 'Continue', 'dimcont', 'Chains dimensions from the last linear dimension.'), X('DIMBREAK', 'Dim Break', 'dimaligned', 'Adds or removes dimension line breaks where dimensions cross objects.')] },
+        ] },
       ] },
       { name: 'Block', items: [
         L('INSERT', 'Insert', 'blockins', 'Inserts a block into the drawing.'),
@@ -313,7 +317,10 @@ const UI = (() => {
     { tab: 'Insert', panels: [
       { name: 'Block', items: [L('INSERT', 'Insert', 'blockins', 'Inserts a block into the drawing.'), L('BLOCK', 'Create\nBlock', 'blockcre', 'Creates a block definition from selected objects.')] },
       { name: 'Block Definition', items: [L('ATTDEF', 'Define\nAttributes', 'attdef', 'Creates an attribute definition (editable field) for a block.'), L('EATTEDIT', 'Edit\nAttribute', 'attedit', 'Edits the attribute values of a block.'), L('TITLEBLOCK', 'Title\nBlock', 'titleblk', 'Inserts an ISO A4–A0 sheet frame with an editable title block.')] },
-      { name: 'Reference', items: [L('XATTACH', 'Attach\nDrawing', 'xref', 'Attaches another DXF/JSON drawing as a reference block.'), L('IMAGEATTACH', 'Attach\nImage', 'image', 'Attaches a raster image (PNG, JPG…).')] },
+      { name: 'Reference', items: [
+        { t: 'L', label: 'Attach\nDrawing', split: [X('XATTACH', 'Attach Drawing', 'xref', 'Attaches another DXF/JSON drawing as a reference block.'), X('XCLIP', 'Clip Drawing / Block', 'xref', 'Clips a block or xref insert to a rectangular boundary.')] },
+        { t: 'L', label: 'Attach\nImage', split: [X('IMAGEATTACH', 'Attach Image', 'image', 'Attaches a raster image (PNG, JPG…).'), X('IMAGECLIP', 'Clip Image', 'image', 'Clips a raster image to a rectangular boundary.')] },
+      ] },
       { name: 'Import', items: [L('OPEN', 'Import\nDXF', 'import', 'Opens a DXF or WebCAD drawing file.'), L('PDFIMPORT', 'PDF\nImport', 'pdfimp', 'Imports the lines, curves, fills and text of a PDF page as editable objects (layer PDF_Geometry).')] },
       { name: 'Clipboard', items: [L('PASTECLIP', 'Paste', 'paste', 'Inserts objects from the clipboard.')] },
     ] },
@@ -336,7 +343,7 @@ const UI = (() => {
         { t: 'col', items: [S('TOLERANCE', 'Tolerance', 'tolerance', 'Creates a geometric tolerance (GD&T feature control frame).'), S('DIMEDIT', 'Override', 'dimstyle', 'Overrides or restores dimension text.'), S('DIMTEDIT', 'Move Text', 'dimaligned', 'Moves the text of a dimension.')] },
       ] },
       { name: 'Centerlines', items: [L('CENTERMARK', 'Center\nMark', 'centermark', 'Adds a center mark (cross and extension lines) to selected circles and arcs. (CM)'), L('CENTERLINE', 'Centerline', 'centerline', 'Adds a centerline between two selected lines, parallel or not. (CL)')] },
-      { name: 'Leaders', items: [L('LEADER', 'Leader', 'leader', 'Creates a leader line with an arrow and text.')] },
+      { name: 'Leaders', items: [{ t: 'L', label: 'Multileader', split: [X('MLEADER', 'Multileader', 'leader', 'Creates a multileader with landing and multiline text.'), X('LEADER', 'Leader', 'leader', 'Creates a leader line with an arrow and text.')] }] },
       { name: 'Tables', items: [L('TABLE', 'Table', 'table', 'Creates a table. Double-click a cell to edit it.')] },
       { name: 'Markup', items: [L('REVCLOUD', 'Revision\nCloud', 'revcloud', 'Draws a revision cloud around changes.')] },
     ] },
@@ -387,16 +394,26 @@ const UI = (() => {
         { t: 'L', label: 'Box', split: [X('BOX', 'Box', 'm3box', 'Creates a 3D solid box.'), X('CYLINDER', 'Cylinder', 'm3cyl', 'Creates a 3D solid cylinder.'), X('CONE', 'Cone', 'm3cone', 'Creates a 3D solid cone or frustum.'), X('SPHERE', 'Sphere', 'm3sphere', 'Creates a 3D solid sphere.'), X('PYRAMID', 'Pyramid', 'm3pyr', 'Creates a 3D solid pyramid.'), X('WEDGE', 'Wedge', 'm3wedge', 'Creates a 3D solid wedge.'), X('TORUS', 'Torus', 'm3torus', 'Creates a donut-shaped 3D solid.')] },
         L('EXTRUDE', 'Extrude', 'm3ext', 'Extrudes closed 2D objects into 3D solids (height, direction, path, taper).'),
         L('PRESSPULL', 'Presspull', 'm3ext', 'Click inside any closed area and pull it into a 3D solid. Closed shapes inside it become holes.'),
-        S('REVOLVE', 'Revolve', 'm3rev', 'Revolves closed 2D objects about an axis.'), S('SWEEP', 'Sweep', 'm3sweep', 'Sweeps closed profiles along a path or helix.'), S('HELIX', 'Helix', 'm3helix', 'Creates a 3D spiral, e.g. as a path for springs and threads.'),
+        { t: 'col', items: [S('REVOLVE', 'Revolve', 'm3rev', 'Revolves closed 2D objects about an axis.'), S('SWEEP', 'Sweep', 'm3sweep', 'Sweeps closed profiles along a path or helix.'), S('HELIX', 'Helix', 'm3helix', 'Creates a 3D spiral, e.g. as a path for springs and threads.')] },
       ] },
-      { name: 'Solid Editing', items: [L('UNION', 'Union', 'm3uni', 'Combines solids into one.'), S('SUBTRACT', 'Subtract', 'm3sub', 'Subtracts solids from other solids.'), S('INTERSECT', 'Intersect', 'm3int', 'Keeps the common volume of solids.'), S('SLICE', 'Slice', 'm3slice', 'Cuts solids with a plane.'), S('SECTIONPLANE', 'Section Plane', 'section', 'Cuts the solids with a plane and creates a hatched 2D section block.'), S('VIEWBASE', 'Drawing Views', 'section', 'Creates 2D drawing views (front, top, side, iso) of the solids with hidden lines removed.'), S('FILLETEDGE', 'Fillet Edge', 'm3uni', 'Rounds all sharp edges of a solid.'), S('CHAMFEREDGE', 'Chamfer Edge', 'm3uni', 'Bevels all sharp edges of a solid.'), S('LOFT', 'Loft', 'm3ext', 'Creates a solid by lofting through cross-section profiles.'), S('SHELL', 'Shell', 'm3sub', 'Hollows a solid to a specified wall thickness.')] },
-      { name: 'Modify', items: [S('3DMOVE', '3D Move', 'move', 'Moves objects in X, Y and Z.'), S('3DROTATE', '3D Rotate', 'rotate', 'Rotates objects about the X, Y or Z axis.'), S('MIRROR3D', '3D Mirror', 'mirror', 'Mirrors objects about the XY, YZ or ZX plane.')] },
+      { name: 'Solid Editing', items: [
+        L('UNION', 'Union', 'm3uni', 'Combines solids into one.'),
+        { t: 'col', items: [S('SUBTRACT', 'Subtract', 'm3sub', 'Subtracts solids from other solids.'), S('INTERSECT', 'Intersect', 'm3int', 'Keeps the common volume of solids.'), S('SLICE', 'Slice', 'm3slice', 'Cuts solids with a plane.')] },
+        { t: 'col', items: [S('FILLETEDGE', 'Fillet Edge', 'm3uni', 'Rounds all sharp edges of a solid.'), S('CHAMFEREDGE', 'Chamfer Edge', 'm3uni', 'Bevels all sharp edges of a solid.'), S('SHELL', 'Shell', 'm3sub', 'Hollows a solid to a specified wall thickness.')] },
+        { t: 'col', items: [S('LOFT', 'Loft', 'm3ext', 'Creates a solid by lofting through cross-section profiles.'), S('SECTIONPLANE', 'Section', 'section', 'Cuts the solids with a plane and creates a hatched 2D section block.'), S('VIEWBASE', 'Views', 'section', 'Creates 2D drawing views (front, top, side, iso) of the solids with hidden lines removed.')] },
+      ] },
+      { name: 'Modify', items: [
+        { t: 'col', items: [S('3DMOVE', '3D Move', 'move', 'Moves objects in X, Y and Z.'), S('3DROTATE', '3D Rotate', 'rotate', 'Rotates objects about the X, Y or Z axis.'), S('MIRROR3D', '3D Mirror', 'mirror', 'Mirrors objects about the XY, YZ or ZX plane.')] },
+      ] },
       { name: 'View', items: [
         { t: 'L', label: 'Views', split: [X('VIEWTOP', 'Top', 'v3top', 'Plan view from above.'), X('VIEWBOTTOM', 'Bottom', 'v3top', 'View from below.'), X('VIEWLEFT', 'Left', 'v3side', 'View from the left.'), X('VIEWRIGHT', 'Right', 'v3side', 'View from the right.'), X('VIEWFRONT', 'Front', 'v3side', 'View from the front.'), X('VIEWBACK', 'Back', 'v3side', 'View from the back.'), X('VIEWSWISO', 'SW Isometric', 'v3iso', 'South-west isometric view.'), X('VIEWSEISO', 'SE Isometric', 'v3iso', 'South-east isometric view.'), X('VIEWNEISO', 'NE Isometric', 'v3iso', 'North-east isometric view.'), X('VIEWNWISO', 'NW Isometric', 'v3iso', 'North-west isometric view.')] },
         { t: 'L', label: 'Visual\nStyles', split: [X('VS_CONCEPTUAL', 'Conceptual', 'vsconc', 'Shaded, warm colours, edges.'), X('VS_SHADEDEDGES', 'Shaded with edges', 'vsshade', 'Shaded with visible edges.'), X('VS_SHADED', 'Shaded', 'vsshade', 'Smooth shading.'), X('VS_REALISTIC', 'Realistic', 'vsreal', 'Metallic shading.'), X('VS_HIDDEN', 'Hidden', 'vshidden', 'Lines with hidden edges removed.'), X('VS_WIREFRAME', 'Wireframe', 'vswire', 'Edges only.'), X('VS_XRAY', 'X-ray', 'vsxray', 'Transparent faces.'), X('VS_GRAY', 'Shades of Gray', 'vsshade', 'Gray shading with edges.'), X('VS_2D', '2D Wireframe', 'vswire', '2D wireframe (plan view drafting).')] },
-        S('3DORBIT', 'Orbit', 'v3orbit', 'Rotates the view (also Shift + middle mouse button).'), S('PERSPECTIVE', 'Perspective', 'v3iso', 'Parallel / perspective projection.'), S('PLAN', 'Plan View', 'v3top', 'Back to the 2D plan view.'),
+        { t: 'col', items: [S('3DORBIT', 'Orbit', 'v3orbit', 'Rotates the view (also Shift + middle mouse button).'), S('PERSPECTIVE', 'Perspective', 'v3iso', 'Parallel / perspective projection.'), S('PLAN', 'Plan View', 'v3top', 'Back to the 2D plan view.')] },
       ] },
-      { name: 'Output', items: [L('FLATSHOT', 'Flatshot', 'm3flat', 'Creates a 2D drawing (with hidden lines) of the solids as seen in the current view.'), S('MASSPROP', 'Mass Props', 'm3mass', 'Volume, mass, centroid and moments of inertia.'), S('STLOUT', 'STL Export', 'm3stl', 'Exports solids to STL for 3D printing.'), S('STEPOUT', 'STEP Export', 'm3stl', 'Exports solids to STEP AP214 for other CAD software.'), S('IGESOUT', 'IGES Export', 'm3stl', 'Exports solids to IGES format.')] },
+      { name: 'Output', items: [
+        L('FLATSHOT', 'Flatshot', 'm3flat', 'Creates a 2D drawing (with hidden lines) of the solids as seen in the current view.'),
+        { t: 'col', items: [S('MASSPROP', 'Mass Props', 'm3mass', 'Volume, mass, centroid and moments of inertia.'), { t: 'S', label: 'Export 3D', split: [X('STLOUT', 'STL Export', 'm3stl', 'Exports solids to STL for 3D printing.'), X('STEPOUT', 'STEP Export', 'm3stl', 'Exports solids to STEP AP214 for other CAD software.'), X('IGESOUT', 'IGES Export', 'm3stl', 'Exports solids to IGES format.')] }] },
+      ] },
     ] },
     { tab: 'Fasteners & Tools', panels: [
       { name: 'Fasteners', items: [L('FL_SCREWS', 'Bolts &\nScrews', 'fbolt', 'Screw / bolt builder (any head, drive, shank, point), hex bolts, cap screws, set screws, machine and tapping screws.'), L('FL_NUTS', 'Nuts', 'fnut', 'Hex, lock (nylon / all-metal), flange, castle, cap, square, weld, wheel, anchor and rivet nuts.'), L('FL_WASHERS', 'Washers', 'fwasher', 'Plain, spring, wave, tooth, disc spring, wedge-lock and tab washers.'), L('FL_RIVETS', 'Rivets', 'frivet', 'Solid rivets (MS20470, MS20426…), blind rivets and structural blind rivets.'), L('FL_PINS', 'Pins &\nRings', 'fpin', 'Dowel, spring, clevis and cotter pins; DIN 471 / 472 retaining rings.'), L('FL_INSERTS', 'Inserts &\nStuds', 'fcsk', 'Helical coil and key-locking inserts, studs and threaded rod.')] },

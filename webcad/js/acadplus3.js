@@ -471,6 +471,7 @@
   }
 
   /* ================= annotation scale ================= */
+  const DEFAULT_SCALES = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000, 0.5, 0.2, 0.1];
   const parseScale = (s) => { s = String(s || '').trim(); const m = s.match(/^([\d.]+)\s*[:=]\s*([\d.]+)$/); if (m && +m[1] > 0 && +m[2] > 0) return +m[2] / +m[1]; if (/^[\d.]+$/.test(s) && +s > 0) return +s; return null; };
   const label = (f) => (f >= 1 ? `1:${+f.toFixed(4)}` : `${+(1 / f).toFixed(4)}:1`);
   function* CANNOSCALE(api) {
@@ -480,6 +481,54 @@
     if (!f) { if (r != null && String(r).trim()) api.log('Enter a scale like 1:50 or 2:1.'); return; }
     d.annoScale = f; api.markDirty();
     api.log(`Annotation scale: ${label(f)}. Annotative text, dimensions and hatches are drawn ${f === 1 ? 'at their paper size' : `${+f.toFixed(4)}× their paper size`} in model space.`);
+  }
+  function* SCALELISTEDIT(api) {
+    const d = W().doc;
+    if (!Array.isArray(d.scaleList) || !d.scaleList.length) d.scaleList = [...DEFAULT_SCALES];
+    const has = (f) => d.scaleList.some((x) => Math.abs(x - f) < 1e-6);
+    const sortScales = () => { d.scaleList.sort((a, b) => (a === 1 ? -1 : b === 1 ? 1 : a - b)); };
+    for (;;) {
+      const op = opt(yield req('keyword', 'Scale list option [Add/Delete/Reset/Set/List] <List>', { options: ['Add', 'Delete', 'Reset', 'Set', 'List'], default: { option: 'List' } })) || 'List';
+      if (op === 'List') {
+        const cur = d.annoScale > 0 ? d.annoScale : 1;
+        api.log('Scales: ' + d.scaleList.map((f) => `${label(f)}${Math.abs(f - cur) < 1e-6 ? '*' : ''}`).join(', '));
+        return;
+      }
+      if (op === 'Reset') {
+        d.scaleList = [...DEFAULT_SCALES];
+        api.markDirty();
+        api.log('Annotation scale list reset to defaults.');
+        return;
+      }
+      if (op === 'Add') {
+        const r = yield req('string', 'Enter scale to add (e.g. 1:25, 4:1)');
+        const f = parseScale(r);
+        if (!f) { api.log('Invalid scale.'); continue; }
+        if (!has(f)) { d.scaleList.push(f); sortScales(); api.markDirty(); api.log(`Added scale ${label(f)}.`); }
+        else api.log(`Scale ${label(f)} already exists.`);
+        continue;
+      }
+      if (op === 'Delete') {
+        const r = yield req('string', 'Enter scale to delete (e.g. 1:200)');
+        const f = parseScale(r);
+        if (!f) { api.log('Invalid scale.'); continue; }
+        if (Math.abs(f - 1) < 1e-6 || Math.abs(f - (d.annoScale || 1)) < 1e-6) { api.log('1:1 and the current scale cannot be deleted.'); continue; }
+        const before = d.scaleList.length;
+        d.scaleList = d.scaleList.filter((x) => Math.abs(x - f) >= 1e-6);
+        if (d.scaleList.length < before) { api.markDirty(); api.log(`Deleted scale ${label(f)}.`); }
+        else api.log(`Scale ${label(f)} not found.`);
+        continue;
+      }
+      if (op === 'Set') {
+        const r = yield req('string', 'Enter annotation scale to set current (e.g. 1:50)');
+        const f = parseScale(r);
+        if (!f) { api.log('Invalid scale.'); continue; }
+        if (!has(f)) { d.scaleList.push(f); sortScales(); }
+        d.annoScale = f; api.markDirty();
+        api.log(`Annotation scale set to ${label(f)}.`);
+        return;
+      }
+    }
   }
   const SIZE_OF = { text: ['h'], attdef: ['h'], mtext: ['h', 'w'], hatch: ['scale'] };
   function* ANNOTATIVE(api) {
@@ -545,6 +594,7 @@
     ARRAYEDIT: [ARRAYEDIT, 'Edits an associative array: rows, columns, spacing, items, fill angle, source objects'],
     ARRAYASSOC: [ARRAYASSOC, 'Sets whether new arrays are associative'],
     CANNOSCALE: [CANNOSCALE, 'Sets the annotation scale for annotative objects in model space'],
+    SCALELISTEDIT: [SCALELISTEDIT, 'Adds, deletes or resets scales in the annotation scale list'],
     ANNOTATIVE: [ANNOTATIVE, 'Makes text, dimensions, leaders and hatches annotative (sized for the annotation / viewport scale)'],
     VIEWBASE: [VIEWBASE, 'Creates a base drawing view and projected views (hidden lines removed) from 3D solids'],
     VIEWPROJ: [VIEWPROJ, 'Creates projected views from an existing drawing view'],

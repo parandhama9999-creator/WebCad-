@@ -289,7 +289,44 @@ const Ent = (() => {
       const al = Math.min(ds.asz, dl / 2.5) || ds.asz;
       arrow(g.d1, w, al); arrow(g.d2, G.mul(w, -1), al);
     }
-    return out;
+    return applyDimBreaks(out, e.breaks);
+  }
+  function applyDimBreaks(prims, breaks) {
+    if (!Array.isArray(breaks) || !breaks.length) return prims;
+    const res = [];
+    for (const pr of prims) {
+      if (pr.k !== 'seg') { res.push(pr); continue; }
+      const L = G.dist(pr.a, pr.b);
+      if (L < 1e-9) { res.push(pr); continue; }
+      const cuts = [];
+      for (const br of breaks) {
+        if (br && br.a && br.b) {
+          if (G.distPtSeg(br.a, pr.a, pr.b) < 1e-4 + L * 1e-6 && G.distPtSeg(br.b, pr.a, pr.b) < 1e-4 + L * 1e-6) {
+            const t1 = Math.max(0, Math.min(1, G.projT(br.a, pr.a, pr.b)));
+            const t2 = Math.max(0, Math.min(1, G.projT(br.b, pr.a, pr.b)));
+            if (Math.abs(t2 - t1) > 1e-6) cuts.push([Math.min(t1, t2), Math.max(t1, t2)]);
+          }
+        } else if (br && br.r > 0) {
+          const c = P(br.x, br.y);
+          const d = G.distPtSeg(c, pr.a, pr.b);
+          if (d < br.r - 1e-9) {
+            const tc = G.projT(c, pr.a, pr.b);
+            const dt = Math.sqrt(Math.max(0, br.r * br.r - d * d)) / L;
+            const t1 = Math.max(0, tc - dt), t2 = Math.min(1, tc + dt);
+            if (t2 - t1 > 1e-6) cuts.push([t1, t2]);
+          }
+        }
+      }
+      if (!cuts.length) { res.push(pr); continue; }
+      cuts.sort((a, b) => a[0] - b[0]);
+      let cur = 0;
+      for (const [t1, t2] of cuts) {
+        if (t1 > cur + 1e-6) res.push({ k: 'seg', a: G.lerp(pr.a, pr.b, cur), b: G.lerp(pr.a, pr.b, t1) });
+        cur = Math.max(cur, t2);
+      }
+      if (cur < 1 - 1e-6) res.push({ k: 'seg', a: G.lerp(pr.a, pr.b, cur), b: pr.b });
+    }
+    return res;
   }
 
   /* ================= Multiline text & leaders ================= */
@@ -444,9 +481,10 @@ const Ent = (() => {
     if (e.text) {
       const last = pts[pts.length - 1], prev = pts[pts.length - 2] || P(last.x - 1, last.y);
       const sx = last.x >= prev.x ? 1 : -1;
-      const land = P(last.x + sx * h, last.y);
-      out.push({ k: 'seg', a: last, b: land });
-      out.push(...richTextPrims(e.text, P(land.x + sx * h * 0.4, last.y - h * 0.5), h, 0, { align: sx > 0 ? 'left' : 'right' }));
+      const ld = e.landingDist != null ? e.landingDist : h;
+      const land = ld > 0 ? P(last.x + sx * ld, last.y) : last;
+      if (ld > 0) out.push({ k: 'seg', a: last, b: land });
+      out.push(...richTextPrims(e.text, P(land.x + sx * h * 0.4, last.y - h * 0.5), h, 0, { align: sx > 0 ? 'left' : 'right', width: e.w || 0 }));
     }
     return out;
   }
@@ -898,6 +936,9 @@ const Ent = (() => {
       case 'solid': return window.Solid3D ? Solid3D.prims2D(e) : [];
       case 'helix': return window.Solid3D ? Solid3D.helixPrims(e) : [];
       case 'image': {
+        if (e.clip && !e.clip.off && e.clip.pts && e.clip.pts.length >= 3) {
+          return e.clip.pts.map((q, i) => ({ k: 'seg', a: q, b: e.clip.pts[(i + 1) % e.clip.pts.length] }));
+        }
         const co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0);
         const c = [[0, 0], [e.w, 0], [e.w, e.h], [0, e.h]].map(([x, y]) => P(e.x + x * co - y * si, e.y + x * si + y * co));
         return c.map((q, i) => ({ k: 'seg', a: q, b: c[(i + 1) % 4] }));
@@ -919,7 +960,7 @@ const Ent = (() => {
       case 'text': { const st = tstyle(e.style); return richTextPrims(e.text, P(e.x, e.y), e.h, e.rot || 0, { align: e.align || 'left', font: st.font, wf: st.width }); }
       case 'mtext': return mtextPrims(e);
       case 'leader': return leaderPrims(e);
-      case 'dim': return dimPrims(e);
+      case 'dim': return applyDimBreaks(dimPrims(e), e.breaks);
       case 'ellipse': {
         const pts = ellipsePts(e, 96), out = [];
         for (let i = 0; i < pts.length; i++) out.push({ k: 'seg', a: pts[i], b: pts[(i + 1) % pts.length] });
@@ -964,7 +1005,8 @@ const Ent = (() => {
   function bbox(e) {
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
     const addP = (p) => { if (p.x < x1) x1 = p.x; if (p.y < y1) y1 = p.y; if (p.x > x2) x2 = p.x; if (p.y > y2) y2 = p.y; };
-    if (e.type === 'hatch' || e.type === 'region') { for (const l of e.loops) l.forEach(addP); }
+    if ((e.type === 'insert' || e.type === 'image') && e.clip && !e.clip.off && e.clip.pts && e.clip.pts.length >= 3) { e.clip.pts.forEach(addP); }
+    else if (e.type === 'hatch' || e.type === 'region') { for (const l of e.loops) l.forEach(addP); }
     else if (e.type === 'wipeout') e.pts.forEach(addP);
     else if (e.type === 'xline' || e.type === 'ray') addP(P(e.x, e.y));
     else for (const pr of prims(e)) for (const pl of tessAll(pr)) pl.forEach(addP);
@@ -1004,6 +1046,13 @@ const Ent = (() => {
       return edge;
     }
     if (e.type === 'insert') {
+      if (e.clip && !e.clip.off && e.clip.pts && e.clip.pts.length >= 3) {
+        const edge = loopsEdgeDist([e.clip.pts], p);
+        if (!pointInLoops(p, [e.clip.pts])) return edge;
+        let m = edge;
+        for (const k of children(e)) m = Math.min(m, hitDist(k, p, tol));
+        return m;
+      }
       let m = Infinity;
       for (const k of children(e)) m = Math.min(m, hitDist(k, p, tol));
       return m;
@@ -1258,7 +1307,7 @@ const Ent = (() => {
         break;
       }
       case 'table': { const p = mp(e.x, e.y); Object.assign(t, { x: p.x, y: p.y, cols: e.cols.map((c) => c * s), rows: e.rows.map((r) => r * s), th: e.th * s }); break; }
-      case 'image': { const p = mp(e.x, e.y); Object.assign(t, { x: p.x, y: p.y, w: e.w * s, h: e.h * s, rot: dirAng(e.rot || 0) }); break; }
+      case 'image': { const p = mp(e.x, e.y); Object.assign(t, { x: p.x, y: p.y, w: e.w * s, h: e.h * s, rot: dirAng(e.rot || 0) }); if (e.clip && e.clip.pts) t.clip = { ...e.clip, pts: e.clip.pts.map((q) => mp(q.x, q.y)) }; break; }
       case 'circle': { const c = mp(e.cx, e.cy); Object.assign(t, { cx: c.x, cy: c.y, r: e.r * s }); break; }
       case 'point': { const p = mp(e.x, e.y); Object.assign(t, { x: p.x, y: p.y }); break; }
       case 'xline': case 'ray': { const p = mp(e.x, e.y), d = G.av(m, P(e.dx, e.dy)); Object.assign(t, { x: p.x, y: p.y, dx: d.x, dy: d.y }); break; }
@@ -1302,6 +1351,7 @@ const Ent = (() => {
         const c1 = G.av(m, P(co * sx, si * sx)), c2 = G.av(m, P(-si * sy, co * sy));
         const det = c1.x * c2.y - c1.y * c2.x;
         Object.assign(t, { x: p.x, y: p.y, rot: Math.atan2(-c2.x, c2.y), sy: G.len(c2), sx: det < 0 ? -G.len(c1) : G.len(c1) });
+        if (e.clip && e.clip.pts) t.clip = { ...e.clip, pts: e.clip.pts.map((q) => mp(q.x, q.y)) };
         break;
       }
       case 'dim': {
@@ -1327,6 +1377,7 @@ const Ent = (() => {
           if (e.rot != null) t.rot = dirAng(e.rot);
         }
         if (e.dimstyle) { if (e.h) t.h = e.h * s; else delete t.h; }
+        if (Array.isArray(e.breaks)) t.breaks = e.breaks.map((br) => (br && br.a && br.b ? { a: mp(br.a.x, br.a.y), b: mp(br.b.x, br.b.y) } : { x: mp(br.x, br.y).x, y: mp(br.x, br.y).y, r: (br.r || 1) * s }));
         break;
       }
     }
