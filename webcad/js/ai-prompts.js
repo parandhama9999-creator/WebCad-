@@ -52,7 +52,7 @@ T room w= d= [wall=] [door=] [window=]
 A "..."
 Q "..."
 X
-Templates and their parameter keys are listed above. Put one short assumption per A line and end with X.
+Templates and their parameter keys are listed above. Draw slots and rounded shapes with the slot template or as one closed profile - never as separate lines and arcs. Put one short assumption per A line and end with X.
 Examples:
 P rect w=200 h=120 r=10
 H grid rows=2 cols=2 d=12 dx=170 dy=90 at=15,15

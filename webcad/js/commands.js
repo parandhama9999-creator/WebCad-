@@ -75,13 +75,24 @@ const Commands = (() => {
       if (opt(r) === 'Line') { arcMode = false; continue; }
       if (opt(r) === 'Undo') { if (pts.length > 1) { pts.pop(); bul.pop(); } continue; }
       if (opt(r) === 'Close') {
-        if (pts.length >= 3) { bul.push(arcMode ? bulgeTo(pts[0]) : 0); api.add(clean({ type: 'pline', pts, bulges: bul, closed: true })); }
+        if (pts.length >= 3) {
+          // If the last segment already returned to the start point, drop the duplicate
+          // point and its bulge: the closing bulge below re-creates that segment.
+          const last = pts.length - 1;
+          if (G.dist(pts[last], pts[0]) < 1e-9) { pts.pop(); bul.pop(); }
+          bul.push(arcMode ? bulgeTo(pts[0]) : 0);
+          api.add(clean({ type: 'pline', pts, bulges: bul, closed: true }));
+        }
         return;
       }
       if (isPt(r)) { bul.push(arcMode ? bulgeTo(r) : 0); pts.push(r); }
     }
     if (pts.length >= 2) { bul.push(0); api.add(clean({ type: 'pline', pts, bulges: bul, closed: false })); }
-    function clean(e) { if (!e.bulges.some((b) => Math.abs(b) > 1e-12)) delete e.bulges; return e; }
+    function clean(e) {
+      if (e.bulges) e.bulges = e.bulges.map((b) => (Math.abs(b) < 1e-12 ? 0 : Math.round(b * 1e12) / 1e12));
+      if (!e.bulges.some((b) => Math.abs(b) > 1e-12)) delete e.bulges;
+      return e;
+    }
   }
 
   function* RECTANG(api) {
@@ -1378,77 +1389,204 @@ const Commands = (() => {
   }
   function* BREAKATPOINT(api) { yield* BREAK(api, 'AT'); }
 
+  /* Absolute tolerance (mm) for endpoint matching when joining. */
+  const JOIN_TOL = 1e-6;
+  /* Remove floating-point noise from a bulge: a semicircle is exactly 1. */
+  const snapBulge = (b) => (Math.abs(b || 0) < 1e-12 ? 0 : Math.round(b * 1e12) / 1e12);
+
   function* JOIN(api) {
     const ids = yield* selectObjects(api, 'Select objects to join');
     if (!ids) return;
     const ents = ids.map((id) => api.get(id));
-    const chains = [];
-    const arcs = [];
+    const TOL = JOIN_TOL;
+    const near = (a, b) => G.dist(a, b) <= TOL;
+
+    /* ---- Convert every selected entity into oriented segments ----
+       Each segment: { start, end, bulge, cx, cy, r, a1, a2, kind:'line'|'arc', src:[entity] }
+       bulge = tan(theta/4), positive = CCW from start to end point. */
+    const segs = [];
     for (const e of ents) {
-      if (e.type === 'line') chains.push({ pts: [P(e.x1, e.y1), P(e.x2, e.y2)], src: [e] });
-      else if (e.type === 'pline' && !e.closed) chains.push({ pts: e.pts.map((p) => P(p.x, p.y)), src: [e] });
-      else if (e.type === 'arc') arcs.push(e);
-    }
-    let size = 1;
-    for (const c of chains) for (const p of c.pts) size = Math.max(size, Math.abs(p.x), Math.abs(p.y));
-    const tol = size * 1e-7;
-    const near = (a, b) => G.dist(a, b) <= tol;
-    let merged = true, n0 = chains.length + arcs.length;
-    while (merged) {
-      merged = false;
-      outer: for (let i = 0; i < chains.length; i++) for (let j = i + 1; j < chains.length; j++) {
-        const A = chains[i], B = chains[j];
-        const a0 = A.pts[0], a1 = A.pts[A.pts.length - 1], b0 = B.pts[0], b1 = B.pts[B.pts.length - 1];
-        let pts = null;
-        if (near(a1, b0)) pts = [...A.pts, ...B.pts.slice(1)];
-        else if (near(a1, b1)) pts = [...A.pts, ...B.pts.slice(0, -1).reverse()];
-        else if (near(a0, b1)) pts = [...B.pts, ...A.pts.slice(1)];
-        else if (near(a0, b0)) pts = [...B.pts.slice().reverse(), ...A.pts.slice(1)];
-        if (pts) { chains[i] = { pts, src: [...A.src, ...B.src] }; chains.splice(j, 1); merged = true; break outer; }
-      }
-    }
-    // arcs on the same circle that touch
-    merged = true;
-    while (merged) {
-      merged = false;
-      for (let i = 0; i < arcs.length && !merged; i++) for (let j = 0; j < arcs.length && !merged; j++) {
-        if (i === j) continue;
-        const A = arcs[i], B = arcs[j];
-        if (Math.abs(A.cx - B.cx) > tol || Math.abs(A.cy - B.cy) > tol || Math.abs(A.r - B.r) > tol) continue;
-        if (Math.abs(G.normAng(A.a2 - B.a1)) < 1e-7 || Math.abs(G.normAng(A.a2 - B.a1) - G.TAU) < 1e-7) {
-          const full = G.arcSpan(A.a1, A.a2) + G.arcSpan(B.a1, B.a2) >= G.TAU - 1e-7;
-          arcs[i] = full ? { ...A, type: 'circle', _src: [...(A._src || [A]), ...(B._src || [B])] } : { ...A, a2: B.a2, _src: [...(A._src || [A]), ...(B._src || [B])] };
-          arcs.splice(j, 1); merged = true;
+      if (e.type === 'line') {
+        segs.push({ start: P(e.x1, e.y1), end: P(e.x2, e.y2), bulge: 0, src: [e], kind: 'line' });
+      } else if (e.type === 'arc') {
+        const s = G.polar(P(e.cx, e.cy), e.a1, e.r);
+        const en = G.polar(P(e.cx, e.cy), e.a2, e.r);
+        const span = G.arcSpan(e.a1, e.a2);
+        segs.push({ start: s, end: en, bulge: Math.tan(span / 4), cx: e.cx, cy: e.cy, r: e.r, a1: e.a1, a2: e.a2, src: [e], kind: 'arc' });
+      } else if (e.type === 'pline' && e.pts && e.pts.length >= 2) {
+        const pts = e.pts.map((p) => P(p.x, p.y));
+        const closed = !!e.closed;
+        const bulges = e.bulges || [];
+        const n = closed ? pts.length : pts.length - 1;
+        for (let i = 0; i < n; i++) {
+          const a = pts[i];
+          const b = pts[(i + 1) % pts.length];
+          const bul = bulges[i] || 0;
+          if (Math.abs(bul) > 1e-12) {
+            const arc = Ent.bulgeArc(a, b, bul);
+            segs.push({ start: a, end: b, bulge, cx: arc.c.x, cy: arc.c.y, r: arc.r, a1: arc.a1, a2: arc.a2, src: [e], kind: 'arc' });
+          } else {
+            segs.push({ start: a, end: b, bulge: 0, src: [e], kind: 'line' });
+          }
         }
       }
     }
-    const results = [];
-    for (const c of chains) {
-      if (c.src.length < 2) continue;
-      let pts = c.pts;
-      let closed = pts.length > 3 && near(pts[0], pts[pts.length - 1]);
-      if (closed) pts = pts.slice(0, -1);
-      // drop collinear middle vertices
-      const simp = [];
-      for (let k = 0; k < pts.length; k++) {
-        const prev = simp.length ? simp[simp.length - 1] : (closed ? pts[pts.length - 1] : null);
-        const next = pts[k + 1] || (closed ? simp[0] || pts[0] : null);
-        if (prev && next && Math.abs(G.cross(G.sub(pts[k], prev), G.sub(next, pts[k]))) < tol * tol * 10 && G.dot(G.sub(pts[k], prev), G.sub(next, pts[k])) > 0) continue;
-        simp.push(pts[k]);
+
+    if (segs.length === 0) { api.log('Nothing to join.'); return; }
+
+    /* ---- Build chains by endpoint matching (extend at both ends) ---- */
+    const used = new Array(segs.length).fill(false);
+    const chains = [];
+
+    for (let i = 0; i < segs.length; i++) {
+      if (used[i]) continue;
+      const chain = { pts: [segs[i].start, segs[i].end], bulges: [segs[i].bulge], src: [...segs[i].src], closed: false };
+      used[i] = true;
+
+      let extended = true;
+      while (extended) {
+        extended = false;
+        const startPt = chain.pts[0];
+        const endPt = chain.pts[chain.pts.length - 1];
+
+        for (let j = 0; j < segs.length; j++) {
+          if (used[j]) continue;
+          const s = segs[j];
+
+          // Append at end: chain end matches segment start (forward)
+          if (near(endPt, s.start)) {
+            chain.pts.push(s.end);
+            chain.bulges.push(s.bulge);
+            chain.src.push(...s.src);
+            used[j] = true;
+            extended = true;
+            break;
+          }
+          // Append at end (reversed): chain end matches segment end
+          if (near(endPt, s.end)) {
+            chain.pts.push(s.start);
+            chain.bulges.push(-s.bulge);
+            chain.src.push(...s.src);
+            used[j] = true;
+            extended = true;
+            break;
+          }
+          // Prepend at start: segment end matches chain start (forward)
+          if (near(s.end, startPt)) {
+            chain.pts.unshift(s.start);
+            chain.bulges.unshift(s.bulge);
+            chain.src.unshift(...s.src);
+            used[j] = true;
+            extended = true;
+            break;
+          }
+          // Prepend at start (reversed): segment start matches chain start
+          if (near(s.start, startPt)) {
+            chain.pts.unshift(s.end);
+            chain.bulges.unshift(-s.bulge);
+            chain.src.unshift(...s.src);
+            used[j] = true;
+            extended = true;
+            break;
+          }
+        }
       }
-      const props = { ...c.src[0] }; delete props.id;
-      ['x1', 'y1', 'x2', 'y2', 'pts', 'closed'].forEach((k) => delete props[k]);
-      const out = simp.length === 2 && !closed ? { ...props, type: 'line', x1: simp[0].x, y1: simp[0].y, x2: simp[1].x, y2: simp[1].y } : { ...props, type: 'pline', pts: simp, closed };
-      results.push({ out, src: c.src });
+
+      // Detect closed loop: first and last point coincide within tolerance.
+      // Keep the last bulge: for a closed pline it is the bulge of the closing segment.
+      if (chain.pts.length >= 4 && near(chain.pts[0], chain.pts[chain.pts.length - 1])) {
+        chain.closed = true;
+        chain.pts.pop(); // drop duplicate closing point
+      } else if (chain.pts.length >= 3 && near(chain.pts[0], chain.pts[chain.pts.length - 1])) {
+        // Two arcs that together turn a full circle stay a CIRCLE.
+        const total = chain.bulges.reduce((s, b) => s + Math.abs(4 * Math.atan(b)), 0);
+        if (Math.abs(total - G.TAU) < 1e-6 && chain.bulges.some((b) => Math.abs(b) > 1e-12)) {
+          const k = chain.bulges.findIndex((b) => Math.abs(b) > 1e-12);
+          const arc = Ent.bulgeArc(chain.pts[k], chain.pts[k + 1], chain.bulges[k]);
+          chain.circle = { cx: arc.c.x, cy: arc.c.y, r: arc.r };
+        }
+      }
+
+      chains.push(chain);
     }
-    for (const a of arcs) if (a._src && a._src.length > 1) {
-      const { _src, id, ...rest } = a;
-      if (rest.type === 'circle') { delete rest.a1; delete rest.a2; }
-      results.push({ out: rest, src: _src });
+
+    /* ---- Build output entities from chains ---- */
+    const results = [];
+    let anyJoined = false;
+
+    for (const chain of chains) {
+      if (chain.src.length < 2) continue; // single entity: nothing to join
+      anyJoined = true;
+
+      if (chain.circle) {
+        const out = { ...chain.src[0] };
+        delete out.id;
+        ['x1', 'y1', 'x2', 'y2', 'pts', 'closed', 'bulges', 'a1', 'a2'].forEach((k) => delete out[k]);
+        out.type = 'circle';
+        out.cx = chain.circle.cx; out.cy = chain.circle.cy; out.r = chain.circle.r;
+        results.push({ out, src: chain.src });
+        continue;
+      }
+
+      // All-straight open chain → try to collapse to a single line (collinear)
+      const allStraight = chain.bulges.every((b) => Math.abs(b) <= 1e-12);
+      let out = null;
+
+      if (allStraight && !chain.closed && chain.pts.length >= 2) {
+        const a = chain.pts[0], b = chain.pts[chain.pts.length - 1];
+        const span = G.dist(a, b);
+        let collinear = span > TOL;
+        for (let k = 1; k < chain.pts.length - 1 && collinear; k++) {
+          if (Math.abs(G.cross(G.sub(chain.pts[k], a), G.sub(b, a))) / span > TOL) collinear = false;
+        }
+        if (collinear) {
+          out = { ...chain.src[0] };
+          delete out.id;
+          ['x1', 'y1', 'x2', 'y2', 'pts', 'closed', 'bulges', 'a1', 'a2', 'cx', 'cy', 'r'].forEach((k) => delete out[k]);
+          out.type = 'line';
+          out.x1 = a.x; out.y1 = a.y; out.x2 = b.x; out.y2 = b.y;
+        }
+      }
+
+      if (!out) {
+        // Output as polyline (with bulges where applicable).
+        // Walk the segments so a dropped zero-length segment cannot misalign the bulges.
+        const cleanPts = [chain.pts[0]];
+        const cleanBulges = [];
+        const cn = chain.pts.length;
+        for (let k = 0; k < chain.bulges.length; k++) {
+          const a = cleanPts[cleanPts.length - 1];
+          const b = (k + 1 < cn) ? chain.pts[k + 1] : chain.pts[0];
+          if (k + 1 < cn && G.dist(a, b) <= TOL) continue; // zero-length segment
+          cleanBulges.push(snapBulge(chain.bulges[k]));
+          if (k + 1 < cn) cleanPts.push(b);
+        }
+        out = { ...chain.src[0] };
+        delete out.id;
+        ['x1', 'y1', 'x2', 'y2', 'pts', 'closed', 'bulges', 'a1', 'a2', 'cx', 'cy', 'r'].forEach((k) => delete out[k]);
+        out.type = 'pline';
+        out.pts = cleanPts;
+        out.closed = chain.closed;
+        const hasBulge = cleanBulges.some((b) => Math.abs(b) > 1e-12);
+        if (hasBulge) out.bulges = cleanBulges;
+      }
+
+      results.push({ out, src: chain.src });
     }
+
+    /* ---- Apply changes ---- */
     let joined = 0;
-    for (const r of results) { r.src.forEach((s) => api.remove(s.id)); api.add(r.out); joined += r.src.length; }
-    api.log(joined ? `${joined} objects joined into ${results.length}.` : `0 objects joined (${n0} selected). Objects must touch end to end.`);
+    for (const r of results) {
+      r.src.forEach((s) => api.remove(s.id));
+      api.add(r.out);
+      joined += r.src.length;
+    }
+
+    if (!anyJoined) {
+      api.log(`0 objects joined (${ents.length} selected). Entities do not share endpoints within tolerance (${TOL} mm).`);
+    } else {
+      api.log(`${joined} objects joined into ${results.length}.`);
+    }
   }
 
   /* ================================ Phase A/B additions ================================ */

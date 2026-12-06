@@ -57,14 +57,16 @@
       circle: (cx, cy, r) => add({ type: 'circle', cx, cy, r }),
       arc: (cx, cy, r, startDeg, endDeg) => add({ type: 'arc', cx, cy, r, a1: G.rad(startDeg), a2: G.rad(endDeg) }),
       rect: (x1, y1, x2, y2) => add({ type: 'pline', closed: true, pts: [P(x1, y1), P(x2, y1), P(x2, y2), P(x1, y2)] }),
-      pline: (pts, closed = false) => {
+      pline: (pts, closed = false, bulges = null) => {
         const raw = (pts || []).map((p) => (Array.isArray(p) ? P(p[0], p[1]) : P(p.x, p.y)));
-        let list = raw, cl = !!closed;
+        let list = raw, bl = bulges, cl = !!closed;
         if (list.length > 1) {
           const a = list[0], b = list[list.length - 1];
-          if (Math.hypot(a.x - b.x, a.y - b.y) < 1e-9) { cl = true; list = list.slice(0, -1); }
+          if (Math.hypot(a.x - b.x, a.y - b.y) < 1e-9) { cl = true; list = list.slice(0, -1); if (bl) bl = bl.slice(0, -1); }
         }
-        return add({ type: 'pline', closed: cl, pts: list });
+        const e = { type: 'pline', closed: cl, pts: list };
+        if (bl && bl.some((b) => Math.abs(b || 0) > 1e-12)) e.bulges = bl;
+        return add(e);
       },
       polygon: (cx, cy, r, sides = 6, startDeg = 90) => add({ type: 'pline', closed: true, pts: Array.from({ length: sides }, (_, i) => G.polar(P(cx, cy), G.rad(startDeg) + i * G.TAU / sides, r)) }),
       text: (x, y, h, s, rotDeg = 0) => add({ type: 'text', x, y, h, rot: G.rad(rotDeg), text: String(s), align: 'left', style: api.S.textStyle }),

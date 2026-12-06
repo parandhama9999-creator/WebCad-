@@ -21,6 +21,7 @@ WebCAD command language (one entry per input line, exactly as typed at the comma
 - Point input: x,y absolute; @dx,dy relative; @dist<angle polar; a plain number is a distance toward the cursor (avoid it in scripts).
 - Prompts that ask to select objects or pick an object accept a point on the object ("x,y"), "W x1,y1 x2,y2" (window), "C x1,y1 x2,y2" (crossing) or "ALL"; finish a selection with "".
 - Options are typed by name, e.g. CIRCLE then "2P".
+- Closed profiles with rounded ends (slot, stadium, rounded rectangle, cap): draw them as ONE polyline. Type PLINE, the first point, the straight corners, "A" before each arc segment (give the arc end point), "L" to return to line segments, and "C" at the end to close. Never draw the arcs of one profile as separate ARC entities.
 - Finish open-ended commands (LINE, PLINE, COPY, OFFSET…) with "".
 Examples: ["REC","0,0","@200,100"]   ["C","50,50","10"]   ["L","0,0","100,0","100,50",""]   ["O","5","10,0","10,-5",""]   ["DLI","0,0","200,0","100,-15"]
 

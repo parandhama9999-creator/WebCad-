@@ -82,6 +82,9 @@ jobs:
       - name: Run Text-to-Drawing regression tests
         run: node webcad/tests/t2d-regressions.test.js
 
+      - name: Run JOIN & PLINE arc/close tests
+        run: node webcad/tests/join.test.js
+
       - name: Run Text-to-Drawing accept execute tests
         run: node webcad/tests/ai-execute.test.js
 
