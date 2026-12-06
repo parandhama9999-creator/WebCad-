@@ -98,7 +98,9 @@ function executeEntities(cad, entities, layers, dimensions, deps) {
 
 function executeDrawing(spec, deps) {
   const w = appRef(deps);
-  const { cad } = w.WebCADAutomation.makeCad();
+  const Auto = (w && w.WebCADAutomation) || (typeof window !== 'undefined' && window.WebCADAutomation) || null;
+  if (!Auto || !Auto.makeCad) throw new Error('WebCAD execution is not available');
+  const { cad } = Auto.makeCad();
   return executeEntities(cad, (spec && spec.entities) || [], (spec && spec.layers) || [], (spec && spec.dimensions) || [], deps);
 }
 
