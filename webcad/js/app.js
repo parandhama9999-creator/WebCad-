@@ -55,6 +55,50 @@
       setTimeout(() => okBtn.focus(), 0);
     });
   };
+  /* AutoCAD-style save question: Yes saves, No discards, Cancel aborts.
+     Resolves 'yes' | 'no' | 'cancel'. */
+  const askSave = (msg) => new Promise((resolve) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'askbox-wrap';
+    const box = document.createElement('div');
+    box.className = 'askbox askbox-confirm';
+    box.setAttribute('role', 'alertdialog');
+    box.setAttribute('aria-modal', 'true');
+    const title = document.createElement('div');
+    title.className = 'askbox-title';
+    title.textContent = 'WebCAD';
+    const body = document.createElement('div');
+    body.className = 'askbox-msg';
+    body.textContent = String(msg);
+    const btns = document.createElement('div');
+    btns.className = 'askbox-btns';
+    const close = (value) => {
+      document.removeEventListener('keydown', onKey, true);
+      wrap.remove();
+      const c = document.getElementById('cmd');
+      if (c) c.focus();
+      resolve(value);
+    };
+    const mk = (label, value, primary) => {
+      const b = document.createElement('button');
+      b.className = 'btn' + (primary ? ' primary' : '');
+      b.textContent = label;
+      b.onclick = () => close(value);
+      return b;
+    };
+    const yes = mk('Yes', 'yes', true), no = mk('No', 'no', false), cancel = mk('Cancel', 'cancel', false);
+    btns.append(yes, no, cancel);
+    box.append(title, body, btns);
+    wrap.appendChild(box);
+    const onKey = (ev) => {
+      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close('cancel'); }
+      else if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); close('yes'); }
+    };
+    wrap.addEventListener('mousedown', (ev) => { if (ev.target === wrap) close('cancel'); });
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(wrap);
+    setTimeout(() => yes.focus(), 0);
+  });
   /* text input box (in-app, works the same everywhere) */
   function askText(title, def) {
     return new Promise((resolve) => {
@@ -2640,7 +2684,18 @@
   async function closeTab(i) {
     stashTab();
     const t = tabs[i];
-    if (t.modified && !(await ask(`"${t.fileName}" has unsaved changes.\n\nClose it without saving?`, 'Close without saving'))) return;
+    if (t.modified) {
+      /* AutoCAD style: Yes = save, No = discard, Cancel = keep the drawing open. */
+      const r = await askSave(`"${t.fileName}" has changes.\n\nDo you want to save your changes?`);
+      if (r === 'cancel') return;
+      if (r === 'yes') {
+        if (i !== activeTab) switchTab(i);
+        const tab = tabs[i], ty = typeFor(tab);
+        const saved = ty ? await writeAs(ty, fileName, window.WebCADDesktop ? tab.path : null) : await saveAsDialog();
+        if (!saved) return; // save cancelled or failed: keep the drawing open
+        stashTab();
+      }
+    }
     stashTab();
     if (window.WebCADDesktop) window.WebCADDesktop.discardBackup(t.id);
     tabs.splice(i, 1);
@@ -2711,7 +2766,11 @@
   }
   async function closeBlockEditor() {
     const be = blockEdit(); if (!be) { log('BCLOSE works in the Block Editor (BEDIT).'); return; }
-    if (modified && await ask(`Save the changes to block "${be.name}"?`, 'Save changes') && !saveBlockEditor()) return;
+    if (modified) {
+      const r = await askSave(`Save the changes to block "${be.name}"?`);
+      if (r === 'cancel') return;
+      if (r === 'yes' && !saveBlockEditor()) return;
+    }
     const i = activeTab, pi = tabs.findIndex((t) => t.id === be.parentId);
     tabs.splice(i, 1);
     if (!tabs.length) tabs.push(blankTab());
@@ -2913,16 +2972,21 @@
     const inp = wrap.querySelector('[data-n]'), selT = wrap.querySelector('[data-t]');
     inp.value = fileName; selT.value = (typeFor(tab) || SAVE_TYPES.find((t) => t.id === S.saveFormat) || SAVE_TYPES[0]).id;
     document.body.appendChild(wrap);
-    const close = () => { wrap.remove(); cmdInput.focus(); };
-    const ok = () => {
-      const t = SAVE_TYPES.find((x) => x.id === selT.value), name = inp.value.trim().replace(/\.(wcad\.json|json|dxf|dwg)$/i, '').replace(/[\\/:*?"<>|]/g, '_');
-      if (!name) return;
-      close(); writeAs(t, name, null);
-    };
-    wrap.querySelector('[data-ok]').onclick = ok;
-    wrap.querySelector('[data-cancel]').onclick = close;
-    wrap.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') ok(); if (ev.key === 'Escape') close(); });
-    setTimeout(() => { inp.focus(); inp.select(); }, 0);
+    return new Promise((resolve) => {
+      const close = (v) => { wrap.remove(); cmdInput.focus(); resolve(!!v); };
+      const ok = async () => {
+        const t = SAVE_TYPES.find((x) => x.id === selT.value), name = inp.value.trim().replace(/\.(wcad\.json|json|dxf|dwg)$/i, '').replace(/[\\/:*?"<>|]/g, '_');
+        if (!name) return;
+        wrap.remove();
+        const saved = await writeAs(t, name, null);
+        cmdInput.focus();
+        resolve(saved);
+      };
+      wrap.querySelector('[data-ok]').onclick = ok;
+      wrap.querySelector('[data-cancel]').onclick = () => close(false);
+      wrap.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') ok(); if (ev.key === 'Escape') close(false); });
+      setTimeout(() => { inp.focus(); inp.select(); }, 0);
+    });
   }
   /* SAVE / QSAVE / Ctrl+S: save in the drawing's format, or ask the first time (like AutoCAD) */
   function quickSave() {

@@ -85,6 +85,9 @@ jobs:
       - name: Run JOIN & PLINE arc/close tests
         run: node webcad/tests/join.test.js
 
+      - name: Run close-document prompt tests
+        run: node webcad/tests/close-prompt.test.js
+
       - name: Run Text-to-Drawing accept execute tests
         run: node webcad/tests/ai-execute.test.js
 
