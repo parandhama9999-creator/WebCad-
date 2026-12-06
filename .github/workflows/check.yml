@@ -82,6 +82,15 @@ jobs:
       - name: Run Text-to-Drawing regression tests
         run: node webcad/tests/t2d-regressions.test.js
 
+      - name: Run T2D Rust engine tests
+        run: cargo test --manifest-path webcad-desktop/t2d/Cargo.toml
+
+      - name: Build the T2D Rust CLI for parity tests
+        run: cargo build --manifest-path webcad-desktop/t2d/Cargo.toml
+
+      - name: Run T2D JS/Rust parity tests
+        run: node webcad/tests/t2d-parity/run.js
+
       - name: Run JOIN & PLINE arc/close tests
         run: node webcad/tests/join.test.js
 
