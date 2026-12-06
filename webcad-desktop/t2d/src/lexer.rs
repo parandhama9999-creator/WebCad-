@@ -93,22 +93,28 @@ pub fn parse_kv(rest: &str) -> Result<Kv, T2dError> {
         }
         let key = s[tok_start..i].to_ascii_lowercase();
         if i >= b.len() || b[i] != b'=' {
-            return Err(unexpected(s, i));
+            return Err(unexpected(s, tok_start));
         }
         i += 1;
         let value: String;
         if i < b.len() && (b[i] == b'"' || b[i] == b'\'') {
             let quote = b[i];
-            i += 1;
-            let inner = i;
-            while i < b.len() && b[i] != quote {
-                i += 1;
+            let inner = i + 1;
+            let mut j = inner;
+            while j < b.len() && b[j] != quote {
+                j += 1;
             }
-            if i >= b.len() {
-                return Err(unexpected(s, tok_start));
+            if j < b.len() {
+                value = s[inner..j].to_string();
+                i = j + 1;
+            } else {
+                /* unterminated quote: the JS regex falls back to the unquoted alternative */
+                let vstart = i;
+                while i < b.len() && !(b[i] as char).is_whitespace() {
+                    i += 1;
+                }
+                value = s[vstart..i].to_string();
             }
-            value = s[inner..i].to_string();
-            i += 1;
         } else {
             let vstart = i;
             while i < b.len() && !(b[i] as char).is_whitespace() {
