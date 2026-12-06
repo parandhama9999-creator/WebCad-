@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.2.1
+
+AutoCAD 2027 workflow & productivity experience upgrade:
+
+- **AutoCAD Start Tab (`START`)**: Templates (`acadiso.dwt`, `acad.dwt`, Architectural, Aerospace/Tooling, `acad3D.dwt`), Recent Documents, and quick productivity launchpad.
+- **Quick Measure (`QUICKMEASURE` / `QM`, `MEASUREGEOM -> Quick`)**: Live hover raycasting displays horizontal/vertical gap dimensions, `90°` orthogonal corner markers, line lengths/angles, and circle/arc radii & diameters.
+- **Unified Smart Dimension (`DIM`)**: Auto-detects hovered lines, circles, arcs, or two points to place linear, aligned, radius, or diameter dimensions with live preview.
+- **Selection Cycling (`SELECTIONCYCLING` / `SC`)**: Floating candidate menu with live hover highlight when clicking overlapping objects.
+- **Multifunction Hover Grip Menu**: Pause over grips for contextual actions (Polyline add/remove vertex & arc conversion, Line lengthen, Dimension edit/flip/continue, Text edit/rotate, Block Editor).
+- **Count Palette (`COUNT`)**: Interactive block & object breakdown with duplicate warnings and `◀ 1/N ▶` instance zoom cycling.
+- **Activity Insights (`ACTIVITYINSIGHTS`)** & **Trace Overlay (`TRACE` / `TRACECLOSE`)**: Per-drawing searchable timeline log and translucent markup review overlay with promote-to-`MARKUP` action.
+- **3D Drawing Planes & Close Prompt**: Entity 3D plane projection support (`hasPlane`, `planeTo3D`, `viewPrims`) and Yes/No/Cancel unsaved-changes quit prompt on desktop.
+
 ## v1.2.0
 
 T2D DSL engine moved to Rust with JS fallback and parity tests.
