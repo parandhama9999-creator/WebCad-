@@ -1,0 +1,19 @@
+[package]
+name = "webcad-t2d"
+version = "1.2.0"
+edition = "2021"
+description = "WebCAD Text-to-Drawing DSL engine (pure Rust, no Tauri)"
+license = "LicenseRef-Proprietary"
+
+[lib]
+name = "webcad_t2d"
+path = "src/lib.rs"
+
+[[bin]]
+name = "t2d-cli"
+path = "src/bin/t2d-cli.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
