@@ -2637,16 +2637,25 @@
     menuAbove(ev.currentTarget, items);
   };
   /* workspaces: Drafting & Annotation (2D) / 3D Modeling, from the status bar gear or the title bar */
-  function setWorkspace(ws) {
+  function setWorkspace(ws, resetView) {
     S.workspace = UI.WORKSPACES[ws] ? ws : '2d';
     UI.setWorkspace($('#ribbonTabs'), $('#ribbonBody'), S.workspace);
     const w = $('.workspace'); if (w && w.firstChild) w.firstChild.textContent = UI.WORKSPACES[S.workspace] + ' ';
     autosave();
+    if (S.workspace === '3d' && window.View3D) {
+      if (!View3D.active() || View3D.state.view === 'Top') {
+        View3D.setView('SE Isometric', { fit: true, instant: true });
+        if (View3D.state.style === '2D Wireframe') View3D.setStyle('Shaded with edges');
+      }
+    } else if (resetView && S.workspace === '2d' && window.View3D && View3D.active()) {
+      View3D.setStyle('2D Wireframe');
+      View3D.setView('Top', { instant: true });
+    }
   }
-  const wsItems = () => [...Object.entries(UI.WORKSPACES).map(([k, n]) => ({ label: `${(S.workspace || '2d') === k ? '✓' : ' '}  ${n}`, fn: () => { setWorkspace(k); log(`Workspace: ${n}`, 'muted'); } })), '-', { label: 'Drafting Settings…', fn: () => togglePalette('#dlgSettings', true) }];
+  const wsItems = () => [...Object.entries(UI.WORKSPACES).map(([k, n]) => ({ label: `${(S.workspace || '2d') === k ? '✓' : ' '}  ${n}`, fn: () => { setWorkspace(k, true); log(`Workspace: ${n}`, 'muted'); } })), '-', { label: 'Drafting Settings…', fn: () => togglePalette('#dlgSettings', true) }];
   $('#wsBtn').onclick = (ev) => menuAbove(ev.currentTarget, wsItems());
   $('.workspace').onclick = (ev) => { const r = ev.currentTarget.getBoundingClientRect(); showMenu(ctxEl, wsItems(), r.left, r.bottom + 2); };
-  setTimeout(() => setWorkspace(S.workspace || '2d'), 0);
+  setTimeout(() => setWorkspace(S.workspace || '2d', false), 0);
 
   /* ================================ Refresh helpers ================================ */
   function refreshSelectionUI() { updateProps(); refreshLayerDD(); refreshPropControls(); refreshLayoutTabs(); }
