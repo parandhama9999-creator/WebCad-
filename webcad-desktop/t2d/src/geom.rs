@@ -329,7 +329,6 @@ pub fn chamfer_profile(e: &Entity, d: f64) -> Result<Entity, T2dError> {
         return Err(T2dError::new("C: the previous profile must be a closed polyline (rect, slot or poly)"));
     }
     let pts = poly_points(e);
-    let n = pts.len();
     let loop_pts: Vec<Point> = if signed_area(&pts) >= 0.0 { pts.clone() } else { pts.iter().rev().copied().collect() };
     let mut out: Vec<Point> = Vec::new();
     let ln = loop_pts.len();
@@ -443,7 +442,7 @@ pub fn mirror_profile(p: &Profile, axis: &str) -> Profile {
             *a = -*a;
         }
         if let Profile::Poly { pts: Some(v), .. } = &mut q {
-            *v = v.iter().map(|q| p(q.x, -q.y)).collect();
+            *v = v.iter().map(|q| Point::new(q.x, -q.y)).collect();
             v.reverse();
         }
     } else {
@@ -461,7 +460,7 @@ pub fn mirror_profile(p: &Profile, axis: &str) -> Profile {
             *a = PI - *a;
         }
         if let Profile::Poly { pts: Some(v), .. } = &mut q {
-            *v = v.iter().map(|q| p(-q.x, q.y)).collect();
+            *v = v.iter().map(|q| Point::new(-q.x, q.y)).collect();
             v.reverse();
         }
     }

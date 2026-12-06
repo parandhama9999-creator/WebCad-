@@ -9,13 +9,12 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::ast::{BoolMode, Command, HSub, Kv, PSub};
-use crate::entity::{Entity, FeatureOut, Layer, Point, Profile};
+use crate::entity::{Entity, FeatureOut, Layer, Profile};
 use crate::error::T2dError;
 use crate::geom::{
-    add, area_of_ent, centroid_of, chamfer_profile, circle_ent, circle_part, closed_pline, dist, fillet_profile,
-    flatten_pline, hole_entities, grid_centres, is_closed, line_ent, linear_centres, mirror_entity, mirror_profile,
-    mul, offset_profile, p, polar_centres, poly_points, polygon_part, profile_area, rect_part, rot, slot_part, unit,
-    sub, DEG, EPS, TAU, TOL,
+    area_of_ent, centroid_of, chamfer_profile, circle_ent, circle_part, closed_pline, fillet_profile,
+    hole_entities, grid_centres, is_closed, line_ent, linear_centres, mirror_entity, mirror_profile,
+    offset_profile, p, polar_centres, poly_points, polygon_part, profile_area, rect_part, slot_part, TOL,
 };
 use crate::lexer::{num_str, parse_at, r6};
 use crate::parser::{parse, template_def};
@@ -875,7 +874,8 @@ fn run_command(st: &mut State, c: &Command) -> Result<(), T2dError> {
             }
             let out = build_template(name, kv)?;
             for part in out.parts {
-                let idx = st.add_feature(&part.kind, part.entities, part.profile, part.layer());
+                let layer = part.layer();
+                let idx = st.add_feature(&part.kind, part.entities, part.profile, layer);
                 if st.features[idx].profile.is_some() {
                     st.set_profile(idx);
                 }
