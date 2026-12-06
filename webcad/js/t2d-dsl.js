@@ -137,7 +137,7 @@ T flange od=150 bore=60 n=6 d=11 pcd=120`;
     const line = String(raw || '').trim();
     if (!line || line.startsWith(';') || line.startsWith('#')) return null;
     let m;
-    if ((m = /^([AQ])\s+"([^"]*)"\s*$/.exec(line))) return { op: m[1], text: m[2] };
+    if ((m = /^([AQ])\s+(?:"([^"]*)"|'([^']*)')\s*$/.exec(line))) return { op: m[1], text: m[2] != null ? m[2] : m[3] };
     if ((m = /^U\s+(mm|m|in)\s*$/i.exec(line))) return { op: 'U', units: m[1].toLowerCase() };
     if (/^X\s*$/i.test(line)) return { op: 'X' };
     if ((m = /^P\s+([a-z]+)\b(.*)$/i.exec(line))) {
@@ -200,12 +200,38 @@ T flange od=150 bore=60 n=6 d=11 pcd=120`;
   function circleEnt(c, r, layer) { return { type: 'circle', layer: cleanLayer(layer || 'OUTLINE'), cx: r6(c.x), cy: r6(c.y), r: r6(r) }; }
   function arcEnt(c, r, a1, a2, layer) { return { type: 'arc', layer: cleanLayer(layer || 'OUTLINE'), cx: r6(c.x), cy: r6(c.y), r: r6(r), a1, a2 }; }
 
+  /* Drop zero-length segments that a rounded rectangle produces when its radius reaches
+     half of the smaller side, so the closed polyline never repeats a vertex. */
+  function dedupeClosed(pts, bulges) {
+    const n = pts.length;
+    if (n < 2) return { pts: pts.slice(), bulges: (bulges || []).slice() };
+    const segs = [];
+    for (let i = 0; i < n; i++) {
+      const a = pts[i], b = pts[(i + 1) % n];
+      segs.push({ a: P(a.x, a.y), b: P(b.x, b.y), bulge: bulges ? (bulges[i] || 0) : 0 });
+    }
+    const out = [];
+    let carry = 0;
+    for (const s of segs) {
+      if (dist(s.a, s.b) < EPS) { carry += s.bulge; continue; }
+      out.push({ a: s.a, b: s.b, bulge: s.bulge + carry });
+      carry = 0;
+    }
+    if (carry && out.length) out[out.length - 1].bulge += carry;
+    if (out.length < 2) return { pts: pts.slice(), bulges: (bulges || []).slice() };
+    const np = [out[0].a], nb = [];
+    for (const s of out) { np.push(s.b); nb.push(s.bulge); }
+    np.pop();
+    return { pts: np, bulges: nb };
+  }
+
   function rectPart(x, y, w, h, radius, layer) {
     if (radius > EPS) {
       const r = Math.min(radius, w / 2, h / 2);
-      const p = [P(x + r, y), P(x + w - r, y), P(x + w, y + r), P(x + w, y + h - r), P(x + w - r, y + h), P(x + r, y + h), P(x, y + h - r), P(x, y + r)];
+      const rawPts = [P(x + r, y), P(x + w - r, y), P(x + w, y + r), P(x + w, y + h - r), P(x + w - r, y + h), P(x + r, y + h), P(x, y + h - r), P(x, y + r)];
       const b = Math.tan(Math.PI / 8);
-      return { entities: [closedPline(p, [0, b, 0, b, 0, b, 0, b], layer)], profile: { type: 'rect', x, y, w, h, r } };
+      const clean = dedupeClosed(rawPts, [0, b, 0, b, 0, b, 0, b]);
+      return { entities: [closedPline(clean.pts, clean.bulges, layer)], profile: { type: 'rect', x, y, w, h, r } };
     }
     const p = [P(x, y), P(x + w, y), P(x + w, y + h), P(x, y + h)];
     return { entities: [closedPline(p, null, layer)], profile: { type: 'rect', x, y, w, h, r: 0 } };
@@ -216,10 +242,13 @@ T flange od=150 bore=60 n=6 d=11 pcd=120`;
   }
 
   function slotPart(c, l, w, angleDeg, layer) {
-    const s = Math.max(0, l - w) / 2, hw = w / 2, a = angleDeg * DEG;
+    /* A slot whose length is no longer than its width is a circle; emitting the four
+       corner points would produce a degenerate polyline. */
+    if (l <= w + EPS) return circlePart(c, w / 2, layer);
+    const s = (l - w) / 2, hw = w / 2, a = angleDeg * DEG;
     const local = [P(-s, -hw), P(s, -hw), P(s, hw), P(-s, hw)];
     const pts = local.map((p) => add(c, rot(p, a)));
-    return { entities: [closedPline(pts, [0, 0.5, 0, 0.5], layer)], profile: { type: 'slot', cx: c.x, cy: c.y, l, w, a: angleDeg } };
+    return { entities: [closedPline(pts, [0, 1, 0, 1], layer)], profile: { type: 'slot', cx: c.x, cy: c.y, l, w, a: angleDeg } };
   }
 
   function polygonPart(c, n, r, startDeg, layer) {

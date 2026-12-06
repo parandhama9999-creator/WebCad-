@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
 //! WebCAD desktop: the WebCAD interface in a native window, with native file dialogs,
-//! DWG open/save (via LibreDWG or the ODA File Converter), recent files and file associations.
+//! DWG open/save (the built-in acad-ts codec is primary; LibreDWG or the ODA File Converter
+//! can be used as an optional external converter), recent files and file associations.
 
 mod ai;
 mod csg;
@@ -70,6 +71,8 @@ struct ConverterInfo {
     found: bool,
     description: String,
     can_write: bool,
+    /// True when the built-in WebCAD/acad-ts codec is active (no external program).
+    builtin: bool,
 }
 
 fn settings_file(app: &AppHandle) -> Option<PathBuf> {
@@ -125,6 +128,11 @@ fn ext_of(p: &Path) -> String {
     p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
+/// Only drawing formats WebCAD can read may be opened from a frontend-supplied path.
+fn is_drawing_ext(p: &Path) -> bool {
+    matches!(ext_of(p).as_str(), "dwg" | "dxf" | "json")
+}
+
 fn read_drawing(state: &State<AppState>, path: &Path) -> Result<OpenedFile, String> {
     let ext = ext_of(path);
     let mut text = String::new();
@@ -152,10 +160,33 @@ fn read_drawing(state: &State<AppState>, path: &Path) -> Result<OpenedFile, Stri
 }
 
 /// Open a drawing (.dwg/.dxf/.json). Shows the Open dialog when `path` is not given.
+/// A path supplied by the frontend is only trusted when the user picked it in a native
+/// dialog earlier this session, when it is a recent file, or when it is the startup file.
 #[tauri::command]
 async fn open_drawing(app: AppHandle, state: State<'_, AppState>, path: Option<String>) -> Result<Option<OpenedFile>, String> {
     let path = match path {
-        Some(p) => PathBuf::from(p),
+        Some(p) => {
+            let target = PathBuf::from(p);
+            if !is_drawing_ext(&target) {
+                return Err(format!(
+                    "Refusing to open \"{}\": only .dwg, .dxf and .json drawings are accepted.",
+                    target.display()
+                ));
+            }
+            let is_startup = {
+                let startup = state.startup_file.lock().unwrap();
+                startup.as_deref()
+                    .map(|s| path_key(Path::new(s)) == path_key(&target))
+                    .unwrap_or(false)
+            };
+            if !is_startup && !is_known_path(&state, &target) {
+                return Err(format!(
+                    "Refusing to open \"{}\": this path was not chosen in a file dialog.",
+                    target.display()
+                ));
+            }
+            target
+        }
         None => match app.dialog().file()
             .add_filter("Drawings", &["dwg", "dxf", "json"])
             .add_filter("AutoCAD DWG", &["dwg"])
@@ -163,7 +194,16 @@ async fn open_drawing(app: AppHandle, state: State<'_, AppState>, path: Option<S
             .add_filter("WebCAD drawing", &["json"])
             .blocking_pick_file()
         {
-            Some(fp) => fp.into_path().map_err(|e| e.to_string())?,
+            Some(fp) => {
+                let chosen = fp.into_path().map_err(|e| e.to_string())?;
+                if !is_drawing_ext(&chosen) {
+                    return Err(format!(
+                        "Refusing to open \"{}\": only .dwg, .dxf and .json drawings are accepted.",
+                        chosen.display()
+                    ));
+                }
+                chosen
+            }
             None => return Ok(None),
         },
     };
@@ -243,8 +283,8 @@ async fn save_binary(app: AppHandle, suggested: String, ext: String, data_b64: S
 #[tauri::command]
 fn converter_status(state: State<AppState>) -> ConverterInfo {
     match converter(&state) {
-        Some(c) => ConverterInfo { found: true, description: c.describe(), can_write: c.can_write() },
-        None => ConverterInfo { found: true, description: "Built-in WebCAD DWG converter (AutoCAD 2000–2018+)".into(), can_write: true },
+        Some(c) => ConverterInfo { found: true, description: c.describe(), can_write: c.can_write(), builtin: false },
+        None => ConverterInfo { found: true, description: "Built-in WebCAD DWG converter (AutoCAD 2000–2018+)".into(), can_write: true, builtin: true },
     }
 }
 
@@ -449,7 +489,9 @@ fn recover_discard(app: AppHandle, state: State<AppState>) {
 /// A drawing passed on the command line (e.g. double-clicking a .dxf/.dwg file).
 #[tauri::command]
 fn startup_file(state: State<AppState>) -> Option<String> {
-    state.startup_file.lock().unwrap().take()
+    /* Peek instead of take so open_drawing can verify that a frontend-supplied path
+       is the startup file. The frontend only calls this once per launch. */
+    state.startup_file.lock().unwrap().clone()
 }
 
 /// The first drawing file among command-line arguments, resolved against `cwd`.

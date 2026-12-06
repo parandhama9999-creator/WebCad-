@@ -19,7 +19,7 @@ const CASES = [
   { name: 'room template bbox', dsl: 'T room w=4000 d=3000 wall=100 door=900 window=1200\nX', check: (r) => approx(r.measure.bbox.w, 4000) && approx(r.measure.bbox.h, 3000) },
   { name: 'polar holes standalone', dsl: 'H polar n=6 d=12 pcd=90', check: (r) => r.measure.holes.length === 6 && approx(r.measure.pcds[0], 90) && approx(r.measure.minWeb, 33) },
   { name: 'linear holes', dsl: 'H linear n=5 d=8 dx=20 at=10,10', check: (r) => r.measure.holes.length === 5 && approx(r.measure.minWeb, 12) && approx(r.measure.bbox.w, 88) },
-  { name: 'rotated slot bbox', dsl: 'P slot l=100 w=20 at=0,0 a=30', check: (r) => approx(r.measure.bbox.w, 81.278, 0.01) && approx(r.measure.bbox.h, 57.321, 0.01) },
+  { name: 'rotated slot bbox', dsl: 'P slot l=100 w=20 at=0,0 a=30', check: (r) => approx(r.measure.bbox.w, 89.239, 0.02) && approx(r.measure.bbox.h, 59.957, 0.02) },
   { name: 'hexagon polygon bbox', dsl: 'P poly n=6 r=50', check: (r) => approx(r.measure.bbox.w, 100) && approx(r.measure.bbox.h, 86.603, 0.01) },
   { name: 'circle extrude volume', dsl: 'P circle d=100 at=10,10\nE h=20\nX', check: (r) => r.spec.solids.length === 1 && approx(r.measure.volume, 157079.63, 0.05) },
   { name: 'line length', dsl: 'P line x1=0 y1=0 x2=100 y2=0', check: (r) => approx(r.measure.bbox.w, 100) && approx(r.measure.bbox.h, 0) },

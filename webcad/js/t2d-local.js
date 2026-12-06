@@ -50,7 +50,9 @@
     let s = clean(original);
     const dsl = [];
     const used = [];
+    let reject = null;
 
+    const escapeRe = (v) => String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const take = (re, fn) => {
       const m = re.exec(s);
       if (!m) return false;
@@ -59,36 +61,83 @@
       s = (s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim();
       return true;
     };
-    const takeAll = (re, fn) => { let n = 0; while (take(re, fn)) { n++; if (n > 64) break; } return n; };
 
-    /* units */
-    let units = null;
-    if (/\bmm\b|millimet(?:er|re)s?/.test(s)) { units = 'mm'; s = s.replace(/\bmm\b|millimet(?:er|re)s?/g, ' '); }
-    else if (/\binch(?:es)?\b|\b\d+\s*in\b|"/.test(s)) { units = 'in'; s = s.replace(/\binch(?:es)?\b|\b\d+\s*in\b|"/g, ' '); }
-    else if (/\bmet(?:er|re)s?\b|\b\d+\s*m\b/.test(s)) { units = 'm'; s = s.replace(/\bmet(?:er|re)s?\b|\b\d+\s*m\b/g, ' '); }
-    if (units) dsl.push(`U ${units}`);
+    /* Feature keyword boundaries keep one feature's modifiers from leaking into the next. */
+    const FEATURE_START = /\b(?:square|rect(?:angle|angular)?|plate|grid|slot|triangle|pentagon|hexagon|octagon|polygon|line|circles?|discs?|disks?|holes?|bores?|extrude|revolve(?:d)?)\b|\b\d+\s*-\s*gon\b/gi;
+    const nextFeatureAt = (from) => {
+      const re = new RegExp(FEATURE_START.source, 'gi');
+      const m = re.exec(s.slice(from));
+      return m ? from + m.index : s.length;
+    };
+    const AT_RE = /\bat\s*\(?\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)?/;
+    const RADIUS_RE = /\b(?:corner\s+)?(?:radius|rounded|fillet)\s*(?:of\s*)?=?\s*(\d+(?:\.\d+)?)|\b(\d+(?:\.\d+)?)\s*(?:mm\s*)?(?:corner\s+)?(?:radius|rounded|fillet)\b/;
+    const ANGLE_RE = /\b(?:angle|a)\s*=?\s*(-?\d+(?:\.\d+)?)/;
+
+    /* Match a feature and only the modifiers that follow it and precede the next feature. */
+    const takeParsed = (re, modSpecs, fn) => {
+      const m = re.exec(s);
+      if (!m) return false;
+      const start = m.index + m[0].length;
+      const end = nextFeatureAt(start);
+      const windowText = s.slice(start, end);
+      const mods = {};
+      const ranges = [{ start: m.index, end: start, text: m[0] }];
+      for (const spec of modSpecs || []) {
+        const mm = spec.re.exec(windowText);
+        if (!mm) continue;
+        const st = start + mm.index;
+        mods[spec.key] = { match: mm, text: mm[0], start: st, end: st + mm[0].length };
+        ranges.push(mods[spec.key]);
+      }
+      fn(m, mods);
+      ranges.sort((a, b) => b.start - a.start);
+      for (const r of ranges) {
+        used.push(r.text);
+        s = (s.slice(0, r.start) + ' ' + s.slice(r.end)).replace(/\s+/g, ' ').trim();
+      }
+      return true;
+    };
+
+    /* units: keep the numbers, remove only the unit words; cm is converted to mm */
+    let units = null, unitNote = null;
+    if (/\bcm\b|centimet(?:er|re)s?/.test(s)) {
+      units = 'mm';
+      unitNote = 'centimetres converted to millimetres';
+      s = s.replace(/(\d+(?:\.\d+)?)\s*(?:\bcm\b|centimet(?:er|re)s?)/g, (_, v) => ` ${fmt(Number(v) * 10)} `);
+      s = s.replace(/\bcm\b|centimet(?:er|re)s?/g, ' ');
+    } else if (/\bmm\b|millimet(?:er|re)s?/.test(s)) {
+      units = 'mm';
+      s = s.replace(/\bmm\b|millimet(?:er|re)s?/g, ' ');
+    } else if (/\binch(?:es)?\b|\b\d+(?:\.\d+)?\s*in\b|"/.test(s)) {
+      units = 'in';
+      s = s.replace(/\binch(?:es)?\b/g, ' ')
+        .replace(/(\d+(?:\.\d+)?)\s*in\b/g, '$1 ')
+        .replace(/"/g, ' ');
+    } else if (/\bmet(?:er|re)s?\b|\b\d+(?:\.\d+)?\s*m\b/.test(s)) {
+      units = 'm';
+      s = s.replace(/\bmet(?:er|re)s?\b/g, ' ')
+        .replace(/(\d+(?:\.\d+)?)\s*m\b/g, '$1 ');
+    }
+    if (units) {
+      s = s.replace(/\s+/g, ' ').trim();
+      dsl.push(`U ${units}`);
+      if (unitNote) dsl.push(`A "${unitNote}"`);
+    }
 
     /* square */
     take(/\bsquare\b[^.;\n]*?(\d+(?:\.\d+)?)/, (m) => dsl.push(`P rect w=${m[1]} h=${m[1]}`));
 
-    /* rectangle / plate */
+    /* rectangle / plate (radius and at are read only from the text after the rect) */
     let rect = null;
-    const rectMatch = /\b(?:rect(?:angle|angular)?|plate)\b[^.;\n]*?(\d+(?:\.\d+)?)\s*(?:x|by)\s*(\d+(?:\.\d+)?)/.exec(s)
-      || /\b(\d+(?:\.\d+)?)\s*(?:x|by)\s*(\d+(?:\.\d+)?)\s*(?:mm|cm|in|m)?\s*(?:rect(?:angle|angular)?|plate)\b/.exec(s);
-    if (rectMatch) {
-      rect = { w: num(rectMatch[1]), h: num(rectMatch[2]) };
-      let r = null;
-      const rad = /\b(?:corner\s+)?(?:radius|rounded|fillet)\s*(?:of\s*)?=?\s*(\d+(?:\.\d+)?)/.exec(s)
-        || /\b(\d+(?:\.\d+)?)\s*(?:mm\s*)?(?:corner\s+)?(?:radius|rounded|fillet)\b/.exec(s);
-      if (rad) r = num(rad[1]);
-      let at = '';
-      const atM = /\bat\s*\(?\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)?/.exec(s);
-      if (atM) at = ` at=${atM[1]},${atM[2]}`;
-      dsl.push(`P rect w=${fmt(rect.w)} h=${fmt(rect.h)}${r ? ` r=${fmt(r)}` : ''}${at}`);
-      take(new RegExp(rectMatch[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-      if (rad) take(new RegExp(rad[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-      if (atM) take(/\bat\s*\(?\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*\)?/);
-    }
+    const RECT_RE = /\b(?:rect(?:angle|angular)?|plate)\b[^.;\n]*?(\d+(?:\.\d+)?)\s*(?:x|by)\s*(\d+(?:\.\d+)?)|\b(\d+(?:\.\d+)?)\s*(?:x|by)\s*(\d+(?:\.\d+)?)\s*(?:mm|cm|in|m)?\s*(?:rect(?:angle|angular)?|plate)\b/;
+    takeParsed(RECT_RE, [{ key: 'radius', re: RADIUS_RE }, { key: 'at', re: AT_RE }], (m, mods) => {
+      const w = num(m[1] != null ? m[1] : m[3]), h = num(m[2] != null ? m[2] : m[4]);
+      if (!w || !h) return;
+      rect = { w, h };
+      const rad = mods.radius ? num(mods.radius.match[1] != null ? mods.radius.match[1] : mods.radius.match[2]) : null;
+      const at = mods.at ? ` at=${mods.at.match[1]},${mods.at.match[2]}` : '';
+      dsl.push(`P rect w=${fmt(w)} h=${fmt(h)}${rad ? ` r=${fmt(rad)}` : ''}${at}`);
+    });
 
     /* a plate hole grid: "four Ø12 holes 15 mm from each edge" (d may come before or after holes) */
     if (rect) {
@@ -97,51 +146,53 @@
       if (hm && mm) {
         const n = toInt(hm[1]), d = num(hm[2] || hm[3]), m = num(mm[1]);
         if (n && d && m != null && 2 * m < Math.min(rect.w, rect.h)) {
+          if (n > 64) reject = `hole count ${n} exceeds 64`;
           const cols = Math.max(1, Math.ceil(Math.sqrt(n)));
           const rows = Math.max(1, Math.ceil(n / cols));
-          const dx = cols > 1 ? (rect.w - 2 * m) / (cols - 1) : 0;
-          const dy = rows > 1 ? (rect.h - 2 * m) / (rows - 1) : 0;
-          dsl.push(`H grid rows=${rows} cols=${cols} d=${fmt(d)} dx=${fmt(dx)} dy=${fmt(dy)} at=${fmt(m)},${fmt(m)}`);
-          take(new RegExp(hm[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+          if (!reject && rows * cols !== n) reject = `a ${rows}x${cols} grid cannot hold exactly ${n} holes`;
+          if (!reject) {
+            const dx = cols > 1 ? (rect.w - 2 * m) / (cols - 1) : 0;
+            const dy = rows > 1 ? (rect.h - 2 * m) / (rows - 1) : 0;
+            dsl.push(`H grid rows=${rows} cols=${cols} d=${fmt(d)} dx=${fmt(dx)} dy=${fmt(dy)} at=${fmt(m)},${fmt(m)}`);
+          }
+          take(new RegExp(escapeRe(hm[0])));
           take(/\b\d+(?:\.\d+)?\s*(?:mm\s*)?from\s*(?:each|the|every)\s*edge/);
         }
       }
     }
 
     /* polar hole pattern: "6 holes d12 pcd 90" */
-    take(new RegExp('\\b(' + INT + ')\\s*(?:x\\s*)?holes?\\b[^.;\\n]*?\\bd\\s*=?\\s*(\\d+(?:\\.\\d+)?)[^.;\\n]*?(?:pcd|pitch\\s*circle(?:\\s*diameter)?|bolt\\s*circle(?:\\s*diameter)?)\\s*(?:of\\s*)?=?\\s*(\\d+(?:\\.\\d+)?)'), (m) => {
+    takeParsed(new RegExp('\\b(' + INT + ')\\s*(?:x\\s*)?holes?\\b[^.;\\n]*?\\bd\\s*=?\\s*(\\d+(?:\\.\\d+)?)[^.;\\n]*?(?:pcd|pitch\\s*circle(?:\\s*diameter)?|bolt\\s*circle(?:\\s*diameter)?)\\s*(?:of\\s*)?=?\\s*(\\d+(?:\\.\\d+)?)'), [{ key: 'at', re: AT_RE }], (m, mods) => {
       const n = toInt(m[1]), d = num(m[2]), pcd = num(m[3]);
-      if (n && d && pcd) {
-        let at = '';
-        const a = /\bat\s*\(?\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)?/.exec(s);
-        if (a) at = ` at=${a[1]},${a[2]}`;
-        dsl.push(`H polar n=${n} d=${fmt(d)} pcd=${fmt(pcd)}${at}`);
-      }
+      if (!n || !d || !pcd) return;
+      if (n > 64) { reject = `hole count ${n} exceeds 64`; return; }
+      const at = mods.at ? ` at=${mods.at.match[1]},${mods.at.match[2]}` : '';
+      dsl.push(`H polar n=${n} d=${fmt(d)} pcd=${fmt(pcd)}${at}`);
     });
 
     /* grid hole pattern: "4x3 holes d10 spacing 25" / "grid 4x3 d10 dx25 dy20" */
     take(new RegExp('\\b(?:grid\\s*)?(' + INT + ')\\s*(?:x|by)\\s*(' + INT + ')\\s*(?:holes?|grid)?\\b[^.;\\n]*?\\bd\\s*=?\\s*(\\d+(?:\\.\\d+)?)[^.;\\n]*?(?:spacing|pitch|dx)\\s*=?\\s*(\\d+(?:\\.\\d+)?)(?:\\s*(?:x|by)\\s*(\\d+(?:\\.\\d+)?)|[^.;\\n]*?\\bdy\\s*=?\\s*(\\d+(?:\\.\\d+)?))?'), (m) => {
       const rows = toInt(m[1]), cols = toInt(m[2]), d = num(m[3]), dx = num(m[4]), dy = num(m[5] || m[6] || m[4]);
-      if (rows && cols && d && dx && dy) dsl.push(`H grid rows=${rows} cols=${cols} d=${fmt(d)} dx=${fmt(dx)} dy=${fmt(dy)}`);
+      if (!rows || !cols || !d || !dx || !dy) return;
+      if (rows * cols > 64) { reject = `hole count ${rows * cols} exceeds 64`; return; }
+      dsl.push(`H grid rows=${rows} cols=${cols} d=${fmt(d)} dx=${fmt(dx)} dy=${fmt(dy)}`);
     });
 
     /* linear hole pattern */
     take(new RegExp('\\b(' + INT + ')\\s*(?:x\\s*)?holes?\\b[^.;\\n]*?\\bd\\s*=?\\s*(\\d+(?:\\.\\d+)?)[^.;\\n]*?(?:spacing|pitch|dx)\\s*=?\\s*(\\d+(?:\\.\\d+)?)'), (m) => {
       const n = toInt(m[1]), d = num(m[2]), dx = num(m[3]);
-      if (n && d && dx) dsl.push(`H linear n=${n} d=${fmt(d)} dx=${fmt(dx)}`);
+      if (!n || !d || !dx) return;
+      if (n > 64) { reject = `hole count ${n} exceeds 64`; return; }
+      dsl.push(`H linear n=${n} d=${fmt(d)} dx=${fmt(dx)}`);
     });
 
-    /* slot */
-    take(new RegExp('\\bslot\\b[^.;\\n]*?(\\d+(?:\\.\\d+)?)\\s*(?:x|by)\\s*(\\d+(?:\\.\\d+)?)'), (m) => {
+    /* slot (at and angle are read only from the text after the slot) */
+    takeParsed(new RegExp('\\bslot\\b[^.;\\n]*?(\\d+(?:\\.\\d+)?)\\s*(?:x|by)\\s*(\\d+(?:\\.\\d+)?)'), [{ key: 'at', re: AT_RE }, { key: 'angle', re: ANGLE_RE }], (m, mods) => {
       const l = num(m[1]), w = num(m[2]);
-      if (l && w) {
-        let at = '', a = '';
-        const am = /\bat\s*\(?\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)?/.exec(s);
-        if (am) at = ` at=${am[1]},${am[2]}`;
-        const ang = /\b(?:angle|a)\s*=?\s*(-?\d+(?:\.\d+)?)/.exec(s);
-        if (ang) a = ` a=${ang[1]}`;
-        dsl.push(`P slot l=${fmt(l)} w=${fmt(w)}${at}${a}`);
-      }
+      if (!l || !w) return;
+      const at = mods.at ? ` at=${mods.at.match[1]},${mods.at.match[2]}` : '';
+      const a = mods.angle ? ` a=${mods.angle.match[1]}` : '';
+      dsl.push(`P slot l=${fmt(l)} w=${fmt(w)}${at}${a}`);
     });
 
     /* named / n-gon polygons */
@@ -152,10 +203,12 @@
     });
     take(/\bpolygon\s+(\d+)\s*(?:sides?)?\s*(?:r\s*=?\s*)?(\d+(?:\.\d+)?)/, (m) => {
       const n = toInt(m[1]), r = num(m[2]);
+      if (n > 64) { reject = `polygon side count ${n} exceeds 64`; return; }
       if (n >= 3 && r) dsl.push(`P poly n=${n} r=${fmt(r)}`);
     });
     take(/(\d+)\s*-\s*gon\s*(?:r\s*=?\s*)?(\d+(?:\.\d+)?)/, (m) => {
       const n = toInt(m[1]), r = num(m[2]);
+      if (n > 64) { reject = `polygon side count ${n} exceeds 64`; return; }
       if (n >= 3 && r) dsl.push(`P poly n=${n} r=${fmt(r)}`);
     });
 
@@ -164,25 +217,46 @@
       dsl.push(`P line x1=${m[1]} y1=${m[2]} x2=${m[3]} y2=${m[4]}`);
     });
 
-    /* circles (individual) */
-    takeAll(new RegExp('\\b(?:circle|disc|disk|hole|bore)\\b[^.;\\n]*?(?:\\b(?:dia(?:meter)?|d)\\s*=?\\s*(\\d+(?:\\.\\d+)?)|\\br(?:adius)?\\s*=?\\s*(\\d+(?:\\.\\d+)?)|(\\d+(?:\\.\\d+)?))'), (m) => {
-      const d = m[1] ? num(m[1]) : null, r = m[2] ? num(m[2]) : null, bare = m[3] ? num(m[3]) : null;
-      let at = '';
-      const am = /\bat\s*\(?\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)?/.exec(s);
-      if (am) at = ` at=${am[1]},${am[2]}`;
-      if (d) dsl.push(`P circle d=${fmt(d)}${at}`);
-      else if (r) dsl.push(`P circle r=${fmt(r)}${at}`);
-      else if (bare) dsl.push(`P circle r=${fmt(bare)}${at}`);
-    });
+    /* circles (individual). A bare number is a diameter for hole/bore and a radius for circle. */
+    const CIRCLE_RE = new RegExp('\\b(?:circle|disc|disk|hole|bore)\\b[^.;\\n]*?(?:\\b(?:dia(?:meter)?|d)\\s*=?\\s*(\\d+(?:\\.\\d+)?)|\\br(?:adius)?\\s*=?\\s*(\\d+(?:\\.\\d+)?)|(\\d+(?:\\.\\d+)?))');
+    let circleGuard = 0;
+    while (circleGuard++ < 64) {
+      if (!takeParsed(CIRCLE_RE, [{ key: 'at', re: AT_RE }], (m, mods) => {
+        const kind = ((/\b(circle|disc|disk|hole|bore)\b/.exec(m[0])) || [, ''])[1].toLowerCase();
+        const d = m[1] ? num(m[1]) : null, r = m[2] ? num(m[2]) : null, bare = m[3] ? num(m[3]) : null;
+        const at = mods.at ? ` at=${mods.at.match[1]},${mods.at.match[2]}` : '';
+        if (d) dsl.push(`P circle d=${fmt(d)}${at}`);
+        else if (r) dsl.push(`P circle r=${fmt(r)}${at}`);
+        else if (bare) {
+          if (kind === 'hole' || kind === 'bore') dsl.push(`P circle d=${fmt(bare)}${at}`);
+          else { dsl.push(`P circle r=${fmt(bare)}${at}`); dsl.push('A "bare number taken as radius"'); }
+        }
+      })) break;
+    }
 
     /* extrude / revolve */
     take(new RegExp('\\bextrude\\b[^.;\\n]*?(\\d+(?:\\.\\d+)?)'), (m) => dsl.push(`E h=${fmt(num(m[1]))}`));
-    take(/\brevolve\b(?:\s*=?\s*(\d+(?:\.\d+)?))?/, (m) => {
-      const a = m[1] ? num(m[1]) : 360;
-      const axis = /\b(?:about|around|axis)\s*([xy])\b/.exec(s);
-      dsl.push(`R a=${fmt(a && a > 0 ? a : 360)}${axis ? ` axis=${axis[1]}` : ''}`);
-    });
+    {
+      const rm = /\brevolve(?:d)?\b(?:\s+(?:the\s+)?(?:profile|shape|sketch))?/i.exec(s);
+      if (rm) {
+        const start = rm.index + rm[0].length;
+        const rest = s.slice(start);
+        const am = /(-?\d+(?:\.\d+)?)\s*(?:degrees?|deg|°)?/i.exec(rest);
+        const axis = /\b(?:about|around|axis)\s+(?:the\s+)?([xy])\b/i.exec(rest);
+        const a = am ? num(am[1]) : 360;
+        const ranges = [{ start: rm.index, end: start, text: rm[0] }];
+        if (am) ranges.push({ start: start + am.index, end: start + am.index + am[0].length, text: am[0] });
+        if (axis) ranges.push({ start: start + axis.index, end: start + axis.index + axis[0].length, text: axis[0] });
+        ranges.sort((p, q) => q.start - p.start);
+        for (const r of ranges) {
+          used.push(r.text);
+          s = (s.slice(0, r.start) + ' ' + s.slice(r.end)).replace(/\s+/g, ' ').trim();
+        }
+        dsl.push(`R a=${fmt(a && a > 0 ? a : 360)}${axis ? ` axis=${axis[1].toLowerCase()}` : ''}`);
+      }
+    }
 
+    if (reject) return { ok: false, reason: reject };
     if (!dsl.length) return { ok: false, reason: 'no recognised feature' };
 
     /* Coverage check: after removing every matched phrase, only harmless filler words may remain.

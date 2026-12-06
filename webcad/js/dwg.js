@@ -37,10 +37,33 @@ const DWG = (() => {
     }
   }
 
+  /* DXF text values are only valid as ASCII. Escape group 1/3 text by code point
+     (so astral characters stay one \U+1F600 sequence instead of a surrogate pair),
+     and leave table/name values untouched. */
+  function escapeUnicode(s) {
+    let out = '';
+    for (const ch of s) {
+      const cp = ch.codePointAt(0);
+      out += cp > 0x7f ? '\\U+' + cp.toString(16).toUpperCase().padStart(4, '0') : ch;
+    }
+    return out;
+  }
+  function escapeDxfText(dxfText) {
+    const lines = String(dxfText == null ? '' : dxfText).split('\n');
+    for (let i = 0; i + 1 < lines.length; i += 2) {
+      const code = lines[i].replace(/\r$/, '').trim();
+      if (code !== '1' && code !== '3') continue;
+      const value = lines[i + 1];
+      const cr = value.endsWith('\r') ? '\r' : '';
+      lines[i + 1] = escapeUnicode(cr ? value.slice(0, -1) : value) + cr;
+    }
+    return lines.join('\n');
+  }
+
   /* DXF text -> DWG bytes (AC1015 .. AC1032) using built-in acad-ts DxfReader + DwgWriter (MIT). */
   async function fromDXF(dxfText, ver) {
     const A = await loadAcad();
-    const ascii = dxfText.replace(/[^\x00-\x7f]/g, (c) => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+    const ascii = escapeDxfText(dxfText);
     const doc = A.DxfReader.readFromStream(new TextEncoder().encode(ascii), () => {});
     doc.header.version = A.ACadVersion[ver || 'AC1032'];
     return new Uint8Array(A.DwgWriter.writeToBuffer(doc));
@@ -49,7 +72,7 @@ const DWG = (() => {
   /* DXF text -> DXF text of another AutoCAD version (AC1015 .. AC1032). */
   async function dxfAs(dxfText, ver) {
     const A = await loadAcad();
-    const ascii = dxfText.replace(/[^\x00-\x7f]/g, (c) => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+    const ascii = escapeDxfText(dxfText);
     const doc = A.DxfReader.readFromStream(new TextEncoder().encode(ascii), () => {});
     doc.header.version = A.ACadVersion[ver];
     const parts = [];
@@ -57,5 +80,5 @@ const DWG = (() => {
     return parts.join('');
   }
 
-  return { version, toDXF, fromDXF, dxfAs };
+  return { version, toDXF, fromDXF, dxfAs, escapeDxfText };
 })();

@@ -70,8 +70,17 @@ jobs:
       - name: Run DXF/DWG round-trip fidelity tests
         run: node webcad/tests/roundtrip-fidelity.test.js
 
+      - name: Run DWG text-encoding tests
+        run: node webcad/tests/dwg-unicode.test.js
+
+      - name: Run desktop path & converter guard tests
+        run: node webcad/tests/desktop-guards.test.js
+
       - name: Run Text-to-Drawing DSL tests
         run: node webcad/tests/t2d/t2d.test.js
+
+      - name: Run Text-to-Drawing regression tests
+        run: node webcad/tests/t2d-regressions.test.js
 
       - name: Run WebCAD Assistant tests
         run: node webcad/tests/assistant/assistant.test.js
