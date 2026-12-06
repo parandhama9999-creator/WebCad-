@@ -316,6 +316,13 @@ async fn ask_user(app: AppHandle, message: String, ok_label: String) -> bool {
         .blocking_show()
 }
 
+/// Deterministic Text-to-Drawing DSL engine (pure Rust crate `webcad-t2d`).
+/// The JS engine stays as the fallback; see docs/t2d-dsl-spec.md.
+#[tauri::command]
+fn t2d_execute(dsl: String) -> Result<webcad_t2d::T2dResult, String> {
+    webcad_t2d::execute_dsl(&dsl).map_err(|e| e.to_string())
+}
+
 const KEYRING_SERVICE: &str = "WebCAD";
 
 fn keyring_entry(provider: &str) -> Option<keyring::Entry> {
@@ -549,7 +556,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             open_drawing, save_text, save_dwg, save_binary, converter_status, choose_converter, recent_files, startup_file,
-            set_dirty, ask_user, ai_set_key, ai_key_status, ai_allow_host, ai_call, ai_request, mesh_boolean, backup_write, backup_delete, recover_list, recover_read, recover_discard
+            set_dirty, ask_user, t2d_execute, ai_set_key, ai_key_status, ai_allow_host, ai_call, ai_request, mesh_boolean, backup_write, backup_delete, recover_list, recover_read, recover_discard
         ])
         .build(tauri::generate_context!())
         .expect("error while building WebCAD");
