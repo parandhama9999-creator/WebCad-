@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.3
+
+- **Realistic Visual Style Upgrade**: Added procedural studio IBL environment map (`PMREMGenerator`) and 3-point camera rig lighting, crisp shading without white washout, subtle front-edge definition, front-lit solid selection highlighting with muted hidden lines, and 3D triangulated rendering for solid/gradient hatches, regions, wipeouts, and raster images (`gFills`).
+- **Draw & Edit in Every 3D View**: Added per-view working planes (`Front`, `Back`, `Left`, `Right`, `Bottom`, plus elevation/face planes in Isometric views), dynamic working grid alignment, 3D grip handles & live in-plane stretching, 3D planar Osnaps, accurate `Dim3DOverlay` projection for planar text/dimensions, and plane-normal `EXTRUDE` (including Direction & Taper) from any view.
+
 ## v1.2.2
 
 - **3D Modeling Workspace Default View**: Switching to the **3D Modeling** workspace (or choosing `SE Isometric` / 3D Views) now defaults to **SE Isometric** with **Shaded with edges** visual style, matching AutoCAD; switching back to **Drafting & Annotation** restores **Top / 2D Wireframe**.
