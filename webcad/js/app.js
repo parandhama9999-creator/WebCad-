@@ -125,7 +125,7 @@
     gridSize: 10, snapSize: 10, precision: 2, polarInc: 45, crossSize: 5, ltScale: 1,
     osnapModes: { ...DEFAULT_OSNAP },
     textHeight: 2.5, dimHeight: 2.5, offsetDist: 10, filletRadius: 0, chamferDist: 5, polySides: 6, lastRadius: undefined,
-    hatchPattern: 'ANSI31', hatchScale: 1, hatchAngle: 0, lastBlock: null, textStyle: 'Standard', dimStyle: 'ISO-25', otrack: true,
+    hatchPattern: 'ANSI31', hatchScale: 1, hatchAngle: 0, lastBlock: null, textStyle: 'Standard', dimStyle: 'ISO-25', otrack: true, t2dEngine: 'rust',
     plot: { paper: 'ISO A4', orient: 'landscape', area: 'extents', fit: true, scale: '1:1', custom: 1, center: true, mono: false, plotLw: true },
   };
   const newLayer = (name, color = 7) => ({ name, color, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 });

@@ -85,6 +85,9 @@
     async recent() { try { return await invoke('recent_files'); } catch (e) { return []; } },
     setDirty(v) { invoke('set_dirty', { dirty: !!v }).catch(() => {}); },
     ask(message, okLabel) { return invoke('ask_user', { message, okLabel: okLabel || 'OK' }).catch(() => window.confirm(message)); },
+    /* Deterministic T2D DSL engine in Rust (see docs/t2d-dsl-spec.md). Rejects with the
+       engine error text; callers fall back to the JS engine. */
+    t2dExecute(dsl) { return invoke('t2d_execute', { dsl: String(dsl) }); },
     discardBackup(id) { invoke('backup_delete', { id }).catch(() => {}); },
   };
 

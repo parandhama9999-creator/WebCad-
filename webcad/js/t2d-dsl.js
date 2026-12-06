@@ -824,6 +824,56 @@ T flange od=150 bore=60 n=6 d=11 pcd=120`;
     };
   }
 
+  /* ---------------- Rust engine switch ----------------
+     The deterministic engine also exists as the Rust crate webcad-t2d, exposed in the
+     desktop app as the t2d_execute command (see docs/t2d-dsl-spec.md). buildAsync uses
+     it when available and the t2d.engine setting is "rust" (default), falling back to
+     the JS build() on any error. build() itself stays synchronous: Tauri invoke is async,
+     so synchronous callers keep the JS engine. */
+  function t2dEngine() {
+    try {
+      const S = typeof window !== 'undefined' && window.WebCAD && window.WebCAD.S;
+      const v = S && S.t2dEngine;
+      return v === 'js' ? 'js' : 'rust';
+    } catch (e) { return 'rust'; }
+  }
+  function specFromRust(r) {
+    return {
+      units: r.units || 'mm', layers: r.layers || [], entities: r.entities || [], dimensions: [],
+      expected: r.expected || [], assumptions: r.assumptions || [], questions: r.questions || [],
+      solids: r.solids || [], t2d: true, check: !!r.check, features: r.features || [],
+    };
+  }
+  async function buildAsync(text, opts) {
+    const dsl = String(text == null ? '' : text).trim();
+    const engine = (opts && opts.engine) || t2dEngine();
+    const bridge = typeof window !== 'undefined' && window.WebCADDesktop;
+    if (engine === 'rust' && bridge && bridge.t2dExecute) {
+      try {
+        const r = await bridge.t2dExecute(dsl);
+        if (r && r.ok) {
+          const spec = specFromRust(r);
+          const measure = measureSpec(spec);
+          const checks = checkSpec(spec, measure);
+          return {
+            ok: true, dsl, spec, measure, checks, errors: [],
+            assumptions: r.assumptions || [], questions: r.questions || [],
+            hasX: !!r.check, engine: 'rust', warnings: r.warnings || [],
+          };
+        }
+        return { ok: false, errors: (r && r.errors) || ['the Rust engine returned no result'], dsl, engine: 'rust' };
+      } catch (e) {
+        const msg = (e && e.message) || String(e);
+        try {
+          if (window.WebCAD && window.WebCAD.log) window.WebCAD.log(`T2D Rust engine failed (${msg}); using the JS engine.`, 'muted');
+          else console.warn('T2D Rust engine failed; using the JS engine:', msg);
+        } catch (er) { /* ignore */ }
+      }
+    }
+    const out = build(text, opts);
+    return Object.assign({ engine: 'js' }, out);
+  }
+
   /* ---------------- measurement ---------------- */
   function arcSamples(e, steps = 24) {
     const out = [];
@@ -1152,7 +1202,7 @@ T flange od=150 bore=60 n=6 d=11 pcd=120`;
   }
 
   const api = {
-    SYSTEM_PROMPT, TEMPLATES, TEMPLATE_BUILDERS, parse, build, measureSpec, checkSpec, execute,
+    SYSTEM_PROMPT, TEMPLATES, TEMPLATE_BUILDERS, parse, build, buildAsync, measureSpec, checkSpec, execute,
     profileArea, profilePoints, entityPoints, entBBox, bboxOf, summaryLines, solidVolume,
     parseKV, parseAt,
   };

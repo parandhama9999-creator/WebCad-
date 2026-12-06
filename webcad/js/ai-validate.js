@@ -66,7 +66,7 @@ async function generateDSL(userText, history, opts) {
   } catch (e) {
     return { ok: false, stage: 'request', errors: [String((e && e.message) || e)], raw: '' };
   }
-  const built = D.build(raw);
+  const built = await D.buildAsync(raw);
   if (!built.ok) return { ok: false, stage: 'dsl', errors: built.errors || ['The model did not return valid DSL.'], raw, dsl: raw };
   return { ok: true, stage: 'ok', ...built, raw };
 }
@@ -84,7 +84,7 @@ async function repairDSL(previousDSL, mismatches, opts) {
   } catch (e) {
     return { ok: false, stage: 'request', errors: [String((e && e.message) || e)], raw: '' };
   }
-  const built = D.build(raw);
+  const built = await D.buildAsync(raw);
   if (!built.ok) return { ok: false, stage: 'dsl', errors: built.errors || ['The model did not return valid DSL.'], raw, dsl: raw };
   return { ok: true, stage: 'ok', ...built, raw };
 }
