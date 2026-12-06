@@ -207,7 +207,15 @@ const IO = (() => {
     const layers = new Map();
     const blocks = {};
     const entities = [], paper = [];
-    const hdr = {}, dimStyles = {}, dimOverrides = new Map();
+    const hdr = {}, headerCodes = {}, dimStyles = {}, dimOverrides = new Map();
+    const textStyles = {};
+    const linetypes = {};
+    const appIds = new Set();
+    const paperRecHandles = new Set();
+    const classRecs = [], objectRecs = [];
+    const raw = { entities: [], paper: [], blocks: {}, objects: [], classes: [], appIds: [] };
+    const tableHandles = { layer: {}, ltype: {}, style: {}, dimstyle: {}, block: {}, blockRec: {}, appid: {} };
+    const styleByHandle = {};
     let section = null;
     let curBlock = null;
     let i = 0;
@@ -220,15 +228,67 @@ const IO = (() => {
     };
     const get = (g, code, def) => { const f = g.find((p) => p[0] === code); return f ? f[1] : def; };
     const getN = (g, code, def = 0) => { const v = get(g, code); return v == null ? def : parseFloat(v); };
+    const lwOf = (v) => {
+      if (v == null) return 0.25;
+      const mm = +v / 100;
+      if (!isFinite(mm) || mm <= 0) return 0.25;
+      return LINEWEIGHTS.reduce((b, x) => (Math.abs(x - mm) < Math.abs(b - mm) ? x : b), 0.25);
+    };
     const base = (g) => {
       const o = { layer: get(g, 8, '0') };
       const c = get(g, 62); if (c != null && +c > 0 && +c < 256) o.color = +c;
+      const tc = get(g, 420); if (tc != null && +tc > 0) o.trueColor = +tc;
       const lt = (get(g, 6) || '').toUpperCase(); if (LINETYPES[lt]) o.lt = lt;
+      const lw = get(g, 370); if (lw != null && +lw > 0) { o.lw = lwOf(lw); o._lwDxf = +lw; }
+      const h = get(g, 5); if (h) o._dxfHandle = h;
       return o;
     };
     /* Keep inline MTEXT codes and grouping braces: MText.parse handles grouping & stacks. */
     const cleanMText = (s) => String(s == null ? '' : s);
-    const cleanText = (s) => String(s == null ? '' : s).replace(/[{}]/g, '');
+    const cleanText = (s) => String(s == null ? '' : s);   // TEXT braces are literal; MTEXT keeps its own parser
+    const decodeEsc = (s) => String(s == null ? '' : s)
+      .replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±').replace(/%%%/g, '%')
+      .replace(/\\U\+([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    const fontName = (file) => {
+      const n = String(file || '').replace(/^.*[\\/]/, '').replace(/\.(ttf|otf|shx|ttc)$/i, '').toLowerCase();
+      const map = { arial: 'Arial', arialn: 'Arial Narrow', times: 'Times New Roman', cour: 'Courier New', verdana: 'Verdana', georgia: 'Georgia', tahoma: 'Tahoma' };
+      return map[n] || (file ? String(file).replace(/^.*[\\/]/, '').replace(/\.(ttf|otf|shx|ttc)$/i, '') : 'Arial');
+    };
+    /* WebCAD private XDATA: 1001 WEBCAD + JSON split over 1000 chunks (chunks are kept in order). */
+    const sidecar = (g) => {
+      const i0 = g.findIndex((p) => p[0] === 1001 && p[1] === 'WEBCAD');
+      if (i0 < 0) return null;
+      let s = '';
+      for (let k = i0 + 1; k < g.length; k++) {
+        if (g[k][0] === 1001) break;
+        if (g[k][0] === 1000) s += g[k][1];
+      }
+      if (!s) return null;
+      try { return JSON.parse(s); } catch (e) { return null; }
+    };
+    const stripWebcad = (groups) => {
+      const out = []; let skip = false;
+      for (const p of groups) {
+        if (p[0] === 1001) { skip = p[1] === 'WEBCAD'; if (skip) continue; }
+        if (!skip) out.push(p);
+      }
+      return out;
+    };
+    const applySidecar = (e, g) => {
+      const s = sidecar(g);
+      if (!s) return e;
+      if (s.skip) return null;
+      if (s.full && s.v && typeof s.v === 'object') {
+        const o = { ...s.v };
+        o.layer = o.layer || get(g, 8, '0');
+        const c = get(g, 62);
+        if (o.color == null && c != null && +c > 0 && +c < 256) o.color = +c;
+        if (o.lt == null && get(g, 6) != null && LINETYPES[String(get(g, 6)).toUpperCase()]) o.lt = String(get(g, 6)).toUpperCase();
+        return o;
+      }
+      if (s.x && e) Object.assign(e, s.x);
+      return e;
+    };
     /* ---- dimension styles: DIMSTYLE records, header defaults and per-dimension overrides (XDATA "DSTYLE") ---- */
     const dimDefaults = () => {
       const metric = hdr.$MEASUREMENT != null ? +hdr.$MEASUREMENT === 1 : hdr.$INSUNITS != null && +hdr.$INSUNITS !== 1 && +hdr.$INSUNITS !== 2;
@@ -397,7 +457,9 @@ const IO = (() => {
         case 'TEXT': case 'ATTRIB': {
           if (type === 'ATTRIB' && (parseInt(get(g, 70, '0'), 10) & 1)) return null;
           const al = parseInt(get(g, 72, '0'), 10) || 0, val = parseInt(get(g, 73, '0'), 10) || 0;
-          const h = getN(g, 40, 2.5) || 2.5;
+          const style = get(g, 7, 'Standard') || 'Standard';
+          const sh = textStyles[style] && textStyles[style].height ? textStyles[style].height : 0;
+          const h = getN(g, 40, sh || 2.5) || 2.5;
           let rot = G.rad(getN(g, 50));
           const has11 = get(g, 11) != null;
           if ((al === 3 || al === 5) && has11) {
@@ -409,15 +471,20 @@ const IO = (() => {
           let y = useAlignPt ? getN(g, 21) : getN(g, 20);
           const dyOff = (al === 4 || val === 2) ? -0.35 * h : (val === 3 ? -0.75 * h : 0);
           if (dyOff) { x -= dyOff * Math.sin(rot); y += dyOff * Math.cos(rot); }
-          return {
-            ...base(g), type: 'text', x, y, h, rot, text: cleanText(get(g, 1, '')),
-            align: al === 2 ? 'right' : (al === 1 || al === 4) ? 'center' : 'left',
+          const out = {
+            ...base(g), type: 'text', x, y, h, rot, text: decodeEsc(cleanText(get(g, 1, ''))),
+            align: al === 2 ? 'right' : (al === 1 || al === 4) ? 'center' : 'left', style,
           };
+          const wf = getN(g, 41, null);
+          if (wf != null && Math.abs(wf - ((textStyles[style] && textStyles[style].width) || 1)) > 1e-9) out.wf = wf;
+          return out;
         }
         case 'MTEXT': {
-          const txt = cleanMText(g.filter((p) => p[0] === 3).map((p) => p[1]).join('') + get(g, 1, ''));
+          const txt = decodeEsc(cleanMText(g.filter((p) => p[0] === 3).map((p) => p[1]).join('') + get(g, 1, '')));
           const att = parseInt(get(g, 71, '1'), 10) || 1;
-          const h = getN(g, 40, 2.5) || 2.5;
+          const style = get(g, 7, 'Standard') || 'Standard';
+          const sh = textStyles[style] && textStyles[style].height ? textStyles[style].height : 0;
+          const h = getN(g, 40, sh || 2.5) || 2.5;
           let rot = G.rad(getN(g, 50));
           if (get(g, 11) != null) rot = Math.atan2(getN(g, 21), getN(g, 11));
           const col = (att - 1) % 3, row = Math.floor((att - 1) / 3);
@@ -432,7 +499,7 @@ const IO = (() => {
           const shiftY = row === 1 ? totalH / 2 : row === 2 ? totalH : 0;
           const shiftX = w ? (col === 1 ? -w / 2 : col === 2 ? -w : 0) : 0;
           const co = Math.cos(rot), si = Math.sin(rot);
-          return { ...base(g), type: 'mtext', x: getN(g, 10) + shiftX * co - shiftY * si, y: getN(g, 20) + shiftX * si + shiftY * co, h, w, rot, text: txt, align };
+          return { ...base(g), type: 'mtext', x: getN(g, 10) + shiftX * co - shiftY * si, y: getN(g, 20) + shiftX * si + shiftY * co, h, w, rot, text: txt, align, style };
         }
         case 'LWPOLYLINE': {
           const verts = [];
@@ -446,13 +513,18 @@ const IO = (() => {
         }
         case 'ATTDEF': {
           const al = parseInt(get(g, 72, '0'), 10) || 0, val = parseInt(get(g, 73, '0'), 10) || 0;
-          const h = getN(g, 40, 2.5) || 2.5, rot = G.rad(getN(g, 50));
+          const style = get(g, 7, 'Standard') || 'Standard';
+          const sh = textStyles[style] && textStyles[style].height ? textStyles[style].height : 0;
+          const h = getN(g, 40, sh || 2.5) || 2.5, rot = G.rad(getN(g, 50));
           const useAlignPt = get(g, 11) != null && (al === 1 || al === 2 || al === 4 || (al === 0 && val !== 0));
           let x = useAlignPt ? getN(g, 11) : getN(g, 10), y = useAlignPt ? getN(g, 21) : getN(g, 20);
           const dyOff = (al === 4 || val === 2) ? -0.35 * h : (val === 3 ? -0.75 * h : 0);
           if (dyOff) { x -= dyOff * Math.sin(rot); y += dyOff * Math.cos(rot); }
-          return { ...base(g), type: 'attdef', tag: get(g, 2, 'TAG'), prompt: get(g, 3, ''), def: cleanText(get(g, 1, '')), x, y,
-            h, rot, align: al === 2 ? 'right' : (al === 1 || al === 4) ? 'center' : 'left', invisible: (parseInt(get(g, 70, '0'), 10) & 1) === 1 };
+          const out = { ...base(g), type: 'attdef', tag: get(g, 2, 'TAG'), prompt: decodeEsc(get(g, 3, '')), def: decodeEsc(cleanText(get(g, 1, ''))), x, y,
+            h, rot, align: al === 2 ? 'right' : (al === 1 || al === 4) ? 'center' : 'left', invisible: (parseInt(get(g, 70, '0'), 10) & 1) === 1, style };
+          const wf = getN(g, 41, null);
+          if (wf != null && Math.abs(wf - ((textStyles[style] && textStyles[style].width) || 1)) > 1e-9) out.wf = wf;
+          return out;
         }
         case 'SPLINE': {
           const fit = [], ctrl = [], knots = [];
@@ -517,7 +589,14 @@ const IO = (() => {
     while (i < pairs.length) {
       const [code, val] = pairs[i];
       if (code !== 0) {
-        if (section === 'HEADER' && code === 9 && pairs[i + 1]) { hdr[val] = pairs[i + 1][1]; i += 2; continue; }
+        if (section === 'HEADER' && code === 9) {
+          const name = val, groups = [];
+          let k = i + 1;
+          while (k < pairs.length && pairs[k][0] !== 9 && pairs[k][0] !== 0) { groups.push([pairs[k][0], pairs[k][1]]); k++; }
+          headerCodes[name] = groups;
+          if (groups.length) hdr[name] = groups[0][1];
+          i = k; continue;
+        }
         i++; continue;
       }
       if (val === 'SECTION') { section = pairs[i + 1] ? pairs[i + 1][1] : null; i += 2; continue; }
@@ -526,7 +605,57 @@ const IO = (() => {
       if (section === 'TABLES' && val === 'DIMSTYLE') {
         const { g } = readEntity();
         const name = get(g, 2);
-        if (name) { const v = dimDefaults(); for (const [c, x] of g) if ([3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272].includes(c)) v[c] = x; dimStyles[name] = styleFrom(v); }
+        if (name) {
+          const v = dimDefaults();
+          for (const [c, x] of g) if ([3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272].includes(c)) v[c] = x;
+          const tsh = get(g, 340); if (tsh) v._tstyleHandle = String(tsh).toUpperCase();
+          const st = styleFrom(v);
+          if (v._tstyleHandle) st._tstyleHandle = v._tstyleHandle;
+          st._codes = g.filter(([c]) => ![0, 2, 5, 70, 100, 105, 330, 340, 3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272].includes(c));
+          if (!st._codes.length) delete st._codes;
+          dimStyles[name] = st;
+          const h = get(g, 105) || get(g, 5); if (h) tableHandles.dimstyle[name] = h;
+        }
+        continue;
+      }
+      if (section === 'TABLES' && val === 'STYLE') {
+        const { g } = readEntity();
+        const name = get(g, 2);
+        if (name) {
+          const st = { font: fontName(get(g, 3)), height: Math.max(0, getN(g, 40)), width: getN(g, 41, 1) || 1 };
+          const ff = get(g, 3), bf = get(g, 4);
+          if (ff) st.fontFile = ff;
+          if (bf) st.bigFont = bf;
+          st.oblique = getN(g, 50); st.flags = parseInt(get(g, 70, '0'), 10) || 0; st.gen = parseInt(get(g, 71, '0'), 10) || 0; st.lastH = getN(g, 42, 2.5);
+          st._codes = g.filter(([c]) => ![0, 2, 5, 100, 330, 3, 4, 40, 41, 42, 50, 70, 71].includes(c));
+          if (!st._codes.length) delete st._codes;
+          textStyles[name] = st;
+          const h = get(g, 5); if (h) { tableHandles.style[name] = h; styleByHandle[String(h).toUpperCase()] = name; }
+        }
+        continue;
+      }
+      if (section === 'TABLES' && val === 'LTYPE') {
+        const { g } = readEntity();
+        const name = (get(g, 2) || '').toUpperCase();
+        if (name) {
+          const pat = g.filter((p) => p[0] === 49).map((p) => parseFloat(p[1])).filter((v) => isFinite(v));
+          const def = { desc: get(g, 3, name) || name, pat, _codes: g.filter(([c]) => ![0, 2, 5, 70, 100, 330].includes(c)) };
+          linetypes[name] = def;
+          if (!LINETYPES[name]) LINETYPES[name] = { desc: def.desc, pat };
+          const h = get(g, 5); if (h) tableHandles.ltype[name] = h;
+        }
+        continue;
+      }
+      if (section === 'TABLES' && val === 'BLOCK_RECORD') {
+        const { g } = readEntity();
+        const name = get(g, 2);
+        if (name) { const h = get(g, 5); if (h) { tableHandles.blockRec[name] = h; if (/^\*Paper_Space/i.test(name)) paperRecHandles.add(String(h).toUpperCase()); } }
+        continue;
+      }
+      if (section === 'TABLES' && val === 'APPID') {
+        const { g } = readEntity();
+        const name = get(g, 2);
+        if (name) { appIds.add(name); const h = get(g, 5); if (h) tableHandles.appid[name] = h; }
         continue;
       }
       if (section === 'TABLES' && val === 'LAYER') {
@@ -535,34 +664,67 @@ const IO = (() => {
         if (name) {
           const c = parseInt(get(g, 62, '7'), 10);
           const lt = (get(g, 6) || '').toUpperCase();
-          layers.set(name, { name, color: ACI[Math.abs(c)] ? Math.abs(c) : 7, visible: c >= 0, locked: (parseInt(get(g, 70, '0'), 10) & 4) !== 0, lt: LINETYPES[lt] ? lt : 'CONTINUOUS', lw: 0.25 });
+          const f = parseInt(get(g, 70, '0'), 10) || 0;
+          const l = { name, color: ACI[Math.abs(c)] ? Math.abs(c) : 7, visible: c >= 0 && !(f & 1), locked: (f & 4) !== 0, lt: LINETYPES[lt] ? lt : 'CONTINUOUS', lw: lwOf(get(g, 370)) };
+          const tc = get(g, 420); if (tc != null && +tc > 0) l.trueColor = +tc;
+          const lwv = get(g, 370); if (lwv != null && +lwv > 0) l._lwDxf = +lwv;
+          l._flags = f;
+          const ls = sidecar(g);
+          if (ls && ls.x) {
+            if (ls.x.color != null) l.color = +ls.x.color;
+            if (ls.x.flags != null) l._flags = +ls.x.flags;
+          }
+          const codes = stripWebcad(g.filter(([cc]) => ![0, 2, 5, 100, 330, 62, 6, 370, 420, 390, 70].includes(cc)));
+          if (codes.length) l._codes = codes;
+          const h = get(g, 5); if (h) tableHandles.layer[name] = h;
+          layers.set(name, l);
         }
+        continue;
+      }
+      if (section === 'CLASSES' && val === 'CLASS') {
+        const { g } = readEntity();
+        classRecs.push({ type: 'CLASS', groups: g });
+        continue;
+      }
+      if (section === 'OBJECTS') {
+        const { g } = readEntity();
+        objectRecs.push({ type: val, groups: g });
         continue;
       }
       if (section === 'BLOCKS') {
         if (val === 'BLOCK') {
           const { g } = readEntity();
           const name = get(g, 2, '');
-          curBlock = !name || /^\*(model|paper)_space/i.test(name) ? null : { name, base: P(getN(g, 10), getN(g, 20)), ents: [] };
+          const ps = /^\*paper_space/i.test(name), ms = /^\*model_space/i.test(name);
+          curBlock = { name, base: P(getN(g, 10), getN(g, 20)), flags: parseInt(get(g, 70, '0'), 10) || 0, ents: [], raw: [], ps, ms, handle: get(g, 5) };
+          if (name && curBlock.handle) tableHandles.block[name] = curBlock.handle;
           continue;
         }
-        if (val === 'ENDBLK') { if (curBlock) blocks[curBlock.name] = { base: curBlock.base, ents: curBlock.ents }; curBlock = null; readEntity(); continue; }
+        if (val === 'ENDBLK') {
+          if (curBlock) {
+            if (curBlock.ps) { paper.push(...curBlock.ents); raw.paper.push(...curBlock.raw); }
+            else if (curBlock.ms) { entities.push(...curBlock.ents); raw.entities.push(...curBlock.raw); }
+            else { blocks[curBlock.name] = { base: curBlock.base, flags: curBlock.flags, ents: curBlock.ents }; if (curBlock.handle) blocks[curBlock.name]._dxfHandle = curBlock.handle; if (curBlock.raw.length) blocks[curBlock.name].raw = curBlock.raw; }
+          }
+          curBlock = null; readEntity(); continue;
+        }
         if (!curBlock) { readEntity(); continue; }
       } else if (section !== 'ENTITIES') { readEntity(); continue; }
 
       const { type, g } = readEntity();
+      const side = sidecar(g);
       let e = null;
-      const inPaper = section === 'ENTITIES' && get(g, 67) != null && String(get(g, 67)).trim() === '1';
+      const owner = String(get(g, 330, '')).toUpperCase();
+      const inPaper = section === 'ENTITIES' && ((get(g, 67) != null && String(get(g, 67)).trim() === '1') || paperRecHandles.has(owner));
+      let onPaper = inPaper;
       if (type === 'VIEWPORT') {
         // paper-space viewport into model space; id 1 is the layout's own sheet, status 0 means off
-        const id = parseInt(get(g, 69, '0'), 10), status = parseInt(get(g, 68, '1'), 10), w = getN(g, 40), h = getN(g, 41), vh = getN(g, 45);
+        const id = parseInt(get(g, 69, '2'), 10), status = parseInt(get(g, 68, '1'), 10), w = getN(g, 40), h = getN(g, 41), vh = getN(g, 45);
         if (section === 'ENTITIES' && id > 1 && status !== 0 && w > 0 && h > 0 && vh > 0) {
           const cx = getN(g, 10), cy = getN(g, 20);
-          paper.push({ type: 'vport', x1: cx - w / 2, y1: cy - h / 2, x2: cx + w / 2, y2: cy + h / 2, cx: getN(g, 12) + getN(g, 17), cy: getN(g, 22) + getN(g, 27), k: h / vh, locked: false, layer: get(g, 8, '0') });
+          e = { type: 'vport', x1: cx - w / 2, y1: cy - h / 2, x2: cx + w / 2, y2: cy + h / 2, cx: getN(g, 12) + getN(g, 17), cy: getN(g, 22) + getN(g, 27), k: h / vh, locked: false, layer: get(g, 8, '0') };
         }
-        continue;
-      }
-      if (type === 'POLYLINE') {
+      } else if (type === 'POLYLINE') {
         const verts = [];
         while (i < pairs.length && pairs[i][0] === 0 && pairs[i][1] === 'VERTEX') {
           const v = readEntity();
@@ -575,14 +737,29 @@ const IO = (() => {
       } else if (type === 'INSERT' && parseInt(get(g, 66, '0'), 10) === 1) {
         try { e = parseEntity(type, g); } catch (err) { e = null; }
         const attribs = {};
-        while (i < pairs.length && pairs[i][0] === 0 && pairs[i][1] === 'ATTRIB') { const a = readEntity(); attribs[get(a.g, 2, '')] = cleanText(get(a.g, 1, '')); }
+        while (i < pairs.length && pairs[i][0] === 0 && pairs[i][1] === 'ATTRIB') { const a = readEntity(); attribs[get(a.g, 2, '')] = decodeEsc(cleanText(get(a.g, 1, ''))); }
         if (i < pairs.length && pairs[i][1] === 'SEQEND') readEntity();
         if (e) e.attribs = attribs;
       } else {
         try { e = parseEntity(type, g); } catch (err) { e = null; }
       }
-      if (!e) continue;
-      if (section === 'BLOCKS' && curBlock) curBlock.ents.push(e); else if (inPaper) paper.push(e); else if (section === 'ENTITIES') entities.push(e);
+      if (side && side.skip) continue;
+      if (side) { e = applySidecar(e, g); if (side.ps) onPaper = true; }
+      if (!e) {
+        // Objects WebCAD cannot draw are kept verbatim so a save never loses them.
+        if (section === 'BLOCKS' && curBlock) curBlock.raw.push({ type, groups: g, owner: get(g, 330) });
+        else if (onPaper) raw.paper.push({ type, groups: g, owner: get(g, 330) });
+        else if (section === 'ENTITIES') raw.entities.push({ type, groups: g, owner: get(g, 330) });
+        continue;
+      }
+      if (!e._dxfHandle) { const h = get(g, 5); if (h) e._dxfHandle = h; }
+      if (e.type === 'insert' && !blocks[e.name]) {
+        if (section === 'BLOCKS' && curBlock) curBlock.raw.push({ type, groups: g, owner: get(g, 330) });
+        else if (onPaper) raw.paper.push({ type, groups: g, owner: get(g, 330) });
+        else if (section === 'ENTITIES') raw.entities.push({ type, groups: g, owner: get(g, 330) });
+        continue;
+      }
+      if (section === 'BLOCKS' && curBlock) curBlock.ents.push(e); else if (onPaper) paper.push(e); else if (section === 'ENTITIES') entities.push(e);
     }
     const ok = (e) => e.type !== 'insert' || blocks[e.name];
     const allEnts = entities.filter(ok);
@@ -591,6 +768,10 @@ const IO = (() => {
     for (const e of [...allEnts, ...paperEnts, ...Object.values(blocks).flatMap((b) => b.ents)]) {
       if (e.layer && !layers.has(e.layer)) layers.set(e.layer, { name: e.layer, color: 7, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 });
     }
+    for (const b of Object.values(blocks)) for (const rec of b.raw || []) {
+      const name = get(rec.groups, 8, '0');
+      if (name && !layers.has(name)) layers.set(name, { name, color: 7, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 });
+    }
     if (!layers.has('0')) layers.set('0', { name: '0', color: 7, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 });
     // anonymous dimension blocks (*D...) that nothing references any more: the dimensions are drawn from their own data
     const used = new Set();
@@ -598,10 +779,26 @@ const IO = (() => {
     [...allEnts, ...paperEnts].forEach(mark);
     for (const [n, b] of Object.entries(blocks)) if (!n.startsWith('*')) b.ents.forEach(mark);
     const keep = {};
-    for (const [n, b] of Object.entries(blocks)) if (!/^\*D\d*$/i.test(n) || used.has(n)) keep[n] = b;
+    for (const [n, b] of Object.entries(blocks)) {
+      const anon = /^\*D\d*$/i.test(n) || /^\*W\d+$/i.test(n);   // orphaned dimension / WebCAD placeholder blocks
+      if (!anon || used.has(n)) keep[n] = b;
+    }
     const styles = {};
-    for (const [n, st] of Object.entries(dimStyles)) { const { _raw, ...rest } = st; styles[n] = rest; }
-    return { layers: [...layers.values()], entities: allEnts, paper: paperEnts, blocks: keep, dimStyles: styles };
+    for (const [n, st] of Object.entries(dimStyles)) {
+      if (st._tstyleHandle && styleByHandle[st._tstyleHandle]) st.tstyle = styleByHandle[st._tstyleHandle];
+      const { _raw, _tstyleHandle, ...rest } = st; styles[n] = rest;
+    }
+    const unitsCode = hdr.$INSUNITS != null ? +hdr.$INSUNITS : null;
+    const units = unitsCode == null ? null : (({ 1: 'in', 2: 'ft', 4: 'mm', 5: 'cm', 6: 'm' })[unitsCode] || null);
+    return {
+      layers: [...layers.values()], entities: allEnts, paper: paperEnts, blocks: keep, dimStyles: styles,
+      textStyles, header: hdr, headerCodes, units, linetypes, tableHandles,
+      raw: {
+        entities: raw.entities, paper: raw.paper,
+        blocks: Object.fromEntries(Object.entries(blocks).filter(([, b]) => b.raw && b.raw.length).map(([n, b]) => [n, b.raw])),
+        objects: objectRecs, classes: classRecs, appIds: [...appIds],
+      },
+    };
   }
 
   /* ======================================================================

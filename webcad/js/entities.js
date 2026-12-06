@@ -1069,7 +1069,7 @@ const Ent = (() => {
         if (e.closed && q.length > 2) out.push({ k: 'seg', a: q[q.length - 1], b: q[0] });
         return out;
       }
-      case 'attdef': { const st = tstyle(e.style); return richTextPrims(e.tag, P(e.x, e.y), e.h, e.rot || 0, { align: e.align || 'left', font: st.font, wf: st.width }); }
+      case 'attdef': { const st = tstyle(e.style); return richTextPrims(e.tag, P(e.x, e.y), e.h, e.rot || 0, { align: e.align || 'left', font: st.font, wf: e.wf != null ? e.wf : st.width }); }
       case 'table': return tablePrims(e);
       case 'vport': { const c = [P(e.x1, e.y1), P(e.x2, e.y1), P(e.x2, e.y2), P(e.x1, e.y2)]; return c.map((q, i) => ({ k: 'seg', a: q, b: c[(i + 1) % 4] })); }
       case 'solid': return window.Solid3D ? Solid3D.prims2D(e) : [];
@@ -1096,7 +1096,7 @@ const Ent = (() => {
       }
       case 'region': return e.loops.flatMap((l) => l.map((q, i) => ({ k: 'seg', a: q, b: l[(i + 1) % l.length] })));
       case 'arc': return [{ k: 'arc', c: P(e.cx, e.cy), r: e.r, a1: e.a1, a2: e.a2 }];
-      case 'text': { const st = tstyle(e.style); return richTextPrims(e.text, P(e.x, e.y), e.h, e.rot || 0, { align: e.align || 'left', font: e.font || st.font, bold: !!e.bold, italic: !!e.italic, wf: st.width }); }
+      case 'text': { const st = tstyle(e.style); return richTextPrims(e.text, P(e.x, e.y), e.h, e.rot || 0, { align: e.align || 'left', font: e.font || st.font, bold: !!e.bold, italic: !!e.italic, wf: e.wf != null ? e.wf : st.width }); }
       case 'mtext': return mtextPrims(e);
       case 'leader': return leaderPrims(e);
       case 'gdtol': return gdtolPrims(e);

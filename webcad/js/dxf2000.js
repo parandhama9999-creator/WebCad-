@@ -11,53 +11,126 @@
     if (Ent.bakeAnno) doc = Ent.bakeAnno(doc, doc.annoScale || 1);   // annotative sizes written at the current annotation scale
     const out = [];
     const w = (c, v) => { out.push(String(c)); out.push(String(v)); };
-    const num = (v) => (Math.abs(v) < 1e-12 ? 0 : +(+v).toFixed(10));
+    const num = (v) => { const n = +v; if (!isFinite(n) || Math.abs(n) < 1e-12) return 0; return +n.toFixed(10); };
     const deg = (r) => num(G.deg(G.normAng(r)));
+    const meta = doc.dxfMeta || {};
+    const raw = doc.dxfRaw || {};
+    const header = meta.header || {};
+    const headerCodes = meta.headerCodes || {};
+    const tableHandles = meta.tableHandles || {};
+    const units = ({ in: 1, ft: 2, mm: 4, cm: 5, m: 6 })[doc.units] || (header.$INSUNITS != null ? +header.$INSUNITS : 4);
+    /* Handles already used by preserved foreign objects must never be re-used for our own records. */
+    const reserved = new Set(), used = new Set();
+    const rawLists = [raw.entities || [], raw.paper || [], ...Object.values(raw.blocks || {}), raw.objects || [], raw.classes || []];
+    const addHandles = (g) => { for (const [c, v] of g || []) if (c === 5 || c === 105) reserved.add(String(v).toUpperCase()); };
+    rawLists.forEach((list) => list.forEach((r) => addHandles(r.groups || r)));
+    for (const hh of Object.values(tableHandles)) for (const blk of Object.values(hh || {})) reserved.add(String(blk).toUpperCase());
+    for (const e of [...(doc.entities || []), ...((doc.layouts || []).flatMap((L) => L.ents || [])), ...Object.values(doc.blocks || {}).flatMap((b) => b.ents || []), ...(raw.entities || []), ...(raw.paper || []), ...Object.values(raw.blocks || {}).flat()]) {
+      if (e && e._dxfHandle) reserved.add(String(e._dxfHandle).toUpperCase());
+    }
     let hseed = 0x30;
-    const H = () => (hseed++).toString(16).toUpperCase();
-    const txt = (s) => String(s == null ? '' : s).replace(/Ø/g, '%%c').replace(/°/g, '%%d').replace(/±/g, '%%p');
+    const H = () => {
+      let s;
+      do { s = (hseed++).toString(16).toUpperCase(); } while (reserved.has(s) || used.has(s));
+      used.add(s); return s;
+    };
+    const takeHandle = (pref) => {
+      if (pref) { const s = String(pref).toUpperCase(); if (!used.has(s)) { used.add(s); return s; } }
+      return H();
+    };
+    const handleTable = (kind, name) => takeHandle((tableHandles[kind] || {})[name]);
+    const txt = (s) => String(s == null ? '' : s).replace(/Ø/g, '%%c').replace(/°/g, '%%d').replace(/±/g, '%%p')
+      .replace(/[^\x00-\x7f]/g, (c) => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
     /* Keep MTEXT formatting codes intact; only real newlines become \P. */
     const mtxt = (s) => txt(s).replace(/\r?\n/g, '\\P');
+    /* Text that already looks like a DXF control/unicode escape must round-trip literally. */
+    const rawText = (s) => /(%%[cdp%]|\\U\+[0-9a-f]{4})/i.test(String(s == null ? '' : s));
     const LW = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
     const lwCode = (mm) => { const v = Math.round(mm * 100); return LW.reduce((b, x) => (Math.abs(x - v) < Math.abs(b - v) ? x : b), 25); };
-    const styles = doc.textStyles || { Standard: { font: 'Arial', height: 0, width: 1 } };
+    const LWMM = LW.map((v) => v / 100);
+    const lwRaw = (e) => {
+      if (e._lwDxf != null) {
+        const idx = LW.indexOf(e._lwDxf);
+        if (idx >= 0 && Math.abs(LWMM[idx] - (e.lw == null ? 0.25 : e.lw)) < 1e-9) return e._lwDxf;
+      }
+      return lwCode(e.lw == null ? 0.25 : e.lw);
+    };
+    const styles = doc.textStyles && Object.keys(doc.textStyles).length ? doc.textStyles : { Standard: { font: 'Arial', height: 0, width: 1 } };
     const dimStyles = doc.dimStyles || {};
-    const fontFile = (f) => ({ 'Times New Roman': 'times.ttf', 'Courier New': 'cour.ttf', Verdana: 'verdana.ttf', Georgia: 'georgia.ttf', Tahoma: 'tahoma.ttf', 'Arial Narrow': 'arialn.ttf' }[f] || 'arial.ttf');
+    const fontFile = (st) => {
+      if (st && st.fontFile) return st.fontFile;
+      const f = st && st.font ? st.font : st;
+      if (/\.(ttf|otf|shx|ttc)$/i.test(f || '')) return f;
+      return ({ 'Times New Roman': 'times.ttf', 'Courier New': 'cour.ttf', Verdana: 'verdana.ttf', Georgia: 'georgia.ttf', Tahoma: 'tahoma.ttf', 'Arial Narrow': 'arialn.ttf' }[f] || 'arial.ttf');
+    };
+    const cleanPayload = (e) => {
+      const o = { ...e }; delete o.id; delete o._dxfHandle; delete o._af;
+      return o;
+    };
 
     /* ---------- handles for tables / records ---------- */
     const h = {
       vportT: H(), ltypeT: H(), layerT: H(), styleT: H(), viewT: H(), ucsT: H(), appidT: H(), dimT: H(), brT: H(),
-      vport: H(), ltByBlock: H(), ltByLayer: H(), appAcad: H(), rootDict: H(), groupDict: H(),
+      vport: H(), ltByBlock: H(), ltByLayer: H(), appAcad: H(), appWebcad: H(), rootDict: H(), groupDict: H(),
       msRec: H(), psRec: H(), msBlk: H(), msEnd: H(), psBlk: H(), psEnd: H(),
     };
-    const ltH = {}; Object.keys(LINETYPES).forEach((k) => { ltH[k] = H(); });
-    const layH = {}; doc.layers.forEach((l) => { layH[l.name] = H(); });
-    const stH = {}; Object.keys(styles).forEach((k) => { stH[k] = H(); });
-    const dsH = {}; const dsNames = ['Standard', ...Object.keys(dimStyles).filter((n) => n !== 'Standard')]; dsNames.forEach((k) => { dsH[k] = H(); });
+    const allLtypes = { ...LINETYPES, ...(meta.linetypes || {}) };
+    const ltH = {}; Object.keys(allLtypes).forEach((k) => { ltH[k] = handleTable('ltype', k); });
+    const layH = {}; doc.layers.forEach((l) => { layH[l.name] = handleTable('layer', l.name); });
+    const stH = {}; Object.keys(styles).forEach((k) => { stH[k] = handleTable('style', k); });
+    const dsH = {}; const dsNames = ['Standard', ...Object.keys(dimStyles).filter((n) => n !== 'Standard')]; dsNames.forEach((k) => { dsH[k] = handleTable('dimstyle', k); });
 
     /* ---------- entity body writers (collected per owner) ---------- */
     const blocks = [];          // { name, rec, blk, end, base, flags, body: [] }
     const userBlocks = {};
     for (const [name, def] of Object.entries(doc.blocks || {})) {
-      userBlocks[name] = { name, rec: H(), blk: H(), end: H(), base: def.base, flags: 0, ents: def.ents, body: null };
+      userBlocks[name] = { name, rec: handleTable('blockRec', name), blk: handleTable('block', name), end: H(), base: def.base, flags: def.flags != null ? def.flags : (name.startsWith('*') ? 1 : 0), ents: def.ents, raw: def.raw, body: null };
       blocks.push(userBlocks[name]);
     }
     let dimCount = 0;
+    let ancCount = 0;
+    const COMPLEX = new Set(['leader', 'table', 'gdtol', 'datum', 'wipeout', 'region', 'solid', 'helix', 'image']);
 
-    function emit(buf, e, owner) {
+    function emit(buf, e, owner, ps) {
       const W = (c, v) => { buf.push(String(c)); buf.push(String(v)); };
+      let xdDone = false;
+      const xd = (payload) => {
+        if (!payload) return false;
+        let s;
+        try { s = JSON.stringify(payload).replace(/\\\\U\+/g, '\\u005cU+'); } catch (err) { return false; }
+        if (s.length > 15000) return false;   // stay under AutoCAD's per-entity XDATA limit
+        W(1001, 'WEBCAD');
+        for (let i = 0; i < s.length; i += 240) W(1000, s.slice(i, i + 240));
+        xdDone = true;
+        return true;
+      };
+      const overlay = (obj, keys) => {
+        const o = {}; let any = false;
+        for (const k of keys) if (obj[k] != null) { o[k] = obj[k]; any = true; }
+        /* Some DWG codecs drop the ACI fallback when a true colour is present. */
+        if (obj.color != null && obj.trueColor != null) { o.color = obj.color; any = true; }
+        return any ? o : null;
+      };
+      const xdOverlay = (obj, keys) => {
+        const o = overlay(obj, keys);
+        if (!o && !ps) return false;
+        return xd({ ...(o ? { x: o } : {}), ...(ps ? { ps: true } : {}) });
+      };
+      const psCode = () => { if (ps) W(67, 1); };
       const head = (type, sub) => {
-        W(0, type); W(5, H()); W(330, owner); W(100, 'AcDbEntity'); W(8, e.layer || '0');
+        W(0, type); W(5, takeHandle(e._dxfHandle)); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, e.layer || '0');
         if (e.lt) W(6, e.lt);
         if (e.color != null) W(62, e.color);
-        if (e.lw != null) W(370, lwCode(e.lw));
+        if (e.trueColor != null) W(420, e.trueColor);
+        if (e.lw != null) W(370, lwRaw(e));
         if (sub) W(100, sub);
       };
       const P3 = (c, p) => { W(c, num(p.x)); W(c + 10, num(p.y)); W(c + 20, 0); };
       const textEnt = (pr, layerEnt, style) => {
         if (!pr || !pr.p) return;
-        W(0, 'TEXT'); W(5, H()); W(330, owner); W(100, 'AcDbEntity'); W(8, layerEnt.layer || '0');
+        W(0, 'TEXT'); W(5, H()); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, layerEnt.layer || '0');
         if (layerEnt.color != null) W(62, layerEnt.color);
+        if (layerEnt.trueColor != null) W(420, layerEnt.trueColor);
         W(100, 'AcDbText'); P3(10, pr.p); W(40, num(pr.h)); W(1, txt(pr.s)); W(50, deg(pr.rot || 0));
         if (pr.wf && pr.wf !== 1) W(41, num(pr.wf));
         W(7, style && styles[style] ? style : 'Standard');
@@ -73,10 +146,11 @@
         else if (pr.k === 'text') textEnt(pr, base, base.style);
       };
       function head2(E, type, sub) {
-        W(0, type); W(5, H()); W(330, owner); W(100, 'AcDbEntity'); W(8, E.layer || '0');
+        W(0, type); W(5, takeHandle(E._dxfHandle)); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, E.layer || '0');
         if (E.lt) W(6, E.lt);
         if (E.color != null) W(62, E.color);
-        if (E.lw != null) W(370, lwCode(E.lw));
+        if (E.trueColor != null) W(420, E.trueColor);
+        if (E.lw != null) W(370, lwRaw(E));
         W(100, sub);
       }
       function hatchEnt(E) {
@@ -110,6 +184,28 @@
           }
         }
         W(98, 0);
+      }
+
+      /* Complex WebCAD objects: draw their geometry inside an anonymous block (so every CAD
+         shows the right picture) and attach the exact WebCAD object as private XDATA on the
+         INSERT. Re-opening in WebCAD restores the object and discards the placeholder block. */
+      const isComplex = COMPLEX.has(e.type) || (e.type === 'dim' && (e.kind === 'arcl' || e.breaks));
+      if (isComplex) {
+        const name = `*W${++ancCount}`;
+        const blk = { name, rec: H(), blk: H(), end: H(), base: { x: 0, y: 0 }, flags: 1, ents: null, prims: Ent.prims(e), src: e };
+        blocks.push(blk);
+        const payload = { full: true, v: cleanPayload(e), ps: ps || undefined };
+        if (e.type === 'image' && payload.v.src && String(payload.v.src).length > 12000) { payload.v.src = ''; payload.v.lost = 'image-data'; }
+        const ih = takeHandle(e._dxfHandle);
+        W(0, 'INSERT'); W(5, ih); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, e.layer || '0');
+        if (e.lt) W(6, e.lt);
+        if (e.color != null) W(62, e.color);
+        if (e.trueColor != null) W(420, e.trueColor);
+        if (e.lw != null) W(370, lwRaw(e));
+        W(100, 'AcDbBlockReference'); W(2, name); P3(10, { x: 0, y: 0 });
+        W(41, 1); W(42, 1); W(43, 1); W(50, 0);
+        xd(payload);
+        return;
       }
 
       switch (e.type) {
@@ -146,34 +242,67 @@
           break;
         }
         case 'text': {
-          const prs = Ent.prims(e);
-          if (!prs.length) break;
-          prs.forEach((pr) => (pr.k === 'text' ? textEnt(pr, e, e.style) : primToEnts(pr, { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, style: e.style })));
+          const st = e.style && styles[e.style] ? e.style : 'Standard';
+          const al = e.align === 'center' ? 1 : e.align === 'right' ? 2 : 0;
+          const body = txt(e.text);
+          if (body.length > 250) {      // TEXT is limited to 255 bytes; use MTEXT so long labels stay readable
+            head('MTEXT', 'AcDbMText'); P3(10, { x: e.x, y: e.y }); W(40, num(e.h));
+            W(71, e.align === 'center' ? 8 : e.align === 'right' ? 9 : 7); W(72, 1);
+            let rest = body;
+            while (rest.length > 250) { W(3, rest.slice(0, 250)); rest = rest.slice(250); }
+            W(1, rest); W(7, st);
+            W(11, num(Math.cos(e.rot || 0))); W(21, num(Math.sin(e.rot || 0))); W(31, 0);
+            xd({ full: true, v: cleanPayload(e), ps: ps || undefined });
+            break;
+          }
+          head('TEXT', 'AcDbText'); P3(10, { x: e.x, y: e.y }); W(40, num(e.h)); W(1, body); W(50, deg(e.rot || 0));
+          if (e.wf != null) W(41, num(e.wf));
+          W(7, st);
+          if (al) { W(72, al); P3(11, { x: e.x, y: e.y }); }
+          W(100, 'AcDbText');
+          xdOverlay(e, ['anno', 'font', 'bold', 'italic', ...(rawText(e.text) ? ['text'] : [])]);
           break;
         }
         case 'mtext': {
-          head('MTEXT', 'AcDbMText'); P3(10, { x: e.x, y: e.y }); W(40, num(e.h)); W(41, num(e.w || 0));
+          const off = e.align === 'center' ? (e.w || 0) / 2 : e.align === 'right' ? (e.w || 0) : 0;
+          const ca = Math.cos(e.rot || 0), sa = Math.sin(e.rot || 0);
+          head('MTEXT', 'AcDbMText'); P3(10, { x: e.x + off * ca, y: e.y + off * sa }); W(40, num(e.h)); W(41, num(e.w || 0));
           W(71, e.align === 'center' ? 2 : e.align === 'right' ? 3 : 1); W(72, 1);
           let s = mtxt(e.text);
           while (s.length > 250) { W(3, s.slice(0, 250)); s = s.slice(250); }
           W(1, s); W(7, e.style && styles[e.style] ? e.style : 'Standard');
           W(11, num(Math.cos(e.rot || 0))); W(21, num(Math.sin(e.rot || 0))); W(31, 0);
+          xdOverlay(e, ['anno', ...(rawText(e.text) ? ['text'] : [])]);
           break;
         }
-        case 'hatch': hatchEnt(e); break;
+        case 'hatch': {
+          hatchEnt(e);
+          const hx = { ...(e.grad ? { grad: e.grad } : {}), ...(e.color != null && e.trueColor != null ? { color: e.color } : {}) };
+          if (Object.keys(hx).length || ps) xd({ ...(Object.keys(hx).length ? { x: hx } : {}), ...(ps ? { ps: true } : {}) });
+          break;
+        }
         case 'attdef': {
-          head('ATTDEF', 'AcDbText'); P3(10, { x: e.x, y: e.y }); W(40, num(e.h)); W(1, txt(e.def || '')); W(50, deg(e.rot || 0)); W(7, 'Standard');
+          const st = e.style && styles[e.style] ? e.style : 'Standard';
+          const al = e.align === 'center' ? 1 : e.align === 'right' ? 2 : 0;
+          head('ATTDEF', 'AcDbText'); P3(10, { x: e.x, y: e.y }); W(40, num(e.h)); W(1, txt(e.def || '')); W(50, deg(e.rot || 0)); W(7, st);
+          if (e.wf != null) W(41, num(e.wf));
+          if (al) { W(72, al); P3(11, { x: e.x, y: e.y }); }
           W(100, 'AcDbAttributeDefinition'); W(3, txt(e.prompt || e.tag)); W(2, e.tag); W(70, e.invisible ? 1 : 0);
+          xdOverlay(e, ['anno', ...(rawText(e.def) ? ['def'] : []), ...(rawText(e.prompt) ? ['prompt'] : [])]);
           break;
         }
         case 'insert': {
           const def = (doc.blocks || {})[e.name];
           const atts = def ? def.ents.filter((k) => k.type === 'attdef') : [];
-          const insH = H();
-          W(0, 'INSERT'); W(5, insH); W(330, owner); W(100, 'AcDbEntity'); W(8, e.layer || '0');
+          const insH = takeHandle(e._dxfHandle);
+          W(0, 'INSERT'); W(5, insH); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, e.layer || '0');
           if (e.color != null) W(62, e.color);
+          if (e.trueColor != null) W(420, e.trueColor);
+          if (e.lt) W(6, e.lt);
+          if (e.lw != null) W(370, lwRaw(e));
           W(100, 'AcDbBlockReference'); if (atts.length) W(66, 1);
           W(2, e.name); P3(10, { x: e.x, y: e.y }); W(41, num(e.sx == null ? 1 : e.sx)); W(42, num(e.sy == null ? 1 : e.sy)); W(43, 1); W(50, deg(e.rot || 0));
+          xdOverlay(e, ['anno']);
           if (atts.length) {
             const co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0), sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy;
             const base = def.base || { x: 0, y: 0 };
@@ -182,7 +311,7 @@
             for (const a of atts) {
               const p = G.ap(m, { x: a.x, y: a.y });
               W(0, 'ATTRIB'); W(5, H()); W(330, insH); W(100, 'AcDbEntity'); W(8, a.layer === '0' || !a.layer ? (e.layer || '0') : a.layer);
-              W(100, 'AcDbText'); P3(10, p); W(40, num(a.h * Math.abs(sy))); W(1, txt(e.attribs && e.attribs[a.tag] != null ? e.attribs[a.tag] : (a.def || ''))); W(50, deg((a.rot || 0) + (e.rot || 0))); W(7, 'Standard');
+              W(100, 'AcDbText'); P3(10, p); W(40, num(a.h * Math.abs(sy))); W(1, txt(e.attribs && e.attribs[a.tag] != null ? e.attribs[a.tag] : (a.def || ''))); W(50, deg((a.rot || 0) + (e.rot || 0))); W(7, a.style && styles[a.style] ? a.style : 'Standard');
               W(100, 'AcDbAttribute'); W(2, a.tag); W(70, a.invisible ? 1 : 0);
             }
             W(0, 'SEQEND'); W(5, H()); W(330, insH); W(100, 'AcDbEntity'); W(8, e.layer || '0');
@@ -217,10 +346,22 @@
             W(100, 'AcDbAlignedDimension'); P3(13, g.p1); P3(14, g.p2);
             if (!aligned) { W(50, deg(e.rot)); W(100, 'AcDbRotatedDimension'); }
           }
+          xdOverlay(e, ['prefix', 'suffix', 'h', 'anno', 'ox', 'oy', 'r', 'kind']);
           break;
         }
         case 'leader': case 'table': Ent.prims(e).forEach((pr) => primToEnts(pr, { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, style: e.style })); break;
-        case 'image': case 'vport': break;
+        case 'image': break;
+        case 'vport': {
+          if (!ps) break;
+          head('VIEWPORT', 'AcDbViewport');
+          W(10, num((e.x1 + e.x2) / 2)); W(20, num((e.y1 + e.y2) / 2)); W(30, 0);
+          W(40, num(e.x2 - e.x1)); W(41, num(e.y2 - e.y1));
+          W(68, 1); W(69, 2); W(12, num(e.cx || 0)); W(22, num(e.cy || 0));
+          W(13, 0); W(23, 0); W(14, 10); W(24, 10); W(15, 10); W(25, 10);
+          W(16, 0); W(26, 0); W(36, 1); W(17, 0); W(27, 0); W(37, 0);
+          W(42, 50); W(43, 0); W(44, 0); W(45, num((e.y2 - e.y1) / (e.k || 1))); W(50, 0); W(51, 0); W(72, 100); W(90, 0);
+          break;
+        }
         case 'solid': {   // as 3DFACEs (AutoCAD's ACIS solids cannot be written without the ACIS kernel)
           const m = Solid3D.world(e), v = m.v, X = (c, i) => { W(c, num(v[3 * i])); W(c + 10, num(v[3 * i + 1])); W(c + 20, num(v[3 * i + 2])); };
           for (let i = 0; i < m.t.length; i += 3) { head('3DFACE', 'AcDbFace'); X(10, m.t[i]); X(11, m.t[i + 1]); X(12, m.t[i + 2]); X(13, m.t[i + 2]); }
@@ -233,17 +374,53 @@
         }
         default: Ent.prims(e).forEach((pr) => primToEnts(pr, { layer: e.layer, color: e.color }));
       }
+      if (!xdDone && (ps || (e.color != null && e.trueColor != null))) {
+        const extra = e.type === 'vport' && ps ? { locked: !!e.locked } : (e.color != null && e.trueColor != null ? { color: e.color } : null);
+        xd({ ...(extra ? { x: extra } : {}), ...(ps ? { ps: true } : {}) });
+      }
     }
 
     /* ---------- build bodies ---------- */
+    /* Old DXF handle -> handle we actually emit. Preserved foreign records keep pointing at
+       the right owner even though tables and blocks are renumbered. */
+    const ownerMap = {};
+    const mapOwner = (kind, name, to) => {
+      const old = (tableHandles[kind] || {})[name];
+      if (old) ownerMap[String(old).toUpperCase()] = to;
+    };
+    mapOwner('blockRec', '*Model_Space', h.msRec);
+    mapOwner('blockRec', '*Paper_Space', h.psRec);
+    for (const [name, def] of Object.entries(doc.blocks || {})) { const b = userBlocks[name]; if (b) mapOwner('blockRec', name, b.rec); }
+    const emitRaw = (buf, rec, owner, remap, addPaper) => {
+      if (!rec || !rec.type) return;
+      let paperDone = !addPaper;
+      buf.push('0', String(rec.type));
+      for (const [c, v] of rec.groups || []) {
+        let vv = String(v);
+        if (String(c) === '330') {
+          const up = vv.toUpperCase();
+          if (rec.owner && up === String(rec.owner).toUpperCase() && owner != null) vv = owner;
+          else if (remap && remap[up]) vv = remap[up];
+        }
+        if (String(c) === '67' && vv.trim() === '1') paperDone = true;
+        buf.push(String(c), vv);
+        if (!paperDone && String(c) === '100' && vv === 'AcDbEntity') { buf.push('67', '1'); paperDone = true; }
+      }
+      if (!paperDone) buf.push('67', '1');
+    };
     const msBody = [];
     for (const e of doc.entities) emit(msBody, e, h.msRec);
-    for (const b of blocks.slice()) {
-      if (b.body) continue;
+    for (const rec of raw.entities || []) emitRaw(msBody, rec, h.msRec, ownerMap);
+    const psBody = [];
+    const psLayout = (doc.layouts || [])[0];
+    if (psLayout) for (const e of psLayout.ents || []) emit(psBody, e, h.psRec, true);
+    for (const rec of raw.paper || []) emitRaw(psBody, rec, h.psRec, ownerMap, true);
+    const buildBody = (b) => {
+      if (b.body) return;
       b.body = [];
       if (b.prims) {
         const src = b.src;
-        const base = { layer: src.layer, color: src.color };
+        const base = { layer: src.layer, color: src.color, lt: src.lt, lw: src.lw, style: src.style };
         const tmp = [];
         for (const pr of b.prims) {
           if (pr.k === 'seg') tmp.push({ ...base, type: 'line', x1: pr.a.x, y1: pr.a.y, x2: pr.b.x, y2: pr.b.y });
@@ -254,23 +431,34 @@
         }
         tmp.forEach((t) => emit(b.body, t, b.rec));
       } else (b.ents || []).forEach((t) => emit(b.body, t, b.rec));
-    }
-    // dimension blocks created while emitting user blocks
-    for (const b of blocks) if (!b.body) { b.body = []; }
+      for (const rec of b.raw || []) emitRaw(b.body, rec, b.rec, ownerMap);
+    };
+    for (let k = 0; k < blocks.length; k++) buildBody(blocks[k]);   // emit() may append anonymous blocks
 
     /* ---------- HEADER ---------- */
+    const hv = new Map();
+    const putHV = (k, groups) => hv.set(k, groups);
+    putHV('$ACADVER', [[1, 'AC1015']]);
+    putHV('$DWGCODEPAGE', [[3, 'ANSI_1252']]);
+    putHV('$INSUNITS', [[70, String(units)]]);
+    putHV('$MEASUREMENT', [[70, units === 1 || units === 2 ? '0' : '1']]);
+    putHV('$LTSCALE', [[40, String(num(doc.ltScale == null ? 1 : doc.ltScale))]]);
+    putHV('$DIMSTYLE', [[2, 'Standard']]);
+    putHV('$TEXTSTYLE', [[7, 'Standard']]);
+    putHV('$CLAYER', [[8, doc.currentLayer || '0']]);
+    for (const [k, groups] of Object.entries(headerCodes)) {
+      if (k === '$HANDSEED' || k === '$ACADVER' || k === '$INSUNITS' || k === '$CLAYER' || k === '$LTSCALE' || k === '$MEASUREMENT') continue;
+      if (Array.isArray(groups) && groups.length) putHV(k, groups);
+    }
+    if (doc.units) putHV('$INSUNITS', [[70, String(units)]]);
+    putHV('$HANDSEED', [[5, 'FFFF']]);
     w(0, 'SECTION'); w(2, 'HEADER');
-    w(9, '$ACADVER'); w(1, 'AC1015');
-    w(9, '$DWGCODEPAGE'); w(3, 'ANSI_1252');
-    w(9, '$INSUNITS'); w(70, 4);
-    w(9, '$MEASUREMENT'); w(70, 1);
-    w(9, '$LTSCALE'); w(40, 1);
-    w(9, '$DIMSTYLE'); w(2, 'Standard');
-    w(9, '$TEXTSTYLE'); w(7, 'Standard');
-    w(9, '$CLAYER'); w(8, doc.currentLayer || '0');
-    const seedIdx = out.length; w(9, '$HANDSEED'); w(5, 'FFFF');
+    for (const [k, groups] of hv) { w(9, k); for (const [c, v] of groups) w(c, v); }
+    const seedIdx = out.length - 1;
     w(0, 'ENDSEC');
-    w(0, 'SECTION'); w(2, 'CLASSES'); w(0, 'ENDSEC');
+    w(0, 'SECTION'); w(2, 'CLASSES');
+    for (const rec of raw.classes || []) emitRaw(out, rec, null, ownerMap);
+    w(0, 'ENDSEC');
 
     /* ---------- TABLES ---------- */
     w(0, 'SECTION'); w(2, 'TABLES');
@@ -282,33 +470,54 @@
       w(16, 0); w(26, 0); w(36, 1); w(17, 0); w(27, 0); w(37, 0); w(40, 100); w(41, 1.5); w(42, 50); w(43, 0); w(44, 0); w(50, 0); w(51, 0);
       w(71, 0); w(72, 100); w(73, 1); w(74, 3); w(75, 0); w(76, 0); w(77, 0); w(78, 0);
     });
-    const lts = Object.entries(LINETYPES);
+    const lts = Object.entries(allLtypes).filter(([n]) => !/^BY(BLOCK|LAYER)$/i.test(n));
     table('LTYPE', h.ltypeT, lts.length + 2, () => {
-      const lt = (handle, name, desc, pat) => {
-        rec('LTYPE', handle, h.ltypeT, 'AcDbLinetypeTableRecord', name, 0); w(3, desc); w(72, 65); w(73, pat.length);
+      const lt = (handle, name, desc, pat, codes) => {
+        rec('LTYPE', handle, h.ltypeT, 'AcDbLinetypeTableRecord', name, 0);
+        if (codes && codes.length) { for (const [c, v] of codes) w(c, v); return; }
+        w(3, desc || name); w(72, 65); w(73, pat.length);
         w(40, pat.reduce((a, b) => a + Math.abs(b), 0)); pat.forEach((d) => { w(49, d); w(74, 0); });
       };
       lt(h.ltByBlock, 'ByBlock', '', []); lt(h.ltByLayer, 'ByLayer', '', []);
-      for (const [name, def] of lts) lt(ltH[name], name === 'CONTINUOUS' ? 'Continuous' : name, def.desc, def.pat);
+      for (const [name, def] of lts) lt(ltH[name], name === 'CONTINUOUS' ? 'Continuous' : name, def.desc, def.pat || [], def._codes);
     });
     table('LAYER', h.layerT, doc.layers.length, () => {
       for (const l of doc.layers) {
-        rec('LAYER', layH[l.name], h.layerT, 'AcDbLayerTableRecord', l.name, l.locked ? 4 : 0);
+        const flags = (l._flags != null ? l._flags & ~4 : 0) | (l.locked ? 4 : 0);
+        rec('LAYER', layH[l.name], h.layerT, 'AcDbLayerTableRecord', l.name, flags);
         w(62, l.visible === false ? -Math.abs(l.color || 7) : (l.color || 7));
+        if (l.trueColor != null) w(420, l.trueColor);
         w(6, !l.lt || l.lt === 'CONTINUOUS' ? 'Continuous' : l.lt);
-        w(370, lwCode(l.lw == null ? 0.25 : l.lw)); w(390, 'F');
+        w(370, lwRaw(l)); w(390, 'F');
+        for (const [c, v] of l._codes || []) w(c, v);
+        if (l.trueColor != null || l._flags != null) {
+          const lx = {};
+          if (l.color != null) lx.color = l.color;
+          if (l._flags != null) lx.flags = l._flags;
+          const s = JSON.stringify({ x: lx });
+          w(1001, 'WEBCAD');
+          for (let i = 0; i < s.length; i += 240) w(1000, s.slice(i, i + 240));
+        }
       }
     });
     const stEntries = Object.entries(styles);
     table('STYLE', h.styleT, stEntries.length, () => {
       for (const [name, st] of stEntries) {
-        rec('STYLE', stH[name], h.styleT, 'AcDbTextStyleTableRecord', name, 0);
-        w(40, num(st.height || 0)); w(41, num(st.width || 1)); w(50, 0); w(71, 0); w(42, 2.5); w(3, fontFile(st.font)); w(4, '');
+        rec('STYLE', stH[name], h.styleT, 'AcDbTextStyleTableRecord', name, st.flags || 0);
+        w(40, num(st.height || 0)); w(41, num(st.width || 1)); w(50, num(st.oblique || 0)); w(71, st.gen == null ? 0 : st.gen);
+        w(42, num(st.lastH == null ? 2.5 : st.lastH)); w(3, st.fontFile || fontFile(st.font)); w(4, st.bigFont || '');
+        for (const [c, v] of st._codes || []) w(c, v);
       }
     });
     table('VIEW', h.viewT, 0, () => {});
     table('UCS', h.ucsT, 0, () => {});
-    table('APPID', h.appidT, 1, () => { rec('APPID', h.appAcad, h.appidT, 'AcDbRegAppTableRecord', 'ACAD', 0); });
+    const appidNames = [...new Set(['ACAD', 'WEBCAD', ...((raw.appIds || []))])];
+    w(0, 'TABLE'); w(2, 'APPID'); w(5, h.appidT); w(330, 0); w(100, 'AcDbSymbolTable'); w(70, appidNames.length);
+    for (const name of appidNames) {
+      const ah = name === 'ACAD' ? h.appAcad : name === 'WEBCAD' ? h.appWebcad : handleTable('appid', name);
+      rec('APPID', ah, h.appidT, 'AcDbRegAppTableRecord', name, 0);
+    }
+    w(0, 'ENDTAB');
     // DIMSTYLE: note 105 instead of 5
     w(0, 'TABLE'); w(2, 'DIMSTYLE'); w(5, h.dimT); w(330, 0); w(100, 'AcDbSymbolTable'); w(70, dsNames.length); w(100, 'AcDbDimStyleTable'); w(71, 0);
     for (const name of dsNames) {
@@ -323,6 +532,7 @@
       if (d.arrow === 'oblique') { w(173, 0); w(176, 0); }
       if (d.arrow === 'oblique') w(142, num(d.asz)); // tick size
       w(340, stH[d.tstyle] || stH.Standard || stH[Object.keys(stH)[0]]);
+      for (const [c, v] of d._codes || []) w(c, v);
     }
     w(0, 'ENDTAB');
     table('BLOCK_RECORD', h.brT, blocks.length + 2, () => {
@@ -348,15 +558,38 @@
     /* ---------- ENTITIES ---------- */
     w(0, 'SECTION'); w(2, 'ENTITIES');
     for (const x of msBody) out.push(x);
+    for (const x of psBody) out.push(x);
     w(0, 'ENDSEC');
 
     /* ---------- OBJECTS ---------- */
     w(0, 'SECTION'); w(2, 'OBJECTS');
-    w(0, 'DICTIONARY'); w(5, h.rootDict); w(330, 0); w(100, 'AcDbDictionary'); w(281, 1); w(3, 'ACAD_GROUP'); w(350, h.groupDict);
-    w(0, 'DICTIONARY'); w(5, h.groupDict); w(330, h.rootDict); w(100, 'AcDbDictionary'); w(281, 1);
+    const rawObjs = raw.objects || [];
+    const grp = (r, code) => { const f = (r.groups || []).find((p) => p[0] === code); return f ? f[1] : null; };
+    const rawRoot = rawObjs.find((r) => r.type === 'DICTIONARY' && String(grp(r, 330) || '0') === '0');
+    const rawHandles = new Set(rawObjs.map((r) => grp(r, 5)).filter(Boolean).map((x) => String(x).toUpperCase()));
+    const rootEntries = [], seenEntries = new Set();
+    if (rawRoot) {
+      const gs = rawRoot.groups || [];
+      for (let k = 0; k < gs.length - 1; k++) {
+        if (gs[k][0] === 3 && gs[k + 1][0] === 350 && !seenEntries.has(gs[k][1]) && rawHandles.has(String(gs[k + 1][1]).toUpperCase())) {
+          seenEntries.add(gs[k][1]);
+          rootEntries.push([gs[k][1], gs[k + 1][1]]);
+        }
+      }
+    }
+    if (!seenEntries.has('ACAD_GROUP')) rootEntries.push(['ACAD_GROUP', h.groupDict]);
+    w(0, 'DICTIONARY'); w(5, h.rootDict); w(330, 0); w(100, 'AcDbDictionary'); w(281, 1);
+    for (const [nm, hh] of rootEntries) { w(3, nm); w(350, hh); }
+    if (!seenEntries.has('ACAD_GROUP')) {
+      w(0, 'DICTIONARY'); w(5, h.groupDict); w(330, h.rootDict); w(100, 'AcDbDictionary'); w(281, 1);
+    }
+    if (rawRoot) { const rh = grp(rawRoot, 5); if (rh) ownerMap[String(rh).toUpperCase()] = h.rootDict; }
+    for (const rec of rawObjs) if (rec !== rawRoot) emitRaw(out, rec, null, ownerMap);
     w(0, 'ENDSEC');
     w(0, 'EOF');
-    out[seedIdx + 3] = hseed.toString(16).toUpperCase();
+    let maxH = hseed;
+    for (const hh of [...reserved, ...used]) { const n = parseInt(hh, 16); if (isFinite(n) && n > maxH) maxH = n; }
+    out[seedIdx] = (maxH + 1).toString(16).toUpperCase();
     return out.join('\r\n') + '\r\n';
   }
   IO.toDXF2000 = toDXF2000;

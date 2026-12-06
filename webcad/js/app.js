@@ -3548,6 +3548,13 @@
         const res = IO.fromDXF(text);
         nd = { layers: res.layers, entities: [], blocks: res.blocks || {}, currentLayer: '0', nextId: 1 };
         if (res.dimStyles && Object.keys(res.dimStyles).length) nd.dimStyles = res.dimStyles;
+        if (res.textStyles && Object.keys(res.textStyles).length) nd.textStyles = res.textStyles;
+        if (res.units) nd.units = res.units;
+        if (res.header && res.header.$CLAYER && res.layers.some((l) => l.name === res.header.$CLAYER)) nd.currentLayer = res.header.$CLAYER;
+        if (res.header && +res.header.$LTSCALE > 0) nd.ltScale = +res.header.$LTSCALE;
+        if (res.linetypes && Object.keys(res.linetypes).length) nd.linetypes = res.linetypes;
+        nd.dxfMeta = { header: res.header || {}, headerCodes: res.headerCodes || {}, tableHandles: res.tableHandles || {}, linetypes: res.linetypes || {} };
+        if (res.raw) nd.dxfRaw = res.raw;
         for (const e of res.entities) nd.entities.push({ ...e, id: nd.nextId++ });
         if (res.paper && res.paper.length) nd.layouts = [paperLayout(res.paper, nd), newLayout('Layout2')];
       } else if (/\.dwg$/i.test(name)) {
