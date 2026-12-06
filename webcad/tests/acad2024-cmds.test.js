@@ -199,4 +199,66 @@ function runCmd(name, api, answers) {
   }
 }
 
+/* TRIM: works on standalone single line in Quick Mode (<select all>) as well as intersecting joints */
+{
+  const cmdFull = path.join(__dirname, '..', 'js', 'commands.js');
+  vm.runInThisContext(fs.readFileSync(cmdFull, 'utf8'), { filename: cmdFull });
+  const runTrim = (entsInit, steps) => {
+    let nextId = 100;
+    const ents = entsInit.map((e) => ({ ...e }));
+    const logs = [];
+    const api = {
+      visibleEntities: () => ents,
+      get: (id) => ents.find((e) => e.id === id) || null,
+      editable: () => true,
+      pickAt: (p) => (ents.find((e) => Ent.hitDist(e, p) < 5) || {}).id || null,
+      remove: (id) => { const i = ents.findIndex((e) => e.id === id); if (i >= 0) ents.splice(i, 1); },
+      add: (e) => { const n = { ...e, id: nextId++ }; ents.push(n); return n; },
+      log: (m) => logs.push(m),
+      highlight: [],
+    };
+    const g = Commands.defs.TRIM[0](api);
+    let r = g.next();
+    for (const st of steps) {
+      if (r.done) break;
+      if (typeof st === 'function') st(api);
+      else r = g.next(st);
+    }
+    return { ents, logs };
+  };
+
+  // 1. Standalone single line with <select all> (null): preview + remove
+  let prevOut = null;
+  const r1 = runTrim(
+    [{ id: 1, type: 'line', x1: 0, y1: 0, x2: 100, y2: 0, layer: '0' }],
+    [null, (api) => { prevOut = api.preview({ x: 50, y: 0 }); }, { id: 1, pt: { x: 50, y: 0 } }, null],
+  );
+  assert.strictEqual(prevOut.length, 1, 'standalone single line must show cut preview in Quick Mode');
+  assert.strictEqual(prevOut[0]._color, '#ff6b6b');
+  assert.strictEqual(r1.ents.length, 0, 'standalone single line must be trimmed/removed in Quick Mode');
+
+  // 2. Intersecting joint lines: trims only clicked half
+  const r2 = runTrim(
+    [
+      { id: 1, type: 'line', x1: 0, y1: 0, x2: 100, y2: 0, layer: '0' },
+      { id: 2, type: 'line', x1: 50, y1: -20, x2: 50, y2: 20, layer: '0' },
+    ],
+    [null, { id: 1, pt: { x: 80, y: 0 } }, null],
+  );
+  assert.strictEqual(r2.ents.length, 2);
+  const trimmed = r2.ents.find((e) => e.id !== 2);
+  assert.ok(trimmed && Math.abs(trimmed.x1 - 0) < 1e-6 && Math.abs(trimmed.x2 - 50) < 1e-6, 'intersecting line must trim to joint');
+
+  // 3. Explicit cutting edge selected: non-intersecting line is kept
+  const r3 = runTrim(
+    [
+      { id: 1, type: 'line', x1: 0, y1: 0, x2: 40, y2: 0, layer: '0' },
+      { id: 2, type: 'line', x1: 80, y1: -20, x2: 80, y2: 20, layer: '0' },
+    ],
+    [[2], { id: 1, pt: { x: 20, y: 0 } }, null],
+  );
+  assert.strictEqual(r3.ents.length, 2, 'explicit cutting edge mode must not remove non-intersecting line');
+  assert.ok(r3.logs.some((m) => m.includes('does not intersect')));
+}
+
 console.log('acad2024-cmds: all assertions passed');

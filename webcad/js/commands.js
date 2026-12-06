@@ -401,13 +401,13 @@ const Commands = (() => {
     return out;
   }
 
-  function trimEntity(e, pick, prims) {
+  function trimEntity(e, pick, prims, allowWhole = false) {
     const eps = 1e-7;
     if (e.type === 'line') {
       const a = P(e.x1, e.y1), b = P(e.x2, e.y2);
       const ts = [];
       for (const pr of prims) for (const t of Ent.lineVsPrim(a, b, pr)) if (t > eps && t < 1 - eps) ts.push(t);
-      if (!ts.length) return null;
+      if (!ts.length) return allowWhole ? [] : null;
       const tp = G.projT(pick, a, b);
       const lo = Math.max(0, ...ts.filter((t) => t < tp));
       const hi = Math.min(1, ...ts.filter((t) => t > tp));
@@ -422,7 +422,7 @@ const Commands = (() => {
       const angs = [];
       for (const pr of prims) for (const p of Ent.circleVsPrim(c, e.r, pr)) angs.push(G.normAng(G.angle(c, p)));
       const uniq = [...new Set(angs.map((a) => a.toFixed(9)))].map(Number).sort((x, y) => x - y);
-      if (uniq.length < 2) return null;
+      if (uniq.length < 2) return allowWhole ? [] : null;
       const ap = G.normAng(G.angle(c, pick));
       let lo = uniq[uniq.length - 1], hi = uniq[0];
       for (let i = 0; i < uniq.length; i++) {
@@ -439,7 +439,7 @@ const Commands = (() => {
         const s = G.normAng(G.angle(c, p) - e.a1);
         if (s > eps && s < span - eps) ss.push(s);
       }
-      if (!ss.length) return null;
+      if (!ss.length) return allowWhole ? [] : null;
       const sp = G.normAng(G.angle(c, pick) - e.a1);
       const lo = Math.max(0, ...ss.filter((s) => s < sp));
       const hi = Math.min(span, ...ss.filter((s) => s > sp));
@@ -451,17 +451,18 @@ const Commands = (() => {
     return undefined;
   }
 
-  function trimCutSegments(e, pick, prims) {
+  function trimCutSegments(e, pick, prims, allowWhole = false) {
     const eps = 1e-7;
+    const style = { _color: '#ff6b6b', _dash: [5, 3], _width: 2.5, ...(e.plane ? { plane: e.plane } : {}) };
     if (e.type === 'line') {
       const a = P(e.x1, e.y1), b = P(e.x2, e.y2);
       const ts = [];
       for (const pr of prims) for (const t of Ent.lineVsPrim(a, b, pr)) if (t > eps && t < 1 - eps) ts.push(t);
-      if (!ts.length) return [];
+      if (!ts.length) return allowWhole ? [{ type: 'line', x1: a.x, y1: a.y, x2: b.x, y2: b.y, ...style }] : [];
       const tp = G.projT(pick, a, b);
       const lo = Math.max(0, ...ts.filter((t) => t < tp)), hi = Math.min(1, ...ts.filter((t) => t > tp));
       const p1 = G.lerp(a, b, lo), p2 = G.lerp(a, b, hi);
-      return [{ type: 'line', x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, _color: '#ff6b6b', _dash: [5, 3], _width: 2.5 }];
+      return [{ type: 'line', x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, ...style }];
     }
     if (e.type === 'circle' || e.type === 'arc') {
       const c = P(e.cx, e.cy);
@@ -469,11 +470,11 @@ const Commands = (() => {
         const angs = [];
         for (const pr of prims) for (const p of Ent.circleVsPrim(c, e.r, pr)) angs.push(G.normAng(G.angle(c, p)));
         const uniq = [...new Set(angs.map((a) => a.toFixed(9)))].map(Number).sort((x, y) => x - y);
-        if (uniq.length < 2) return [];
+        if (uniq.length < 2) return allowWhole ? [{ type: 'circle', cx: e.cx, cy: e.cy, r: e.r, ...style }] : [];
         const ap = G.normAng(G.angle(c, pick));
         for (let i = 0; i < uniq.length; i++) {
           const a1 = uniq[i], a2 = uniq[(i + 1) % uniq.length];
-          if (G.angInArc(ap, a1, a2)) return [{ type: 'arc', cx: e.cx, cy: e.cy, r: e.r, a1, a2, _color: '#ff6b6b', _dash: [5, 3], _width: 2.5 }];
+          if (G.angInArc(ap, a1, a2)) return [{ type: 'arc', cx: e.cx, cy: e.cy, r: e.r, a1, a2, ...style }];
         }
       } else {
         const span = G.arcSpan(e.a1, e.a2), ss = [];
@@ -481,10 +482,10 @@ const Commands = (() => {
           const s = G.normAng(G.angle(c, p) - e.a1);
           if (s > eps && s < span - eps) ss.push(s);
         }
-        if (!ss.length) return [];
+        if (!ss.length) return allowWhole ? [{ type: 'arc', cx: e.cx, cy: e.cy, r: e.r, a1: e.a1, a2: e.a2, ...style }] : [];
         const sp = G.normAng(G.angle(c, pick) - e.a1);
         const lo = Math.max(0, ...ss.filter((s) => s < sp)), hi = Math.min(span, ...ss.filter((s) => s > sp));
-        return [{ type: 'arc', cx: e.cx, cy: e.cy, r: e.r, a1: e.a1 + lo, a2: e.a1 + hi, _color: '#ff6b6b', _dash: [5, 3], _width: 2.5 }];
+        return [{ type: 'arc', cx: e.cx, cy: e.cy, r: e.r, a1: e.a1 + lo, a2: e.a1 + hi, ...style }];
       }
     }
     return [];
@@ -493,6 +494,7 @@ const Commands = (() => {
   function* TRIM(api) {
     const ids = yield req('select', 'Select cutting edges or <select all>');
     const edgeIds = ids && ids.length ? ids : null;
+    const allowWhole = !edgeIds;
     api.highlight = edgeIds || [];
     try {
       for (;;) {
@@ -507,7 +509,7 @@ const Commands = (() => {
             parts.forEach((p, i) => { const d = Ent.hitDist(p, c); if (d < bd) { bd = d; best = i; } });
             he = parts[best];
           }
-          return he ? trimCutSegments(he, c, cuttingPrims(api, edgeIds, hid)) : [];
+          return he ? trimCutSegments(he, c, cuttingPrims(api, edgeIds, hid), allowWhole) : [];
         };
         const r = yield req('entity', 'Select object to trim or <exit>');
         if (!r || !r.id) break;
@@ -522,7 +524,7 @@ const Commands = (() => {
           extra = parts.filter((_, i) => i !== best);
           e = { ...parts[best], id: e.id };
         }
-        const res = trimEntity(e, r.pt, cuttingPrims(api, edgeIds, r.id));
+        const res = trimEntity(e, r.pt, cuttingPrims(api, edgeIds, r.id), allowWhole);
         if (res === undefined) { api.log('Cannot trim that object.'); continue; }
         if (res === null) { api.log('Object does not intersect a cutting edge.'); continue; }
         api.remove(r.id);

@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.4
+
+- **Single-Line `TRIM` Support**: `TRIM` in Quick Mode (`<select all>`) now trims standalone single lines, arcs, circles, and non-intersecting polyline segments in addition to intersecting joints, with full red dashed hover cut previews (preserving `e.plane` in 3D views).
+
 ## v1.2.3
 
 - **Realistic Visual Style Upgrade**: Added procedural studio IBL environment map (`PMREMGenerator`) and 3-point camera rig lighting, crisp shading without white washout, subtle front-edge definition, front-lit solid selection highlighting with muted hidden lines, and 3D triangulated rendering for solid/gradient hatches, regions, wipeouts, and raster images (`gFills`).
