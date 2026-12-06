@@ -162,6 +162,16 @@ function makeRouter(extra) {
   ok('t2d-local handle', rl.route === 't2d-local' && rl.built.ok === true);
   ok('t2d-local used no LLM', llmPrompts.length === 0);
 
+  /* a slot must be ONE closed pline with bulges - never separate LINE/ARC entities */
+  const rSlot = await makeRouter().handle('draw a slot 100x20');
+  ok('slot route is the local fast path', rSlot.route === 't2d-local', rSlot.route);
+  const slotEnts = (rSlot.built && rSlot.built.spec && rSlot.built.spec.entities) || [];
+  ok('slot creates exactly one entity', slotEnts.length === 1, JSON.stringify(slotEnts.map((e) => e.type)));
+  ok('slot entity is a closed pline', slotEnts[0] && slotEnts[0].type === 'pline' && slotEnts[0].closed === true, JSON.stringify(slotEnts[0]));
+  ok('slot creates no separate LINE/ARC entities', !slotEnts.some((e) => e.type === 'line' || e.type === 'arc'), JSON.stringify(slotEnts.map((e) => e.type)));
+  ok('slot has 4 vertices and bulges [0,1,0,1]', slotEnts[0] && slotEnts[0].pts.length === 4 && JSON.stringify(slotEnts[0].bulges) === JSON.stringify([0, 1, 0, 1]), JSON.stringify(slotEnts[0]));
+  ok('slot used no LLM', llmPrompts.length === 0);
+
   /* ---------------- C. handle(): LLM tier (stubbed) ---------------- */
   const rSel = await makeRouter().handle('select the ones near the edge');
   ok('llm-select returns parsed filter + hits', rSel.route === 'llm-select' && rSel.filter.types[0] === 'circle' && JSON.stringify(rSel.ids) === JSON.stringify([1, 5, 7]), JSON.stringify(rSel));

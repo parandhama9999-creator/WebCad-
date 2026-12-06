@@ -12,12 +12,18 @@ function addViaCad(cad, e, api) {
     case 'pline': case 'polyline': {
       const raw = (e.points || e.pts || []).map((p) => (Array.isArray(p) ? { x: p[0], y: p[1] } : { x: p.x, y: p.y }));
       let pts = raw, closed = !!e.closed;
+      let bulges = Array.isArray(e.bulges) ? e.bulges.slice() : null;
       if (pts.length > 1) {
         const a = pts[0], b = pts[pts.length - 1];
-        if (Math.hypot(a.x - b.x, a.y - b.y) < 1e-9) { closed = true; pts = pts.slice(0, -1); }
+        if (Math.hypot(a.x - b.x, a.y - b.y) < 1e-9) {
+          closed = true;
+          pts = pts.slice(0, -1);
+          /* the dropped vertex's segment is gone: keep one bulge per remaining segment */
+          if (bulges) bulges = bulges.slice(0, closed ? pts.length : pts.length - 1);
+        }
       }
       const ent = { type: 'pline', closed, pts };
-      if (Array.isArray(e.bulges)) ent.bulges = e.bulges;
+      if (bulges && bulges.some((b) => Math.abs(b || 0) > 1e-12)) ent.bulges = bulges;
       return cad.add ? cad.add(ent) : cad.pline(ent.pts, ent.closed);
     }
     case 'text': return cad.text(e.x, e.y, e.height, e.text, 0);

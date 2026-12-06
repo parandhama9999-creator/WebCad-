@@ -94,6 +94,17 @@ jobs:
       - name: Run headless Text-to-Drawing accept smoke
         run: node webcad/tests/t2d-browser-smoke.js
 
+      - name: Install browser test dependencies
+        run: npm ci
+        working-directory: webcad
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+        working-directory: webcad
+
+      - name: Run real-browser Text-to-Drawing accept test
+        run: node webcad/tests/browser/accept.test.js
+
       - name: Run WebCAD Assistant tests
         run: node webcad/tests/assistant/assistant.test.js
 

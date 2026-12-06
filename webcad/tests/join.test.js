@@ -183,6 +183,13 @@ const areaOf = (e) => {
     ok('assistant pline: closed with bulges', e.closed === true && JSON.stringify(e.bulges) === JSON.stringify([0, 1, 0, 1]), `got closed=${e.closed} bulges=${JSON.stringify(e.bulges)}`);
     ok(`assistant pline: area ≈ 1914.16 (got ${areaOf(e).toFixed(4)})`, approx(areaOf(e), 1914.16, 0.01));
   }
+  /* an OPEN pline whose last point repeats the start becomes closed, without the duplicate */
+  cad.pline([P(-40, -10), P(40, -10), P(40, 10), P(-40, 10), P(-40, -10)], false, [0, 1, 0, 1, 0]);
+  const all2 = ctx0.api.allEntities();
+  const e2 = all2[all2.length - 1];
+  ok('assistant pline: repeated start vertex becomes closed', e2.closed === true, `got closed=${e2.closed}`);
+  ok('assistant pline: duplicate closing vertex dropped', e2.pts.length === 4, `got ${e2.pts.length} pts`);
+  ok('assistant pline: bulges aligned after dedupe', JSON.stringify(e2.bulges) === JSON.stringify([0, 1, 0, 1]), `got ${JSON.stringify(e2.bulges)}`);
 }
 
 /* ---- G. Two semicircle arcs forming a full circle -> CIRCLE ---- */

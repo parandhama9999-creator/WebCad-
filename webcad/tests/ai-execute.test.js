@@ -89,6 +89,21 @@ function setup() {
     assert.deepStrictEqual(e.bulges, [0, 1, 0, 1]);
   }
 
+  /* 4. An OPEN pline whose last point repeats the start closes, drops the duplicate
+        vertex, and keeps one bulge per remaining segment. */
+  {
+    const ctx = setup();
+    const repeated = { type: 'pline', layer: 'OUTLINE', closed: false,
+      pts: [{ x: -40, y: -10 }, { x: 40, y: -10 }, { x: 40, y: 10 }, { x: -40, y: 10 }, { x: -40, y: -10 }],
+      bulges: [0, 1, 0, 1, 0] };
+    const ex = E.executeEntities(ctx.cad, [repeated], [{ name: 'OUTLINE', color: 7 }], []);
+    assert.strictEqual(ex.added.length, 1, 'one pline must be added');
+    const e = ex.added[0];
+    assert.strictEqual(e.closed, true, 'a repeated start vertex must be converted to closed=true');
+    assert.strictEqual(e.pts.length, 4, 'the duplicate closing vertex must be dropped');
+    assert.deepStrictEqual(e.bulges, [0, 1, 0, 1], 'bulges must stay aligned with the remaining segments');
+  }
+
   console.log('ai-execute: all assertions passed');
 })().catch((e) => {
   console.error(e && e.stack || e);

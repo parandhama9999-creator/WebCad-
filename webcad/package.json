@@ -1,0 +1,12 @@
+{
+  "name": "webcad-tests",
+  "private": true,
+  "description": "Browser-level tests for WebCAD (Playwright)",
+  "license": "SEE LICENSE IN ../LICENSE",
+  "scripts": {
+    "test:browser": "node tests/browser/accept.test.js"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.2"
+  }
+}
