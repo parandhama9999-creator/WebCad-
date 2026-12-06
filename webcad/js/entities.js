@@ -547,18 +547,24 @@ const Ent = (() => {
   const hasBulges = (e) => e.type === 'pline' && Array.isArray(e.bulges) && e.bulges.some((b) => b && Math.abs(b) > 1e-12);
   function plineFlat(e) {
     if (!hasBulges(e)) return e.pts.map((p) => P(p.x, p.y));
-    const out = [], n = e.pts.length;
-    for (let i = 0; i < n; i++) {
-      const a = e.pts[i];
-      out.push(P(a.x, a.y));
-      const j = i + 1 < n ? i + 1 : (e.closed ? 0 : -1);
-      const bul = e.bulges[i] || 0;
-      if (j < 0 || Math.abs(bul) < 1e-12) continue;
-      const b = e.pts[j], th = 4 * Math.atan(bul), arc = bulgeArc(a, b, bul);
-      const steps = Math.max(2, Math.ceil(Math.abs(th) / (Math.PI / 36)));
-      const a0 = G.angle(arc.c, a);
-      for (let k = 1; k < steps; k++) out.push(G.polar(arc.c, a0 + th * k / steps, arc.r));
+    const out = [];
+    const push = (p) => { const q = P(p.x, p.y); const l = out[out.length - 1]; if (!l || Math.hypot(l.x - q.x, l.y - q.y) > 1e-9) out.push(q); };
+    const n = e.pts.length;
+    const closed = !!e.closed;
+    const m = n < 2 ? 0 : (closed ? n : n - 1);
+    for (let i = 0; i < m; i++) {
+      const j = closed ? (i + 1) % n : i + 1;
+      const a = e.pts[i], b = e.pts[j], bul = e.bulges[i] || 0;
+      push(a);
+      if (Math.abs(bul) > 1e-12) {
+        const th = 4 * Math.atan(bul), arc = bulgeArc(a, b, bul);
+        const steps = Math.max(2, Math.ceil(Math.abs(th) / (Math.PI / 512)));
+        const a0 = G.angle(arc.c, a);
+        for (let k = 1; k < steps; k++) push(G.polar(arc.c, a0 + th * k / steps, arc.r));
+      }
+      push(b);
     }
+    if (out.length === 0) return e.pts.map((p) => P(p.x, p.y));
     return out;
   }
   const flatPline = (e) => (hasBulges(e) ? { ...e, pts: plineFlat(e), bulges: undefined } : e);

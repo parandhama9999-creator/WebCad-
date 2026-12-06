@@ -3,16 +3,26 @@
 'use strict';
 
 (() => {
-function addViaCad(cad, e) {
+function addViaCad(cad, e, api) {
   switch (e.type) {
     case 'line': return cad.line(e.x1, e.y1, e.x2, e.y2);
     case 'circle': return cad.circle(e.cx, e.cy, e.r);
     case 'arc': return cad.arc(e.cx, e.cy, e.r, e.start, e.end);
     case 'rect': return cad.rect(e.x, e.y, e.x + e.w, e.y + e.h);
-    case 'polyline': case 'pline': return cad.pline(e.points, e.closed);
+    case 'pline': case 'polyline': {
+      const raw = (e.points || e.pts || []).map((p) => (Array.isArray(p) ? { x: p[0], y: p[1] } : { x: p.x, y: p.y }));
+      let pts = raw, closed = !!e.closed;
+      if (pts.length > 1) {
+        const a = pts[0], b = pts[pts.length - 1];
+        if (Math.hypot(a.x - b.x, a.y - b.y) < 1e-9) { closed = true; pts = pts.slice(0, -1); }
+      }
+      const ent = { type: 'pline', closed, pts };
+      if (Array.isArray(e.bulges)) ent.bulges = e.bulges;
+      return cad.add ? cad.add(ent) : cad.pline(ent.pts, ent.closed);
+    }
     case 'text': return cad.text(e.x, e.y, e.height, e.text, 0);
     case 'hatch': return cad.hatch(e.points, e.pattern, e.scale);
-    case 'dim': return addDimension(cad, e, (typeof window !== 'undefined' ? window : globalThis).api);
+    case 'dim': return addDimension(cad, e, api);
     default: throw new Error('WebCADAIExecute: unsupported entity type "' + e.type + '"');
   }
 }
@@ -56,15 +66,21 @@ function addDimension(cad, d, api) {
 /* Execute a validated drawing: layers first, then entities (arrays expanded), then dimensions,
    all inside a single undo group so one Ctrl+Z removes everything. Returns the REAL entities
    that the cad.* calls created (diff of api.allEntities() across the undo group). */
-function executeEntities(cad, entities, layers, dimensions) {
-  const w = typeof window !== 'undefined' ? window : globalThis;
+function appRef(deps) {
+  const d = deps || {};
+  const w = (d.window) || ((typeof window !== 'undefined' && window.WebCAD) || globalThis.WebCAD) || globalThis;
+  if (!w) throw new Error('WebCADAIExecute: the WebCAD application object is not available');
+  return w;
+}
+function executeEntities(cad, entities, layers, dimensions, deps) {
+  const w = appRef(deps);
   const beforeArr = (w.api && w.api.allEntities) ? w.api.allEntities() : [];
   const before = new Set(beforeArr.map((e) => e.id));
   w.recordChange(() => {
     for (const l of (layers || [])) cad.layer(l.name, l.color);
     for (const e of entities || []) {
-      if (e.type === 'array') { for (const copy of expandArray(cad, e)) addViaCad(cad, copy); continue; }
-      addViaCad(cad, e);
+      if (e.type === 'array') { for (const copy of expandArray(cad, e)) addViaCad(cad, copy, w.api); continue; }
+      addViaCad(cad, e, w.api);
     }
     for (const d of dimensions || []) addDimension(cad, d, w.api);
   });
@@ -75,9 +91,9 @@ function executeEntities(cad, entities, layers, dimensions) {
 }
 
 function executeDrawing(spec, deps) {
-  const w = (deps && deps.window) || (typeof window !== 'undefined' ? window : globalThis);
+  const w = appRef(deps);
   const { cad } = w.WebCADAutomation.makeCad();
-  return executeEntities(cad, (spec && spec.entities) || [], (spec && spec.layers) || [], (spec && spec.dimensions) || []);
+  return executeEntities(cad, (spec && spec.entities) || [], (spec && spec.layers) || [], (spec && spec.dimensions) || [], deps);
 }
 
 function esc2(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
@@ -118,5 +134,6 @@ function verifierPanelHTML(v) {
 const api = { executeEntities, executeDrawing, addViaCad, expandArray, addDimension, shift, esc2, entitySummary, proposalCardHTML, verifierPanelHTML };
 const g = typeof window !== 'undefined' ? window : globalThis;
 g.WebCADAIExecute = api;
+if (g.WebCAD) g.WebCAD.WebCADAIExecute = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

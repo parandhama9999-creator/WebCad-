@@ -2008,7 +2008,7 @@
           { k: 'ex0', label: 'End X', kind: 'num', get: (e) => (e.pts.length ? e.pts[e.pts.length - 1].x : 0), set: (t, v) => { if (t.pts.length) t.pts[t.pts.length - 1].x = v; } },
           { k: 'ey0', label: 'End Y', kind: 'num', get: (e) => (e.pts.length ? e.pts[e.pts.length - 1].y : 0), set: (t, v) => { if (t.pts.length) t.pts[t.pts.length - 1].y = v; } },
           roF('Length', (e) => fmt(Ent.length(e))),
-          roF('Area', (e) => (e.closed ? fmt(Math.abs(G.polyArea(e.pts))) : '—')),
+          roF('Area', (e) => (e.closed ? fmt(Math.abs(G.polyArea(Ent.closedPolygon(e) || e.pts.map((p) => (Array.isArray(p) ? P(p[0], p[1]) : P(p.x, p.y)))))) : '—')),
         ],
       },
     ],

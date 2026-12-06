@@ -1107,10 +1107,11 @@ T flange od=150 bore=60 n=6 d=11 pcd=120`;
   }
 
   async function execute(spec, deps) {
-    const w = deps && deps.window ? deps.window : (typeof window !== 'undefined' ? window : globalThis);
+    const w = (deps && deps.window) || ((typeof window !== 'undefined' && window.WebCAD) || globalThis.WebCAD) || globalThis;
     if (!w || !w.WebCADAutomation || !w.WebCADAutomation.makeCad) throw new Error('WebCAD execution is not available');
     const makeCad = w.WebCADAutomation.makeCad;
-    const addViaCad = w.WebCADAIExecute && w.WebCADAIExecute.addViaCad;
+    const aiExec = w.WebCADAIExecute || (typeof WebCADAIExecute !== 'undefined' ? WebCADAIExecute : null);
+    const addViaCad = aiExec && aiExec.addViaCad;
     if (!addViaCad) throw new Error('WebCADAIExecute is not available');
     /* AI-made changes land on one layer (the Assistant passes {layerName:'AI'}). */
     if (deps && deps.layerName) {

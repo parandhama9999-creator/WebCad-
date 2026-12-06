@@ -928,7 +928,7 @@ const Commands = (() => {
         if (!s || !s.id) return;
         const e = api.get(s.id);
         if (e.type === 'circle') api.log(`Area = ${Ent.fmt(Math.PI * e.r * e.r)},  Circumference = ${Ent.fmt(G.TAU * e.r)}`);
-        else if (e.type === 'pline') api.log(`Area = ${Ent.fmt(Math.abs(G.polyArea(e.pts)))},  Perimeter = ${Ent.fmt(Ent.length({ ...e, closed: true }))}`);
+        else if (e.type === 'pline') api.log(`Area = ${Ent.fmt(Math.abs(G.polyArea(Ent.closedPolygon(e) || e.pts.map((p) => (Array.isArray(p) ? P(p[0], p[1]) : P(p.x, p.y))))))},  Perimeter = ${Ent.fmt(Ent.length({ ...e, closed: true }))}`);
         else api.log('Select a circle or polyline.');
         return;
       }
