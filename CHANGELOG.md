@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.2
+
+- **3D Modeling Workspace Default View**: Switching to the **3D Modeling** workspace (or choosing `SE Isometric` / 3D Views) now defaults to **SE Isometric** with **Shaded with edges** visual style, matching AutoCAD; switching back to **Drafting & Annotation** restores **Top / 2D Wireframe**.
+
 ## v1.2.1
 
 AutoCAD 2027 workflow & productivity experience upgrade:
