@@ -262,7 +262,7 @@ Rules:
     if (acc) acc.onclick = async () => {
       acc.disabled = true;
       try {
-        const res = await D.execute(spec);
+        const res = await D.execute(spec, { layerName: 'AI' });
         last = spec;
         done.innerHTML = `Inserted ${res.added.length} object(s)${res.exact ? ' (exact OCC solid)' : ''}. <button class="btn" data-undo>Undo</button>`;
         done.querySelector('[data-undo]').onclick = () => { const w = W(); if (w.undo) w.undo(); done.textContent = 'Drawing undone.'; };
