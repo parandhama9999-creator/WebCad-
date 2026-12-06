@@ -49,14 +49,15 @@
       try { prims = Ent.prims(e) || []; } catch (_) { continue; }
       const col = (WebCAD.colorOf && WebCAD.colorOf(e)) || '#f4f7fb';
 
+      const toW = (q) => (Ent.hasPlane && Ent.hasPlane(e) ? Ent.planeTo3D(e.plane, q) : { x: q.x, y: q.y, z: q.z || 0 });
       for (const pr of prims) {
         if (pr.k !== 'text' || pr.s == null || pr.s === '') continue;
-        const p = projectPoint(pr.p);
+        const p = projectPoint(toW(pr.p));
         if (!p) continue;
         const rot = pr.rot || 0;
         const h = pr.h || 2.5;
-        const pRight = projectPoint({ x: pr.p.x + Math.cos(rot) * h, y: pr.p.y + Math.sin(rot) * h, z: pr.p.z || 0 });
-        const pUp = projectPoint({ x: pr.p.x - Math.sin(rot) * h, y: pr.p.y + Math.cos(rot) * h, z: pr.p.z || 0 });
+        const pRight = projectPoint(toW({ x: pr.p.x + Math.cos(rot) * h, y: pr.p.y + Math.sin(rot) * h, z: pr.p.z || 0 }));
+        const pUp = projectPoint(toW({ x: pr.p.x - Math.sin(rot) * h, y: pr.p.y + Math.cos(rot) * h, z: pr.p.z || 0 }));
         const pxH = pUp ? Math.hypot(pUp.x - p.x, pUp.y - p.y) : 12;
         if (pxH < 2.5) continue;
         const angDeg = pRight ? (Math.atan2(pRight.y - p.y, pRight.x - p.x) * 180 / Math.PI) : 0;

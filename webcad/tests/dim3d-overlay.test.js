@@ -79,6 +79,47 @@ assert.strictEqual(svg.children[0].textContent, '100.00');
 assert.strictEqual(svg.children[1].textContent, '42.00');
 assert.strictEqual(svg.children[2].textContent, 'NOTE');
 
+/* Planar entity (e.plane) projection & 3D snaps + Dim3DOverlay on Front/Right views */
+const frontPlane = { o: { x: 0, y: 0, z: 0 }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 0, z: 1 } };
+const rightPlane = { o: { x: 20, y: 0, z: 0 }, x: { x: 0, y: 1, z: 0 }, y: { x: 0, y: 0, z: 1 } };
+const z50Plane = { o: { x: 0, y: 0, z: 50 }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 } };
+
+for (const [label, pl, pt] of [
+  ['Front', frontPlane, { x: 35, y: 40 }],
+  ['Right', rightPlane, { x: 12, y: 75 }],
+  ['Z=50', z50Plane, { x: -10, y: 22 }],
+]) {
+  const w = Ent.planeTo3D(pl, pt);
+  const back = Ent.planeFrom3D(pl, w);
+  assert.ok(Math.hypot(back.x - pt.x, back.y - pt.y) < 1e-6, `${label} plane roundtrip failed`);
+}
+
+const frontLine = { id: 10, type: 'line', x1: 0, y1: 10, x2: 100, y2: 30, plane: frontPlane, layer: '0' };
+const snaps = Ent.snaps(frontLine);
+const midSnap = snaps.find((s) => s.k === 'mid');
+assert.ok(midSnap && Math.abs(midSnap.x - 50) < 1e-6 && Math.abs(midSnap.y - 0) < 1e-6 && Math.abs(midSnap.z - 20) < 1e-6, '3D snap on Front plane must map local y -> world z');
+const vp = Ent.viewPrims(frontLine);
+assert.strictEqual(vp[0].k, 'seg');
+assert.ok(Math.abs(vp[0].a.x - 0) < 1e-6 && Math.abs(vp[0].a.y - 0) < 1e-6 && Math.abs(vp[0].b.x - 100) < 1e-6);
+
+/* Switching back to 3D with a Front-plane text entity projects via planeTo3D */
+is3d = true;
+const projected = [];
+global.View3D.toScreen = ([x, y, z]) => { projected.push([x, y, z]); return [400 + x, 300 - y - z, 0]; };
+ents.push({ id: 4, type: 'text', x: 50, y: 30, h: 4, rot: 0, text: 'FRONT_NOTE', align: 'left', plane: frontPlane, layer: '0' });
+Dim3DOverlay.sync();
+assert.strictEqual(svg.children.length, 4, 'expected 4 projected text elements including Front-plane text');
+assert.strictEqual(svg.children[3].textContent, 'FRONT_NOTE');
+assert.ok(projected.some(([x, y, z]) => Math.abs(x - 50) < 1e-6 && Math.abs(y) < 1e-6 && Math.abs(z - 30) < 1e-6), 'Front-plane text must project at (50, 0, 30)');
+
+/* Verify Realistic studio environment, fills, 3D grips, and planar EXTRUDE hooks exist */
+const view3dSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'view3d.js'), 'utf8');
+for (const sym of ['buildStudioEnv', 'addFillMesh', 'addImageQuad', 'gripAt3D', 'workingPlane', 'planeForPoint']) {
+  assert.ok(view3dSrc.includes(sym), `view3d.js missing ${sym}`);
+}
+const solidsSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'solids.js'), 'utf8');
+assert.ok(solidsSrc.includes('meshOnPlane') && solidsSrc.includes('planeNormal3'), 'solids.js missing planar EXTRUDE support');
+
 /* Switching back to 2D clears the 3D overlay */
 is3d = false;
 Dim3DOverlay.sync();

@@ -275,6 +275,7 @@
   const ANNO_NEW = new Set(['text', 'mtext', 'dim', 'leader', 'hatch']);
   function addEntity(e) {
     const t = { ...e };
+    if (cmd && cmd.plane && !t.plane && t.type !== 'solid' && t.type !== 'helix') t.plane = JSON.parse(JSON.stringify(cmd.plane));
     if (S.annoNew && ANNO_NEW.has(t.type) && t.anno == null && !(t.type === 'hatch' && t.grad)) t.anno = true;
     t.id = doc.nextId++;
     if (!t.layer) t.layer = doc.currentLayer;
@@ -358,7 +359,7 @@
   /* ================================ Command engine ================================ */
   function runGen(name, gen, opts = {}) {
     if (cmd) cancelCommand();
-    cmd = { name, gen, req: null, snapshot: serialize(), dirty: false };
+    cmd = { name, gen, req: null, snapshot: serialize(), dirty: false, plane: opts.plane !== undefined ? opts.plane : undefined };
     api.preview = null; api.highlight = [];
     if (!opts.silent) log(`Command: ${name}`, 'echo');
     step(undefined);
@@ -1011,7 +1012,7 @@
       }
       return;
     }
-    const prims = Ent.prims(e);
+    const prims = Ent.viewPrims(e);
     ctx.strokeStyle = color; ctx.fillStyle = color;
     let lw = opt.width || 1;
     if (S.lwt && !opt.noLw) lw = Math.max(lw, Math.min(12, lwOf(e) * 4));
@@ -4403,7 +4404,9 @@
     get busy() { return !!cmd; }, get prompt() { return cmd && cmd.req ? promptText() : ''; },
     viewRect: () => api.viewRect(), extents: () => extents(), colorOf, layerOf, newLayer,
     _int: {
-      feedPoint, step, req: () => cmd && cmd.req, refreshSelectionUI, render, groupMembers, editEntityAt, closeTextEditor, showSnapOverrideMenu,
+      feedPoint, step, req: () => cmd && cmd.req, cmd: () => cmd,
+      startGrip: (g) => { if (g) runGen('GRIP', Commands.GRIP(api, g.id, g.index), { silent: true, plane: g.plane !== undefined ? g.plane : null }); },
+      refreshSelectionUI, render, groupMembers, editEntityAt, closeTextEditor, showSnapOverrideMenu,
       w2s, s2w, pickAllAt, gripAt, hoverId: () => hoverId, setHoverHighlight: (id) => { hoverId = id; render(); },
       typeNames: TYPE_NAMES, setWorkspace,
     },

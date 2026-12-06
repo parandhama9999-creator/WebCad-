@@ -333,16 +333,37 @@ const Solid3D = (() => {
     if (bad.length) api.log(`${bad.length} object(s) skipped: only closed objects (circles, closed polylines, ellipses, closed splines) can be used as profiles.`);
     return out;
   }
+  const planeNormal3 = (pl) => {
+    if (!pl) return [0, 0, 1];
+    const nx = pl.x.y * pl.y.z - pl.x.z * pl.y.y, ny = pl.x.z * pl.y.x - pl.x.x * pl.y.z, nz = pl.x.x * pl.y.y - pl.x.y * pl.y.x;
+    const L = Math.hypot(nx, ny, nz) || 1;
+    return [nx / L, ny / L, nz / L];
+  };
+  const meshOnPlane = (m, pl) => {
+    if (!pl) return m;
+    const [nx, ny, nz] = planeNormal3(pl);
+    const nv = new Float32Array(m.v.length);
+    for (let i = 0; i < m.v.length; i += 3) {
+      const u = m.v[i], v = m.v[i + 1], z = m.v[i + 2];
+      nv[i] = pl.o.x + pl.x.x * u + pl.y.x * v + nx * z;
+      nv[i + 1] = pl.o.y + pl.x.y * u + pl.y.y * v + ny * z;
+      nv[i + 2] = (pl.o.z || 0) + (pl.x.z || 0) * u + (pl.y.z || 0) * v + nz * z;
+    }
+    return { v: nv, t: m.t };
+  };
   function* EXTRUDE(api) {
     const ids = yield* Commands.selectObjects(api, 'Select objects to extrude');
     if (!ids) return;
     const profs = profilesFrom(api, ids); if (!profs.length) return;
+    const e0 = profs[0].e, pl0 = Ent.hasPlane && Ent.hasPlane(e0) ? e0.plane : null;
+    const b0 = Ent.bbox(e0), mid0 = P((b0.x1 + b0.x2) / 2, (b0.y1 + b0.y2) / 2);
+    const base = pl0 ? Ent.planeTo3D(pl0, mid0) : mid0;
+    const zDir = pl0 ? planeNormal3(pl0) : true;
     let taper = 0;
     for (;;) {
-      const mk = (h) => profs.map((p) => solidEnt(CSG3.extrude(p.loop, h >= 0 ? 0 : h, Math.abs(h), taper), 'Extrusion'));
-      const b0 = Ent.bbox(profs[0].e), base = P((b0.x1 + b0.x2) / 2, (b0.y1 + b0.y2) / 2);
+      const mk = (h) => profs.map((p) => solidEnt(meshOnPlane(CSG3.extrude(p.loop, h >= 0 ? 0 : h, Math.abs(h), taper), Ent.hasPlane && Ent.hasPlane(p.e) ? p.e.plane : null), 'Extrusion'));
       api.preview = (c) => mk((c.h != null ? c.h : G.dist(base, c)) || 1e-6);
-      const h = yield req('distance', `Specify height of extrusion or [Direction/Path/Taper angle] <${Ent.fmt(lastH())}>`, { base, zDir: true, options: ['Direction', 'Path', 'Taper angle'], default: lastH() });
+      const h = yield req('distance', `Specify height of extrusion or [Direction/Path/Taper angle] <${Ent.fmt(lastH())}>`, { base, zDir, options: ['Direction', 'Path', 'Taper angle'], default: lastH() });
       if (opt(h) === 'Taper angle') { const a = yield req('number', `Specify angle of taper <${taper}>`, { default: taper }); if (typeof a === 'number' && Math.abs(a) < 89) taper = a; continue; }
       if (opt(h) === 'Path') { yield* sweepWith(api, profs); return; }
       if (opt(h) === 'Direction') {
@@ -351,16 +372,24 @@ const Solid3D = (() => {
         const d = [p2.x - p1.x, p2.y - p1.y, (p2.z || 0) - (p1.z || 0)];
         if (Math.hypot(...d) < 1e-9) return;
         for (const p of profs) {
-          const ex = exact('Extrusion', () => Kernel.extrudeDir(profileFace(p.e), d));
-          api.add({ ...(ex || solidEnt(sweepStraight(p.loop.map(([x, y]) => [x, y]), d), 'Extrusion')), ...keepProps(p.e) });
+          const pl = Ent.hasPlane && Ent.hasPlane(p.e) ? p.e.plane : null;
+          if (pl) {
+            const n = planeNormal3(pl);
+            const dl = [d[0] * pl.x.x + d[1] * pl.x.y + d[2] * (pl.x.z || 0), d[0] * pl.y.x + d[1] * pl.y.y + d[2] * (pl.y.z || 0), d[0] * n[0] + d[1] * n[1] + d[2] * n[2]];
+            api.add({ ...solidEnt(meshOnPlane(sweepStraight(p.loop.map(([x, y]) => [x, y]), dl), pl), 'Extrusion'), ...keepProps(p.e) });
+          } else {
+            const ex = exact('Extrusion', () => Kernel.extrudeDir(profileFace(p.e), d));
+            api.add({ ...(ex || solidEnt(sweepStraight(p.loop.map(([x, y]) => [x, y]), d), 'Extrusion')), ...keepProps(p.e) });
+          }
         }
         removeProfiles(api, profs); return;
       }
       if (typeof h !== 'number' || Math.abs(h) < 1e-9) return;
       W().S.lastHeight = h;
       for (const p of profs) {
-        const ex = taper ? null : exact('Extrusion', () => (p.e.type === 'region' ? Kernel.extrudeRegion({ pts: p.e.loops[0] }, p.e.loops.slice(1).map((l) => ({ pts: l })), h) : Kernel.extrude(profileFace(p.e), h)));
-        api.add({ ...(ex || solidEnt(CSG3.extrude(p.loop, h >= 0 ? 0 : h, Math.abs(h), taper), 'Extrusion')), ...keepProps(p.e) });
+        const pl = Ent.hasPlane && Ent.hasPlane(p.e) ? p.e.plane : null;
+        const ex = (taper || pl) ? null : exact('Extrusion', () => (p.e.type === 'region' ? Kernel.extrudeRegion({ pts: p.e.loops[0] }, p.e.loops.slice(1).map((l) => ({ pts: l })), h) : Kernel.extrude(profileFace(p.e), h)));
+        api.add({ ...(ex || solidEnt(meshOnPlane(CSG3.extrude(p.loop, h >= 0 ? 0 : h, Math.abs(h), taper), pl), 'Extrusion')), ...keepProps(p.e) });
       }
       removeProfiles(api, profs);
       api.log(`${profs.length} solid(s) extruded.`);
