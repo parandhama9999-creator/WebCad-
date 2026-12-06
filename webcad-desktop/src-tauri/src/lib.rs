@@ -323,6 +323,43 @@ fn t2d_execute(dsl: String) -> Result<webcad_t2d::T2dResult, String> {
     webcad_t2d::execute_dsl(&dsl).map_err(|e| e.to_string())
 }
 
+/// The three answers of the AutoCAD-style unsaved-changes question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuitAnswer { Yes, No, Cancel }
+
+/// Build a three-button Yes / No / Cancel question with the exact AutoCAD-style wording.
+/// Kept as a pure function so it can be unit-tested without a dialog backend.
+pub fn quit_question() -> (&'static str, &'static str, &'static str, &'static str, &'static str) {
+    (
+        "Some drawings have unsaved changes.\n\nDo you want to save your changes?",
+        "WebCAD",
+        "Yes",
+        "No",
+        "Cancel",
+    )
+}
+
+/// Map a native dialog result to a quit answer (pure, unit-testable).
+pub fn answer_for(result: MessageDialogResult) -> QuitAnswer {
+    match result {
+        MessageDialogResult::Yes => QuitAnswer::Yes,
+        MessageDialogResult::No => QuitAnswer::No,
+        _ => QuitAnswer::Cancel,
+    }
+}
+
+/// Show the quit question and map the native dialog result to an answer.
+pub fn quit_save_answer(app: &AppHandle) -> QuitAnswer {
+    let (message, title, yes, no, cancel) = quit_question();
+    let result = app.dialog()
+        .message(message)
+        .title(title)
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::YesNoCancelCustom(yes.into(), no.into(), cancel.into()))
+        .blocking_show_with_result();
+    answer_for(result)
+}
+
 const KEYRING_SERVICE: &str = "WebCAD";
 
 fn keyring_entry(provider: &str) -> Option<keyring::Entry> {
@@ -537,19 +574,24 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Warn before quitting with unsaved drawings.
+            // AutoCAD-style warning before quitting with unsaved drawings:
+            // Yes = save all dirty drawings then quit, No = quit without saving, Cancel = stay.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle().clone();
                 if *app.state::<AppState>().dirty.lock().unwrap() {
                     api.prevent_close();
                     std::thread::spawn(move || {
-                        let quit = app.dialog()
-                            .message("Some drawings have unsaved changes.\n\nQuit WebCAD without saving them?")
-                            .title("WebCAD")
-                            .kind(MessageDialogKind::Warning)
-                            .buttons(MessageDialogButtons::OkCancelCustom("Quit without saving".into(), "Cancel".into()))
-                            .blocking_show();
-                        if quit { app.exit(0); }
+                        let answer = quit_save_answer(&app);
+                        match answer {
+                            QuitAnswer::No => app.exit(0),
+                            QuitAnswer::Yes => {
+                                // Ask the frontend to save every dirty tab, then exit.
+                                let _ = app.emit("webcad://quit-save-all", ());
+                                std::thread::sleep(std::time::Duration::from_millis(1200));
+                                app.exit(0);
+                            }
+                            QuitAnswer::Cancel => { /* the window stays open */ }
+                        }
                     });
                 }
             }

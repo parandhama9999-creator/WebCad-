@@ -125,7 +125,7 @@
     gridSize: 10, snapSize: 10, precision: 2, polarInc: 45, crossSize: 5, ltScale: 1,
     osnapModes: { ...DEFAULT_OSNAP },
     textHeight: 2.5, dimHeight: 2.5, offsetDist: 10, filletRadius: 0, chamferDist: 5, polySides: 6, lastRadius: undefined,
-    hatchPattern: 'ANSI31', hatchScale: 1, hatchAngle: 0, lastBlock: null, textStyle: 'Standard', dimStyle: 'ISO-25', otrack: true, t2dEngine: 'rust',
+    hatchPattern: 'ANSI31', hatchScale: 1, hatchAngle: 0, lastBlock: null, textStyle: 'Standard', dimStyle: 'ISO-25', otrack: true, selectionCycling: true, t2dEngine: 'rust',
     plot: { paper: 'ISO A4', orient: 'landscape', area: 'extents', fit: true, scale: '1:1', custom: 1, center: true, mono: false, plotLw: true },
   };
   const newLayer = (name, color = 7) => ({ name, color, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 });
@@ -266,7 +266,10 @@
     const snap = serialize();
     fn();
     if (window.Cons && !Cons.afterEdit(doc, snap)) { restore(snap); return; }
-    if (serialize() !== snap) { pushUndo(snap); autosave(); }
+    if (serialize() !== snap) {
+      pushUndo(snap); autosave();
+      if (window.Acad2027) Acad2027.logActivity('Edit', 'Modified objects/properties');
+    }
     refreshAll();
   }
   const ANNO_NEW = new Set(['text', 'mtext', 'dim', 'leader', 'hatch']);
@@ -384,7 +387,10 @@
   function finishCommand() {
     if (!cmd) return;
     if (cmd.dirty && window.Cons && !Cons.afterEdit(doc, cmd.snapshot)) { restore(cmd.snapshot); cmd.dirty = false; }
-    if (cmd.dirty) { pushUndo(cmd.snapshot); autosave(); }
+    if (cmd.dirty) {
+      pushUndo(cmd.snapshot); autosave();
+      if (window.Acad2027 && cmd.name !== 'GRIP') Acad2027.logActivity(cmd.name, 'Executed drawing command');
+    }
     cmd = null;
     api.preview = null; api.highlight = [];
     ptMod = null; oneShot = null; tracked = []; trackHit = null;
@@ -709,19 +715,24 @@
   const parseScale = (s) => { const m = String(s).match(/^\s*([\d.]+)\s*:\s*([\d.]+)\s*$/); return m && +m[2] > 0 ? +m[1] / +m[2] : null; };
 
   /* ================================ Picking & snapping ================================ */
-  function pickAt(p, editableOnly) {
+  function pickAllAt(p, editableOnly) {
     const tol = 6 / MAP.s;
-    let best = null, bd = tol, bestH = null, bdH = tol;
+    const geomHits = [], hatchHits = [];
     for (let i = ents().length - 1; i >= 0; i--) {
       const e = ents()[i];
       if (editableOnly ? !isEditable(e) : !isVisible(e)) continue;
       const b = bb(e);
       if (p.x < b.x1 - tol || p.x > b.x2 + tol || p.y < b.y1 - tol || p.y > b.y2 + tol) continue;
       const d = Ent.hitDist(e, p, tol);
-      if (e.type === 'hatch') { if (d < bdH) { bdH = d; bestH = e.id; } }
-      else if (d < bd) { bd = d; best = e.id; }
+      if (d < tol) (e.type === 'hatch' ? hatchHits : geomHits).push({ id: e.id, e, d });
     }
-    return best != null ? best : bestH;   // lines/curves win over hatches that share their edges
+    geomHits.sort((a, b) => a.d - b.d);
+    hatchHits.sort((a, b) => a.d - b.d);
+    return [...geomHits, ...hatchHits];
+  }
+  function pickAt(p, editableOnly) {
+    const hits = pickAllAt(p, editableOnly);
+    return hits.length ? hits[0].id : null;
   }
   function gripAt(sx, sy) {
     if (selection.size > 200) return null;
@@ -1340,6 +1351,9 @@
         label(`Polar: ${fmt(d)} < ${+G.deg(G.normAng(polarHit.ang)).toFixed(2)}°`, c.x + 14, c.y - 34, '#3fd36b');
       }
     }
+    if (window.Acad2027 && Acad2027.drawOverlay) {
+      Acad2027.drawOverlay(ctx, { w2s, s2w, cursor, mouse, MAP, W, H, cmd, selection, ents, isVisible, colorOf });
+    }
   }
 
   /* ================================ Dynamic input tooltip ================================ */
@@ -1457,7 +1471,9 @@
       const g = gripAt(sx, sy);
       if (g) { runGen('GRIP', Commands.GRIP(api, g.id, g.index), { silent: true }); return; }
     }
-    const id = pickAt(mouse.raw, true);
+    const hits = pickAllAt(mouse.raw, true);
+    if (hits.length > 1 && S.selectionCycling && !r && window.Acad2027 && Acad2027.pickCycle(hits, ev.clientX, ev.clientY, ev.shiftKey)) return;
+    const id = hits.length ? hits[0].id : null;
     if (id) {
       if (r && r.type === 'select') rec(`${f6(mouse.raw.x)},${f6(mouse.raw.y)}`);
       const grp = groupMembers(id);
@@ -1487,6 +1503,7 @@
       syncMap();
     }
     updateCursor(); updateTooltip(); render();
+    if (window.Acad2027 && Acad2027.onMove) Acad2027.onMove(sx, sy, hoverGrip, hoverId);
   });
   canvas.addEventListener('pointerup', (ev) => {
     const [sx, sy] = localXY(ev);
@@ -2633,7 +2650,7 @@
 
   /* ================================ Refresh helpers ================================ */
   function refreshSelectionUI() { updateProps(); refreshLayerDD(); refreshPropControls(); refreshLayoutTabs(); }
-  function refreshAll() { refreshLayers(); refreshSelectionUI(); syncStatus(); render(); }
+  function refreshAll() { refreshLayers(); refreshSelectionUI(); syncStatus(); render(); if (window.Acad2027) Acad2027.refreshCountPalette(); }
 
   /* ================================ Files ================================ */
   function resetTo(nd, name) {
@@ -2707,7 +2724,8 @@
   function renderFileTabs() {
     const box = $('#fileTabs');
     if (!box) return;
-    box.innerHTML = tabs.map((t, i) => {
+    const startBtn = '<div class="ftab start" id="startTabBtn" title="AutoCAD Start Tab — Templates & Recent Drawings"><svg class="ico" viewBox="0 0 20 20"><path d="M3 9.5L10 3l7 6.5V17h-5v-4.5H8V17H3z"/></svg><span>Start</span></div>';
+    box.innerHTML = startBtn + tabs.map((t, i) => {
       const name = i === activeTab ? fileName : t.fileName, mod = i === activeTab ? modified : t.modified;
       return `<div class="ftab ${i === activeTab ? 'active' : ''}" data-i="${i}" title="${esc(t.path || name)}"><svg class="ico" viewBox="0 0 20 20"><path d="M5 2h7l4 4v12H5z"/><path d="M12 2v4h4"/></svg><span>${esc(name)}${mod ? '*' : ''}</span><button class="ftclose" data-close="${i}" title="Close">×</button></div>`;
     }).join('') + '<button id="fileTabNew" title="New drawing (Ctrl+N)">+</button>';
@@ -2715,11 +2733,12 @@
   document.addEventListener('click', (ev) => {
     const box = ev.target.closest('#fileTabs');
     if (!box) return;
+    if (ev.target.closest('#startTabBtn')) { if (window.Acad2027) Acad2027.openStartTab(); return; }
     const c = ev.target.closest('[data-close]');
     if (c) { closeTab(+c.dataset.close); return; }
-    if (ev.target.closest('#fileTabNew')) { newDrawing(); return; }
-    const t = ev.target.closest('.ftab');
-    if (t) switchTab(+t.dataset.i);
+    if (ev.target.closest('#fileTabNew')) { if (window.Acad2027) Acad2027.closeStartTab(); newDrawing(); return; }
+    const t = ev.target.closest('.ftab[data-i]');
+    if (t) { if (window.Acad2027) Acad2027.closeStartTab(); switchTab(+t.dataset.i); }
   });
   document.addEventListener('auxclick', (ev) => { const t = ev.target.closest && ev.target.closest('#fileTabs .ftab'); if (t && ev.button === 1) closeTab(+t.dataset.i); });
   /* ================= Block editor (BEDIT / BSAVE / BCLOSE) ================= */
@@ -3633,6 +3652,11 @@
       }
       if (cmd) cancelCommand();
       openInNewTab(nd, (shownName || name).replace(/\.(wcad\.json|json|dxf|dwg)$/i, ''), path || null, false);
+      if (window.Acad2027) {
+        Acad2027.closeStartTab();
+        Acad2027.recordRecentDoc(shownName || name, path || null);
+        Acad2027.logActivity('Opened File', shownName || name);
+      }
       log(`Opened ${shownName || name}: ${doc.entities.length} objects, ${doc.layers.length} layers, ${Object.keys(doc.blocks).length} blocks.`);
     } catch (err) {
       console.error(err); log('Could not open file: ' + err.message, 'err');
@@ -4354,7 +4378,12 @@
     get fileName() { return fileName; },
     json: () => JSON.stringify({ app: 'WebCAD', version: 3, ...doc }, null, 1),
     dxf2000: () => IO.toDXF2000(doc),
-    markSaved: (name) => { fileName = String(name == null ? fileName : name).replace(/\.(wcad\.json|json|dxf|dwg)$/i, ''); setModified(false); if (window.WebCADDesktop) window.WebCADDesktop.discardBackup(tabs[activeTab].id); },
+    markSaved: (name) => {
+      fileName = String(name == null ? fileName : name).replace(/\.(wcad\.json|json|dxf|dwg)$/i, '');
+      setModified(false);
+      if (window.WebCADDesktop) window.WebCADDesktop.discardBackup(tabs[activeTab].id);
+      if (window.Acad2027) { Acad2027.recordRecentDoc(fileName, tabs[activeTab].path); Acad2027.logActivity('Saved', tabs[activeTab].path || fileName); }
+    },
     get path() { return tabs[activeTab].path; },
     set path(v) { tabs[activeTab].path = v; renderFileTabs(); },
     get tabId() { return tabs[activeTab].id; },
@@ -4364,7 +4393,11 @@
     api, recordChange, refreshAll, runGen, cancelCommand, togglePalette,
     get busy() { return !!cmd; }, get prompt() { return cmd && cmd.req ? promptText() : ''; },
     viewRect: () => api.viewRect(), extents: () => extents(), colorOf, layerOf, newLayer,
-    _int: { feedPoint, step, req: () => cmd && cmd.req, refreshSelectionUI, render, groupMembers, editEntityAt, closeTextEditor, showSnapOverrideMenu },
+    _int: {
+      feedPoint, step, req: () => cmd && cmd.req, refreshSelectionUI, render, groupMembers, editEntityAt, closeTextEditor, showSnapOverrideMenu,
+      w2s, s2w, pickAllAt, gripAt, hoverId: () => hoverId, setHoverHighlight: (id) => { hoverId = id; render(); },
+      typeNames: TYPE_NAMES, setWorkspace,
+    },
   };
   setTimeout(() => { try { if (window.View3D) View3D.labelMenus(); } catch (e) { /* ignore */ } }, 0);
 })();

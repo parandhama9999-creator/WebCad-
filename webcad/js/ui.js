@@ -245,6 +245,7 @@ const UI = (() => {
   const X = (cmd, label, icon, tip) => ({ cmd, label, icon, tip });
 
   const DIMS = [
+    X('DIM', 'Smart Dimension', 'dimlinear', 'Auto-detects lines, circles and arcs to place linear, aligned, radius or diameter dimensions.'),
     X('DIMLINEAR', 'Linear', 'dimlinear', 'Creates a horizontal or vertical dimension.'),
     X('DIMALIGNED', 'Aligned', 'dimaligned', 'Creates a dimension aligned with the extension line origins.'),
     X('DIMANGULAR', 'Angular', 'dimangular', 'Measures the angle between two lines or of an arc.'),
@@ -394,9 +395,10 @@ const UI = (() => {
         X('PURGE', 'Purge', 'purge', 'Removes unused blocks, layers and styles.'),
       ] },
       { name: 'Utilities', items: [
-        { t: 'L', label: 'Measure', split: [X('DIST', 'Distance', 'dist', 'Measures the distance and angle between two points.'), X('AREA', 'Area', 'area', 'Calculates the area and perimeter of objects or regions.'), X('MASSPROP', 'Mass Properties', 'm3mass', 'Volume, mass, centroid and moments of inertia of 3D solids.'), X('DENSITY', 'Material (Density)', 'm3mass', 'Chooses the material (steel, aluminium…) or a density used by MASSPROP and the Properties palette.')] },
+        { t: 'L', label: 'Measure', split: [X('QUICKMEASURE', 'Quick', 'dist', 'Hover over objects to view live distances, gaps, angles and radii.'), X('DIST', 'Distance', 'dist', 'Measures the distance and angle between two points.'), X('AREA', 'Area', 'area', 'Calculates the area and perimeter of objects or regions.'), X('MASSPROP', 'Mass Properties', 'm3mass', 'Volume, mass, centroid and moments of inertia of 3D solids.'), X('DENSITY', 'Material (Density)', 'm3mass', 'Chooses the material (steel, aluminium…) or a density used by MASSPROP and the Properties palette.')] },
         { t: 'col', items: [S('SELECTALL', 'Select All', 'selectall', 'Selects all objects that are not on locked or turned-off layers.'), S('QSELECT', 'Quick Select', 'qselect', 'Selects objects by type and property.'), S('SELECTSIMILAR', 'Select Similar', 'selectall', 'Selects all objects of the same type and layer as the selected ones.')] },
       ], drawer: [
+        X('QUICKMEASURE', 'Quick Measure', 'dist', 'Live hover dimensions and angles.'),
         X('DIST', 'Distance', 'dist', 'Measures distance and angle between two points.'),
         X('AREA', 'Area', 'area', 'Calculates area and perimeter.'),
         X('ID', 'ID Point', 'point', 'Displays UCS coordinates of a specified point.'),
@@ -459,9 +461,11 @@ const UI = (() => {
       { name: 'Palettes', items: [
         L('PROPERTIES', 'Properties', 'props', 'Shows the Properties palette (Ctrl+1).'),
         L('LAYER', 'Layer\nProperties', 'layers', 'Opens the Layer Properties Manager.'),
+        L('COUNT', 'Count', 'count', 'Opens the Count palette to inspect and step through block references.'),
+        L('ACTIVITYINSIGHTS', 'Activity\nInsights', 'script', 'Shows drawing revision & command activity history.'),
         L('COMMANDLINE', 'Command\nLine', 'cmdline', 'Shows or hides the command line (Ctrl+9).'),
       ] },
-      { name: 'Interface', items: [L('CLEANSCREEN', 'Clean\nScreen', 'clean', 'Maximizes the drawing area (Ctrl+0).')] },
+      { name: 'Interface', items: [L('CLEANSCREEN', 'Clean\nScreen', 'clean', 'Maximizes the drawing area (Ctrl+0).'), L('START', 'Start\nTab', 'model', 'Opens the AutoCAD Start tab with templates and recent files.')] },
     ] },
     { tab: 'Layout', panels: [
       { name: 'Layout', items: [L('LAYOUT', 'New\nLayout', 'layoutnew', 'Creates a new paper space layout (sheet).'), L('PAGESETUP', 'Page\nSetup', 'pagesetup', 'Sets the paper size and orientation of the current layout.')] },
@@ -545,7 +549,8 @@ const UI = (() => {
     ] },
     { tab: 'AI & Automation', panels: [
       { name: 'AI', items: [L('TEXT2DWG', 'Text to\nDrawing', 'ai', 'Describe a drawing in words; AI (Claude, GPT, Gemini, Mistral, local Ollama…) draws it for you to place.'), L('AI', 'AI\nAssistant', 'ai', 'Chat with AI: ask it to draw, modify or explain. Drawing changes wait for your approval.'), L('AISETUP', 'AI\nModel', 'gear', 'Choose the AI provider and model and enter its API key.')] },
-      { name: 'Markup', items: [L('MARKUPIMPORT', 'Markup\nImport', 'markup', 'Import a scanned/photographed marked-up print; AI reads the notes and clouds and places them on layer MARKUP.'), L('REVCLOUD', 'Revision\nCloud', 'revcloud', 'Draws a revision cloud (rectangle or around an object).')] },
+      { name: 'Markup', items: [L('MARKUPIMPORT', 'Markup\nImport', 'markup', 'Import a scanned/photographed marked-up print; AI reads the notes and clouds and places them on layer MARKUP.'), L('TRACE', 'Trace\nOverlay', 'markup', 'Opens a translucent paper Trace overlay to review and sketch notes without altering model layers.'), L('REVCLOUD', 'Revision\nCloud', 'revcloud', 'Draws a revision cloud (rectangle or around an object).')] },
+      { name: 'Insights', items: [L('ACTIVITYINSIGHTS', 'Activity\nInsights', 'script', 'Timeline of drawing edits, saves, exports and commands.')] },
       { name: 'Smart Blocks', items: [L('BCONVERT', 'Search &\nConvert', 'bconvert', 'Finds every copy of the selected geometry (also rotated) and converts them all to one block.'), L('BREPLACE', 'Smart\nReplace', 'breplace', 'Replaces block references with a similar block suggested by WebCAD.'), L('COUNT', 'Count', 'count', 'Counts block references and selects them.'), L('INSERT', 'Smart\nPlacement', 'blockins', 'INSERT aligns blocks to nearby lines and learns how you usually place each block.')] },
       { name: 'Automation', items: [L('AUTOMATION', 'Automation\nEditor', 'script', 'Write and run command scripts or JavaScript (cad API).'), L('SCRIPT', 'Run\nScript', 'script', 'Runs a command script file (.scr).'), L('ACTRECORD', 'Record', 'record', 'Records what you type and click as a reusable script. Stop with ACTSTOP.'), L('ACTSTOP', 'Stop', 'record', 'Stops recording and opens the recorded script.')] },
     ] },

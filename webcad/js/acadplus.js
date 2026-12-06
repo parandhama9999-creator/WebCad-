@@ -475,8 +475,9 @@
     W().togglePalette('#cmdHistory');
   }
   function* MEASUREGEOM(api) {
-    const k = yield req('keyword', 'Enter an option [Distance/Radius/Angle/ARea] <Distance>', { options: ['Distance', 'Radius', 'Angle', 'ARea'], default: { option: 'Distance' } });
-    const o = opt(k) || 'Distance';
+    const k = yield req('keyword', 'Enter an option [Quick/Distance/Radius/Angle/ARea] <Quick>', { options: ['Quick', 'Distance', 'Radius', 'Angle', 'ARea'], default: { option: 'Quick' } });
+    const o = opt(k) || 'Quick';
+    if (o === 'Quick') { setTimeout(() => W().startCommand('QUICKMEASURE'), 0); return; }
     if (o === 'Distance') { setTimeout(() => W().startCommand('DIST'), 0); return; }
     if (o === 'ARea') { setTimeout(() => W().startCommand('AREA'), 0); return; }
     if (o === 'Radius') {

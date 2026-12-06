@@ -1,0 +1,773 @@
+// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+/* WebCAD — AutoCAD 2027 Experience: Start Tab, Quick Measure, Smart DIM, Selection Cycling,
+ * Multifunction Hover Grip Menu, COUNT Palette, Activity Insights, Trace Overlay & Cursor Badges. */
+'use strict';
+
+const Acad2027 = (() => {
+  const hasDOM = typeof document !== 'undefined' && typeof window !== 'undefined';
+  const W = () => (hasDOM ? window.WebCAD : null);
+  const I = () => (W() && W()._int) || {};
+  const $ = (s) => (hasDOM ? document.querySelector(s) : null);
+  const P = (x, y) => ({ x, y });
+  const RECENT_KEY = 'webcad_recent_v1';
+
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /* ================= Quick Measure geometry (pure & unit-testable) ================= */
+  function rayHits(origin, entities, bounds) {
+    const segs = [];
+    const arcs = [];
+    for (const e of entities) {
+      if (!e || e.type === 'hatch' || e.type === 'dim' || e.type === 'text' || e.type === 'mtext' || e.type === 'image' || e.type === 'vport') continue;
+      if (e.type === 'circle' || e.type === 'arc') arcs.push(e);
+      for (const pr of Ent.prims(e)) {
+        if (pr.k === 'seg') segs.push({ a: pr.a, b: pr.b, e });
+        else if (pr.k === 'circ' || pr.k === 'arc') {
+          for (const pl of Ent.tessAll(pr)) for (let i = 0; i < pl.length - 1; i++) segs.push({ a: pl[i], b: pl[i + 1], e });
+        }
+      }
+    }
+    const maxR = bounds ? Math.max(bounds.x2 - bounds.x1, bounds.y2 - bounds.y1, 100) * 2 : 1e5;
+    const cast = (dx, dy) => {
+      let best = null;
+      for (const s of segs) {
+        const vx = s.b.x - s.a.x, vy = s.b.y - s.a.y;
+        const det = dx * (-vy) - dy * (-vx);
+        if (Math.abs(det) < 1e-9) continue;
+        const rx = s.a.x - origin.x, ry = s.a.y - origin.y;
+        const t = (rx * (-vy) - ry * (-vx)) / det;
+        const u = (dx * ry - dy * rx) / det;
+        if (t > 1e-6 && t < maxR && u >= -1e-6 && u <= 1 + 1e-6) {
+          if (!best || t < best.t) best = { t, pt: P(origin.x + dx * t, origin.y + dy * t), seg: s };
+        }
+      }
+      return best;
+    };
+    const left = cast(-1, 0), right = cast(1, 0), down = cast(0, -1), up = cast(0, 1);
+
+    // Check hovered segment / circle / arc near cursor (within tolerance)
+    let nearObj = null, bestD = Infinity;
+    for (const s of segs) {
+      const d = G.distPtSeg(origin, s.a, s.b);
+      if (d < bestD) { bestD = d; nearObj = { kind: 'seg', a: s.a, b: s.b, len: G.dist(s.a, s.b), ang: G.deg(G.normAng(G.angle(s.a, s.b))), d, e: s.e }; }
+    }
+    for (const c of arcs) {
+      const dc = Math.abs(G.dist(origin, P(c.cx, c.cy)) - c.r);
+      if (dc <= bestD) {
+        bestD = dc;
+        nearObj = { kind: c.type, cx: c.cx, cy: c.cy, r: c.r, d: dc, e: c };
+      }
+    }
+
+    // Orthogonal corner check between nearest horizontal & vertical hits
+    const orthoCorners = [];
+    const pairs = [[left, up], [right, up], [left, down], [right, down]];
+    for (const [h, v] of pairs) {
+      if (!h || !v || h.seg.e === v.seg.e) continue;
+      const dh = G.norm(G.sub(h.seg.b, h.seg.a)), dv = G.norm(G.sub(v.seg.b, v.seg.a));
+      if (Math.abs(G.dot(dh, dv)) < 0.02) {
+        const ix = G.llInt(h.seg.a, h.seg.b, v.seg.a, v.seg.b);
+        if (ix && G.dist(ix.p, origin) < maxR * 0.4) orthoCorners.push({ p: ix.p, dh, dv });
+      }
+    }
+
+    return { origin, left, right, up, down, nearObj, orthoCorners };
+  }
+
+  /* ================= Quick Measure interactive mode & command ================= */
+  let qmActive = false, lastQM = null;
+  function* QUICKMEASURE(api) {
+    qmActive = true;
+    api.log('Quick Measure active — move cursor to measure gaps, lengths and radii live (Esc or click to print).', 'muted');
+    try {
+      for (;;) {
+        const r = yield { type: 'point', prompt: 'Quick Measure — hover to measure, click to log distance, Enter/Esc to exit', noSnap: true };
+        if (r == null || typeof r.x !== 'number') break;
+        if (lastQM) {
+          const parts = [];
+          if (lastQM.left && lastQM.right) parts.push(`H-span = ${Ent.fmt(lastQM.left.t + lastQM.right.t)}`);
+          if (lastQM.up && lastQM.down) parts.push(`V-span = ${Ent.fmt(lastQM.up.t + lastQM.down.t)}`);
+          if (lastQM.nearObj && lastQM.nearObj.kind === 'seg') parts.push(`Segment = ${Ent.fmt(lastQM.nearObj.len)} (${lastQM.nearObj.ang.toFixed(1)}°)`);
+          if (lastQM.nearObj && (lastQM.nearObj.kind === 'circle' || lastQM.nearObj.kind === 'arc')) parts.push(`R = ${Ent.fmt(lastQM.nearObj.r)} / Ø = ${Ent.fmt(lastQM.nearObj.r * 2)}`);
+          api.log(parts.length ? 'Quick Measure: ' + parts.join('   |   ') : `Point: ${Ent.fmt(r.x)}, ${Ent.fmt(r.y)}`);
+        }
+      }
+    } finally { qmActive = false; lastQM = null; }
+  }
+
+  /* ================= Unified AutoCAD Smart DIM command ================= */
+  function* DIM(api) {
+    const req = (type, prompt, o = {}) => ({ type, prompt, ...o });
+    const opt = (r) => r && r.option;
+    const isPt = (r) => r && typeof r.x === 'number' && typeof r.y === 'number';
+    let dimMode = null; // null = auto, 'hor', 'ver', 'ali'
+    const hoverTarget = (c) => {
+      const hid = api.pickAt ? api.pickAt(c, true) : null;
+      return hid ? api.get(hid) : null;
+    };
+    for (;;) {
+      api.preview = (c) => {
+        const he = hoverTarget(c);
+        if (!he) return [];
+        if (he.type === 'line') {
+          const a = P(he.x1, he.y1), b = P(he.x2, he.y2), m = G.mid(a, b);
+          const n = G.perp(G.norm(G.sub(b, a)));
+          const off = G.add(m, G.mul(n, (api.S.dimHeight || 3.5) * 4));
+          const rot = dimMode === 'hor' ? 0 : dimMode === 'ver' ? Math.PI / 2 : (Math.abs(b.y - a.y) < 1e-9 ? 0 : Math.abs(b.x - a.x) < 1e-9 ? Math.PI / 2 : null);
+          return [{ type: 'dim', x1: a.x, y1: a.y, x2: b.x, y2: b.y, ox: off.x, oy: off.y, rot, dimstyle: api.S.dimStyle, _color: '#f2c66d' }];
+        }
+        if (he.type === 'circle' || he.type === 'arc') {
+          const kind = he.type === 'circle' ? 'dia' : 'rad';
+          const o = G.polar(P(he.cx, he.cy), G.angle(P(he.cx, he.cy), c), he.r * 1.45);
+          return [{ type: 'dim', kind, x1: he.cx, y1: he.cy, r: he.r, ox: o.x, oy: o.y, dimstyle: api.S.dimStyle, _color: '#f2c66d' }];
+        }
+        return [];
+      };
+      const first = yield req('point', 'Select objects or specify first extension line origin', { options: ['Angular', 'Baseline', 'Continue', 'Ordinate'] });
+      api.preview = null;
+      if (first == null) return;
+      const o = opt(first);
+      if (o === 'Angular') { setTimeout(() => W().startCommand('DIMANGULAR'), 0); return; }
+      if (o === 'Baseline') { setTimeout(() => W().startCommand('DIMBASELINE'), 0); return; }
+      if (o === 'Continue') { setTimeout(() => W().startCommand('DIMCONTINUE'), 0); return; }
+      if (o === 'Ordinate') { setTimeout(() => W().startCommand('DIMORDINATE'), 0); return; }
+      if (!isPt(first)) continue;
+
+      const hit = hoverTarget(first);
+      if (hit && hit.type === 'line') {
+        const a = P(hit.x1, hit.y1), b = P(hit.x2, hit.y2);
+        const mkLine = (c, m) => {
+          const horiz = m === 'hor' || (m == null && Math.abs(c.y - a.y) >= Math.abs(c.x - a.x) && Math.abs(c.y - b.y) >= Math.abs(c.x - b.x));
+          const vert = m === 'ver' || (m == null && !horiz && Math.abs(a.x - b.x) > 1e-6 && Math.abs(a.y - b.y) > 1e-6);
+          let rot = m === 'ali' ? null : (horiz ? 0 : vert ? Math.PI / 2 : null);
+          if (Math.abs(a.y - b.y) < 1e-9 && m == null) rot = 0;
+          else if (Math.abs(a.x - b.x) < 1e-9 && m == null) rot = Math.PI / 2;
+          return { type: 'dim', x1: a.x, y1: a.y, x2: b.x, y2: b.y, ox: c.x, oy: c.y, rot, dimstyle: api.S.dimStyle };
+        };
+        let mode = null;
+        for (;;) {
+          api.preview = (c) => [mkLine(c, mode)];
+          const p = yield req('point', 'Specify dimension line location', { options: ['Horizontal', 'Vertical', 'Aligned'], noSnap: true });
+          const ko = opt(p);
+          if (ko === 'Horizontal') { mode = 'hor'; continue; }
+          if (ko === 'Vertical') { mode = 'ver'; continue; }
+          if (ko === 'Aligned') { mode = 'ali'; continue; }
+          if (isPt(p)) api.add(mkLine(p, mode));
+          break;
+        }
+        continue;
+      }
+      if (hit && (hit.type === 'circle' || hit.type === 'arc')) {
+        let kind = hit.type === 'circle' ? 'dia' : 'rad';
+        const mkRad = (c) => ({ type: 'dim', kind, x1: hit.cx, y1: hit.cy, r: hit.r, ox: c.x, oy: c.y, dimstyle: api.S.dimStyle });
+        for (;;) {
+          api.preview = (c) => [mkRad(c)];
+          const p = yield req('point', 'Specify dimension line location', { options: [kind === 'dia' ? 'Radius' : 'Diameter'], noSnap: true });
+          if (opt(p) === 'Radius') { kind = 'rad'; continue; }
+          if (opt(p) === 'Diameter') { kind = 'dia'; continue; }
+          if (isPt(p)) api.add(mkRad(p));
+          break;
+        }
+        continue;
+      }
+
+      // Two-point extension line origins fallback (AutoCAD automatic hor/ver/aligned)
+      const second = yield req('point', 'Specify second extension line origin', { base: first });
+      if (!isPt(second)) continue;
+      let mode = null;
+      const mk2 = (c) => {
+        let rot = null;
+        if (mode === 'hor') rot = 0;
+        else if (mode === 'ver') rot = Math.PI / 2;
+        else if (mode == null) {
+          const dx = Math.abs(second.x - first.x), dy = Math.abs(second.y - first.y);
+          if (dx < 1e-6) rot = Math.PI / 2;
+          else if (dy < 1e-6) rot = 0;
+          else if (Math.abs(c.y - (first.y + second.y) / 2) > Math.abs(c.x - (first.x + second.x) / 2)) rot = 0;
+          else rot = Math.PI / 2;
+        }
+        return { type: 'dim', x1: first.x, y1: first.y, x2: second.x, y2: second.y, ox: c.x, oy: c.y, rot, dimstyle: api.S.dimStyle };
+      };
+      for (;;) {
+        api.preview = (c) => [mk2(c)];
+        const p = yield req('point', 'Specify dimension line location', { options: ['Horizontal', 'Vertical', 'Aligned'], noSnap: true });
+        const ko = opt(p);
+        if (ko === 'Horizontal') { mode = 'hor'; continue; }
+        if (ko === 'Vertical') { mode = 'ver'; continue; }
+        if (ko === 'Aligned') { mode = 'ali'; continue; }
+        if (isPt(p)) api.add(mk2(p));
+        break;
+      }
+    }
+  }
+
+  /* ================= Start Tab & Templates ================= */
+  const TEMPLATES = [
+    { id: 'metric', name: 'acadiso.dwt — Metric (mm)', desc: 'ISO-25 dimensions, 10 mm grid, Layer 0 + DIMS', fn: (d, S) => { S.dimStyle = 'ISO-25'; S.gridSize = 10; S.snapSize = 10; S.precision = 2; } },
+    { id: 'imperial', name: 'acad.dwt — Imperial (Inches)', desc: '0.25" text/dim scale, 0.5" grid, 3-decimal precision', fn: (d, S) => { S.dimStyle = 'Standard'; S.textHeight = 0.18; S.dimHeight = 0.18; S.gridSize = 0.5; S.snapSize = 0.5; S.precision = 3; } },
+    { id: 'arch', name: 'Architectural (mm)', desc: 'Architectural tick dimensions, 100 mm grid, Walls/Dims layers', fn: (d, S) => { S.dimStyle = 'Architectural'; S.gridSize = 100; S.snapSize = 50; S.precision = 0; d.layers.push({ name: 'WALLS', color: 7, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.35 }, { name: 'DIMS', color: 2, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.18 }); } },
+    { id: 'aero', name: 'Aerospace / Tooling Drawing', desc: '0.00 mm tolerance precision, Centerlines/Dims/Phantom layers', fn: (d, S) => { S.dimStyle = 'ISO-25'; S.precision = 2; d.layers.push({ name: 'DIMS', color: 2, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.18 }, { name: 'CENTER', color: 1, visible: true, locked: false, lt: 'CENTER', lw: 0.13 }, { name: 'HIDDEN', color: 4, visible: true, locked: false, lt: 'DASHED', lw: 0.18 }); } },
+    { id: '3d', name: 'acad3D.dwt — 3D Modeling', desc: 'Switches workspace to 3D Modeling & SE Isometric view', ws: '3d', view3d: 'SE Isometric' },
+  ];
+
+  function recordRecentDoc(name, path) {
+    if (!hasDOM || !name) return;
+    try {
+      const list = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+      const key = path || name;
+      const filtered = list.filter((x) => (x.path || x.name) !== key);
+      filtered.unshift({ name, path: path || null, ts: Date.now() });
+      localStorage.setItem(RECENT_KEY, JSON.stringify(filtered.slice(0, 12)));
+    } catch (e) { /* ignore storage errors */ }
+  }
+
+  async function renderStartTab() {
+    const el = $('#startOverlay');
+    if (!el || el.hidden) return;
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); } catch (e) { list = []; }
+    if (window.WebCADDesktop && window.WebCADDesktop.recent) {
+      try {
+        const drec = await window.WebCADDesktop.recent();
+        for (const r of drec || []) {
+          const nm = r.name || String(r).split(/[\\/]/).pop();
+          const pt = r.path || (typeof r === 'string' ? r : null);
+          if (!list.some((x) => (x.path || x.name) === (pt || nm))) list.push({ name: nm, path: pt, ts: Date.now() });
+        }
+      } catch (e) { /* ignore */ }
+    }
+    const fmtAge = (ts) => {
+      if (!ts) return 'Recent';
+      const mins = Math.round((Date.now() - ts) / 60000);
+      if (mins < 1) return 'Just now';
+      if (mins < 60) return `${mins}m ago`;
+      const hrs = Math.round(mins / 60);
+      return hrs < 24 ? `${hrs}h ago` : new Date(ts).toLocaleDateString();
+    };
+    const recHtml = list.length
+      ? list.map((r) => `<div class="st-rec" data-open="${esc(r.path || '')}" data-rname="${esc(r.name)}"><span class="st-rname">${esc(r.name)}</span><span class="st-rpath">${esc(r.path || 'Browser session')}</span><span class="st-rage">${fmtAge(r.ts)}</span></div>`).join('')
+      : '<div class="muted small">No recent files recorded yet. Open or save a drawing to see it here.</div>';
+    el.innerHTML = `
+      <div class="st-wrap">
+        <div class="st-head">
+          <div>
+            <h2>WebCAD Start</h2>
+            <p class="muted">AutoCAD-style 2D/3D CAD · Desktop &amp; Web</p>
+          </div>
+          <div class="st-top-btns">
+            <button class="btn primary" id="stNewDef">+ New Drawing</button>
+            <button class="btn" id="stOpen">Open Drawing…</button>
+            <button class="btn" id="stBack">Return to Drawing</button>
+          </div>
+        </div>
+        <div class="st-grid">
+          <section class="st-card">
+            <h3>Templates</h3>
+            <div class="st-tpls">
+              ${TEMPLATES.map((t) => `<button class="st-tpl" data-tpl="${t.id}"><b>${esc(t.name)}</b><span>${esc(t.desc)}</span></button>`).join('')}
+            </div>
+          </section>
+          <section class="st-card">
+            <h3>Recent Documents</h3>
+            <div class="st-recs">${recHtml}</div>
+          </section>
+          <section class="st-card">
+            <h3>AutoCAD 2027 Productivity</h3>
+            <div class="st-tools">
+              <button class="btn" data-stcmd="QUICKMEASURE">Quick Measure (QM)</button>
+              <button class="btn" data-stcmd="COUNT">Count Palette</button>
+              <button class="btn" data-stcmd="ACTIVITYINSIGHTS">Activity Insights</button>
+              <button class="btn" data-stcmd="TRACE">Trace Review</button>
+              <button class="btn" data-stcmd="TEXT2DWG">Text to Drawing</button>
+              <button class="btn" data-stcmd="PROPERTIES">Properties (Ctrl+1)</button>
+            </div>
+          </section>
+        </div>
+      </div>`;
+    $('#stBack').onclick = closeStartTab;
+    $('#stNewDef').onclick = () => { closeStartTab(); W().newDrawing(); };
+    $('#stOpen').onclick = () => { closeStartTab(); W().startCommand('OPEN'); };
+    el.querySelectorAll('[data-tpl]').forEach((b) => {
+      b.onclick = () => applyTemplate(b.dataset.tpl);
+    });
+    el.querySelectorAll('[data-stcmd]').forEach((b) => {
+      b.onclick = () => { closeStartTab(); W().startCommand(b.dataset.stcmd); };
+    });
+    el.querySelectorAll('.st-rec').forEach((r) => {
+      r.onclick = () => {
+        if (r.dataset.open && window.WebCADDesktop) { closeStartTab(); window.WebCADDesktop.open(r.dataset.open); }
+        else W().startCommand('OPEN');
+      };
+    });
+  }
+
+  function applyTemplate(tplId) {
+    const t = TEMPLATES.find((x) => x.id === tplId);
+    if (!t) return;
+    closeStartTab();
+    W().newDrawing();
+    if (t.fn) t.fn(W().doc, W().S);
+    if (t.ws && I().setWorkspace) I().setWorkspace(t.ws);
+    if (t.view3d && window.View3D) setTimeout(() => { View3D.setView(t.view3d); View3D.setStyle('Shaded with edges'); W().zoomExtents(); }, 30);
+    W().refreshAll();
+    W().log(`New drawing from template: ${t.name}`, 'muted');
+  }
+
+  function openStartTab() {
+    const el = $('#startOverlay');
+    if (!el) return;
+    el.hidden = false;
+    const btn = $('#startTabBtn');
+    if (btn) btn.classList.add('active');
+    renderStartTab();
+  }
+  function closeStartTab() {
+    const el = $('#startOverlay');
+    if (el) el.hidden = true;
+    const btn = $('#startTabBtn');
+    if (btn) btn.classList.remove('active');
+  }
+
+  /* ================= Selection Cycling (#selCycle) ================= */
+  function hideSelCycle() {
+    const el = $('#selCycle');
+    if (el) el.style.display = 'none';
+    if (I().setHoverHighlight) I().setHoverHighlight(null);
+  }
+  function pickCycle(hits, sx, sy, remove) {
+    const el = $('#selCycle');
+    if (!el || !hits || hits.length < 2) return false;
+    const tnames = I().typeNames || {};
+    const w = W();
+    el.innerHTML = `<div class="sc-title">Selection</div>` + hits.map((h) => {
+      const e = h.e;
+      const col = w.colorOf ? w.colorOf(e) : '#fff';
+      const lbl = tnames[e.type] || e.type;
+      const extra = e.type === 'insert' ? ` (${e.name})` : e.type === 'hatch' ? ` (${e.grad ? 'Gradient' : e.pattern})` : '';
+      return `<div class="mitem" data-scid="${e.id}"><span class="pcolor-sw" style="background:${col}"></span><span>${esc(lbl + extra)}</span><kbd>${esc(e.layer || '0')}</kbd></div>`;
+    }).join('');
+    el.style.display = 'block';
+    const vw = window.innerWidth, vh = window.innerHeight;
+    el.style.left = Math.min(sx + 6, vw - el.offsetWidth - 8) + 'px';
+    el.style.top = Math.min(sy + 6, vh - el.offsetHeight - 8) + 'px';
+    el.querySelectorAll('[data-scid]').forEach((row) => {
+      const id = +row.dataset.scid;
+      row.onmouseenter = () => { if (I().setHoverHighlight) I().setHoverHighlight(id); };
+      row.onclick = (ev) => {
+        ev.stopPropagation();
+        hideSelCycle();
+        const grp = I().groupMembers ? I().groupMembers(id) : [id];
+        if (remove) grp.forEach((g) => w.selection.delete(g));
+        else grp.forEach((g) => w.selection.add(g));
+        if (I().refreshSelectionUI) I().refreshSelectionUI();
+        if (I().render) I().render();
+      };
+    });
+    return true;
+  }
+
+  /* ================= Multifunction Hover Grip Menu (#gripMenu) ================= */
+  let gripHoverTimer = null, gripCloseTimer = null, activeGripKey = null;
+  function hideGripMenu() {
+    clearTimeout(gripHoverTimer); gripHoverTimer = null;
+    activeGripKey = null;
+    const gm = $('#gripMenu');
+    if (gm) gm.style.display = 'none';
+  }
+  function gripActionsFor(e, gi) {
+    const acts = [{ label: 'Stretch', fn: () => W().runGen('GRIP', Commands.GRIP(W().api, e.id, gi), { silent: true }) }];
+    if (e.type === 'pline' && e.pts && e.pts.length >= 2) {
+      const nPts = e.pts.length;
+      if (gi < nPts) {
+        acts.push({
+          label: 'Add Vertex',
+          fn: () => W().recordChange(() => {
+            const t = Ent.clone(e);
+            const nxt = (gi + 1) % t.pts.length;
+            const mid = G.mid(t.pts[gi], t.pts[nxt]);
+            t.pts.splice(gi + 1, 0, mid);
+            if (Array.isArray(t.bulges)) t.bulges.splice(gi + 1, 0, 0);
+            W().api.replace(e.id, t);
+          }),
+        });
+        if (nPts > 2) {
+          acts.push({
+            label: 'Remove Vertex',
+            fn: () => W().recordChange(() => {
+              const t = Ent.clone(e);
+              t.pts.splice(gi, 1);
+              if (Array.isArray(t.bulges)) t.bulges.splice(gi, 1);
+              W().api.replace(e.id, t);
+            }),
+          });
+        }
+      } else {
+        const segIdx = gi - nPts;
+        acts.push({
+          label: 'Convert to Arc / Line',
+          fn: () => W().recordChange(() => {
+            const t = Ent.clone(e);
+            t.bulges = Array.isArray(t.bulges) ? t.bulges.slice() : Array(t.pts.length).fill(0);
+            t.bulges[segIdx] = Math.abs(t.bulges[segIdx] || 0) > 1e-6 ? 0 : 0.45;
+            W().api.replace(e.id, t);
+          }),
+        });
+      }
+    } else if (e.type === 'line') {
+      acts.push({ label: 'Lengthen', fn: () => W().startCommand('LENGTHEN') });
+    } else if (e.type === 'circle' || e.type === 'arc') {
+      acts.push({ label: 'Dimension', fn: () => W().startCommand(e.type === 'circle' ? 'DIMDIAMETER' : 'DIMRADIUS') });
+    } else if (e.type === 'dim') {
+      acts.push({ label: 'Edit Text', fn: () => I().editEntityAt && I().editEntityAt(e.id) });
+      acts.push({
+        label: 'Flip Text Position',
+        fn: () => W().recordChange(() => {
+          const t = Ent.clone(e);
+          const cur = t.tad || Ent.dimStyleOf(t).tad;
+          t.tad = cur === 'centered' ? 'above' : 'centered';
+          W().api.replace(e.id, t);
+        }),
+      });
+      acts.push({ label: 'Continue Dimension', fn: () => W().startCommand('DIMCONTINUE') });
+    } else if (e.type === 'text' || e.type === 'mtext') {
+      acts.push({ label: 'Edit Contents', fn: () => I().editEntityAt && I().editEntityAt(e.id) });
+      acts.push({ label: 'Rotate', fn: () => W().startCommand('ROTATE') });
+    } else if (e.type === 'insert') {
+      acts.push({ label: 'Rotate', fn: () => W().startCommand('ROTATE') });
+      if (e.name && !e.name.startsWith('*')) acts.push({ label: 'Edit Block', fn: () => W().startCommand('BEDIT:' + e.name) });
+    }
+    return acts;
+  }
+  function showGripMenuAt(g) {
+    const gm = $('#gripMenu');
+    if (!gm || !g) return;
+    const e = W().api.get(g.id);
+    if (!e) return;
+    const acts = gripActionsFor(e, g.index);
+    if (acts.length <= 1) return;
+    const sp = I().w2s(g);
+    const cvRect = $('#cv').getBoundingClientRect();
+    gm.innerHTML = acts.map((a, idx) => `<div class="mitem" data-ga="${idx}"><span>${esc(a.label)}</span></div>`).join('');
+    gm.style.display = 'block';
+    gm.style.left = Math.min(cvRect.left + sp.x + 12, window.innerWidth - gm.offsetWidth - 8) + 'px';
+    gm.style.top = Math.min(cvRect.top + sp.y + 12, window.innerHeight - gm.offsetHeight - 8) + 'px';
+    gm.querySelectorAll('[data-ga]').forEach((row) => {
+      row.onclick = (ev) => {
+        ev.stopPropagation();
+        const act = acts[+row.dataset.ga];
+        hideGripMenu();
+        if (act && act.fn) act.fn();
+      };
+    });
+    gm.onmouseenter = () => { clearTimeout(gripCloseTimer); };
+    gm.onmouseleave = () => { gripCloseTimer = setTimeout(hideGripMenu, 180); };
+  }
+
+  /* ================= COUNT Palette (#palCount) ================= */
+  const countIdx = new Map();
+  function refreshCountPalette() {
+    const pal = $('#palCount');
+    if (!pal || pal.hidden) return;
+    const body = $('#countBody');
+    const ents = W().api.allEntities();
+    const groups = new Map();
+    for (const e of ents) {
+      if (e.type !== 'insert') continue;
+      if (!groups.has(e.name)) groups.set(e.name, []);
+      groups.get(e.name).push(e);
+    }
+    // Check overlapping duplicate inserts (within 1e-2)
+    const blockRows = [...groups.entries()].sort((a, b) => b[1].length - a[1].length).map(([name, list]) => {
+      let dupes = 0;
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i + 1; j < list.length; j++) if (Math.hypot(list[i].x - list[j].x, list[i].y - list[j].y) < 1e-2) dupes++;
+      }
+      const cur = Math.max(0, Math.min(list.length - 1, countIdx.get(name) || 0));
+      return `<div class="cnt-row" data-blk="${esc(name)}">
+        <div class="cnt-main"><b>${esc(name)}</b><span class="cnt-badge">${list.length}</span>${dupes ? `<span class="cnt-warn" title="${dupes} overlapping duplicate(s)">⚠ ${dupes}</span>` : ''}</div>
+        <div class="cnt-acts">
+          <button class="btn" data-csel="${esc(name)}">Select</button>
+          <button class="btn" data-cprev="${esc(name)}">◀</button>
+          <span class="muted small">${cur + 1}/${list.length}</span>
+          <button class="btn" data-cnext="${esc(name)}">▶</button>
+        </div>
+      </div>`;
+    }).join('');
+    const typeCounts = {};
+    for (const e of ents) typeCounts[e.type] = (typeCounts[e.type] || 0) + 1;
+    const summaryHtml = Object.entries(typeCounts).sort((a, b) => b[1] - a[1])
+      .map(([t, n]) => `<span class="cnt-chip">${esc((I().typeNames && I().typeNames[t]) || t)}: <b>${n}</b></span>`).join('');
+    body.innerHTML = `
+      <div class="cnt-sec">Blocks (${groups.size} distinct)</div>
+      ${blockRows || '<div class="muted small" style="padding:4px 0">No block references in this space.</div>'}
+      <div class="cnt-sec">All Objects (${ents.length})</div>
+      <div class="cnt-chips">${summaryHtml || '<span class="muted small">Empty drawing</span>'}</div>
+    `;
+    const focusInst = (name, delta) => {
+      const list = groups.get(name) || [];
+      if (!list.length) return;
+      const cur = ((countIdx.get(name) || 0) + delta + list.length) % list.length;
+      countIdx.set(name, cur);
+      const e = list[cur];
+      W().selection.clear(); W().selection.add(e.id);
+      if (I().refreshSelectionUI) I().refreshSelectionUI();
+      W().view.cx = e.x; W().view.cy = e.y;
+      if (I().render) I().render();
+      refreshCountPalette();
+    };
+    body.querySelectorAll('[data-csel]').forEach((b) => {
+      b.onclick = () => {
+        const list = groups.get(b.dataset.csel) || [];
+        W().selection.clear(); list.forEach((e) => W().selection.add(e.id));
+        if (I().refreshSelectionUI) I().refreshSelectionUI();
+        if (I().render) I().render();
+      };
+    });
+    body.querySelectorAll('[data-cprev]').forEach((b) => { b.onclick = () => focusInst(b.dataset.cprev, -1); });
+    body.querySelectorAll('[data-cnext]').forEach((b) => { b.onclick = () => focusInst(b.dataset.cnext, 1); });
+  }
+  function openCountPalette() {
+    W().togglePalette('#palCount', true);
+    refreshCountPalette();
+  }
+
+  /* ================= Activity Insights (#palActivity) ================= */
+  function logActivity(action, detail) {
+    const w = W();
+    if (!w || !w.doc) return;
+    if (!Array.isArray(w.doc.activityLog)) w.doc.activityLog = [];
+    const last = w.doc.activityLog[0];
+    const ts = Date.now();
+    // coalesce rapid identical Edit ticks within 5 seconds
+    if (last && last.action === action && last.detail === detail && ts - last.ts < 5000) {
+      last.ts = ts;
+      last.count = (last.count || 1) + 1;
+    } else {
+      w.doc.activityLog.unshift({ ts, action, detail: String(detail || ''), count: 1 });
+      if (w.doc.activityLog.length > 200) w.doc.activityLog.length = 200;
+    }
+    if ($('#palActivity') && !$('#palActivity').hidden) refreshActivityPalette();
+  }
+  function refreshActivityPalette() {
+    const pal = $('#palActivity');
+    if (!pal || pal.hidden) return;
+    const listEl = $('#actList');
+    const q = ($('#actFilter') && $('#actFilter').value.trim().toLowerCase()) || '';
+    const logs = (W().doc && Array.isArray(W().doc.activityLog)) ? W().doc.activityLog : [];
+    const items = q ? logs.filter((x) => x.action.toLowerCase().includes(q) || x.detail.toLowerCase().includes(q)) : logs;
+    listEl.innerHTML = items.length
+      ? items.map((x) => {
+          const tm = new Date(x.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+          return `<div class="act-item"><span class="act-time">${esc(tm)}</span><span class="act-act">${esc(x.action)}${x.count > 1 ? ` ×${x.count}` : ''}</span><span class="act-det">${esc(x.detail)}</span></div>`;
+        }).join('')
+      : '<div class="muted small" style="padding:6px">No recorded drawing activity yet.</div>';
+  }
+  function openActivityInsights() {
+    W().togglePalette('#palActivity', true);
+    refreshActivityPalette();
+  }
+
+  /* ================= Trace Overlay Mode ================= */
+  let traceActive = false, prevTraceLayer = null;
+  function setTraceMode(on) {
+    const w = W();
+    if (!w) return;
+    traceActive = !!on;
+    const ban = $('#traceBanner');
+    if (ban) ban.hidden = !traceActive;
+    if (traceActive) {
+      prevTraceLayer = w.doc.currentLayer;
+      if (!w.api.layerExists('TRACE')) {
+        w.doc.layers.push(w.newLayer('TRACE', 4));
+      }
+      w.doc.currentLayer = 'TRACE';
+      w.log('Trace paper overlay active (drawing on layer TRACE).', 'muted');
+    } else {
+      if (prevTraceLayer && w.api.layerExists(prevTraceLayer)) w.doc.currentLayer = prevTraceLayer;
+      prevTraceLayer = null;
+      w.log('Trace closed.', 'muted');
+    }
+    w.refreshAll();
+  }
+  function promoteTraceToMarkup() {
+    const w = W();
+    if (!w) return;
+    w.recordChange(() => {
+      if (!w.api.layerExists('MARKUP')) w.doc.layers.push(w.newLayer('MARKUP', 1));
+      w.api.allEntities().forEach((e) => {
+        if (e.layer === 'TRACE') w.api.replace(e.id, { ...Ent.clone(e), layer: 'MARKUP' });
+      });
+    });
+    setTraceMode(false);
+    w.log('Trace annotations promoted to layer MARKUP.', 'muted');
+  }
+
+  /* ================= Canvas Overlay Drawing (Quick Measure, Trace Tint, Cursor Badge) ================= */
+  const BADGES = {
+    MOVE: 'MOVE', COPY: 'COPY', ROTATE: 'ROT', SCALE: 'SCALE', MIRROR: 'MIR', ERASE: '✕',
+    TRIM: 'TRIM', EXTEND: 'EXT', OFFSET: 'OFF', FILLET: 'FILLET', CHAMFER: 'CHAM',
+    QUICKMEASURE: 'MEAS', DIM: 'DIM', LINE: 'LINE', CIRCLE: 'CIR', ARC: 'ARC', RECTANG: 'REC',
+  };
+  function drawOverlay(ctx, st) {
+    if (traceActive) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(38, 128, 235, 0.06)';
+      ctx.fillRect(0, 0, st.W, st.H);
+      ctx.strokeStyle = 'rgba(79, 195, 247, 0.45)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, st.W - 4, st.H - 4);
+      ctx.restore();
+    }
+
+    if (qmActive && st.mouse.inside) {
+      const a = st.s2w(0, st.H), b = st.s2w(st.W, 0);
+      lastQM = rayHits(st.cursor, st.ents().filter(st.isVisible), { x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+      const drawBadge = (text, sx, sy, bg = 'rgba(24,30,38,0.9)', fg = '#f2c66d') => {
+        ctx.font = '600 11.5px "Segoe UI", Arial, sans-serif';
+        const tw = ctx.measureText(text).width + 10;
+        ctx.fillStyle = bg; ctx.fillRect(sx - tw / 2, sy - 9, tw, 18);
+        ctx.strokeStyle = fg; ctx.lineWidth = 1; ctx.strokeRect(sx - tw / 2, sy - 9, tw, 18);
+        ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(text, sx, sy);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      };
+      const cs = st.w2s(lastQM.origin);
+      const drawRay = (hit, pOther) => {
+        if (!hit) return;
+        const hs = st.w2s(hit.pt);
+        ctx.save();
+        ctx.strokeStyle = '#ffad33'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(cs.x, cs.y); ctx.lineTo(hs.x, hs.y); ctx.stroke();
+        // tick at boundary
+        ctx.beginPath(); ctx.arc(hs.x, hs.y, 3, 0, Math.PI * 2); ctx.fillStyle = '#ffad33'; ctx.fill();
+        const midx = (cs.x + hs.x) / 2, midy = (cs.y + hs.y) / 2;
+        if (Math.hypot(hs.x - cs.x, hs.y - cs.y) > 26) drawBadge(Ent.fmt(hit.t), midx, midy);
+        ctx.restore();
+      };
+      drawRay(lastQM.left); drawRay(lastQM.right);
+      drawRay(lastQM.up); drawRay(lastQM.down);
+
+      // Draw orthogonal corner 90-degree green squares
+      for (const c of lastQM.orthoCorners) {
+        const sp = st.w2s(c.p), sz = 9;
+        ctx.save();
+        ctx.strokeStyle = '#3fd36b'; ctx.lineWidth = 1.6;
+        ctx.strokeRect(sp.x - sz / 2, sp.y - sz / 2, sz, sz);
+        ctx.restore();
+      }
+
+      // Near hovered segment/circle/arc info
+      const n = lastQM.nearObj;
+      if (n && n.d * st.MAP.s < 28) {
+        if (n.kind === 'seg') {
+          const sa = st.w2s(n.a), sb = st.w2s(n.b);
+          ctx.save();
+          ctx.strokeStyle = '#6ec6ff'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.moveTo(sa.x, sa.y); ctx.lineTo(sb.x, sb.y); ctx.stroke();
+          drawBadge(`L ${Ent.fmt(n.len)}  ∠${n.ang.toFixed(1)}°`, (sa.x + sb.x) / 2, (sa.y + sb.y) / 2 - 14, 'rgba(20,30,44,0.92)', '#6ec6ff');
+          ctx.restore();
+        } else if (n.kind === 'circle' || n.kind === 'arc') {
+          const sc = st.w2s(P(n.cx, n.cy));
+          drawBadge(`R ${Ent.fmt(n.r)}  (Ø ${Ent.fmt(n.r * 2)})`, sc.x, sc.y - 16, 'rgba(20,30,44,0.92)', '#6ec6ff');
+        }
+      }
+    }
+
+    // Compact AutoCAD-style action badge beside crosshair
+    if (st.cmd && st.mouse.inside) {
+      const tag = BADGES[st.cmd.name];
+      if (tag && st.cmd.name !== 'GRIP') {
+        ctx.save();
+        ctx.font = '700 9.5px "Segoe UI", Arial, sans-serif';
+        const tw = ctx.measureText(tag).width + 8;
+        const bx = st.mouse.sx - tw - 12, by = st.mouse.sy - 20;
+        ctx.fillStyle = 'rgba(30, 38, 48, 0.9)';
+        ctx.strokeStyle = '#6ec6ff'; ctx.lineWidth = 1;
+        ctx.fillRect(bx, by, tw, 15); ctx.strokeRect(bx, by, tw, 15);
+        ctx.fillStyle = '#e8f1ff'; ctx.fillText(tag, bx + 4, by + 11);
+        ctx.restore();
+      }
+    }
+  }
+
+  function onMove(sx, sy, hoverGrip, hoverId) {
+    if (hoverGrip && !(W() && W().busy)) {
+      const key = `${hoverGrip.id}:${hoverGrip.index}`;
+      if (key !== activeGripKey) {
+        clearTimeout(gripHoverTimer);
+        clearTimeout(gripCloseTimer);
+        activeGripKey = key;
+        gripHoverTimer = setTimeout(() => showGripMenuAt(hoverGrip), 220);
+      }
+    } else if (activeGripKey) {
+      clearTimeout(gripHoverTimer);
+      gripHoverTimer = null;
+      const gm = $('#gripMenu');
+      if (gm && gm.style.display === 'block') {
+        clearTimeout(gripCloseTimer);
+        gripCloseTimer = setTimeout(hideGripMenu, 200);
+      } else {
+        activeGripKey = null;
+      }
+    }
+  }
+
+  /* ================= Init & Command Registration ================= */
+  if (hasDOM && window.Commands) {
+    Object.assign(Commands.defs, {
+      START: [function* () { openStartTab(); }, 'Open the AutoCAD Start tab (templates & recent files)'],
+      SELECTIONCYCLING: [function* (api) { api.S.selectionCycling = !api.S.selectionCycling; W().refreshAll(); api.log(`Selection Cycling is ${api.S.selectionCycling ? 'ON' : 'OFF'}.`, 'muted'); }, 'Toggle selection cycling for overlapping objects'],
+      QUICKMEASURE: [QUICKMEASURE, 'Live Quick Measure hover dimensions and angles'],
+      DIM: [DIM, 'Smart Dimension: automatically creates linear, aligned, radius or diameter dimensions'],
+      COUNT: [function* () { openCountPalette(); }, 'Open the Count palette to inspect and select block instances'],
+      ACTIVITYINSIGHTS: [function* () { openActivityInsights(); }, 'Open Activity Insights timeline for the drawing'],
+      TRACE: [function* () { setTraceMode(true); }, 'Open a translucent Trace overlay to add review markups'],
+      TRACECLOSE: [function* () { setTraceMode(false); }, 'Close the Trace overlay'],
+    });
+    Object.assign(Commands.aliases, {
+      QM: 'QUICKMEASURE', SC: 'SELECTIONCYCLING', ACTINSIGHTS: 'ACTIVITYINSIGHTS',
+      COUNTLIST: 'COUNT', TRCLOSE: 'TRACECLOSE', STARTTAB: 'START',
+    });
+    // Ensure DIM invokes Smart DIM instead of old DIMLINEAR alias
+    delete Commands.aliases.DIM;
+
+    setTimeout(() => {
+      if ($('#tracePromote')) $('#tracePromote').onclick = promoteTraceToMarkup;
+      if ($('#traceCloseBtn')) $('#traceCloseBtn').onclick = () => setTraceMode(false);
+      if ($('#actFilter')) $('#actFilter').oninput = refreshActivityPalette;
+      if ($('#actClear')) $('#actClear').onclick = () => { if (W() && W().doc) { W().doc.activityLog = []; refreshActivityPalette(); } };
+      document.addEventListener('pointerdown', (ev) => {
+        if (!ev.target.closest('#selCycle')) hideSelCycle();
+        if (!ev.target.closest('#gripMenu')) hideGripMenu();
+      });
+      // Wire 2D ViewCube directional & home clicks smoothly into 3D/Plan views
+      const vc = $('#viewcube');
+      if (vc) {
+        vc.addEventListener('click', (ev) => {
+          if (!window.View3D) return;
+          const dir = ev.target.closest('.vc-dir');
+          if (dir) {
+            ev.stopPropagation();
+            const map = { N: 'Back', S: 'Front', E: 'Right', W: 'Left' };
+            const v = map[dir.textContent.trim()];
+            if (v) { View3D.setView(v); View3D.zoomExtents(); }
+            return;
+          }
+          if (ev.target.closest('.vc-home')) {
+            ev.stopPropagation();
+            View3D.setView('SE Isometric'); View3D.setStyle('Shaded with edges'); View3D.zoomExtents();
+          }
+        }, true);
+      }
+      logActivity('Opened', (W() && W().fileName) || 'Drawing1');
+    }, 0);
+  }
+
+  return {
+    rayHits, openStartTab, closeStartTab, recordRecentDoc,
+    pickCycle, hideSelCycle, onMove, hideGripMenu,
+    openCountPalette, refreshCountPalette,
+    openActivityInsights, logActivity,
+    setTraceMode, drawOverlay,
+  };
+})();

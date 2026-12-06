@@ -569,6 +569,43 @@ const Ent = (() => {
   }
   const flatPline = (e) => (hasBulges(e) ? { ...e, pts: plineFlat(e), bulges: undefined } : e);
 
+  /* ================= Optional 3D drawing plane =================
+     An entity may carry plane = { o, x, y }: a world-space origin and two unit axes.
+     Its stored coordinates are then 2D coordinates inside that plane, and the world
+     point is o + u*x + v*y. Entities without a plane live on the world XY plane
+     (classic 2D behaviour, zero overhead). */
+  const hasPlane = (e) => !!(e && e.plane && e.plane.o && e.plane.x && e.plane.y);
+  const planeTo3D = (pl, p) => (pl
+    ? {
+      x: pl.o.x + pl.x.x * p.x + pl.y.x * p.y,
+      y: pl.o.y + pl.x.y * p.x + pl.y.y * p.y,
+      z: (pl.o.z || 0) + (pl.x.z || 0) * p.x + (pl.y.z || 0) * p.y,
+    }
+    : { x: p.x, y: p.y, z: 0 });
+  const planeFrom3D = (pl, p) => {
+    if (!pl) return P(p.x, p.y);
+    const dx = p.x - pl.o.x, dy = p.y - pl.o.y, dz = (p.z || 0) - (pl.o.z || 0);
+    return P(dx * pl.x.x + dy * pl.x.y + dz * pl.x.z, dx * pl.y.x + dy * pl.y.y + dz * pl.y.z);
+  };
+  /* 2D prims of an entity projected onto the world XY plane (what the 2D canvas shows).
+     Arc prims become segments because an affine image of an arc is an ellipse. */
+  function displayPrims(e) {
+    const pr = prims(e);
+    if (!hasPlane(e)) return pr;
+    const pl = e.plane, map = (p) => { const q = planeTo3D(pl, p); return P(q.x, q.y); };
+    const out = [];
+    for (const q of pr) {
+      if (q.k === 'seg') out.push({ ...q, a: map(q.a), b: map(q.b) });
+      else if (q.k === 'tri') out.push({ ...q, pts: q.pts.map(map) });
+      else if (q.k === 'text') out.push({ ...q, p: map(q.p) });
+      else if (q.k === 'fill') out.push({ ...q, loops: q.loops.map((l) => l.map(map)) });
+      else if (q.k === 'circ' || q.k === 'arc') for (const l of tessAll(q)) for (let i = 0; i < l.length - 1; i++) out.push({ k: 'seg', a: map(l[i]), b: map(l[i + 1]) });
+      else out.push(q);
+    }
+    return out;
+  }
+  const viewPrims = (e) => (hasPlane(e) ? displayPrims(e) : prims(e));
+
   /* ================= Splines (centripetal Catmull-Rom through fit points) ================= */
   /* Each span as a cubic Bezier [p1, c1, c2, p2]; exact, so DXF/DWG can store it as a B-spline. */
   function splineBeziers(e) {
@@ -1156,7 +1193,7 @@ const Ent = (() => {
     else if (e.type === 'hatch' || e.type === 'region') { for (const l of e.loops) l.forEach(addP); }
     else if (e.type === 'wipeout') e.pts.forEach(addP);
     else if (e.type === 'xline' || e.type === 'ray') addP(P(e.x, e.y));
-    else for (const pr of prims(e)) for (const pl of tessAll(pr)) pl.forEach(addP);
+    else for (const pr of viewPrims(e)) for (const pl of tessAll(pr)) pl.forEach(addP);
     if (x1 === Infinity) { const p = P(e.x || 0, e.y || 0); x1 = x2 = p.x; y1 = y2 = p.y; }
     return { x1, y1, x2, y2 };
   }
@@ -1200,7 +1237,7 @@ const Ent = (() => {
       return m;
     }
     let m = Infinity;
-    for (const pr of prims(e)) { const d = primDist(pr, p); if (d < m) m = d; }
+    for (const pr of viewPrims(e)) { const d = primDist(pr, p); if (d < m) m = d; }
     return m;
   }
 
@@ -1214,7 +1251,7 @@ const Ent = (() => {
       for (const l of e.loops) for (let i = 0; i < l.length; i++) if (G.segHitsRect(l[i], l[(i + 1) % l.length], r)) return true;
       return pointInLoops(P((r.x1 + r.x2) / 2, (r.y1 + r.y2) / 2), e.loops);
     }
-    for (const pr of prims(e)) for (const pts of tessAll(pr)) {
+    for (const pr of viewPrims(e)) for (const pts of tessAll(pr)) {
       for (let i = 0; i < pts.length - 1; i++) if (G.segHitsRect(pts[i], pts[i + 1], r)) return true;
     }
     return false;
@@ -1222,6 +1259,12 @@ const Ent = (() => {
 
   /* ================= Object snap points ================= */
   function snaps(e) {
+    const out = snapsLocal(e);
+    if (!hasPlane(e)) return out;
+    /* projected onto the world XY plane, with z kept for the 3D viewport */
+    return out.map((p) => { const q = planeTo3D(e.plane, p); return { x: q.x, y: q.y, z: q.z, k: p.k }; });
+  }
+  function snapsLocal(e) {
     const out = [];
     const add = (p, k) => out.push({ x: p.x, y: p.y, k });
     switch (e.type) {
@@ -1674,6 +1717,7 @@ const Ent = (() => {
     transform, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
     geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, flattenArr, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
     bulgeArc, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, dimLabel, dimTolerance, arrowShape, insertMatrix, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
+    hasPlane, planeTo3D, planeFrom3D, displayPrims, viewPrims,
     setStyleSource(fn) { styleSource = fn; },
     get precision() { return precision; }, set precision(v) { precision = v; },
     setBlockSource(fn) { blockSource = fn; },
