@@ -41,7 +41,8 @@ function startServer() {
   try {
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    page.on('pageerror', (e) => console.error('page error:', e.message));
+    const pageErrors = [];
+    page.on('pageerror', (e) => { pageErrors.push(e.message); console.error('page error:', e.message); });
     await page.goto(`http://127.0.0.1:${port}/index.html`, { waitUntil: 'load', timeout: 60000 });
 
     /* the application must finish booting */
@@ -57,7 +58,20 @@ function startServer() {
     await accept.click();
 
     /* the Accept path inserts into the drawing (single undo step) */
-    await page.waitForFunction(() => window.WebCAD.api.allEntities().some((e) => e.layer === 'AI'), null, { timeout: 30000 });
+    try {
+      await page.waitForFunction(() => window.WebCAD.api.allEntities().some((e) => e.layer === 'AI'), null, { timeout: 30000 });
+    } catch (e) {
+      const diag = await page.evaluate(() => ({
+        entities: window.WebCAD.api.allEntities().map((x) => ({ type: x.type, layer: x.layer })),
+        done: (document.querySelector('.t2d-done') || {}).textContent || null,
+        doneHTML: (document.querySelector('.t2d-done') || {}).innerHTML || null,
+        status: (document.querySelector('.t2d-msg.err') || {}).textContent || null,
+        hasAccept: !!document.querySelector('[data-acc]'),
+      })).catch(() => null);
+      console.error('ACCEPT TIMEOUT diagnostics:', JSON.stringify(diag, null, 1));
+      console.error('page errors seen:', JSON.stringify(pageErrors));
+      throw e;
+    }
 
     const result = await page.evaluate(() => {
       const ents = window.WebCAD.api.allEntities();
