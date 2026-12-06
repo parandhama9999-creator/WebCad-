@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
 
 #[derive(Default, Serialize, Deserialize, Clone)]
 struct Settings {
@@ -344,6 +344,8 @@ pub fn answer_for(result: MessageDialogResult) -> QuitAnswer {
     match result {
         MessageDialogResult::Yes => QuitAnswer::Yes,
         MessageDialogResult::No => QuitAnswer::No,
+        MessageDialogResult::Custom(ref s) if s == "Yes" => QuitAnswer::Yes,
+        MessageDialogResult::Custom(ref s) if s == "No" => QuitAnswer::No,
         _ => QuitAnswer::Cancel,
     }
 }
