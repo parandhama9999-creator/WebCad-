@@ -226,7 +226,7 @@ jobs:
             echo
             echo "### First run"
             echo "- Windows Firewall may ask to allow WebCAD network access (needed for the AI assistant feature). Click **Allow**."
-            echo "- The Windows installers are offline installers: they include the Microsoft Edge WebView2 runtime and install it if the PC does not have it, so no internet connection is needed to install WebCAD."
+            echo "- WebCAD needs the Microsoft Edge WebView2 runtime (already part of Windows 10 and 11). If a PC does not have it, the installer downloads and installs it automatically (internet needed only in that case)."
           } > release-notes.md
 
       - name: Create GitHub Release

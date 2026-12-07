@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.14
+
+- **Smaller Windows installers again** (a few MB instead of about 290 MB): the WebView2 runtime is no longer packed into the installer. Windows 10 and 11 already have it; on a PC without it the installer downloads and installs it automatically.
+
 ## v1.2.13
 
 - **Parametric 3D (feature history)**: solids made with `BOX`, `CYLINDER`, `CONE`, `SPHERE`, `TORUS`, `WEDGE`, `PYRAMID`, `EXTRUDE`, `REVOLVE`, `UNION` / `SUBTRACT` / `INTERSECT` and `FILLETEDGE` / `CHAMFEREDGE` remember how they were built. **`FEATURES`** (Solid Editing → History) shows the feature tree: change a length, a hole radius, a fillet radius or a chamfer distance, switch a feature off, and press Rebuild (one undo step). Picked fillet / chamfer edges follow size changes. `-FEATURES` does the same on the command line. Moving or rotating a solid keeps its history; a solid edited by a command that does not record history says so instead of rebuilding wrongly.
