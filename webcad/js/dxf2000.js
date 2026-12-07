@@ -9,6 +9,7 @@
     if (Ent.flattenArr) doc = Ent.flattenArr(doc);
     if (Ent.flattenDyn) doc = Ent.flattenDyn(doc);
     if (Ent.bakeAnno) doc = Ent.bakeAnno(doc, doc.annoScale || 1);   // annotative sizes written at the current annotation scale
+    if (Ent.safeBlockNames) doc = Ent.safeBlockNames(doc);
     const out = [];
     const w = (c, v) => { out.push(String(c)); out.push(String(v)); };
     const num = (v) => { const n = +v; if (!isFinite(n) || Math.abs(n) < 1e-12) return 0; return +n.toFixed(10); };
@@ -320,7 +321,7 @@
         }
         case 'dim': {
           if (e.kind === 'arcl') { Ent.prims(e).forEach((pr) => primToEnts(pr, { layer: e.layer, color: e.color })); break; }
-          const name = `*D${++dimCount}`;
+          let name; do { name = `*D${++dimCount}`; } while (userBlocks[name] || (doc.blocks || {})[name]);   // never reuse an imported *D name
           const blk = { name, rec: H(), blk: H(), end: H(), base: { x: 0, y: 0 }, flags: 1, ents: null, prims: Ent.prims(e), src: e };
           blocks.push(blk);
           const ds = dsH[e.dimstyle] ? e.dimstyle : 'Standard';

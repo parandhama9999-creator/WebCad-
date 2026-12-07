@@ -318,7 +318,7 @@
     add: addEntity,
     remove: removeEntity,
     replace: replaceEntity,
-    get: (id) => Ent.clone(byId(id)),
+    get: (id) => { const e = byId(id); return e ? Ent.clone(e) : null; },
     editable: (id) => { const e = byId(id); return !!e && isEditable(e); },
     visibleEntities: () => ents().filter(isVisible),
     allEntities: () => ents(),

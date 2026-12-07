@@ -884,6 +884,22 @@ const Ent = (() => {
       q = g(0, a.dy * (a.rows - 1)); tr(q.x, q.y, (t, p) => { const l = loc(p); t.arr = { ...a, rows: Math.max(1, Math.round(l.y / a.dy) + 1) }; });
     }
   }
+  /* anonymous blocks for DXF/DWG: names starting with '*' must be AutoCAD anonymous types (*U, *D, *X, *T, *E);
+   * others (e.g. WebCAD's *A arrays) are renamed *U<n>; references are updated */
+  function safeBlockNames(doc) {
+    const blocks = doc.blocks || {}, names = Object.keys(blocks), used = new Set(names.map((n) => n.toUpperCase())), ren = {};
+    let k = 1;
+    for (const n of names) {
+      if (!n.startsWith('*') || /^\*[UDXTE]\d+$/i.test(n) || /^\*(model|paper)_space/i.test(n)) continue;
+      let nn; do { nn = `*U${k++}`; } while (used.has(nn.toUpperCase()));
+      used.add(nn.toUpperCase()); ren[n] = nn;
+    }
+    if (!Object.keys(ren).length) return doc;
+    const fix = (e) => (e.type === 'insert' && ren[e.name] ? { ...e, name: ren[e.name] } : e);
+    const out = { ...doc, entities: doc.entities.map(fix), layouts: (doc.layouts || []).map((L) => ({ ...L, ents: (L.ents || []).map(fix) })), blocks: {} };
+    for (const [n, b] of Object.entries(blocks)) out.blocks[ren[n] || n] = { ...b, ents: (b.ents || []).map(fix) };
+    return out;
+  }
   function children(e) {
     const blocks = blockSource();
     const def = blocks[e.name];
@@ -1715,7 +1731,7 @@ const Ent = (() => {
   return {
     clone, fmt, measure, prims, tess, tessAll, textRect, bbox, hitDist, insideRect, crossesRect, snaps, grips,
     transform, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
-    geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, flattenArr, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
+    geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, flattenArr, safeBlockNames, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
     bulgeArc, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, dimLabel, dimTolerance, arrowShape, insertMatrix, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
     hasPlane, planeTo3D, planeFrom3D, displayPrims, viewPrims,
     setStyleSource(fn) { styleSource = fn; },

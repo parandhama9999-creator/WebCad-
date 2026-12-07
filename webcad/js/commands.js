@@ -493,7 +493,7 @@ const Commands = (() => {
 
   function* TRIM(api) {
     const ids = yield req('select', 'Select cutting edges or <select all>');
-    const edgeIds = ids && ids.length ? ids : null;
+    let edgeIds = ids && ids.length ? ids.slice() : null;
     const allowWhole = !edgeIds;
     api.highlight = edgeIds || [];
     try {
@@ -514,6 +514,7 @@ const Commands = (() => {
         const r = yield req('entity', 'Select object to trim or <exit>');
         if (!r || !r.id) break;
         let e = api.get(r.id);
+        if (!e) continue;
         if (!api.editable(e.id)) { api.log('Object is on a locked layer.'); continue; }
         let extra = [];
         if (e.type === 'pline') {
@@ -528,7 +529,9 @@ const Commands = (() => {
         if (res === undefined) { api.log('Cannot trim that object.'); continue; }
         if (res === null) { api.log('Object does not intersect a cutting edge.'); continue; }
         api.remove(r.id);
-        [...extra, ...res].forEach((x) => { const t = { ...x }; delete t.id; api.add(t); });
+        const made = [...extra, ...res].map((x) => { const t = { ...x }; delete t.id; const a = api.add(t); return a && a.id; }).filter(Boolean);
+        // a trimmed cutting edge stays a cutting edge: its pieces replace it
+        if (edgeIds && edgeIds.includes(r.id)) { edgeIds = edgeIds.filter((id) => id !== r.id).concat(made); api.highlight = edgeIds; }
       }
     } finally { api.preview = null; api.highlight = []; }
   }

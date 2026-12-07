@@ -259,6 +259,26 @@ function runCmd(name, api, answers) {
   );
   assert.strictEqual(r3.ents.length, 2, 'explicit cutting edge mode must not remove non-intersecting line');
   assert.ok(r3.logs.some((m) => m.includes('does not intersect')));
+
+  // 4. A cutting edge that is itself trimmed stays a cutting edge (its pieces replace it)
+  const r4 = runTrim(
+    [
+      { id: 1, type: 'line', x1: 0, y1: 0, x2: 100, y2: 0, layer: '0' },
+      { id: 2, type: 'line', x1: 30, y1: -50, x2: 30, y2: 50, layer: '0' },
+      { id: 3, type: 'line', x1: 70, y1: -50, x2: 70, y2: 50, layer: '0' },
+    ],
+    [[1, 2, 3], { id: 1, pt: { x: 50, y: 0 } }, { id: 2, pt: { x: 30, y: 25 } }, null],
+  );
+  const v = r4.ents.find((e) => e.id === 2 || (Math.abs(e.x1 - 30) < 1e-6 && Math.abs(e.x2 - 30) < 1e-6));
+  assert.ok(v && Math.abs(Math.max(v.y1, v.y2)) < 1e-6, 'line trimmed at a piece of a trimmed cutting edge');
+}
+
+/* ---------- DXF/DWG anonymous block names ---------- */
+{
+  const d = { entities: [{ id: 1, type: 'insert', name: '*A1', x: 0, y: 0 }], layouts: [], blocks: { '*A1': { base: { x: 0, y: 0 }, ents: [] }, '*U1': { base: { x: 0, y: 0 }, ents: [] }, '*D3': { base: { x: 0, y: 0 }, ents: [] }, PLAIN: { base: { x: 0, y: 0 }, ents: [] } } };
+  const o = Ent.safeBlockNames(d);
+  assert.deepStrictEqual(Object.keys(o.blocks).sort(), ['*D3', '*U1', '*U2', 'PLAIN'], '*A blocks get a free *U name, valid anonymous names stay');
+  assert.strictEqual(o.entities[0].name, '*U2', 'references follow the rename');
 }
 
 console.log('acad2024-cmds: all assertions passed');

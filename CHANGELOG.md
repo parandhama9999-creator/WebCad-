@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.5
+
+- **DXF/DWG anonymous blocks**: blocks whose names start with `*` are written as AutoCAD anonymous blocks; WebCAD's `*A` associative-array blocks are renamed `*U<n>` (with references), and generated `*D` dimension blocks never reuse an imported `*D` name, so AutoCAD no longer gets invalid or duplicate block names.
+- **`TRIM` with explicit cutting edges**: a cutting edge that is itself trimmed stays a cutting edge (its pieces replace it); the next pick no longer fails with an error.
+- `api.get` returns `null` for objects that no longer exist instead of throwing.
+
 ## v1.2.4
 
 - **Single-Line `TRIM` Support**: `TRIM` in Quick Mode (`<select all>`) now trims standalone single lines, arcs, circles, and non-intersecting polyline segments in addition to intersecting joints, with full red dashed hover cut previews (preserving `e.plane` in 3D views).

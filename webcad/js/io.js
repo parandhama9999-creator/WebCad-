@@ -12,6 +12,7 @@ const IO = (() => {
     if (Ent.flattenArr) doc = Ent.flattenArr(doc);
     if (Ent.flattenDyn) doc = Ent.flattenDyn(doc);
     if (Ent.bakeAnno) doc = Ent.bakeAnno(doc, doc.annoScale || 1);
+    if (Ent.safeBlockNames) doc = Ent.safeBlockNames(doc);
     const out = [];
     const w = (code, val) => { out.push(String(code)); out.push(String(val)); };
     const num = (v) => (Math.abs(v) < 1e-12 ? 0 : +(+v).toFixed(8));
@@ -138,7 +139,7 @@ const IO = (() => {
 
     w(0, 'SECTION'); w(2, 'BLOCKS');
     for (const [name, def] of Object.entries(doc.blocks || {})) {
-      w(0, 'BLOCK'); w(8, '0'); w(2, name); w(70, 0); w(10, num(def.base.x)); w(20, num(def.base.y)); w(30, 0); w(3, name); w(1, '');
+      w(0, 'BLOCK'); w(8, '0'); w(2, name); w(70, name.startsWith('*') ? 1 : 0); w(10, num(def.base.x)); w(20, num(def.base.y)); w(30, 0); w(3, name); w(1, '');
       for (const e of def.ents) emitEntity(e);
       w(0, 'ENDBLK'); w(8, '0');
     }
