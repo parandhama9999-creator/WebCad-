@@ -1,12 +1,21 @@
 # Changelog
 
-## v1.2.15
+## v1.2.17
 
 - **Match Properties (`MATCHPROP` / `MA`) improved**: pick or window the destination objects, each pick is applied at once (no Enter needed); Enter or Esc ends. New **Settings** option (at both prompts) with check boxes for Color, Layer, Linetype, Lineweight, Material, Text (style, height, font, bold, italic, width factor), Dimension / leader style, Hatch (pattern, scale, angle, gradient) and Annotative; the choice is remembered. Text, dimension and hatch properties are copied only between objects of the same kind. Objects on locked layers are skipped, and one `U` undoes the whole command.
+
+## v1.2.16
+
+- **Normal 3D Modeling Grid**: Tuned `syncGrid()` in `view3d.js` to match the calm, normal 2D grid spacing and subtle minor/major contrast (`0x28303a` / `0x343e4b`, `opacity: 0.78`) without overly dense lines.
+
+## v1.2.15
+
+- **Polished Depth UI**: Refined `html.ui-depth` panel cards, rounded palettes/dialogs/menus, crisp antialiased typography, focus rings, primary button gradients, and slim custom scrollbars across Dark and Light themes.
 
 ## v1.2.14
 
 - **Smaller Windows installers again** (a few MB instead of about 290 MB): the WebView2 runtime is no longer packed into the installer. Windows 10 and 11 already have it; on a PC without it the installer downloads and installs it automatically.
+- **Constant High-DPI Resolution & Fixed 3D Grid**: Removed the 2× DPR cap on the 3D WebGL renderer so high-DPI displays render at full native resolution (`devicePixelRatio`), and fixed `syncGrid()` in `view3d.js` to dynamically scale grid extent with zoom (`halfH`), enable `depthTest` against solids, disable `toneMapped` washout, and dispose grid materials cleanly.
 
 ## v1.2.13
 
