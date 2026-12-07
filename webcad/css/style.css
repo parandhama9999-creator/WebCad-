@@ -97,7 +97,7 @@ svg.ico.chev { width: 10px; height: 10px; stroke-width: 2; }
 #ribbonMin { margin-left: 4px; background: transparent; border: none; width: 24px; }
 #ribbonMin:hover { background: #3a4351; }
 #ribbon.min #ribbonMin svg { transform: rotate(180deg); }
-#ribbonBody { height: 86px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+#ribbonBody { height: 92px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 #ribbon.min #ribbonBody { display: none; }
 #ribbon.min.peek #ribbonBody { display: block; position: absolute; left: 0; right: 0; top: 26px; background: var(--ribbon); box-shadow: 0 8px 18px rgba(0,0,0,.5); }
 .rpage { display: none; height: 100%; }
@@ -824,3 +824,36 @@ html.ui-depth #appMenu.open {
     transform: none !important;
   }
 }
+
+/* ================= Icon size (html.icons-m / html.icons-l; Small = default sizes above) ================= */
+html.icons-m #ribbonBody { height: 104px; }
+html.icons-m .rb-big { min-width: 48px; max-width: 72px; gap: 3px; }
+html.icons-m .rb-big svg.ico { width: 32px; height: 32px; stroke-width: 1.1; }
+html.icons-m .rb-big span, html.icons-m .rb-split.big .rb-arrow span { font-size: 11.5px; }
+html.icons-m .rb-split.big .rb-big { min-height: 40px; }
+html.icons-m .rb-small, html.icons-m .rb-split.small { height: 26px; }
+html.icons-m .rb-split.small .rb-small { height: 24px; }
+html.icons-m .rb-small svg.ico { width: 19px; height: 19px; }
+html.icons-m .rb-small span { font-size: 12px; }
+html.icons-m .rb-ib { width: 26px; height: 26px; }
+html.icons-m .rb-ib svg.ico { width: 18px; height: 18px; }
+html.icons-m #qat button, html.icons-m .tb-ic { width: 30px; height: 30px; }
+html.icons-m #qat svg.ico, html.icons-m .tb-ic svg.ico, html.icons-m #status > button svg.ico, html.icons-m #navbar svg.ico, html.icons-m .drawer-btn .ico { width: 19px; height: 19px; }
+html.icons-m #status > button { height: 26px; min-width: 30px; }
+html.icons-m #navbar button { width: 34px; height: 32px; }
+
+html.icons-l #ribbonBody { height: 120px; }
+html.icons-l .rb-big { min-width: 56px; max-width: 84px; gap: 3px; }
+html.icons-l .rb-big svg.ico { width: 40px; height: 40px; stroke-width: 1.05; }
+html.icons-l .rb-big span, html.icons-l .rb-split.big .rb-arrow span { font-size: 12.5px; }
+html.icons-l .rb-split.big .rb-big { min-height: 48px; }
+html.icons-l .rb-small, html.icons-l .rb-split.small { height: 30px; }
+html.icons-l .rb-split.small .rb-small { height: 28px; }
+html.icons-l .rb-small svg.ico { width: 22px; height: 22px; }
+html.icons-l .rb-small span { font-size: 13px; }
+html.icons-l .rb-ib { width: 30px; height: 30px; }
+html.icons-l .rb-ib svg.ico { width: 21px; height: 21px; }
+html.icons-l #qat button, html.icons-l .tb-ic { width: 34px; height: 34px; }
+html.icons-l #qat svg.ico, html.icons-l .tb-ic svg.ico, html.icons-l #status > button svg.ico, html.icons-l #navbar svg.ico, html.icons-l .drawer-btn .ico { width: 22px; height: 22px; }
+html.icons-l #status > button { height: 28px; min-width: 34px; }
+html.icons-l #navbar button { width: 38px; height: 36px; }

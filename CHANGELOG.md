@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.11
+
+- **Bigger icons**: new **Icon Size** setting (Small / Medium / Large) in Drafting Settings → Appearance; **Large is the default** (40 px ribbon icons, larger small buttons, quick access, status bar and navigation bar icons). The ribbon grows to fit.
+- Ribbon panel titles are no longer cut off at the bottom at the Small size.
+- **3D starts in the Right view**: switching to the 3D workspace, starting orbit or perspective from the 2D plan, the navigation cube home / double-click and `-VIEW` now use the Right view (the app still opens in the 2D Top plan).
+- Template names on the Start page no longer use third-party file names.
+
 ## v1.2.10
 
 - **Enhanced 3D view is smoother**: zooming, panning and orbiting no longer rebuild every solid's material when the camera stops (no shader recompiles, no stutter on large models); only the shadows are switched back on.

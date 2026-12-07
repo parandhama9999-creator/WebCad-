@@ -14,6 +14,7 @@ const View3D = (() => {
   };
   const STYLES = ['2D Wireframe', 'Conceptual', 'Hidden', 'Realistic', 'Shaded', 'Shaded with edges', 'Shades of Gray', 'Wireframe', 'X-ray'];
   const QUALITIES = ['enhanced', 'standard'];
+  const DEFAULT_VIEW = 'Right';   // view used when the drawing first goes into 3D (workspace, orbit, perspective, home)
   const MATERIAL_PBR = {
     steel:     { metalness: 0.85, roughness: 0.28, tint: 0xb4bec9, env: 1.25 },
     stainless: { metalness: 0.90, roughness: 0.20, tint: 0xd0d7e0, env: 1.35 },
@@ -833,7 +834,7 @@ const View3D = (() => {
       }
       drag = null;
     });
-    vcCanvas.addEventListener('dblclick', () => { setView('SE Isometric'); zoomExtents(); });
+    vcCanvas.addEventListener('dblclick', () => { setView(DEFAULT_VIEW); zoomExtents(); });
   }
   function drawViewCube() {
     vcCam.position.copy(st.dir).multiplyScalar(5); vcCam.up.copy(st.up); vcCam.lookAt(0, 0, 0); vcCam.updateProjectionMatrix();
@@ -1188,8 +1189,8 @@ const View3D = (() => {
       { label: 'Standard Quality', on: st.quality === 'standard', fn: () => setQuality('standard') },
     ]);
   }
-  function setPersp(on) { if (!enter3D()) return; if (on && !active()) { syncFrom2D(); st.view = 'SE Isometric'; st.dir.set(1, -1, 1).normalize(); st.up.set(0, 0, 1); if (st.style === '2D Wireframe') st.style = 'Shaded with edges'; } st.persp = !!on; finish(); }
-  function setOrbit(on) { if (!enter3D()) return; if (on && !active()) setView('SE Isometric'); st.orbit = !!on; canvas.style.cursor = on ? 'grab' : ''; I().render(); }
+  function setPersp(on) { if (!enter3D()) return; if (on && !active()) { syncFrom2D(); st.view = DEFAULT_VIEW; st.dir.set(...VIEWS[DEFAULT_VIEW]).normalize(); st.up.copy(upFor(st.dir)); if (st.style === '2D Wireframe') st.style = 'Shaded with edges'; } st.persp = !!on; finish(); }
+  function setOrbit(on) { if (!enter3D()) return; if (on && !active()) setView(DEFAULT_VIEW); st.orbit = !!on; canvas.style.cursor = on ? 'grab' : ''; I().render(); }
   function dispose() {
     clearTimeout(idleTimer);
     if (studioEnv) { studioEnv.dispose(); studioEnv = null; }
@@ -1203,7 +1204,7 @@ const View3D = (() => {
   /* public */
   const api = {
     get state() { return { view: st.view, style: st.style, quality: st.quality, persp: st.persp, dir: st.dir ? st.dir.toArray() : [0, 0, 1], up: st.up ? st.up.toArray() : [0, 1, 0], target: st.target ? st.target.toArray() : [0, 0, 0], halfH: st.halfH }; },
-    VIEWS, STYLES, QUALITIES, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
+    VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
     workingPlane, planeForPoint,
     camera: () => (ready ? cam() : null), toScreen, pickEntity, compute3DPoint, nearestPoly, renderer: () => renderer,
   };

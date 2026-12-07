@@ -5,7 +5,7 @@ with Rust and Tauri 2.
 
 - **Desktop version:** `webcad-desktop/` — native windows, file dialogs, recent files, crash
   recovery and single-instance file opening.
-- **Version:** 1.2.10
+- **Version:** 1.2.11
 - **Licence:** Commercial End-User License Agreement (EULA). See `LICENSE`,
   `NOTICE` and `THIRD_PARTY_LICENSES.md`.
 

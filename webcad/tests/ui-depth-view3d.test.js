@@ -13,7 +13,9 @@ const appJs = fs.readFileSync(path.join(ROOT, 'js', 'app.js'), 'utf8');
 const view3dJs = fs.readFileSync(path.join(ROOT, 'js', 'view3d.js'), 'utf8');
 
 /* PART 1: HTML + CSS + app.js checks */
-assert.ok(html.includes('<html lang="en" class="ui-depth">'), 'index.html must default to ui-depth');
+assert.ok(/<html lang="en" class="[^"]*\bui-depth\b[^"]*">/.test(html), 'index.html must default to ui-depth');
+assert.ok(/<html lang="en" class="[^"]*\bicons-l\b[^"]*">/.test(html), 'index.html must default to large icons');
+assert.ok(html.includes('data-set="iconSize"'), 'settings dialog must offer the icon size');
 assert.ok(html.includes('data-set="uiStyle"'), 'Settings dialog must expose uiStyle (Depth/Flat)');
 assert.ok(html.includes('data-set="uiMode"'), 'Settings dialog must expose uiMode (Dark/Light)');
 assert.ok(html.includes('data-set="view3dQuality"'), 'Settings dialog must expose view3dQuality (Enhanced/Standard)');

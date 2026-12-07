@@ -203,11 +203,11 @@ const Acad2027 = (() => {
 
   /* ================= Start Tab & Templates ================= */
   const TEMPLATES = [
-    { id: 'metric', name: 'acadiso.dwt — Metric (mm)', desc: 'ISO-25 dimensions, 10 mm grid, Layer 0 + DIMS', fn: (d, S) => { S.dimStyle = 'ISO-25'; S.gridSize = 10; S.snapSize = 10; S.precision = 2; } },
-    { id: 'imperial', name: 'acad.dwt — Imperial (Inches)', desc: '0.25" text/dim scale, 0.5" grid, 3-decimal precision', fn: (d, S) => { S.dimStyle = 'Standard'; S.textHeight = 0.18; S.dimHeight = 0.18; S.gridSize = 0.5; S.snapSize = 0.5; S.precision = 3; } },
+    { id: 'metric', name: 'Metric template (mm)', desc: 'ISO-25 dimensions, 10 mm grid, Layer 0 + DIMS', fn: (d, S) => { S.dimStyle = 'ISO-25'; S.gridSize = 10; S.snapSize = 10; S.precision = 2; } },
+    { id: 'imperial', name: 'Imperial template (inches)', desc: '0.25" text/dim scale, 0.5" grid, 3-decimal precision', fn: (d, S) => { S.dimStyle = 'Standard'; S.textHeight = 0.18; S.dimHeight = 0.18; S.gridSize = 0.5; S.snapSize = 0.5; S.precision = 3; } },
     { id: 'arch', name: 'Architectural (mm)', desc: 'Architectural tick dimensions, 100 mm grid, Walls/Dims layers', fn: (d, S) => { S.dimStyle = 'Architectural'; S.gridSize = 100; S.snapSize = 50; S.precision = 0; d.layers.push({ name: 'WALLS', color: 7, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.35 }, { name: 'DIMS', color: 2, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.18 }); } },
     { id: 'aero', name: 'Aerospace / Tooling Drawing', desc: '0.00 mm tolerance precision, Centerlines/Dims/Phantom layers', fn: (d, S) => { S.dimStyle = 'ISO-25'; S.precision = 2; d.layers.push({ name: 'DIMS', color: 2, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.18 }, { name: 'CENTER', color: 1, visible: true, locked: false, lt: 'CENTER', lw: 0.13 }, { name: 'HIDDEN', color: 4, visible: true, locked: false, lt: 'DASHED', lw: 0.18 }); } },
-    { id: '3d', name: 'acad3D.dwt — 3D Modeling', desc: 'Switches workspace to 3D Modeling & SE Isometric view', ws: '3d', view3d: 'SE Isometric' },
+    { id: '3d', name: '3D Modeling template', desc: 'Switches workspace to 3D Modeling & Right view', ws: '3d', view3d: 'Right' },
   ];
 
   function recordRecentDoc(name, path) {
@@ -755,7 +755,7 @@ const Acad2027 = (() => {
           }
           if (ev.target.closest('.vc-home')) {
             ev.stopPropagation();
-            View3D.setView('SE Isometric'); View3D.setStyle('Shaded with edges'); View3D.zoomExtents();
+            View3D.setView(View3D.DEFAULT_VIEW || 'Right'); View3D.setStyle('Shaded with edges'); View3D.zoomExtents();
           }
         }, true);
       }

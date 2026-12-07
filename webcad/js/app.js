@@ -126,13 +126,15 @@
     osnapModes: { ...DEFAULT_OSNAP },
     textHeight: 2.5, dimHeight: 2.5, offsetDist: 10, filletRadius: 0, chamferDist: 5, polySides: 6, lastRadius: undefined,
     hatchPattern: 'ANSI31', hatchScale: 1, hatchAngle: 0, lastBlock: null, textStyle: 'Standard', dimStyle: 'ISO-25', otrack: true, selectionCycling: true, t2dEngine: 'rust',
-    uiStyle: 'depth', uiMode: 'dark', view3dQuality: 'enhanced',
+    uiStyle: 'depth', uiMode: 'dark', view3dQuality: 'enhanced', iconSize: 'large',
     plot: { paper: 'ISO A4', orient: 'landscape', area: 'extents', fit: true, scale: '1:1', custom: 1, center: true, mono: false, plotLw: true },
   };
   function applyUiTheme() {
     const root = document.documentElement;
     root.classList.toggle('ui-depth', S.uiStyle !== 'flat');
     root.classList.toggle('ui-light', S.uiMode === 'light');
+    root.classList.toggle('icons-m', S.iconSize !== 'small' && S.iconSize !== 'large');
+    root.classList.toggle('icons-l', S.iconSize === 'large');
     if (window.View3D && View3D.setQuality) View3D.setQuality(S.view3dQuality === 'standard' ? 'standard' : 'enhanced', true);
   }
   const newLayer = (name, color = 7) => ({ name, color, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 });
@@ -2590,7 +2592,7 @@
   };
 
   /* ---------- Drafting settings dialog ---------- */
-  const STR_SETTINGS = new Set(['uiStyle', 'uiMode', 'view3dQuality']);
+  const STR_SETTINGS = new Set(['uiStyle', 'uiMode', 'view3dQuality', 'iconSize']);
   function loadSettingsDialog() {
     $$('#dlgSettings [data-set]').forEach((el) => {
       const k = el.dataset.set;
@@ -2667,7 +2669,7 @@
     autosave();
     if (S.workspace === '3d' && window.View3D) {
       if (!View3D.active() || View3D.state.view === 'Top') {
-        View3D.setView('SE Isometric', { fit: true, instant: true });
+        View3D.setView(View3D.DEFAULT_VIEW || 'Right', { fit: true, instant: true });
         if (View3D.state.style === '2D Wireframe') View3D.setStyle('Shaded with edges');
       }
     } else if (resetView && S.workspace === '2d' && window.View3D && View3D.active()) {

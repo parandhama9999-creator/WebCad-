@@ -799,8 +799,8 @@ const Solid3D = (() => {
   /* ---------------- views & visual styles ---------------- */
   const VIEWKEYS = { TOP: 'Top', BOTTOM: 'Bottom', LEFT: 'Left', RIGHT: 'Right', FRONT: 'Front', BACK: 'Back', SWISO: 'SW Isometric', SEISO: 'SE Isometric', NEISO: 'NE Isometric', NWISO: 'NW Isometric' };
   function* VIEWCMD(api) {
-    const k = yield req('keyword', 'Enter an option [Top/Bottom/Left/Right/Front/Back/SWiso/SEiso/NEiso/NWiso] <SEiso>', { options: ['Top', 'Bottom', 'Left', 'Right', 'Front', 'Back', 'SWiso', 'SEiso', 'NEiso', 'NWiso'], default: { option: 'SEiso' } });
-    const v = VIEWKEYS[String(opt(k) || 'SEiso').toUpperCase()];
+    const k = yield req('keyword', 'Enter an option [Top/Bottom/Left/Right/Front/Back/SWiso/SEiso/NEiso/NWiso] <Right>', { options: ['Top', 'Bottom', 'Left', 'Right', 'Front', 'Back', 'SWiso', 'SEiso', 'NEiso', 'NWiso'], default: { option: 'Right' } });
+    const v = VIEWKEYS[String(opt(k) || 'Right').toUpperCase()];
     if (v) View3D.setView(v, { fit: true });
   }
   function* VSCURRENT(api) {
