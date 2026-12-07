@@ -1962,12 +1962,13 @@ const Commands = (() => {
   function* TABLE(api) {
     const nc = yield req('number', 'Number of columns <4>', { default: 4 }); if (typeof nc !== 'number') return;
     const nr = yield req('number', 'Number of data rows <3>', { default: 3 }); if (typeof nr !== 'number') return;
-    const th = api.S.textHeight;
+    const tsName = api.S.tableStyle || 'Standard', tst = ((window.WebCAD && window.WebCAD.doc && window.WebCAD.doc.tableStyles) || {})[tsName];
+    const th = tst ? tst.th : api.S.textHeight;
     const cw = yield req('distance', `Column width <${Ent.fmt(th * 8)}>`, { default: th * 8 }); if (typeof cw !== 'number') return;
     const rh = yield req('distance', `Row height <${Ent.fmt(th * 2)}>`, { default: th * 2 }); if (typeof rh !== 'number') return;
     const C = Math.max(1, Math.min(50, Math.round(nc))), R = Math.max(1, Math.min(200, Math.round(nr)));
     const cells = [['Title'], Array.from({ length: C }, (_, i) => `Header ${i + 1}`), ...Array.from({ length: R }, () => Array(C).fill(''))];
-    const mk = (p) => ({ type: 'table', x: p.x, y: p.y, cols: Array(C).fill(cw), rows: [rh * 1.2, rh, ...Array(R).fill(rh)], cells, th, titleRow: true, style: api.S.textStyle });
+    const mk = (p) => ({ type: 'table', x: p.x, y: p.y, cols: Array(C).fill(cw), rows: [rh * 1.2, rh, ...Array(R).fill(rh)], cells, th, titleRow: true, style: api.S.textStyle, ...(tst ? { tstyle: tsName } : {}) });
     api.preview = (c) => [mk(c)];
     const p = yield req('point', 'Specify insertion point (top-left corner)');
     if (!isPt(p)) return;

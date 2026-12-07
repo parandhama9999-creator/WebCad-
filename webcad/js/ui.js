@@ -429,6 +429,7 @@ const UI = (() => {
         L('TEXT', 'Single Line\nText', 'text', 'Creates single-line text.'),
         { t: 'custom', html: '<div class="rb-stack"><label class="rb-field">Text style <select id="rbTextStyle" class="dd"></select></label><label class="rb-field">Text height <input id="rbTextH" type="number" step="any"></label></div>' },
         L('STYLE', 'Text\nStyle', 'textstyle', 'Creates and modifies text styles (font, width factor).'),
+        L('FIELD', 'Field', 'text', 'Inserts text that updates itself: date, file name, sheet number, area or length of an object…'),
         { t: 'col', items: [S('FIND', 'Find Text', 'findtext', 'Finds and replaces text in the drawing.'), S('SCALETEXT', 'Scale', 'text', 'Changes the height of text objects.'), S('JUSTIFYTEXT', 'Justify', 'text', 'Changes text justification without moving the text.')] },
       ] },
       { name: 'Dimensions', items: [
@@ -442,8 +443,8 @@ const UI = (() => {
         { t: 'col', items: [S('TOLERANCE', 'Tolerance', 'tolerance', 'Creates a geometric tolerance (GD&T feature control frame).'), S('DIMEDIT', 'Override', 'dimstyle', 'Overrides or restores dimension text.'), S('DIMTEDIT', 'Move Text', 'dimaligned', 'Moves the text of a dimension.')] },
       ] },
       { name: 'Centerlines', items: [L('CENTERMARK', 'Center\nMark', 'centermark', 'Adds a center mark (cross and extension lines) to selected circles and arcs. (CM)'), L('CENTERLINE', 'Centerline', 'centerline', 'Adds a centerline between two selected lines, parallel or not. (CL)')] },
-      { name: 'Leaders', items: [{ t: 'L', label: 'Multileader', split: [X('MLEADER', 'Multileader', 'leader', 'Creates a multileader with landing and multiline text.'), X('LEADER', 'Leader', 'leader', 'Creates a leader line with an arrow and text.')] }] },
-      { name: 'Tables', items: [L('TABLE', 'Table', 'table', 'Creates a table. Double-click a cell to edit it.')] },
+      { name: 'Leaders', items: [{ t: 'L', label: 'Multileader', split: [X('MLEADER', 'Multileader', 'leader', 'Creates a multileader with landing and multiline text.'), X('LEADER', 'Leader', 'leader', 'Creates a leader line with an arrow and text.')] }, L('MLEADERSTYLE', 'Multileader\nStyle', 'leader', 'Creates and changes multileader styles: text height, arrowhead, landing, text frame.')] },
+      { name: 'Tables', items: [L('TABLE', 'Table', 'table', 'Creates a table. Double-click a cell to edit it.'), L('TABLESTYLE', 'Table\nStyle', 'table', 'Creates and changes table styles: text height, title size, cell alignment.')] },
       { name: 'Markup', items: [L('REVCLOUD', 'Revision\nCloud', 'revcloud', 'Draws a revision cloud around changes.')] },
     ] },
     { tab: 'View', panels: [
@@ -513,6 +514,7 @@ const UI = (() => {
       ] },
       { name: 'Solid Editing', items: [
         L('UNION', 'Union', 'm3uni', 'Combines solids into one.'),
+        { t: 'col', items: [S('SOLIDEDIT', 'Solid Edit', 'm3ext', 'Edits faces (extrude, move, offset, taper) and bodies (separate, clean, check) of solids. Click faces in a 3D view.'), S('INTERFERE', 'Interfere', 'm3int', 'Finds where solids overlap, reports the volume and creates red interference solids.')] },
         { t: 'col', items: [S('SUBTRACT', 'Subtract', 'm3sub', 'Subtracts solids from other solids.'), S('INTERSECT', 'Intersect', 'm3int', 'Keeps the common volume of solids.'), S('SLICE', 'Slice', 'm3slice', 'Cuts solids with a plane.')] },
         { t: 'col', items: [S('FILLETEDGE', 'Fillet Edge', 'm3uni', 'Rounds all sharp edges of a solid.'), S('CHAMFEREDGE', 'Chamfer Edge', 'm3uni', 'Bevels all sharp edges of a solid.'), S('SHELL', 'Shell', 'm3sub', 'Hollows a solid to a specified wall thickness.')] },
         { t: 'col', items: [S('LOFT', 'Loft', 'm3ext', 'Creates a solid by lofting through cross-section profiles.'), S('SECTIONPLANE', 'Section', 'section', 'Cuts the solids with a plane and creates a hatched 2D section block.'), S('VIEWBASE', 'Views', 'section', 'Creates 2D drawing views (front, top, side, iso) of the solids with hidden lines removed.')] },
@@ -526,6 +528,8 @@ const UI = (() => {
         X('SHELL', 'Shell', 'm3sub', 'Hollows out a solid.'),
         X('SECTIONPLANE', 'Section', 'section', 'Creates a 2D section block.'),
         X('FLATSHOT', 'Flatshot', 'm3flat', 'Creates 2D projection from 3D view.'),
+        X('SOLIDEDIT', 'Solid Edit', 'm3ext', 'Edits faces and bodies of solids.'),
+        X('INTERFERE', 'Interfere', 'm3int', 'Checks solids for interference.'),
       ] },
       { name: 'Modify', items: [
         { t: 'col', items: [S('3DMOVE', '3D Move', 'move', 'Moves objects in X, Y and Z.'), S('3DROTATE', '3D Rotate', 'rotate', 'Rotates objects about the X, Y or Z axis.'), S('MIRROR3D', '3D Mirror', 'mirror', 'Mirrors objects about the XY, YZ or ZX plane.')] },
@@ -615,9 +619,19 @@ const UI = (() => {
       pnl('View'),
     ] };
     const visualize = { tab: 'Visualize', ws: ['3d'], panels: [pnl('View'), pnl('Output')] };
+    const surface = { tab: 'Surface', ws: ['3d'], panels: [
+      { name: 'Create', items: [L('PLANESURF', 'Planar', 'rect', 'Creates a flat surface from two corners or from closed objects.'), L('SURFEXTRUDE', 'Extrude', 'm3ext', 'Extrudes lines, arcs and curves into surfaces (EXTRUDE of an open curve does the same).'),
+        { t: 'col', items: [S('SURFREVOLVE', 'Revolve', 'm3rev', 'Revolves curves about an axis into a surface.'), S('SURFLOFT', 'Loft', 'm3ext', 'Lofts a surface through cross-section curves.'), S('CONVTOSURFACE', 'Convert', 'region', 'Converts closed 2D objects and regions into surfaces.')] }] },
+      { name: 'Edit', items: [L('SURFOFFSET', 'Offset', 'offset', 'Creates a parallel surface at a distance.'), L('THICKEN', 'Thicken', 'm3ext', 'Turns surfaces into solids of a given thickness.')] },
+    ] };
+    const mesh = { tab: 'Mesh', ws: ['3d'], panels: [
+      { name: 'Primitives', items: [L('MESH', 'Mesh\nPrimitive', 'm3box', 'Creates mesh boxes, cylinders, cones, pyramids, spheres and tori.'), L('MESHSMOOTH', 'Smooth\nObject', 'm3uni', 'Converts solids and surfaces into mesh objects.')] },
+      { name: 'Mesh', items: [{ t: 'col', items: [S('MESHSMOOTHMORE', 'Smooth More', 'm3uni', 'Rounds the mesh one level more (Catmull-Clark subdivision).'), S('MESHSMOOTHLESS', 'Smooth Less', 'm3uni', 'Goes back one level of smoothness.'), S('MESHREFINE', 'Refine', 'm3uni', 'Multiplies the mesh faces at the current smoothness.')] }] },
+      { name: 'Convert Mesh', items: [L('CONVTOSOLID', 'Convert\nto Solid', 'm3box', 'Turns closed mesh objects into exact 3D solids.')] },
+    ] };
     const at = RIBBON.indexOf(solid);
     RIBBON.splice(at, 1);
-    RIBBON.splice(1, 0, home3d, solid, visualize);
+    RIBBON.splice(1, 0, home3d, solid, surface, mesh, visualize);
   })();
   const WORKSPACES = { '2d': 'Drafting & Annotation', '3d': '3D Modeling' };
   function setWorkspace(tabsEl, bodyEl, ws) {

@@ -295,6 +295,7 @@ const View3D = (() => {
       default: faces = false;   // Wireframe, 2D Wireframe
     }
     if (!faces) mesh.material = new T.MeshBasicMaterial({ visible: false });
+    else if (o.userData.e.surface || o.userData.e.isMesh) mesh.material.side = T.DoubleSide;   // surfaces have no inside
     mesh.visible = faces;
     edges.material.color.copy(ec); sil.material.color.copy(ec);
     edges.material.transparent = edgeOp < 1; edges.material.opacity = edgeOp;

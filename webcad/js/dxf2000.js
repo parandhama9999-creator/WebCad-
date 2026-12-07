@@ -245,7 +245,7 @@
         case 'text': {
           const st = e.style && styles[e.style] ? e.style : 'Standard';
           const al = e.align === 'center' ? 1 : e.align === 'right' ? 2 : 0;
-          const body = txt(e.text);
+          const body = txt(e.field && Ent.fieldText ? Ent.fieldText(e) : e.text);   // fields are written with their current value
           if (body.length > 250) {      // TEXT is limited to 255 bytes; use MTEXT so long labels stay readable
             head('MTEXT', 'AcDbMText'); P3(10, { x: e.x, y: e.y }); W(40, num(e.h));
             W(71, e.align === 'center' ? 8 : e.align === 'right' ? 9 : 7); W(72, 1);

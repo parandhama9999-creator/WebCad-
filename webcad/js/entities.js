@@ -517,7 +517,43 @@ const Ent = (() => {
       font: e.font || st.font, bold: !!e.bold, italic: !!e.italic, wf: st.width, align: e.align || 'left', width: e.w || 0, top: true,
     });
   }
+  /* ---- FIELD: text whose value comes from the drawing (date, file, sheet, object area/length…) ---- */
+  function fieldText(e) {
+    const fd = e.field || {}, w = (typeof window !== 'undefined' && window.WebCAD) || {}, d = w.doc || {};
+    const all = () => [...(d.entities || []), ...(d.layouts || []).flatMap((L) => L.ents || [])];
+    const sheetOf = () => (d.layouts || []).findIndex((L) => (L.ents || []).some((q) => q.id === e.id));
+    const ref = () => all().find((q) => q.id === fd.ref);
+    const num = (v) => (v == null || !isFinite(v) ? '####' : fmtNum(v * (fd.factor || 1)));
+    let v = '';
+    try {
+      switch (fd.kind) {
+        case 'date': { const t = new Date(); v = `${String(t.getDate()).padStart(2, '0')}-${String(t.getMonth() + 1).padStart(2, '0')}-${t.getFullYear()}`; break; }
+        case 'filename': v = w.fileName || 'Drawing1'; break;
+        case 'author': v = d.author || ''; break;
+        case 'custom': v = (d.customProps || {})[fd.name] || ''; break;
+        case 'sheetcount': v = String((d.layouts || []).length); break;
+        case 'sheetnumber': { const i = sheetOf(), L = (d.layouts || [])[i]; v = L ? (L.sheetNo || String(i + 1)) : '--'; break; }
+        case 'sheettitle': { const L = (d.layouts || [])[sheetOf()]; v = L ? (L.sheetTitle || L.name) : '--'; break; }
+        case 'area': { const r = ref(); if (!r) { v = '####'; break; } if (r.type === 'circle') v = num(Math.PI * r.r * r.r); else if (r.type === 'hatch') v = num(Math.abs(hatchArea(r.loops))); else { const l = closedPolygon(r); v = l ? num(Math.abs(G.polyArea(l))) : '####'; } break; }
+        case 'perimeter': case 'length': { const r = ref(); v = r ? num(length(r.type === 'pline' && fd.kind === 'perimeter' ? { ...r, closed: true } : r)) : '####'; break; }
+        case 'radius': { const r = ref(); v = r && r.r != null ? num(r.r) : '####'; break; }
+        case 'blockname': { const r = ref(); v = r && r.name ? r.name : '####'; break; }
+        default: v = e.text || '';
+      }
+    } catch (x) { v = '####'; }
+    const pre = fd.prefix || '';
+    return pre && !/\s$/.test(pre) ? `${pre} ${v}` : pre + v;   // typed labels lose their trailing space on the command line
+  }
+  const fmtNum = (v) => { const r = Math.round(v * 100) / 100; return String(+r.toFixed(2)); };
+  /* multileader style of a leader (only for leaders that name one) */
+  function mleaderStyleOf(e) {
+    if (!e.mlstyle) return null;
+    const d = (typeof window !== 'undefined' && window.WebCAD && window.WebCAD.doc) || {};
+    return ((d.mleaderStyles || {})[e.mlstyle]) || null;
+  }
   function leaderPrims(e) {
+    const ms = mleaderStyleOf(e);
+    if (ms) return styledLeaderPrims(e, ms);
     const out = [], pts = e.pts, h = e.h || 3.5;
     for (let i = 0; i < pts.length - 1; i++) out.push({ k: 'seg', a: pts[i], b: pts[i + 1] });
     if (pts.length >= 2) {
@@ -535,6 +571,25 @@ const Ent = (() => {
     return out;
   }
 
+  function styledLeaderPrims(e, ms) {
+    const out = [], pts = e.pts, h = e.h || ms.h || 2.5, asz = ms.asz != null ? ms.asz : h;
+    for (let i = 0; i < pts.length - 1; i++) out.push({ k: 'seg', a: pts[i], b: pts[i + 1] });
+    if (pts.length >= 2) out.push(...arrowShape(pts[0], G.norm(G.sub(pts[1], pts[0])), Math.min(asz, G.dist(pts[0], pts[1]) / 2), ms.arrow || 'closed'));
+    if (e.text) {
+      const last = pts[pts.length - 1], prev = pts[pts.length - 2] || P(last.x - 1, last.y);
+      const sx = last.x >= prev.x ? 1 : -1, ld = ms.ld != null ? ms.ld : (e.landingDist != null ? e.landingDist : h);
+      const land = ld > 0 ? P(last.x + sx * ld, last.y) : last;
+      if (ld > 0) out.push({ k: 'seg', a: last, b: land });
+      const tp = richTextPrims(e.text, P(land.x + sx * h * 0.4, last.y - h * 0.5), h, 0, { align: sx > 0 ? 'left' : 'right', width: e.w || 0 });
+      out.push(...tp);
+      if (ms.frame) {
+        let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+        for (const pr of tp) if (pr.k === 'text') for (const q of textRect(pr)) { x1 = Math.min(x1, q.x); y1 = Math.min(y1, q.y); x2 = Math.max(x2, q.x); y2 = Math.max(y2, q.y); }
+        if (x1 < Infinity) { const g = h * 0.3; const R = [P(x1 - g, y1 - g), P(x2 + g, y1 - g), P(x2 + g, y2 + g), P(x1 - g, y2 + g)]; R.forEach((q, i) => out.push({ k: 'seg', a: q, b: R[(i + 1) % 4] })); }
+      }
+    }
+    return out;
+  }
   /* ================= Polyline arc segments (bulges) ================= */
   function bulgeArc(a, b, bul) {
     const chord = G.dist(a, b);
@@ -641,6 +696,9 @@ const Ent = (() => {
   /* ================= Tables ================= */
   function tablePrims(e) {
     const out = [], st = tstyle(e.style);
+    const dd = (typeof window !== 'undefined' && window.WebCAD && window.WebCAD.doc) || {};
+    const ts = (e.tstyle && (dd.tableStyles || {})[e.tstyle]) || null;
+    const align = ts && ts.align ? ts.align : 'center', tScale = ts && ts.titleScale ? ts.titleScale : 1.25;
     const W = e.cols.reduce((a, b) => a + b, 0), Hh = e.rows.reduce((a, b) => a + b, 0);
     const x0 = e.x, y0 = e.y;
     out.push({ k: 'seg', a: P(x0, y0), b: P(x0 + W, y0) }, { k: 'seg', a: P(x0, y0 - Hh), b: P(x0 + W, y0 - Hh) });
@@ -654,9 +712,10 @@ const Ent = (() => {
         if (c > 0 && !merged) out.push({ k: 'seg', a: P(x, y), b: P(x, y - rh) });
         const s = (e.cells[r] && e.cells[r][c]) || '';
         if (s && (!merged || c === 0)) {
-          const cx = merged ? x0 + W / 2 : x + cw / 2;
-          const th = Math.min(e.th * (merged ? 1.25 : 1), rh * 0.7);
-          out.push({ k: 'text', p: P(cx, y - rh / 2 - th * 0.38), h: th, rot: 0, s, align: 'center', font: st.font, wf: st.width });
+          const th = Math.min(e.th * (merged ? tScale : 1), rh * 0.7), mg = Math.min(cw * 0.1, e.th * 0.6);
+          const al = merged ? 'center' : align;
+          const cx = merged ? x0 + W / 2 : al === 'left' ? x + mg : al === 'right' ? x + cw - mg : x + cw / 2;
+          out.push({ k: 'text', p: P(cx, y - rh / 2 - th * 0.38), h: th, rot: 0, s, align: al, font: st.font, wf: st.width });
         }
         x += cw;
       });
@@ -974,6 +1033,7 @@ const Ent = (() => {
     if (!e || !ANNO_TYPES.has(e.type)) return false;
     if (e.anno != null) return !!e.anno;
     const src = styleSource();
+    if (e.type === 'leader' && e.mlstyle) { const ms = mleaderStyleOf(e); return !!(ms && ms.anno); }
     if (e.type === 'dim' || e.type === 'leader') { const st = (src.dimStyles || {})[e.dimstyle]; return !!(st && st.anno); }
     if (e.type === 'text' || e.type === 'mtext') { const st = (src.textStyles || {})[e.style]; return !!(st && st.anno); }
     return false;
@@ -1155,7 +1215,7 @@ const Ent = (() => {
       }
       case 'region': return e.loops.flatMap((l) => l.map((q, i) => ({ k: 'seg', a: q, b: l[(i + 1) % l.length] })));
       case 'arc': return [{ k: 'arc', c: P(e.cx, e.cy), r: e.r, a1: e.a1, a2: e.a2 }];
-      case 'text': { const st = tstyle(e.style); return richTextPrims(e.text, P(e.x, e.y), e.h, e.rot || 0, { align: e.align || 'left', font: e.font || st.font, bold: !!e.bold, italic: !!e.italic, wf: e.wf != null ? e.wf : st.width }); }
+      case 'text': { const st = tstyle(e.style); return richTextPrims(e.field ? fieldText(e) : e.text, P(e.x, e.y), e.h, e.rot || 0, { align: e.align || 'left', font: e.font || st.font, bold: !!e.bold, italic: !!e.italic, wf: e.wf != null ? e.wf : st.width }); }
       case 'mtext': return mtextPrims(e);
       case 'leader': return leaderPrims(e);
       case 'gdtol': return gdtolPrims(e);
@@ -1731,7 +1791,7 @@ const Ent = (() => {
   return {
     clone, fmt, measure, prims, tess, tessAll, textRect, bbox, hitDist, insideRect, crossesRect, snaps, grips,
     transform, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
-    geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, flattenArr, safeBlockNames, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
+    geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
     bulgeArc, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, dimLabel, dimTolerance, arrowShape, insertMatrix, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
     hasPlane, planeTo3D, planeFrom3D, displayPrims, viewPrims,
     setStyleSource(fn) { styleSource = fn; },

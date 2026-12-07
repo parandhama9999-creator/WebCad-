@@ -281,7 +281,8 @@
     api.log(`${ts.length} text object(s) oriented.`);
   }
   function* MLEADER(api) {
-    const h = (api.S && api.S.textHeight) || 2.5;
+    const mlName = (api.S && api.S.mleaderStyle) || 'Standard', mls = ((window.WebCAD && window.WebCAD.doc && window.WebCAD.doc.mleaderStyles) || {})[mlName];
+    const h = mls ? mls.h : ((api.S && api.S.textHeight) || 2.5);
     const first = yield req('point', 'Specify leader arrowhead location or [Content first]', { options: ['Content first'] });
     const pts = [];
     let text = '';
@@ -310,7 +311,7 @@
       text = (s || '').replace(/\s+$/, '');
     }
     api.preview = null;
-    api.add({ type: 'leader', pts, text, h, landingDist: h * 1.5 });
+    api.add({ type: 'leader', pts, text, h, landingDist: mls ? mls.ld : h * 1.5, ...(mls ? { mlstyle: mlName } : {}) });
   }
   function* clipEntityCmd(api, kind, noun) {
     const ids = (yield* sel(api, `Select ${noun} to clip`)) || [];

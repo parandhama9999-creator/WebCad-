@@ -219,6 +219,132 @@ const Kernel = (() => {
     const b = shape.boundingBox.bounds;
     return shape.shell(t, (f) => f.inPlane('XY', faces === 'top' ? b[1][2] : b[0][2]));
   }
+  /* ---------------- SOLIDEDIT: faces and bodies ---------------- */
+  /* the face of `shape` nearest to the 3D point p: { face, index, dist } */
+  function faceAt(shape, p) {
+    const v = R.makeVertex(P3(p));
+    let best = null;
+    shape.faces.forEach((f, index) => {
+      let d;
+      try { d = R.measureDistanceBetween(f, v); } catch (e) { const c = f.center; d = Math.hypot(c.x - p[0], c.y - p[1], c.z - (p[2] || 0)); }
+      if (!best || d < best.dist) best = { face: f, index, dist: d };
+    });
+    return best;
+  }
+  const faceByIndex = (shape, i) => shape.faces[i];
+  const faceNormal = (f) => { const n = f.normalAt(f.center); return norm([n.x, n.y, n.z]); };
+  /* extrude (d > 0 adds material outward) or press (d < 0 removes material) one face along its normal */
+  function faceExtrude(shape, index, d) {
+    const f = faceByIndex(shape, index), n = faceNormal(f), L = Math.abs(d);
+    if (L < 1e-12) return shape;
+    if (d > 0) return shape.fuse(R.basicFaceExtrusion(f, new R.Vector(n.map((c) => c * L))));
+    const pad = sizeOf(shape) * 1e-4 + 1e-6;
+    const tool = R.basicFaceExtrusion(f.translate(n.map((c) => c * pad)), new R.Vector(n.map((c) => -c * (L + pad))));
+    return shape.cut(tool);
+  }
+  /* taper (draft) faces by an angle about a neutral plane through point p with normal dir */
+  function faceTaper(shape, indices, angleDeg, p, dir) {
+    const dr = new oc.BRepOffsetAPI_DraftAngle(shape.wrapped);
+    const d = new oc.gp_Dir(dir[0], dir[1], dir[2]), pl = new oc.gp_Pln(new oc.gp_Pnt(p[0], p[1], p[2]), d);
+    for (const i of indices) dr.Add(oc.TopoDS.Face(shape.faces[i].wrapped), d, angleDeg * Math.PI / 180, pl, true);
+    const range = new oc.Message_ProgressRange();
+    dr.Build(range);
+    if (!dr.IsDone()) { dr.delete(); range.delete(); throw new Error('the faces cannot be tapered by that angle'); }
+    const r = R.cast(dr.Shape());
+    dr.delete(); range.delete(); d.delete(); pl.delete();
+    return r;
+  }
+  /* separate disjoint lumps into individual solids */
+  function separate(shape) {
+    const out = [], ex = new oc.TopExp_Explorer(shape.wrapped, oc.TopAbs_ShapeEnum.TopAbs_SOLID, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+    for (; ex.More(); ex.Next()) out.push(R.cast(oc.TopoDS.Solid(ex.Current())));
+    ex.delete();
+    return out;
+  }
+  /* merge coplanar faces and collinear edges left by booleans */
+  function clean(shape) {
+    const u = new oc.ShapeUpgrade_UnifySameDomain(shape.wrapped, true, true, false);
+    u.Build();
+    const r = R.cast(u.Shape());
+    u.delete();
+    return r;
+  }
+  function check(shape) {
+    const a = new oc.BRepCheck_Analyzer(shape.wrapped, true, false);
+    const ok = a.IsValid();
+    a.delete();
+    return ok;
+  }
+  /* interference (common volume) of two shapes, or null when they only touch or are apart */
+  function interfere(a, b) {
+    const r = a.intersect(b);
+    if (isEmpty(r)) return null;
+    const mp = massProps(r);
+    return mp && mp.volume > 1e-9 ? { shape: r, volume: mp.volume } : null;
+  }
+
+  /* ---------------- surfaces ---------------- */
+  const wireOfEnt = (e) => { const ed = edgesOf(e); if (!ed) throw new Error('this object cannot be used for a surface'); return R.assembleWire(ed); };
+  function planarSurface(e) { const f = faceOf(e); if (!f) throw new Error('select a closed planar object'); return f; }
+  function rectSurface(a, b) { return R.makePolygon([[a.x, a.y, 0], [b.x, a.y, 0], [b.x, b.y, 0], [a.x, b.y, 0]]); }
+  function extrudeSurface(e, dir) {
+    const w = wireOfEnt(e), v = new oc.gp_Vec(dir[0], dir[1], dir[2]);
+    const mk = new oc.BRepPrimAPI_MakePrism(w.wrapped, v, false, true);
+    const r = R.cast(mk.Shape());
+    mk.delete(); v.delete();
+    return r;
+  }
+  function revolveSurface(e, a, u, deg) {
+    const w = wireOfEnt(e);
+    const ax = new oc.gp_Ax1(new oc.gp_Pnt(a[0], a[1], a[2] || 0), new oc.gp_Dir(u[0], u[1], u[2] || 0));
+    const mk = new oc.BRepPrimAPI_MakeRevol(w.wrapped, ax, Math.max(-360, Math.min(360, deg)) * Math.PI / 180, false);
+    const r = R.cast(mk.Shape());
+    mk.delete(); ax.delete();
+    return r;
+  }
+  /* loft surface through open or closed curves; heights: z offset of each section */
+  function loftSurface(ents, heights) {
+    const wires = ents.map((e, i) => { const w = wireOfEnt(e); return heights && heights[i] ? w.translate([0, 0, heights[i]]) : w; });
+    return R.loft(wires, { ruled: false }, true);
+  }
+  function offsetSurface(shape, d) {
+    const mk = new oc.BRepOffsetAPI_MakeOffsetShape(), range = new oc.Message_ProgressRange();
+    mk.PerformByJoin(shape.wrapped, d, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin, false, false, oc.GeomAbs_JoinType.GeomAbs_Arc, false, range);
+    const r = R.cast(mk.Shape());
+    mk.delete(); range.delete();
+    return r;
+  }
+  /* surface -> solid of thickness t (negative: the other side) */
+  function thicken(shape, t) {
+    const mk = new oc.BRepOffsetAPI_MakeThickSolid(), range = new oc.Message_ProgressRange();
+    mk.MakeThickSolidBySimple(shape.wrapped, t);
+    mk.Build(range);
+    if (!mk.IsDone()) { mk.delete(); range.delete(); throw new Error('the surface cannot be thickened by that amount'); }
+    let sol = mk.Shape();
+    try { const so = oc.TopoDS.Solid(sol); oc.BRepLib.OrientClosedSolid(so); sol = so; } catch (e) { /* not a single solid */ }
+    const r = R.cast(sol);
+    mk.delete(); range.delete();
+    return r;
+  }
+  /* closed triangle mesh -> exact solid (sewn planar triangles, coplanar ones merged) */
+  function meshToSolid(m) {
+    const v = m.v, t = m.t, sew = new oc.BRepBuilderAPI_Sewing(1e-6, true, true, true, false);
+    for (let i = 0; i < t.length; i += 3) {
+      const q = [0, 1, 2].map((k) => [v[3 * t[i + k]], v[3 * t[i + k] + 1], v[3 * t[i + k] + 2]]);
+      try { const f = R.makePolygon(q); sew.Add(f.wrapped); } catch (e) { /* degenerate triangle */ }
+    }
+    const range = new oc.Message_ProgressRange();
+    sew.Perform(range);
+    const shell = oc.TopoDS.Shell(sew.SewedShape());
+    const ms = new oc.BRepBuilderAPI_MakeSolid(shell);
+    if (!ms.IsDone()) { sew.delete(); ms.delete(); range.delete(); throw new Error('the mesh is not closed (watertight)'); }
+    let r = R.cast(ms.Solid());
+    sew.delete(); ms.delete(); range.delete();
+    try { r = clean(r); } catch (e) { /* keep triangles */ }
+    if (massProps(r).volume < 0) throw new Error('the mesh is inside out');
+    return r;
+  }
+
   /* keep the side of the plane (point p, normal n) where n points */
   function halfSpaceCut(shape, p, n) {
     const L = sizeOf(shape) * 4 + Math.hypot(...p);
@@ -381,6 +507,7 @@ const Kernel = (() => {
 
   window.addEventListener('load', () => setTimeout(() => load().then((r) => { if (r && window.WebCAD) window.WebCAD.log('3D kernel (OpenCascade) ready: solids are exact.', 'muted'); }), 300));
 
-  return { ok, load, attempt, shapeOf, hasBrep, toEnt, transformed, prim, faceOf, extrudeRegion, regionBoolean, sectionLoops, wireOf, extrude, extrudeDir, revolve, sweep, loftFaces, boolean, fillet, chamfer, shell, halfSpaceCut, massProps, isEmpty, toSTEP, fromSTEP, projectView, VIEWS };
+  return { ok, load, attempt, shapeOf, hasBrep, toEnt, transformed, prim, faceOf, extrudeRegion, regionBoolean, sectionLoops, wireOf, extrude, extrudeDir, revolve, sweep, loftFaces, boolean, fillet, chamfer, shell, halfSpaceCut, massProps, isEmpty, toSTEP, fromSTEP, projectView, VIEWS,
+    faceAt, faceExtrude, faceTaper, separate, clean, check, interfere, planarSurface, rectSurface, extrudeSurface, revolveSurface, loftSurface, offsetSurface, thicken, meshToSolid };
 })();
 window.Kernel = Kernel;

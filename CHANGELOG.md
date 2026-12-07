@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.6
+
+- **`SOLIDEDIT`**: face Extrude / Move / Offset (along the face normal, negative presses in) and Taper (draft angle about a neutral plane), picked by clicking faces in a 3D view; body Separate, Clean, Check and Shell. Delete face is not available in the bundled OpenCascade build and says so.
+- **`INTERFERE`**: checks pairs of solids, reports interference volumes and creates red interference solids on layer `INTERFERENCE`.
+- **Surfaces**: `PLANESURF`, `SURFEXTRUDE` (and `EXTRUDE` of open curves), `SURFREVOLVE`, `SURFLOFT`, `SURFOFFSET`, `THICKEN`, `CONVTOSURFACE`; surfaces draw double-sided. New **Surface** ribbon tab (3D workspace).
+- **Mesh modeling**: `MESH` primitives (box, cylinder, cone, pyramid, sphere, torus), `MESHSMOOTH`, `MESHSMOOTHMORE` / `MESHSMOOTHLESS` (Catmull-Clark, up to level 4), `MESHREFINE`, `CONVTOSOLID` (sewn into an exact solid). New **Mesh** ribbon tab.
+- **`MLEADERSTYLE`** (text height, arrowhead, arrow size, landing, text frame, annotative) used by `MLEADER`; **`TABLESTYLE`** (text height, title scale, cell alignment) used by `TABLE`.
+- **`FIELD`**: live text for date, file name, author, sheet number / title / count, custom properties, and area / perimeter / length / radius / block name of an object; written to DXF/DWG with its current value.
+- **`RECOVER`** (application menu): opens damaged DXF/JSON files (drops malformed group codes, closes truncated files) and repairs the drawing (invalid coordinates, missing layers and blocks, self-referencing blocks, duplicate ids).
+
 ## v1.2.5
 
 - **DXF/DWG anonymous blocks**: blocks whose names start with `*` are written as AutoCAD anonymous blocks; WebCAD's `*A` associative-array blocks are renamed `*U<n>` (with references), and generated `*D` dimension blocks never reuse an imported `*D` name, so AutoCAD no longer gets invalid or duplicate block names.
