@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.18
+
+- **Radius and diameter dimension grips**: a selected radius dimension now has three grips: the arrow point on the arc (drag it around the centre; the text keeps its distance), the text, and the centre (moves the whole dimension). A diameter dimension has a grip on both arrow points. Object snap also finds the arrow points.
+- **Extension arc**: when the arrow of a radius or diameter dimension lands beyond the measured arc (for example on a fillet), a thin arc continues the arc up to the arrow, with a small gap at the arc's end. Move, rotate, mirror and scale keep it.
+- **DIMRADIUS, DIMDIAMETER, DIMJOGGED and DIM on polylines**: picking an arc segment of a polyline (such as a filleted corner) measures that arc; DIM also dimensions a straight polyline segment.
+- **Angular dimension grips** on both line points, and **arc length dimension grips** on both arc ends (they slide along the arc) and the centre.
+- **Fixed**: JOIN stopped with an error when a selected polyline had arc segments.
+- **Fixed**: the AI assistant panel (ASSISTANT) did not open; dimensions created by the AI assistant drew without a centre.
+- Every command was started and cancelled in an automated check: no errors.
+
 ## v1.2.17
 
 - **Match Properties (`MATCHPROP` / `MA`) improved**: pick or window the destination objects, each pick is applied at once (no Enter needed); Enter or Esc ends. New **Settings** option (at both prompts) with check boxes for Color, Layer, Linetype, Lineweight, Material, Text (style, height, font, bold, italic, width factor), Dimension / leader style, Hatch (pattern, scale, angle, gradient) and Annotative; the choice is remembered. Text, dimension and hatch properties are copied only between objects of the same kind. Objects on locked layers are skipped, and one `U` undoes the whole command.

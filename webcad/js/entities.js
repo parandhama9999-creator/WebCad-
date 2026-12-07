@@ -228,6 +228,19 @@ const Ent = (() => {
       const pa = G.add(c, G.mul(dir, e.r)), pb = G.sub(c, G.mul(dir, e.r));
       const outside = G.dist(o, c) > e.r;
       const al = Math.min(ds.asz, e.r * 0.8);
+      // the arrow lands outside the measured arc: continue the arc up to it (thin extension arc)
+      if (e.a1 != null && e.a2 != null && G.arcSpan(e.a1, e.a2) < Math.PI * 2 - 1e-6) {
+        const extArc = (ang) => {
+          if (G.angInArc(G.normAng(ang), G.normAng(e.a1), G.normAng(e.a2))) return;
+          const d1 = G.arcSpan(e.a2, ang), d2 = G.arcSpan(ang, e.a1);   // ccw from end a2 / cw from start a1
+          const gap = Math.min(ds.exo / e.r, 0.5), over = Math.min(ds.exe / e.r, 0.5);
+          if (d1 <= d2) { if (d1 > gap) out.push({ k: 'arc', c, r: e.r, a1: e.a2 + gap, a2: ang + over }); }
+          else if (d2 > gap) out.push({ k: 'arc', c, r: e.r, a1: ang - over, a2: e.a1 - gap });
+        };
+        const ang = Math.atan2(dir.y, dir.x);
+        extArc(ang);
+        if (e.kind === 'dia') extArc(ang + Math.PI);
+      }
       if (e.kind === 'dia') { out.push({ k: 'seg', a: pb, b: outside ? o : pa }); arrow(pa, G.mul(dir, -1), al); arrow(pb, dir, al); }
       else if (outside) { out.push({ k: 'seg', a: pa, b: o }); arrow(pa, dir, al); }
       else { out.push({ k: 'seg', a: c, b: pa }); arrow(pa, G.mul(dir, -1), al); }
@@ -598,6 +611,28 @@ const Ent = (() => {
     const m = G.mid(a, b), n = G.perp(G.norm(G.sub(b, a)));
     const c = G.add(m, G.mul(n, (chord / 2) / Math.tan(th / 2)));
     return bul > 0 ? { c, r, a1: G.angle(c, a), a2: G.angle(c, b) } : { c, r, a1: G.angle(c, b), a2: G.angle(c, a) };
+  }
+  /* the simple piece of an object under a pick point: the line or arc itself, or for a polyline
+     its nearest segment as { type: 'line', x1.. } or { type: 'arc', cx, cy, r, a1, a2 } */
+  function segAt(e, pt) {
+    if (!e) return null;
+    if (e.type !== 'pline' || !Array.isArray(e.pts) || e.pts.length < 2 || !pt) return e;
+    const n = e.closed ? e.pts.length : e.pts.length - 1;
+    let best = null, bd = Infinity;
+    for (let i = 0; i < n; i++) {
+      const a = e.pts[i], b = e.pts[(i + 1) % e.pts.length], bul = (e.bulges && e.bulges[i]) || 0;
+      let seg, d;
+      if (Math.abs(bul) > 1e-12) {
+        const k = bulgeArc(a, b, bul);
+        seg = { type: 'arc', cx: k.c.x, cy: k.c.y, r: k.r, a1: k.a1, a2: k.a2 };
+        d = G.distPtArc(P(pt.x, pt.y), k.c, k.r, k.a1, k.a2);
+      } else {
+        seg = { type: 'line', x1: a.x, y1: a.y, x2: b.x, y2: b.y };
+        d = G.distPtSeg(P(pt.x, pt.y), P(a.x, a.y), P(b.x, b.y));
+      }
+      if (d < bd) { bd = d; best = seg; }
+    }
+    return best || e;
   }
   const hasBulges = (e) => e.type === 'pline' && Array.isArray(e.bulges) && e.bulges.some((b) => b && Math.abs(b) > 1e-12);
   function plineFlat(e) {
@@ -1380,7 +1415,11 @@ const Ent = (() => {
       case 'text': case 'mtext': add(P(e.x, e.y), 'ins'); break;
       case 'leader': e.pts.forEach((p) => add(p, 'end')); break;
       case 'dim':
-        if (e.kind === 'rad' || e.kind === 'dia') { add(P(e.x1, e.y1), 'node'); add(P(e.ox, e.oy), 'node'); }
+        if (e.kind === 'rad' || e.kind === 'dia') {
+          add(P(e.x1, e.y1), 'node'); add(P(e.ox, e.oy), 'node');
+          const u = G.norm(G.sub(P(e.ox, e.oy), P(e.x1, e.y1)));
+          if (G.len(u) > 0.5) { add(G.add(P(e.x1, e.y1), G.mul(u, e.r)), 'node'); if (e.kind === 'dia') add(G.sub(P(e.x1, e.y1), G.mul(u, e.r)), 'node'); }
+        }
         else if (e.kind === 'ang') { add(P(e.vx, e.vy), 'node'); add(P(e.ox, e.oy), 'node'); }
         else if (e.kind === 'ord') { add(P(e.x1, e.y1), 'node'); add(P(e.ox, e.oy), 'node'); }
         else if (e.kind === 'arcl') { add(P(e.cx, e.cy), 'node'); add(P(e.ox, e.oy), 'node'); }
@@ -1536,13 +1575,30 @@ const Ent = (() => {
         break;
       }
       case 'dim':
-        if (e.kind === 'rad' || e.kind === 'dia' || e.kind === 'arcl') {
+        if (e.kind === 'rad' || e.kind === 'dia') {
+          const c = P(e.x1, e.y1), o = P(e.ox, e.oy);
+          let dir = G.norm(G.sub(o, c)); if (G.len(dir) < 0.5) dir = P(1, 0);
+          const dist = G.dist(c, o);
+          // arrow point(s) on the circle: drag around the centre, the text keeps its distance
+          const turn = (sgn) => (t, p) => { let u = G.norm(G.sub(p, c)); if (G.len(u) < 0.5) return; u = G.mul(u, sgn); t.ox = c.x + u.x * dist; t.oy = c.y + u.y * dist; };
+          tr(c.x + dir.x * e.r, c.y + dir.y * e.r, turn(1));
+          if (e.kind === 'dia') tr(c.x - dir.x * e.r, c.y - dir.y * e.r, turn(-1));
+          tr(e.ox, e.oy, (t, p) => { t.ox = p.x; t.oy = p.y; });     // text
+          mover(c.x, c.y);                                             // centre: moves the whole dimension
+        } else if (e.kind === 'arcl') {
+          const c = P(e.cx, e.cy);
+          // arc ends: slide along the arc
+          tr(c.x + Math.cos(e.a1) * e.r, c.y + Math.sin(e.a1) * e.r, (t, p) => { if (G.dist(p, c) > 1e-9) t.a1 = Math.atan2(p.y - c.y, p.x - c.x); });
+          tr(c.x + Math.cos(e.a2) * e.r, c.y + Math.sin(e.a2) * e.r, (t, p) => { if (G.dist(p, c) > 1e-9) t.a2 = Math.atan2(p.y - c.y, p.x - c.x); });
           tr(e.ox, e.oy, (t, p) => { t.ox = p.x; t.oy = p.y; });
+          mover(c.x, c.y);
         } else if (e.kind === 'ord') {
           tr(e.x1, e.y1, (t, p) => { t.x1 = p.x; t.y1 = p.y; });
           tr(e.ox, e.oy, (t, p) => { t.ox = p.x; t.oy = p.y; });
         } else if (e.kind === 'ang') {
           tr(e.ox, e.oy, (t, p) => { t.ox = p.x; t.oy = p.y; });
+          tr(e.x1, e.y1, (t, p) => { if (G.dist(p, P(e.vx, e.vy)) > 1e-9) { t.x1 = p.x; t.y1 = p.y; } });   // first line point
+          tr(e.x2, e.y2, (t, p) => { if (G.dist(p, P(e.vx, e.vy)) > 1e-9) { t.x2 = p.x; t.y2 = p.y; } });   // second line point
           tr(e.vx, e.vy, (t, p) => { const dx = p.x - e.vx, dy = p.y - e.vy; Object.assign(t, { vx: e.vx + dx, vy: e.vy + dy, x1: e.x1 + dx, y1: e.y1 + dy, x2: e.x2 + dx, y2: e.y2 + dy, ox: e.ox + dx, oy: e.oy + dy }); });
         } else {
           tr(e.x1, e.y1, (t, p) => { t.x1 = p.x; t.y1 = p.y; });
@@ -1643,6 +1699,7 @@ const Ent = (() => {
         } else if (e.kind === 'rad' || e.kind === 'dia') {
           const c = mp(e.x1, e.y1), o = mp(e.ox, e.oy);
           Object.assign(t, { x1: c.x, y1: c.y, ox: o.x, oy: o.y, r: e.r * s, h: (e.h || 3.5) * s });
+          if (e.a1 != null && e.a2 != null) { let a1 = dirAng(e.a1), a2 = dirAng(e.a2); if (mirrored) [a1, a2] = [a2, a1]; t.a1 = a1; t.a2 = a2; }
         } else if (e.kind === 'ang') {
           const v = mp(e.vx, e.vy), a = mp(e.x1, e.y1), b = mp(e.x2, e.y2), o = mp(e.ox, e.oy);
           Object.assign(t, { vx: v.x, vy: v.y, x1: a.x, y1: a.y, x2: b.x, y2: b.y, ox: o.x, oy: o.y, h: (e.h || 3.5) * s });
@@ -1792,7 +1849,7 @@ const Ent = (() => {
     clone, fmt, measure, prims, tess, tessAll, textRect, bbox, hitDist, insideRect, crossesRect, snaps, grips,
     transform, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
     geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
-    bulgeArc, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, dimLabel, dimTolerance, arrowShape, insertMatrix, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
+    bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, dimLabel, dimTolerance, arrowShape, insertMatrix, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
     hasPlane, planeTo3D, planeFrom3D, displayPrims, viewPrims,
     setStyleSource(fn) { styleSource = fn; },
     get precision() { return precision; }, set precision(v) { precision = v; },

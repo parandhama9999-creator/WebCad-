@@ -367,3 +367,4 @@ const AIProviders = (() => {
 
   return { PROVIDERS, config, saveConfig, build, parse, complete, extractJSON, settingsHTML, bindSettings, label, transport, hasKey, noKeyMessage, modelSupportsImages, usageOf, isDev, setCompanyMode, companyBlocked, COMPANY_LOCAL, sessionUsage: () => ({ ...sessionUsage }) };
 })();
+if (typeof window !== 'undefined') window.AIProviders = AIProviders;   // the assistant panel reads it from window

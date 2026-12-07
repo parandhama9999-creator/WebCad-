@@ -1339,9 +1339,9 @@ const Commands = (() => {
   function* dimRad(api, kind) {
     const r = yield req('entity', 'Select arc or circle');
     if (!r || !r.id) return;
-    const e = api.get(r.id);
-    if (e.type !== 'circle' && e.type !== 'arc') { api.log('Select an arc or a circle.'); return; }
-    const mk = (c) => ({ type: 'dim', kind, x1: e.cx, y1: e.cy, r: e.r, ox: c.x, oy: c.y, dimstyle: api.S.dimStyle });
+    const e = Ent.segAt(api.get(r.id), r.pt);     // a polyline gives its arc segment under the pick
+    if (!e || (e.type !== 'circle' && e.type !== 'arc')) { api.log('Select an arc, a circle or an arc segment of a polyline.'); return; }
+    const mk = (c) => ({ type: 'dim', kind, x1: e.cx, y1: e.cy, r: e.r, ...(e.type === 'arc' ? { a1: e.a1, a2: e.a2 } : {}), ox: c.x, oy: c.y, dimstyle: api.S.dimStyle });
     api.preview = (c) => [mk(c)];
     const p = yield req('point', 'Specify dimension line location', { noSnap: true });
     if (isPt(p)) api.add(mk(p));
@@ -1503,7 +1503,7 @@ const Commands = (() => {
           const bul = bulges[i] || 0;
           if (Math.abs(bul) > 1e-12) {
             const arc = Ent.bulgeArc(a, b, bul);
-            segs.push({ start: a, end: b, bulge, cx: arc.c.x, cy: arc.c.y, r: arc.r, a1: arc.a1, a2: arc.a2, src: [e], kind: 'arc' });
+            segs.push({ start: a, end: b, bulge: bul, cx: arc.c.x, cy: arc.c.y, r: arc.r, a1: arc.a1, a2: arc.a2, src: [e], kind: 'arc' });
           } else {
             segs.push({ start: a, end: b, bulge: 0, src: [e], kind: 'line' });
           }

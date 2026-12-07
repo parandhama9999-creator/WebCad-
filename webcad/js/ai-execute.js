@@ -62,8 +62,8 @@ function addDimension(cad, d, api) {
     const horiz = Math.abs(dy) < 1e-9, vert = Math.abs(dx) < 1e-9;
     ent = { type: 'dim', x1, y1, x2, y2, ox, oy, rot: horiz ? 0 : vert ? Math.PI / 2 : null, dimstyle: (api && api.S && api.S.dimStyle) };
   }
-  else if (d.type === 'radius') ent = { type: 'dim', kind: 'rad', cx: d.cx, cy: d.cy, r: d.r, ox: d.cx + d.r, oy: d.cy, dimstyle: (api && api.S && api.S.dimStyle) };
-  else if (d.type === 'diameter') ent = { type: 'dim', kind: 'dia', cx: d.cx, cy: d.cy, r: d.r, ox: d.cx + d.r, oy: d.cy, dimstyle: (api && api.S && api.S.dimStyle) };
+  else if (d.type === 'radius') ent = { type: 'dim', kind: 'rad', x1: d.cx, y1: d.cy, r: d.r, ox: d.cx + d.r, oy: d.cy, dimstyle: (api && api.S && api.S.dimStyle) };
+  else if (d.type === 'diameter') ent = { type: 'dim', kind: 'dia', x1: d.cx, y1: d.cy, r: d.r, ox: d.cx + d.r, oy: d.cy, dimstyle: (api && api.S && api.S.dimStyle) };
   else throw new Error('WebCADAIExecute: unsupported dimension type "' + d.type + '"');
   cad.add(ent);
   return ent;

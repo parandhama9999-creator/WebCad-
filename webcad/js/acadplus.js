@@ -511,9 +511,9 @@
 
   /* ---------------- dimensions ---------------- */
   function* DIMJOGGED(api) {
-    const r = yield req('entity', 'Select arc or circle'); const e = r && r.id && api.get(r.id);
-    if (!e || (e.type !== 'circle' && e.type !== 'arc')) { api.log('Select an arc or a circle.'); return; }
-    const mk = (c) => ({ type: 'dim', kind: 'rad', x1: e.cx, y1: e.cy, r: e.r, ox: c.x, oy: c.y, dimstyle: api.S.dimStyle });
+    const r = yield req('entity', 'Select arc or circle'); const e = r && r.id && Ent.segAt(api.get(r.id), r.pt);
+    if (!e || (e.type !== 'circle' && e.type !== 'arc')) { api.log('Select an arc, a circle or an arc segment of a polyline.'); return; }
+    const mk = (c) => ({ type: 'dim', kind: 'rad', x1: e.cx, y1: e.cy, r: e.r, ...(e.type === 'arc' ? { a1: e.a1, a2: e.a2 } : {}), ox: c.x, oy: c.y, dimstyle: api.S.dimStyle });
     api.preview = (c) => [mk(c)];
     const p = yield req('point', 'Specify dimension line location', { noSnap: true }); if (isPt(p)) api.add(mk(p));
   }
