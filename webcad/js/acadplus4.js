@@ -53,8 +53,12 @@
       const hit = Kernel.faceAt(shape, P3(p));
       if (!hit) continue;
       if (hit.dist > Math.max(1e-3, Kernel.massProps(shape).volume ** (1 / 3) * 0.05)) { api.log('That point is not on the solid. Pick on a face.'); continue; }
-      if (!faces.includes(hit.index)) faces.push(hit.index);
+      const j = faces.indexOf(hit.index);
+      if (j >= 0) faces.splice(j, 1); else faces.push(hit.index);   // clicking a picked face again removes it
+      const polys = faces.flatMap((i) => { try { return Kernel.faceOutline(shape, i); } catch (x) { return []; } });
+      api.preview = () => (window.View3D && View3D.active() ? [{ type: 'hl3d', polys, color: 0xff8c1a }] : polys.map((q) => ({ type: 'pline', pts: q.map((v) => ({ x: v[0], y: v[1] })) })));
     }
+    api.preview = null;
     return { shape, faces };
   }
   function* SOLIDEDIT(api) {

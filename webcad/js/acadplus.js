@@ -745,6 +745,7 @@
   function* LIMITS(api) {
     const d = W().doc, cur = d.limits || { x1: 0, y1: 0, x2: 420, y2: 297 };
     const a = yield req('point', `Specify lower left corner <${f(cur.x1)},${f(cur.y1)}>`, { default: P(cur.x1, cur.y1) }); if (!isPt(a)) return;
+    api.preview = (c) => [{ type: 'pline', closed: true, pts: [a, P(c.x, a.y), c, P(a.x, c.y)] }];
     const b = yield req('point', `Specify upper right corner <${f(cur.x2)},${f(cur.y2)}>`, { default: P(cur.x2, cur.y2), base: a }); if (!isPt(b)) return;
     d.limits = { x1: Math.min(a.x, b.x), y1: Math.min(a.y, b.y), x2: Math.max(a.x, b.x), y2: Math.max(a.y, b.y) }; api.markDirty();
     api.log(`Limits set to ${f(d.limits.x1)},${f(d.limits.y1)} - ${f(d.limits.x2)},${f(d.limits.y2)}.`);

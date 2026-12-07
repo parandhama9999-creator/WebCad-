@@ -506,6 +506,8 @@ const View3D = (() => {
   function syncPreview() {
     while (gPrev.children.length) { const c = gPrev.children.pop(); if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); }
     const api = W().api;
+    const hide = api.previewHide;   // solids replaced by a result preview are hidden meanwhile
+    for (const o of gSolids.children) o.visible = !(hide && hide.has(o.userData.id));
     if (!api.preview || !cursor3) return;
     const cobj = I().cmd ? I().cmd() : null;
     const solidCmd = cobj && SOLID_CMDS.has(cobj.name);
@@ -514,6 +516,26 @@ const View3D = (() => {
     let list; try { list = api.preview(pvCursor) || []; } catch (e) { return; }
     const pos = [];
     for (const e of list) {
+      if (e.type === 'hl3d') {   // highlighted 3D polylines (picked / hovered edges), drawn on top
+        const hp = [];
+        for (const poly of e.polys || []) for (let i = 0; i < poly.length - 1; i++) hp.push(...poly[i], ...poly[i + 1]);
+        if (hp.length) {
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(hp, 3));
+          const ln = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: e.color || 0xff8c1a, depthTest: false, depthWrite: false })); ln.renderOrder = 20; gPrev.add(ln);
+          if (e.dots !== false) {   // small end markers make short edges easier to see
+            const dp = []; for (const poly of e.polys || []) dp.push(...poly[0], ...poly[poly.length - 1]);
+            const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3));
+            const pt = new THREE.Points(pg, new THREE.PointsMaterial({ color: e.color || 0xff8c1a, size: 6, sizeAttenuation: false, depthTest: false })); pt.renderOrder = 21; gPrev.add(pt);
+          }
+        }
+        continue;
+      }
+      if (e.type === 'solid' && e._pvResult) {   // result preview: drawn like a real solid while the original is hidden
+        const m = Solid3D.world(e);
+        gPrev.add(new THREE.Mesh(creaseGeometry(m, 30), new THREE.MeshPhongMaterial({ color: 0x8fb8e8, transparent: true, opacity: 0.85, side: THREE.DoubleSide })));
+        const fe = CSG3.edges(m, 25, null); for (const i of fe) pos.push(m.v[3 * i], m.v[3 * i + 1], m.v[3 * i + 2]);
+        continue;
+      }
       if (e.type === 'solid') {
         const m = Solid3D.world(e);
         const g = creaseGeometry(m, 30);
@@ -641,8 +663,29 @@ const View3D = (() => {
   const SOLID_CMDS = new Set([
     'BOX', 'CYLINDER', 'CONE', 'SPHERE', 'PYRAMID', 'WEDGE', 'TORUS', 'HELIX',
     '3DMOVE', '3DROTATE', 'MIRROR3D', 'SLICE', 'EXTRUDE', 'PRESSPULL', 'REVOLVE', 'SWEEP', 'LOFT',
-    'POINT', 'ID', 'DIST', 'AREA',
+    'POINT', 'ID', 'DIST', 'AREA', 'FILLETEDGE', 'CHAMFEREDGE', 'SOLIDEDIT',
   ]);
+  /* index of the polyline (array of [x,y,z]) nearest the mouse on screen, within tol pixels: { i, d } or null */
+  function nearestPoly(polys, tol = 10) {
+    if (!active() || !mouse.in) return null;
+    const r = canvas.getBoundingClientRect(), sx = mouse.x - r.left, sy = mouse.y - r.top, c = cam(), v = new THREE.Vector3();
+    const scr = (p) => { v.set(p[0], p[1], p[2]).project(c); return [(v.x + 1) / 2 * r.width, (1 - v.y) / 2 * r.height, v.z]; };
+    let best = null;
+    polys.forEach((poly, i) => {
+      let a = scr(poly[0]);
+      for (let k = 1; k < poly.length; k++) {
+        const b = scr(poly[k]);
+        if (a[2] >= -1 && a[2] <= 1 && b[2] >= -1 && b[2] <= 1) {
+          const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((sx - a[0]) * dx + (sy - a[1]) * dy) / L2)) : 0;
+          const d = Math.hypot(sx - a[0] - t * dx, sy - a[1] - t * dy), z = a[2] + t * (b[2] - a[2]);
+          // nearer on screen wins; among (almost) equal screen distances the edge in front wins
+          if (d < tol && (!best || d < best.d - 1.5 || (Math.abs(d - best.d) <= 1.5 && z < best.z))) best = { i, d, z };
+        }
+        a = b;
+      }
+    });
+    return best;
+  }
   function pick2D(cx, cy) {
     if (!seg2d) return null;
     const r = canvas.getBoundingClientRect(), sx = cx - r.left, sy = cy - r.top, c = cam();
@@ -951,7 +994,7 @@ const View3D = (() => {
     get state() { return { view: st.view, style: st.style, persp: st.persp, dir: st.dir ? st.dir.toArray() : [0, 0, 1], up: st.up ? st.up.toArray() : [0, 1, 0], target: st.target ? st.target.toArray() : [0, 0, 0], halfH: st.halfH }; },
     VIEWS, STYLES, active, init, draw, setView, setStyle, setDir, setPersp, setOrbit, zoomExtents, labelMenus,
     workingPlane, planeForPoint,
-    camera: () => (ready ? cam() : null), toScreen, pickEntity, compute3DPoint, renderer: () => renderer,
+    camera: () => (ready ? cam() : null), toScreen, pickEntity, compute3DPoint, nearestPoly, renderer: () => renderer,
   };
   return api;
 })();

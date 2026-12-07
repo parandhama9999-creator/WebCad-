@@ -207,6 +207,50 @@ const Kernel = (() => {
   }
   const fillet = (shape, r, which) => shape.fillet(r, edgeFilter(shape, which));
   const chamfer = (shape, d, which) => shape.chamfer(d, edgeFilter(shape, which));
+  /* ---------------- single edges: list (with points for picking), fillet / chamfer chosen edges ---------------- */
+  const sameShape = (a, b) => { try { return a.wrapped.IsSame(b.wrapped); } catch (e) { return false; } };
+  function edgeList(shape) {
+    const out = [], tiny = sizeOf(shape) * 1e-6;
+    for (const e of shape.edges) {
+      if (out.some((o) => sameShape(o.edge, e))) continue;
+      const pts = [];
+      try {
+        const n = e.geomType === 'LINE' ? 1 : 48;
+        for (let i = 0; i <= n; i++) { const p = e.pointAt(i / n); pts.push([p.x, p.y, p.z]); }
+      } catch (x) { continue; }
+      let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]);
+      if (L <= tiny) continue;   // degenerate edges (poles of spheres and cones)
+      out.push({ edge: e, index: out.length, pts, len: L });
+    }
+    return out;
+  }
+  function validSolid(s) {
+    const out = R.cast(s);
+    if (!check(out)) throw new Error('the result is not a valid solid');
+    return out;
+  }
+  function filletEdges(shape, r, edges) {
+    const mk = new oc.BRepFilletAPI_MakeFillet(shape.wrapped, oc.ChFi3d_FilletShape.ChFi3d_Rational);
+    try { for (const e of edges) mk.Add(r, e.wrapped); return validSolid(mk.Shape()); } finally { mk.delete(); }
+  }
+  /* picks: [{ edge, near: [x,y,z] }]; d1 is measured on the face next to the edge nearest `near` (the base surface) */
+  function chamferEdges(shape, d1, d2, picks) {
+    const mk = new oc.BRepFilletAPI_MakeChamfer(shape.wrapped);
+    try {
+      for (const { edge, near } of picks) {
+        if (Math.abs(d1 - d2) < 1e-12 || !near) { mk.Add(d1, edge.wrapped); continue; }
+        const faces = shape.faces.filter((f) => f.edges.some((x) => sameShape(x, edge)));
+        let best = faces[0], bd = Infinity;
+        const v = R.makeVertex(near);
+        for (const f of faces) { let d; try { d = R.measureDistanceBetween(f, v); } catch (x) { d = Infinity; } if (d < bd) { bd = d; best = f; } }
+        if (!best) { mk.Add(d1, edge.wrapped); continue; }
+        mk.Add(d1, d2, edge.wrapped, best.wrapped);
+      }
+      return validSolid(mk.Shape());
+    } finally { mk.delete(); }
+  }
+  /* outline points of a face (for highlighting) */
+  const faceOutline = (shape, index) => edgeList(shape.faces[index]).map((o) => o.pts);
   /* faces: 'top' | 'bottom' | 'none' (closed hollow body) */
   function shell(shape, t, faces) {
     if (faces === 'none') {
@@ -508,6 +552,6 @@ const Kernel = (() => {
   window.addEventListener('load', () => setTimeout(() => load().then((r) => { if (r && window.WebCAD) window.WebCAD.log('3D kernel (OpenCascade) ready: solids are exact.', 'muted'); }), 300));
 
   return { ok, load, attempt, shapeOf, hasBrep, toEnt, transformed, prim, faceOf, extrudeRegion, regionBoolean, sectionLoops, wireOf, extrude, extrudeDir, revolve, sweep, loftFaces, boolean, fillet, chamfer, shell, halfSpaceCut, massProps, isEmpty, toSTEP, fromSTEP, projectView, VIEWS,
-    faceAt, faceExtrude, faceTaper, separate, clean, check, interfere, planarSurface, rectSurface, extrudeSurface, revolveSurface, loftSurface, offsetSurface, thicken, meshToSolid };
+    edgeList, filletEdges, chamferEdges, faceOutline, faceAt, faceExtrude, faceTaper, separate, clean, check, interfere, planarSurface, rectSurface, extrudeSurface, revolveSurface, loftSurface, offsetSurface, thicken, meshToSolid };
 })();
 window.Kernel = Kernel;

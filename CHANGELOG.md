@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.8
+
+- **`FILLETEDGE` / `CHAMFEREDGE` work on the edges you pick** (before, every edge of the solid was changed). Point at an edge in a 3D view: it lights up; click to add it (click again to remove it, `Undo` removes the last). `Radius` / `Distance` options while picking. After Enter the result is previewed in place of the solid; Enter accepts, `Radius` / `Distance` changes the value and updates the preview, Esc leaves the solid unchanged. Edges of several solids can be picked in one go. Chamfers can use two different distances (the first is on the face you click on).
+- **`SOLIDEDIT`**: picked faces are outlined; clicking a picked face again removes it.
+- Previews added to `ALIGN` (objects follow the cursor, then rotate to the second point) and `LIMITS` (rectangle).
+
 ## v1.2.7
 
 - **Rendering**: `RENDER` (Draft / Medium / High quality, physically based materials, soft shadows, studio lighting, Save PNG), `MATERIALS` (steel, stainless, aluminium, brass, copper, chrome, cast iron, titanium, plastic, rubber, glass, painted, ceramic, plus your own), `LIGHT` (point, spot, distant), `RENDERENVIRONMENT` (background, shadows, exposure) and `CAMERA` (named views). New **Render** panel on the Visualize tab.

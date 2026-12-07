@@ -1766,12 +1766,19 @@ const Commands = (() => {
   function* ALIGN(api) {
     const ids = yield* selectObjects(api);
     if (!ids) return;
+    const orig = ids.map((id) => api.get(id));
     const s1 = yield req('point', 'Specify first source point'); if (!isPt(s1)) return;
+    api.preview = (c) => orig.map((e) => Ent.transform(e, G.mTranslate(c.x - s1.x, c.y - s1.y)));   // objects follow the cursor
     const d1 = yield req('point', 'Specify first destination point', { base: s1 }); if (!isPt(d1)) return;
-    const s2 = yield req('point', 'Specify second source point or <continue>');
     let m = G.mTranslate(d1.x - s1.x, d1.y - s1.y);
+    api.preview = () => orig.map((e) => Ent.transform(e, m));
+    const s2 = yield req('point', 'Specify second source point or <continue>');
     if (isPt(s2)) {
+      const m0 = m, s2m = P(s2.x + d1.x - s1.x, s2.y + d1.y - s1.y);
+      // preview: rotated about the first destination point so that the second source point lines up with the cursor
+      api.preview = (c) => [...orig.map((e) => Ent.transform(Ent.transform(e, m0), G.mRotate(d1, G.angle(d1, c) - G.angle(d1, s2m)))), { type: 'line', x1: d1.x, y1: d1.y, x2: c.x, y2: c.y }];
       const d2 = yield req('point', 'Specify second destination point', { base: s2 }); if (!isPt(d2)) return;
+      api.preview = null;
       const k = yield req('keyword', 'Scale objects based on alignment points? <No>', { options: ['Yes', 'No'] });
       const ang = G.angle(d1, d2) - G.angle(s1, s2);
       const sc = opt(k) === 'Yes' ? G.dist(d1, d2) / Math.max(G.dist(s1, s2), 1e-12) : 1;

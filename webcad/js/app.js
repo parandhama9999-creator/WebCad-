@@ -360,7 +360,7 @@
   function runGen(name, gen, opts = {}) {
     if (cmd) cancelCommand();
     cmd = { name, gen, req: null, snapshot: serialize(), dirty: false, plane: opts.plane !== undefined ? opts.plane : undefined };
-    api.preview = null; api.highlight = [];
+    api.preview = null; api.highlight = []; api.previewHide = null;
     if (!opts.silent) log(`Command: ${name}`, 'echo');
     step(undefined);
   }
@@ -393,7 +393,7 @@
       if (window.Acad2027 && cmd.name !== 'GRIP') Acad2027.logActivity(cmd.name, 'Executed drawing command');
     }
     cmd = null;
-    api.preview = null; api.highlight = [];
+    api.preview = null; api.highlight = []; api.previewHide = null;
     ptMod = null; oneShot = null; tracked = []; trackHit = null;
     for (const id of [...selection]) if (!byId(id)) selection.delete(id);
     updatePrompt(); refreshAll(); updateTooltip();
