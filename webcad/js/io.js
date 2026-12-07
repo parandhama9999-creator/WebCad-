@@ -704,8 +704,9 @@ const IO = (() => {
         }
         if (val === 'ENDBLK') {
           if (curBlock) {
-            if (curBlock.ps) { paper.push(...curBlock.ents); raw.paper.push(...curBlock.raw); }
-            else if (curBlock.ms) { entities.push(...curBlock.ents); raw.entities.push(...curBlock.raw); }
+            const append = (dst, src) => { for (const x of src) dst.push(x); };   // no spread: blocks can hold 100 000+ objects
+            if (curBlock.ps) { append(paper, curBlock.ents); append(raw.paper, curBlock.raw); }
+            else if (curBlock.ms) { append(entities, curBlock.ents); append(raw.entities, curBlock.raw); }
             else { blocks[curBlock.name] = { base: curBlock.base, flags: curBlock.flags, ents: curBlock.ents }; if (curBlock.handle) blocks[curBlock.name]._dxfHandle = curBlock.handle; if (curBlock.raw.length) blocks[curBlock.name].raw = curBlock.raw; }
           }
           curBlock = null; readEntity(); continue;

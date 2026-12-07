@@ -261,6 +261,7 @@
     syncMap(); refreshLayoutTabs(); refreshAll();
   }
   function pushUndo(snap) {
+    docTick++;
     undoStack.push(snap);
     if (undoStack.length > 200) undoStack.shift();
     redoStack = [];
@@ -667,6 +668,7 @@
     syncMap();
     const after = s2w(sx, sy);
     tgt.cx += before.x - after.x; tgt.cy += before.y - after.y;
+    if (!vp) viewMoving();
     syncMap(); render();
   }
   function zoomWindow(a, b) {
@@ -957,11 +959,31 @@
   }
 
   /* ================================ Rendering ================================ */
-  let renderQueued = false;
-  function render() {
+  let renderQueued = false, fullNeeded = false;
+  /* render(): everything may have changed. renderLight(): only the cursor, hover, grips,
+     tracking or command preview moved, so a large drawing can reuse its cached bitmap. */
+  function render() { fullNeeded = true; queueFrame(); }
+  function renderLight() { queueFrame(); }
+  function queueFrame() {
     if (renderQueued) return;
     renderQueued = true;
-    requestAnimationFrame(() => { renderQueued = false; draw(); });
+    requestAnimationFrame(() => { renderQueued = false; const light = !fullNeeded; fullNeeded = false; draw(light); });
+  }
+  /* bitmap of the model-space drawing (without hover) for big drawings */
+  const STATIC_CACHE_MIN = 4000;
+  const staticCache = { cv: null, key: '', t: 0 };
+  let docTick = 0, suppressHover = false, viewMovedAt = 0, settleTimer = null;
+  /* zoom / pan in progress: big drawings show the cached bitmap scaled, then redraw sharp when the view stops */
+  function viewMoving() {
+    viewMovedAt = performance.now();
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => { viewMovedAt = 0; render(); }, 220);
+  }
+  function staticKey() {
+    let sh = selection.size;
+    if (sh && sh < 20000) for (const id of selection) sh = (sh * 31 + (+id || 0)) % 1000000007;
+    const hl = api.highlight ? api.highlight.length + ':' + (api.highlight[0] || '') : '';
+    return [W, H, DPR, docTick, styleVersion, doc.entities.length, sh, hl, S.lwt ? 1 : 0, S.grid ? 1 : 0, S.ltScale, exportMode ? 1 : 0, cmd ? cmd.name : ''].join('|');
   }
 
   function pathPrim(pr) {
@@ -1195,7 +1217,7 @@
       if (b.x2 < vr.x1 || b.x1 > vr.x2 || b.y2 < vr.y1 || b.y1 > vr.y2) continue;
       let col = colorOf(e);
       if (exportMode || onPaper) { if (col === '#ffffff') col = '#000000'; else if (col === '#ffff00') col = '#a89200'; }
-      const special = current && !exportMode && (selection.has(e.id) || hl.has(e.id) || e.id === hoverId);
+      const special = current && !exportMode && (selection.has(e.id) || hl.has(e.id) || (e.id === hoverId && !suppressHover));
       if (!special && BATCH_TYPES.has(e.type)) {
         if ((b.x2 - b.x1) * MAP.s < 0.4 && (b.y2 - b.y1) * MAP.s < 0.4) continue;      // sub-pixel: skip
         const dash = dashFor(e);
@@ -1210,7 +1232,7 @@
       if (exportMode || !current) { drawEntity(e, col, { forceDark: onPaper }); continue; }
       const sel = selection.has(e.id) || hl.has(e.id);
       if (sel) drawEntity(e, col, { dash: [6, 4], width: 1.5, noLw: false, forceDark: onPaper });
-      else if (e.id === hoverId) drawEntity(e, col, { width: 2.6, forceDark: onPaper });
+      else if (e.id === hoverId && !suppressHover) drawEntity(e, col, { width: 2.6, forceDark: onPaper });
       else drawEntity(e, col, { forceDark: onPaper });
     }
     flush();
@@ -1246,21 +1268,51 @@
     if (b && b.textContent !== t) b.textContent = t;
   }
   const ANNO_SCALES = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000, 0.5, 0.2, 0.1];
-  function draw() {
+  function draw(light) {
     if (window.View3D && View3D.active()) { View3D.draw(); if (window.Dim3DOverlay) Dim3DOverlay.sync(); return; }
-    try { drawInner(); } finally { workAnno(); if (window.Dim3DOverlay) Dim3DOverlay.sync(); }
+    try { drawInner(!!light); } finally { workAnno(); if (window.Dim3DOverlay) Dim3DOverlay.sync(); }
   }
-  function drawInner() {
+  function drawInner(light) {
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     Ent.setAnnoFactor(annoModel());
     if (space.mode === 'model') {
       syncMap();
-      ctx.fillStyle = exportMode ? '#ffffff' : '#212830';
-      ctx.fillRect(0, 0, W, H);
-      if (S.grid && !exportMode) drawGrid();
-      drawImages(doc.entities);
-      drawProxies();
-      drawList(doc.entities, false, true);
+      const big = !exportMode && doc.entities.length >= STATIC_CACHE_MIN;
+      const key = big ? staticKey() : '';
+      const now = performance.now();
+      const C = staticCache, sameView = C.map && C.map.s === MAP.s && C.map.tx === MAP.tx && C.map.ty === MAP.ty;
+      if (big && C.cv && C.key === key && sameView && light && now - C.t < 1500) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(C.cv, 0, 0);
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      } else if (big && C.cv && C.key === key && !sameView && now - viewMovedAt < 200) {
+        const k = MAP.s / C.map.s;
+        ctx.fillStyle = '#212830'; ctx.fillRect(0, 0, W, H);
+        ctx.setTransform(k, 0, 0, k, (MAP.tx - C.map.tx * k) * DPR, (MAP.ty - C.map.ty * k) * DPR);
+        ctx.drawImage(C.cv, 0, 0);
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      } else {
+        suppressHover = big;
+        try {
+          ctx.fillStyle = exportMode ? '#ffffff' : '#212830';
+          ctx.fillRect(0, 0, W, H);
+          if (S.grid && !exportMode) drawGrid();
+          drawImages(doc.entities);
+          drawProxies();
+          drawList(doc.entities, false, true);
+        } finally { suppressHover = false; }
+        if (big) {
+          const c = staticCache.cv || (staticCache.cv = document.createElement('canvas'));
+          if (c.width !== canvas.width || c.height !== canvas.height) { c.width = canvas.width; c.height = canvas.height; }
+          const cx = c.getContext('2d');
+          cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, c.width, c.height); cx.drawImage(canvas, 0, 0);
+          staticCache.key = key; staticCache.t = now; staticCache.map = { s: MAP.s, tx: MAP.tx, ty: MAP.ty };
+        } else if (staticCache.cv) { staticCache.cv = null; staticCache.key = ''; }
+      }
+      if (big && hoverId != null && !selection.has(hoverId)) {   // hover drawn over the cached bitmap
+        const e = byId(hoverId);
+        if (e && isVisible(e) && e.type !== 'vport') drawEntity(e, colorOf(e), { width: 2.6 });
+      }
     } else {
       const L = curLayout(), [pw, ph] = paperSize(L);
       syncMap();
@@ -1534,9 +1586,10 @@
     if (panDrag) {
       panDrag.tgt.cx = panDrag.cx - (sx - panDrag.sx) / panDrag.s;
       panDrag.tgt.cy = panDrag.cy + (sy - panDrag.sy) / panDrag.s;
+      if (space.mode === 'model') viewMoving();
       syncMap();
     }
-    updateCursor(); updateTooltip(); render();
+    updateCursor(); updateTooltip(); if (panDrag) render(); else renderLight();
     if (window.Acad2027 && Acad2027.onMove) Acad2027.onMove(sx, sy, hoverGrip, hoverId);
   });
   canvas.addEventListener('pointerup', (ev) => {
@@ -2696,7 +2749,7 @@
 
   /* ================================ Refresh helpers ================================ */
   function refreshSelectionUI() { updateProps(); refreshLayerDD(); refreshPropControls(); refreshLayoutTabs(); }
-  function refreshAll() { refreshLayers(); refreshSelectionUI(); syncStatus(); render(); if (window.Acad2027) Acad2027.refreshCountPalette(); }
+  function refreshAll() { docTick++; refreshLayers(); refreshSelectionUI(); syncStatus(); render(); if (window.Acad2027) Acad2027.refreshCountPalette(); }
 
   /* ================================ Files ================================ */
   function resetTo(nd, name) {
@@ -3694,7 +3747,9 @@
       } else {
         const j = JSON.parse(text);
         if (!Array.isArray(j.entities) || !Array.isArray(j.layers)) throw new Error('Not a WebCAD drawing');
-        const maxId = Math.max(0, ...j.entities.map((e) => e.id || 0), ...((j.layouts || []).flatMap((L) => L.ents || []).map((e) => e.id || 0)));
+        let maxId = 0;   // a loop: spreading 100 000+ ids into Math.max overflows the call stack
+        for (const e of j.entities) if ((e.id || 0) > maxId) maxId = e.id;
+        for (const L of j.layouts || []) for (const e of L.ents || []) if ((e.id || 0) > maxId) maxId = e.id;
         nd = { ...j, blocks: j.blocks || {}, currentLayer: j.currentLayer || '0', nextId: Math.max(j.nextId || 0, maxId + 1) };
         nd.app = undefined; nd.version = undefined;
       }
