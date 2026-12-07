@@ -4,6 +4,8 @@
 
 - **Match Properties (`MATCHPROP` / `MA`) improved**: pick or window the destination objects, each pick is applied at once (no Enter needed); Enter or Esc ends. New **Settings** option (at both prompts) with check boxes for Color, Layer, Linetype, Lineweight, Material, Text (style, height, font, bold, italic, width factor), Dimension / leader style, Hatch (pattern, scale, angle, gradient) and Annotative; the choice is remembered. Text, dimension and hatch properties are copied only between objects of the same kind. Objects on locked layers are skipped, and one `U` undoes the whole command.
 
+- **Windows: one installer**: only the `.exe` setup installer is built now (the `.msi` is no longer made).
+
 ## v1.2.16
 
 - **Normal 3D Modeling Grid**: Tuned `syncGrid()` in `view3d.js` to match the calm, normal 2D grid spacing and subtle minor/major contrast (`0x28303a` / `0x343e4b`, `opacity: 0.78`) without overly dense lines.

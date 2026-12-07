@@ -152,7 +152,7 @@ jobs:
         if: steps.winsign.outputs.provider != '' && matrix.name == 'windows'
         shell: pwsh
         run: |
-          $files = Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -Include *.msi, *.exe
+          $files = Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -Include *.exe
           $files += Get-Item src-tauri/target/release/WebCAD.exe -ErrorAction SilentlyContinue
           foreach ($f in $files) {
             $s = Get-AuthenticodeSignature -FilePath $f.FullName
@@ -172,13 +172,12 @@ jobs:
         shell: bash
         run: |
           echo "=== Built installer files ==="
-          find src-tauri/target/release/bundle -type f \( -name "*.msi" -o -name "*.exe" -o -name "*.dmg" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" \) 2>/dev/null || true
+          find src-tauri/target/release/bundle -type f \( -name "*.exe" -o -name "*.dmg" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" \) 2>/dev/null || true
 
       - uses: actions/upload-artifact@v4
         with:
           name: WebCAD-${{ matrix.name }}
           path: |
-            webcad-desktop/src-tauri/target/release/bundle/msi/*.msi
             webcad-desktop/src-tauri/target/release/bundle/nsis/*.exe
             webcad-desktop/src-tauri/target/release/bundle/dmg/*.dmg
             webcad-desktop/src-tauri/target/release/bundle/deb/*.deb
@@ -211,7 +210,7 @@ jobs:
             echo
             echo "| Platform | File | Notes |"
             echo "|----------|------|-------|"
-            echo "| **Windows** | \`.msi\` or \`.exe\` (NSIS) | Run the installer. |"
+            echo "| **Windows** | \`.exe\` (setup) | Run the installer. |"
             echo "| **macOS** | \`.dmg\` | Open the DMG and drag WebCAD to Applications. |"
             echo "| **Linux** | \`.deb\` / \`.rpm\` | Use your package manager. |"
             echo
@@ -237,7 +236,6 @@ jobs:
           name: "WebCAD ${{ github.ref_name }}"
           body_path: release-notes.md
           files: |
-            artifacts/**/*.msi
             artifacts/**/*.exe
             artifacts/**/*.dmg
             artifacts/**/*.deb

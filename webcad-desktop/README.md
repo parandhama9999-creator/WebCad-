@@ -155,7 +155,7 @@ cd src-tauri && cargo test
 
 The workflow [`.github/workflows/webcad-desktop.yml`](../.github/workflows/webcad-desktop.yml) builds:
 
-- **Windows**: `.msi` and `.exe` installers
+- **Windows**: `.exe` installer (setup)
 - **macOS**: `.dmg`
 - **Linux**: `.deb`, `.rpm` and `.AppImage`
 

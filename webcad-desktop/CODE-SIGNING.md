@@ -11,7 +11,7 @@ After signing, the workflow checks every signature and fails the build if one is
 
 ## Windows (Authenticode)
 
-Signed: `WebCAD.exe`, the `.msi` installer and the `.exe` (NSIS) installer.
+Signed: `WebCAD.exe` and the `.exe` setup installer.
 
 Since June 2023, certificate authorities must keep the private key of a code-signing certificate
 on hardware (a USB token or a cloud HSM), so you cannot get a plain `.pfx` file for a new
