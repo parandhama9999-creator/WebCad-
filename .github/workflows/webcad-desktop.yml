@@ -51,18 +51,122 @@ jobs:
         working-directory: webcad-desktop/src-tauri
         run: cargo test --release
 
-      # Windows code signing: set environment variables if secrets are configured
-      - name: Configure Windows code signing
-        if: matrix.name == 'windows' && env.TAURI_SIGNING_PRIVATE_KEY != ''
+      # ---------------- Code signing (optional: runs only when the secrets exist) ----------------
+      # Windows, one of:  Azure Trusted Signing  -> AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET,
+      #                                             TRUSTED_SIGNING_ENDPOINT, TRUSTED_SIGNING_ACCOUNT, TRUSTED_SIGNING_PROFILE
+      #                   SSL.com eSigner        -> ESIGNER_USERNAME, ESIGNER_PASSWORD, ESIGNER_TOTP_SECRET, ESIGNER_CREDENTIAL_ID
+      #                   .pfx certificate       -> WINDOWS_CERTIFICATE (base64 of the .pfx), WINDOWS_CERTIFICATE_PASSWORD
+      # macOS:            APPLE_CERTIFICATE (base64 .p12), APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
+      #                   and for notarization APPLE_ID, APPLE_PASSWORD (app-specific password), APPLE_TEAM_ID
+      # See webcad-desktop/CODE-SIGNING.md.
+      - name: Choose Windows signing provider
+        id: winsign
+        if: matrix.name == 'windows'
+        shell: bash
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: echo "TAURI_SIGNING_PRIVATE_KEY is set"
+          TS_ACCOUNT: ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
+          ES_CRED: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
+          PFX: ${{ secrets.WINDOWS_CERTIFICATE }}
+        run: |
+          p=""
+          if [ -n "$TS_ACCOUNT" ]; then p=trusted; elif [ -n "$ES_CRED" ]; then p=esigner; elif [ -n "$PFX" ]; then p=pfx; fi
+          echo "provider=$p" >> "$GITHUB_OUTPUT"
+          if [ -n "$p" ]; then echo "WEBCAD_SIGN_PROVIDER=$p" >> "$GITHUB_ENV"; echo "Windows signing: $p"; else echo "Windows signing: not configured (unsigned build)"; fi
+
+      - name: Set up Azure Trusted Signing
+        if: steps.winsign.outputs.provider == 'trusted'
+        run: cargo install trusted-signing-cli --locked
+
+      - name: Set up SSL.com eSigner
+        if: steps.winsign.outputs.provider == 'esigner'
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'codesigntool.zip'
+          Invoke-WebRequest -Uri 'https://www.ssl.com/download/codesigntool-for-windows/' -OutFile $zip
+          $dir = Join-Path $env:RUNNER_TEMP 'codesigntool'
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          $bat = Get-ChildItem -Path $dir -Recurse -Filter CodeSignTool.bat | Select-Object -First 1
+          if (-not $bat) { throw 'CodeSignTool.bat not found in the download' }
+          "ESIGNER_TOOL_DIR=$($bat.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Set up .pfx certificate
+        if: steps.winsign.outputs.provider == 'pfx'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'webcad-signing.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          "WINDOWS_PFX_PATH=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Windows sign command
+        if: steps.winsign.outputs.provider != ''
+        shell: pwsh
+        run: |
+          $script = (Resolve-Path 'scripts/sign-windows.ps1').Path
+          $cmd = @{ cmd = 'powershell'; args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, '%1') }
+          $cfg = @{ bundle = @{ windows = @{ signCommand = $cmd } } } | ConvertTo-Json -Depth 6
+          Set-Content -Path src-tauri/tauri.signing.json -Value $cfg -Encoding utf8
+          "TAURI_EXTRA_CONFIG=--config src-tauri/tauri.signing.json" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: macOS signing and notarization
+        if: matrix.name == 'macos'
+        shell: bash
+        env:
+          C: ${{ secrets.APPLE_CERTIFICATE }}
+          CP: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          ID: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          AID: ${{ secrets.APPLE_ID }}
+          APW: ${{ secrets.APPLE_PASSWORD }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$C" ]; then echo "macOS signing: not configured (unsigned build)"; exit 0; fi
+          { echo "APPLE_CERTIFICATE<<WEBCAD_EOF"; echo "$C"; echo "WEBCAD_EOF"
+            echo "APPLE_CERTIFICATE_PASSWORD=$CP"; echo "APPLE_SIGNING_IDENTITY=$ID"; } >> "$GITHUB_ENV"
+          if [ -n "$AID" ] && [ -n "$APW" ] && [ -n "$TEAM" ]; then
+            { echo "APPLE_ID=$AID"; echo "APPLE_PASSWORD=$APW"; echo "APPLE_TEAM_ID=$TEAM"; } >> "$GITHUB_ENV"
+            echo "macOS signing: Developer ID + notarization"
+          else echo "macOS signing: Developer ID (no notarization: APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID not set)"; fi
+          echo "WEBCAD_MAC_SIGNED=1" >> "$GITHUB_ENV"
 
       - name: Build installer
+        shell: bash
         env:
+          # Tauri updater key (only used if the updater is enabled); not the OS code-signing certificate
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: npx tauri build
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          TRUSTED_SIGNING_ENDPOINT: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
+          TRUSTED_SIGNING_ACCOUNT: ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
+          TRUSTED_SIGNING_PROFILE: ${{ secrets.TRUSTED_SIGNING_PROFILE }}
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: npx tauri build $TAURI_EXTRA_CONFIG
+
+      - name: Verify Windows signatures
+        if: steps.winsign.outputs.provider != '' && matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -Include *.msi, *.exe
+          $files += Get-Item src-tauri/target/release/WebCAD.exe -ErrorAction SilentlyContinue
+          foreach ($f in $files) {
+            $s = Get-AuthenticodeSignature -FilePath $f.FullName
+            Write-Host "$($f.Name): $($s.Status)"
+            if ($s.Status -ne 'Valid') { throw "$($f.Name) is not validly signed" }
+          }
+
+      - name: Verify macOS signature
+        if: matrix.name == 'macos' && env.WEBCAD_MAC_SIGNED == '1'
+        shell: bash
+        run: |
+          app=$(find src-tauri/target/release/bundle/macos -maxdepth 1 -name "*.app" | head -1)
+          codesign --verify --deep --strict --verbose=2 "$app"
+          if [ -n "$APPLE_ID" ]; then spctl -a -vvv -t exec "$app"; fi
 
       - name: List built artifacts
         shell: bash
@@ -97,29 +201,41 @@ jobs:
           path: artifacts
           merge-multiple: true
 
+      - name: Release notes
+        env:
+          WIN_SIGNED: ${{ secrets.TRUSTED_SIGNING_ACCOUNT != '' || secrets.ESIGNER_CREDENTIAL_ID != '' || secrets.WINDOWS_CERTIFICATE != '' }}
+          MAC_SIGNED: ${{ secrets.APPLE_CERTIFICATE != '' }}
+        run: |
+          {
+            echo "## WebCAD Desktop Installer"
+            echo
+            echo "| Platform | File | Notes |"
+            echo "|----------|------|-------|"
+            echo "| **Windows** | \`.msi\` or \`.exe\` (NSIS) | Run the installer. |"
+            echo "| **macOS** | \`.dmg\` | Open the DMG and drag WebCAD to Applications. |"
+            echo "| **Linux** | \`.deb\` / \`.rpm\` | Use your package manager. |"
+            echo
+            if [ "$WIN_SIGNED" = "true" ]; then
+              echo "The Windows installers and WebCAD.exe are digitally signed."
+            else
+              echo "### Windows SmartScreen note"
+              echo "This build is not code-signed. If SmartScreen warns, click **More info** → **Run anyway**."
+            fi
+            echo
+            if [ "$MAC_SIGNED" = "true" ]; then echo "The macOS app is signed with a Developer ID."; else echo "The macOS app is not signed: right-click WebCAD → **Open** the first time."; fi
+            echo
+            echo "### First run"
+            echo "- Windows Firewall may ask to allow WebCAD network access (needed for the AI assistant feature). Click **Allow**."
+            echo "- The Windows installers are offline installers: they include the Microsoft Edge WebView2 runtime and install it if the PC does not have it, so no internet connection is needed to install WebCAD."
+          } > release-notes.md
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           target_commitish: ${{ github.sha }}
           name: "WebCAD ${{ github.ref_name }}"
-          body: |
-            ## WebCAD Desktop Installer
-
-            Download the installer for your platform:
-
-            | Platform | File | Notes |
-            |----------|------|-------|
-            | **Windows** | `.msi` or `.exe` (NSIS) | Run the installer. If SmartScreen warns, click "More info" then "Run anyway". |
-            | **macOS** | `.dmg` | Open the DMG and drag WebCAD to Applications. |
-            | **Linux** | `.deb` / `.rpm` | Use your package manager. |
-
-            ### Windows SmartScreen note
-            This build is not yet code-signed. If SmartScreen warns, click **"More info"** → **"Run anyway"** to proceed.
-
-            ### First run
-            - Windows Firewall may ask to allow WebCAD network access (needed for the AI assistant feature). Click **Allow**.
-            - The Windows installers are offline installers: they include the Microsoft Edge WebView2 runtime and install it if the PC does not have it, so no internet connection is needed to install WebCAD.
+          body_path: release-notes.md
           files: |
             artifacts/**/*.msi
             artifacts/**/*.exe

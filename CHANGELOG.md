@@ -1,8 +1,15 @@
 # Changelog
 
+## v1.2.13
+
+- **Parametric 3D (feature history)**: solids made with `BOX`, `CYLINDER`, `CONE`, `SPHERE`, `TORUS`, `WEDGE`, `PYRAMID`, `EXTRUDE`, `REVOLVE`, `UNION` / `SUBTRACT` / `INTERSECT` and `FILLETEDGE` / `CHAMFEREDGE` remember how they were built. **`FEATURES`** (Solid Editing → History) shows the feature tree: change a length, a hole radius, a fillet radius or a chamfer distance, switch a feature off, and press Rebuild (one undo step). Picked fillet / chamfer edges follow size changes. `-FEATURES` does the same on the command line. Moving or rotating a solid keeps its history; a solid edited by a command that does not record history says so instead of rebuilding wrongly.
+- **DWG compatibility** (tested with 142 real DWG files, R13 to 2018): drawings opened from DWG can be saved back to DWG again (re-saving failed for most files). DXF objects without a handle no longer break the saved DWG. Multilines, 3D faces, wipeouts, multileaders, tables and tolerance frames that WebCAD keeps unchanged are now displayed. Files older than R13 show a clear message.
+- **Large drawings** (tested with 20 000, 100 000 and 300 000 objects): saving a 100 000-object drawing as DWG takes about 4 s instead of 76 s; drawings with 300 000+ objects open (they failed before); moving the mouse over a big drawing no longer redraws every object (about 20 ms instead of 370 ms per move at 100 000 objects); zooming and panning stay smooth and redraw sharp when the view stops.
+- **Code signing ready**: the installer build signs the Windows `.exe` / `.msi` (Azure Trusted Signing, SSL.com eSigner or a `.pfx`) and the macOS app (Developer ID + notarization) when the signing secrets are added to the repository, and checks every signature. See `webcad-desktop/CODE-SIGNING.md`.
+
 ## v1.2.12
 
-- **Offline Windows installers**: the `.msi` and `.exe` installers now include the Microsoft Edge WebView2 runtime and install it silently when a PC does not have it, so WebCAD installs without an internet connection. The installers are about 130 MB larger.
+- **Offline Windows installers**: the `.msi` and `.exe` installers now include the Microsoft Edge WebView2 runtime and install it silently when a PC does not have it, so WebCAD installs without an internet connection. Each Windows installer is now about 290 MB.
 
 ## v1.2.11
 
