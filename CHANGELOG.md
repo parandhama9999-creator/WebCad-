@@ -3,6 +3,7 @@
 ## v1.2.14
 
 - **Smaller Windows installers again** (a few MB instead of about 290 MB): the WebView2 runtime is no longer packed into the installer. Windows 10 and 11 already have it; on a PC without it the installer downloads and installs it automatically.
+- **Constant High-DPI Resolution & Fixed 3D Grid**: Removed the 2× DPR cap on the 3D WebGL renderer so high-DPI displays render at full native resolution (`devicePixelRatio`), and fixed `syncGrid()` in `view3d.js` to dynamically scale grid extent with zoom (`halfH`), enable `depthTest` against solids, disable `toneMapped` washout, and dispose grid materials cleanly.
 
 ## v1.2.13
 
