@@ -656,8 +656,8 @@ const View3D = (() => {
   function syncGrid() {
     while (gGrid.children.length) { const c = gGrid.children.pop(); if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); }
     if (!W().S.grid) return;
-    const step = Math.pow(10, Math.floor(Math.log10(Math.max(1e-6, st.halfH / 3))));
-    const n = Math.min(80, Math.max(24, Math.ceil((st.halfH * 3) / step)));
+    const step = Math.pow(10, Math.floor(Math.log10(Math.max(1e-6, st.halfH / 2.5))));
+    const n = Math.min(40, Math.max(15, Math.ceil((st.halfH * 2.2) / step)));
     const wp = workingPlane();
     const ox = wp ? wp.o.x : 0, oy = wp ? wp.o.y : 0, oz = wp ? wp.o.z : 0;
     const ax = wp ? wp.x : V(1, 0, 0), ay = wp ? wp.y : V(0, 1, 0);
@@ -665,7 +665,7 @@ const View3D = (() => {
     const cx = Math.round((dx * ax.x + dy * ax.y + dz * ax.z) / step) * step;
     const cy = Math.round((dx * ay.x + dy * ay.y + dz * ay.z) / step) * step;
     const pos = [], col = [];
-    const minor = new THREE.Color(0x2d3642), major = new THREE.Color(0x3e4a59);
+    const minor = new THREE.Color(0x28303a), major = new THREE.Color(0x343e4b);
     const mapP = (u, v) => [ox + u * ax.x + v * ay.x, oy + u * ax.y + v * ay.y, oz + u * ax.z + v * ay.z];
     for (let i = -n; i <= n; i++) {
       const c = (Math.round(cx / step) + i) % 10 === 0 ? major : minor, c2 = (Math.round(cy / step) + i) % 10 === 0 ? major : minor;
@@ -673,7 +673,7 @@ const View3D = (() => {
       pos.push(...mapP(cx - n * step, cy + i * step), ...mapP(cx + n * step, cy + i * step)); col.push(c2.r, c2.g, c2.b, c2.r, c2.g, c2.b);
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    const gl = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, depthWrite: false, depthTest: true, toneMapped: false })); gl.renderOrder = -10; gGrid.add(gl);
+    const gl = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.78, depthWrite: false, depthTest: true, toneMapped: false })); gl.renderOrder = -10; gGrid.add(gl);
   }
   function syncPreview() {
     while (gPrev.children.length) { const c = gPrev.children.pop(); if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); }

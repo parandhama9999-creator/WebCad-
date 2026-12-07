@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.16
+
+- **Normal 3D Modeling Grid**: Tuned `syncGrid()` in `view3d.js` to match the calm, normal 2D grid spacing and subtle minor/major contrast (`0x28303a` / `0x343e4b`, `opacity: 0.78`) without overly dense lines.
+
 ## v1.2.15
 
 - **Polished Depth UI**: Refined `html.ui-depth` panel cards, rounded palettes/dialogs/menus, crisp antialiased typography, focus rings, primary button gradients, and slim custom scrollbars across Dark and Light themes.
