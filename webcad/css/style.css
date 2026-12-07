@@ -787,6 +787,33 @@ html.ui-depth ::-webkit-scrollbar { width: 7px; height: 7px; }
 html.ui-depth ::-webkit-scrollbar-thumb { background: rgba(138, 148, 163, .38); border-radius: 4px; }
 html.ui-depth ::-webkit-scrollbar-thumb:hover { background: rgba(138, 148, 163, .60); }
 html.ui-depth ::-webkit-scrollbar-track { background: transparent; }
+
+/* ================= Responsive & Resizable Dialogs (All Screen Sizes) ================= */
+.palette.dialog, #massReport {
+  resize: both;
+  overflow: auto;
+  min-width: 260px;
+  min-height: 180px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 56px);
+}
+.palette {
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 56px);
+}
+#dlgSettings { width: min(600px, calc(100vw - 16px)); left: max(8px, calc(50% - 300px)); }
+#dlgPlot { width: min(800px, calc(100vw - 16px)); left: max(8px, calc(50% - 400px)); }
+#dlgTextStyle, #dlgDimStyle { width: min(660px, calc(100vw - 16px)); left: max(8px, calc(50% - 330px)); }
+#dlgAttr { width: min(440px, calc(100vw - 16px)); left: max(8px, calc(50% - 220px)); }
+#dlgQS { width: min(380px, calc(100vw - 16px)); left: max(8px, calc(50% - 190px)); }
+.askbox, .about-box {
+  resize: both;
+  overflow: auto;
+  min-width: 260px;
+  min-height: 140px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 24px);
+}
 html.ui-depth .st-card {
   border-radius: 6px;
   box-shadow: var(--dp-sh-sm);
