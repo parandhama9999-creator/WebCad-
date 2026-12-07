@@ -518,6 +518,7 @@ const UI = (() => {
         { t: 'col', items: [S('SOLIDEDIT', 'Solid Edit', 'm3ext', 'Edits faces (extrude, move, offset, taper) and bodies (separate, clean, check) of solids. Click faces in a 3D view.'), S('INTERFERE', 'Interfere', 'm3int', 'Finds where solids overlap, reports the volume and creates red interference solids.')] },
         { t: 'col', items: [S('SUBTRACT', 'Subtract', 'm3sub', 'Subtracts solids from other solids.'), S('INTERSECT', 'Intersect', 'm3int', 'Keeps the common volume of solids.'), S('SLICE', 'Slice', 'm3slice', 'Cuts solids with a plane.')] },
         { t: 'col', items: [S('FILLETEDGE', 'Fillet Edge', 'm3uni', 'Rounds the edges you pick on a solid (the edge under the cursor lights up; the result is previewed before you accept).'), S('CHAMFEREDGE', 'Chamfer Edge', 'm3uni', 'Bevels the edges you pick on a solid, with a live preview.'), S('SHELL', 'Shell', 'm3sub', 'Hollows a solid to a specified wall thickness.')] },
+        L('FEATURES', 'History', 'm3ext', 'Feature history of a solid: change the sizes, fillet radius or chamfer distance of the features it was built from, switch features off, and rebuild.'),
         { t: 'col', items: [S('LOFT', 'Loft', 'm3ext', 'Creates a solid by lofting through cross-section profiles.'), S('SECTIONPLANE', 'Section', 'section', 'Cuts the solids with a plane and creates a hatched 2D section block.'), S('VIEWBASE', 'Views', 'section', 'Creates 2D drawing views (front, top, side, iso) of the solids with hidden lines removed.')] },
       ], drawer: [
         X('UNION', 'Union', 'm3uni', 'Combines solids into one.'),
@@ -527,6 +528,7 @@ const UI = (() => {
         X('FILLETEDGE', 'Fillet Edge', 'm3uni', 'Rounds edges of a solid.'),
         X('CHAMFEREDGE', 'Chamfer Edge', 'm3uni', 'Bevels edges of a solid.'),
         X('SHELL', 'Shell', 'm3sub', 'Hollows out a solid.'),
+        X('FEATURES', 'History', 'm3ext', 'Edits the feature history of a solid.'),
         X('SECTIONPLANE', 'Section', 'section', 'Creates a 2D section block.'),
         X('FLATSHOT', 'Flatshot', 'm3flat', 'Creates 2D projection from 3D view.'),
         X('SOLIDEDIT', 'Solid Edit', 'm3ext', 'Edits faces and bodies of solids.'),
