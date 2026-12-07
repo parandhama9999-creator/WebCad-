@@ -3,8 +3,8 @@
 
 const DWG = (() => {
   const VERSIONS = {
-    AC1032: 'AutoCAD 2018+', AC1027: 'AutoCAD 2013', AC1024: 'AutoCAD 2010', AC1021: 'AutoCAD 2007',
-    AC1018: 'AutoCAD 2004', AC1015: 'AutoCAD 2000', AC1014: 'AutoCAD R14', AC1012: 'AutoCAD R13', AC1009: 'AutoCAD R12',
+    AC1032: 'DWG 2018+', AC1027: 'DWG 2013', AC1024: 'DWG 2010', AC1021: 'DWG 2007',
+    AC1018: 'DWG 2004', AC1015: 'DWG 2000', AC1014: 'DWG R14', AC1012: 'DWG R13', AC1009: 'DWG R12',
   };
 
   const version = (bytes) => {

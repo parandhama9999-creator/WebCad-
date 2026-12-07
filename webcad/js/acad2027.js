@@ -252,7 +252,7 @@ const Acad2027 = (() => {
         <div class="st-head">
           <div>
             <h2>WebCAD Start</h2>
-            <p class="muted">AutoCAD-style 2D/3D CAD · Desktop &amp; Web</p>
+            <p class="muted">Professional 2D/3D CAD · Desktop &amp; Web</p>
           </div>
           <div class="st-top-btns">
             <button class="btn primary" id="stNewDef">+ New Drawing</button>
@@ -272,7 +272,7 @@ const Acad2027 = (() => {
             <div class="st-recs">${recHtml}</div>
           </section>
           <section class="st-card">
-            <h3>AutoCAD 2027 Productivity</h3>
+            <h3>Productivity tools</h3>
             <div class="st-tools">
               <button class="btn" data-stcmd="QUICKMEASURE">Quick Measure (QM)</button>
               <button class="btn" data-stcmd="COUNT">Count Palette</button>
@@ -715,7 +715,7 @@ const Acad2027 = (() => {
   /* ================= Init & Command Registration ================= */
   if (hasDOM && window.Commands) {
     Object.assign(Commands.defs, {
-      START: [function* () { openStartTab(); }, 'Open the AutoCAD Start tab (templates & recent files)'],
+      START: [function* () { openStartTab(); }, 'Open the Start tab (templates & recent files)'],
       SELECTIONCYCLING: [function* (api) { api.S.selectionCycling = !api.S.selectionCycling; W().refreshAll(); api.log(`Selection Cycling is ${api.S.selectionCycling ? 'ON' : 'OFF'}.`, 'muted'); }, 'Toggle selection cycling for overlapping objects'],
       QUICKMEASURE: [QUICKMEASURE, 'Live Quick Measure hover dimensions and angles'],
       DIM: [DIM, 'Smart Dimension: automatically creates linear, aligned, radius or diameter dimensions'],

@@ -159,7 +159,7 @@
   const curVport = () => { const L = curLayout(); return L && space.mode === 'mspace' ? L.ents.find((e) => e.id === space.vid) : null; };
   const ents = () => (space.mode === 'paper' ? curLayout().ents : doc.entities);
   const byId = (id) => ents().find((e) => e.id === id);
-  const isVisible = (e) => layerOf(e.layer).visible !== false;
+  const isVisible = (e) => !e._refHidden && layerOf(e.layer).visible !== false;   // a reference open in REFEDIT is hidden
   const isEditable = (e) => isVisible(e) && !layerOf(e.layer).locked;
   const colorIdx = (e) => (e.color != null ? e.color : layerOf(e.layer).color);
   const colorOf = (e) => ACI[colorIdx(e)] || '#ffffff';
@@ -411,11 +411,11 @@
     NEW: [newDrawing, 'Creates a new drawing'], OPEN: [() => (window.WebCADDesktop ? window.WebCADDesktop.open() : $('#fileInput').click()), 'Opens a drawing (.dwg / .dxf / .json)'],
     SAVE: [quickSave, 'Saves the drawing'], QSAVE: [quickSave, 'Saves the drawing'],
     SAVEAS: [saveAsDialog, 'Saves the drawing under a new name and file type (DWG, DXF, WebCAD)'],
-    SAVEDWG: [() => (window.WebCADDesktop ? window.WebCADDesktop.saveDWG() : downloadDWG()), 'Saves the drawing as AutoCAD DWG'],
+    SAVEDWG: [() => (window.WebCADDesktop ? window.WebCADDesktop.saveDWG() : downloadDWG()), 'Saves the drawing as a DWG file'],
     DWGOUT: [() => IMMEDIATE.SAVEDWG[0](), 'Saves as DWG (desktop app)'],
     DWGSETUP: [() => (window.WebCADDesktop ? window.WebCADDesktop.converter(true) : log('DWG converters are configured in the desktop app.', 'muted')), 'Choose the DWG converter program (desktop app)'],
-    DXFOUT: [exportDXF, 'Exports AutoCAD DXF'], EXPORT: [exportDXF, 'Exports AutoCAD DXF'], SVG: [exportSVG, 'Exports SVG'], PNG: [exportPNG, 'Exports a PNG image'],
-    DXFOUTR12: [exportDXF12, 'Exports AutoCAD R12 DXF (for very old programs)'],
+    DXFOUT: [exportDXF, 'Exports DXF'], EXPORT: [exportDXF, 'Exports DXF'], SVG: [exportSVG, 'Exports SVG'], PNG: [exportPNG, 'Exports a PNG image'],
+    DXFOUTR12: [exportDXF12, 'Exports DXF R12 (for very old programs)'],
     EXPORTPDF: [exportPDF, 'Saves a vector PDF using the current plot settings'], PDF: [exportPDF, 'Saves a vector PDF'],
     PLOT: [() => plot(), 'Plot / print the drawing to PDF or a printer'], PRINT: [() => plot(), 'Plot / print the drawing'],
     HELP: [showHelp, 'Lists commands'], '?': [showHelp, 'Lists commands'],
@@ -428,7 +428,7 @@
     OSNAP: [() => toggle('osnap'), 'Toggles object snap'], POLAR: [() => toggle('polar'), 'Toggles polar tracking'],
     ZE: [zoomExtents, 'Zoom extents'], ZI: [() => zoomAt(W / 2, H / 2, 1.5), 'Zoom in'], ZO: [() => zoomAt(W / 2, H / 2, 1 / 1.5), 'Zoom out'],
     SELECTALL: [selectAll, 'Selects all objects'], AI_SELALL: [selectAll, 'Selects all objects'],
-    UCSICON: [() => toggle('ucsIcon'), 'Shows/hides the UCS icon'], NAVVCUBE: [() => toggle('viewCube'), 'Shows/hides the ViewCube'],
+    UCSICON: [() => toggle('ucsIcon'), 'Shows/hides the UCS icon'], NAVVCUBE: [() => toggle('viewCube'), 'Shows/hides the view cube'],
     NAVBAR: [() => toggle('navBar'), 'Shows/hides the navigation bar'], COMMANDLINE: [() => toggle('cmdLine'), 'Shows/hides the command line'],
     CLEANSCREEN: [() => $('#app').classList.toggle('clean'), 'Clean screen'],
     IMAGEATTACH: [() => imageAttach(), 'Attach a raster image (PNG, JPG…)'], IAT: [() => imageAttach(), 'Attach an image'],
@@ -556,6 +556,18 @@
     text = text.trim();
     $('#cmd').value = '';
     hideAC();
+    const lispSrc = !window.Lisp || (cmd && cmd.req && ['string', 'mtext'].includes(cmd.req.type)) ? null : /^\(/.test(text) ? text : /^![A-Za-z*_]/.test(text) ? text.slice(1) : null;
+    if (lispSrc != null) {   // LISP at the command line (!var shows a variable); inside a command its value is the answer
+      if (!cmd) { window.Lisp.evalLine(lispSrc); return; }
+      if (cmd.name !== 'LISPEVAL') {
+        let v;
+        try { v = window.Lisp.evalSync(lispSrc); } catch (e) { log('; error: ' + e.message, 'err'); return; }
+        const inp = window.Lisp.toInput(cmd.req, v);
+        log(`${promptText()}: ${text} = ${window.Lisp.show(v, true)}`, 'muted');
+        if (inp === undefined) { log('That value does not answer this prompt.', 'err'); return; }
+        step(inp); return;
+      }
+    }
     if (!cmd) {
       if (!text) { if (lastCmd) startCommand(lastCmd); return; }
       startCommand(text);
@@ -2436,7 +2448,7 @@
   /* ---------- ACI color picker ---------- */
   function openAciPicker(anchor, cb) {
     const el = $('#aciPicker');
-    let h = '<div class="aci-title">Select Color — AutoCAD Color Index</div><div class="aci-grid">';
+    let h = '<div class="aci-title">Select Color — Color Index (ACI)</div><div class="aci-grid">';
     for (let i = 10; i <= 249; i++) h += `<button style="background:${ACI[i]}" data-c="${i}" title="Index color: ${i}"></button>`;
     h += '</div><div class="aci-row">';
     for (let i = 1; i <= 9; i++) h += `<button style="background:${ACI[i]}" data-c="${i}" title="${ACI_NAMES[i]} (${i})"></button>`;
@@ -2734,7 +2746,7 @@
   function renderFileTabs() {
     const box = $('#fileTabs');
     if (!box) return;
-    const startBtn = '<div class="ftab start" id="startTabBtn" title="AutoCAD Start Tab — Templates & Recent Drawings"><svg class="ico" viewBox="0 0 20 20"><path d="M3 9.5L10 3l7 6.5V17h-5v-4.5H8V17H3z"/></svg><span>Start</span></div>';
+    const startBtn = '<div class="ftab start" id="startTabBtn" title="Start Tab — Templates & Recent Drawings"><svg class="ico" viewBox="0 0 20 20"><path d="M3 9.5L10 3l7 6.5V17h-5v-4.5H8V17H3z"/></svg><span>Start</span></div>';
     box.innerHTML = startBtn + tabs.map((t, i) => {
       const name = i === activeTab ? fileName : t.fileName, mod = i === activeTab ? modified : t.modified;
       return `<div class="ftab ${i === activeTab ? 'active' : ''}" data-i="${i}" title="${esc(t.path || name)}"><svg class="ico" viewBox="0 0 20 20"><path d="M5 2h7l4 4v12H5z"/><path d="M12 2v4h4"/></svg><span>${esc(name)}${mod ? '*' : ''}</span><button class="ftclose" data-close="${i}" title="Close">×</button></div>`;
@@ -2926,19 +2938,19 @@
   }
   /* ================= Save As with AutoCAD file types ================= */
   const SAVE_TYPES = [
-    { id: 'dwg2018', label: 'AutoCAD 2018 Drawing (*.dwg)', ext: 'dwg', ver: 'AC1032' },
-    { id: 'dwg2013', label: 'AutoCAD 2013/LT2013 Drawing (*.dwg)', ext: 'dwg', ver: 'AC1027' },
-    { id: 'dwg2010', label: 'AutoCAD 2010/LT2010 Drawing (*.dwg)', ext: 'dwg', ver: 'AC1024' },
-    { id: 'dwg2007', label: 'AutoCAD 2007/LT2007 Drawing (*.dwg)', ext: 'dwg', ver: 'AC1021' },
-    { id: 'dwg2004', label: 'AutoCAD 2004/LT2004 Drawing (*.dwg)', ext: 'dwg', ver: 'AC1018' },
-    { id: 'dwg2000', label: 'AutoCAD 2000/LT2000 Drawing (*.dwg)', ext: 'dwg', ver: 'AC1015' },
-    { id: 'dxf2018', label: 'AutoCAD 2018 DXF (*.dxf)', ext: 'dxf', ver: 'AC1032' },
-    { id: 'dxf2013', label: 'AutoCAD 2013/LT2013 DXF (*.dxf)', ext: 'dxf', ver: 'AC1027' },
-    { id: 'dxf2010', label: 'AutoCAD 2010/LT2010 DXF (*.dxf)', ext: 'dxf', ver: 'AC1024' },
-    { id: 'dxf2007', label: 'AutoCAD 2007/LT2007 DXF (*.dxf)', ext: 'dxf', ver: 'AC1021' },
-    { id: 'dxf2004', label: 'AutoCAD 2004/LT2004 DXF (*.dxf)', ext: 'dxf', ver: 'AC1018' },
-    { id: 'dxf2000', label: 'AutoCAD 2000/LT2000 DXF (*.dxf)', ext: 'dxf', ver: '2000' },
-    { id: 'dxf12', label: 'AutoCAD R12/LT2 DXF (*.dxf)', ext: 'dxf', ver: 'R12' },
+    { id: 'dwg2018', label: 'DWG 2018 Drawing (*.dwg)', ext: 'dwg', ver: 'AC1032' },
+    { id: 'dwg2013', label: 'DWG 2013 Drawing (*.dwg)', ext: 'dwg', ver: 'AC1027' },
+    { id: 'dwg2010', label: 'DWG 2010 Drawing (*.dwg)', ext: 'dwg', ver: 'AC1024' },
+    { id: 'dwg2007', label: 'DWG 2007 Drawing (*.dwg)', ext: 'dwg', ver: 'AC1021' },
+    { id: 'dwg2004', label: 'DWG 2004 Drawing (*.dwg)', ext: 'dwg', ver: 'AC1018' },
+    { id: 'dwg2000', label: 'DWG 2000 Drawing (*.dwg)', ext: 'dwg', ver: 'AC1015' },
+    { id: 'dxf2018', label: 'DXF 2018 (*.dxf)', ext: 'dxf', ver: 'AC1032' },
+    { id: 'dxf2013', label: 'DXF 2013 (*.dxf)', ext: 'dxf', ver: 'AC1027' },
+    { id: 'dxf2010', label: 'DXF 2010 (*.dxf)', ext: 'dxf', ver: 'AC1024' },
+    { id: 'dxf2007', label: 'DXF 2007 (*.dxf)', ext: 'dxf', ver: 'AC1021' },
+    { id: 'dxf2004', label: 'DXF 2004 (*.dxf)', ext: 'dxf', ver: 'AC1018' },
+    { id: 'dxf2000', label: 'DXF 2000 (*.dxf)', ext: 'dxf', ver: '2000' },
+    { id: 'dxf12', label: 'DXF R12 (*.dxf)', ext: 'dxf', ver: 'R12' },
     { id: 'wcad', label: 'WebCAD Drawing (*.wcad.json) — keeps constraints and exact 3D', ext: 'json' },
   ];
   const typeFor = (tab) => SAVE_TYPES.find((t) => t.id === tab.saveFmt)
@@ -3023,15 +3035,16 @@
     if (!t) { saveAsDialog(); return; }
     writeAs(t, fileName, window.WebCADDesktop ? tab.path : null);
   }
-  function exportDXF() { IO.download(`${fileName}.dxf`, IO.toDXF2000(doc), 'application/dxf'); setModified(false); log(`Exported ${fileName}.dxf (AutoCAD 2000 DXF).`); }
-  function exportDXF12() { IO.download(`${fileName}-r12.dxf`, IO.toDXF(doc), 'application/dxf'); log(`Exported ${fileName}-r12.dxf (AutoCAD R12 DXF, maximum compatibility).`); }
+  function exportDXF() { IO.download(`${fileName}.dxf`, IO.toDXF2000(doc), 'application/dxf'); setModified(false); log(`Exported ${fileName}.dxf (DXF 2000).`); }
+  function exportDXF12() { IO.download(`${fileName}-r12.dxf`, IO.toDXF(doc), 'application/dxf'); log(`Exported ${fileName}-r12.dxf (DXF R12, maximum compatibility).`); }
   /* ---------- flattened, colour-resolved list for plotting ---------- */
   function plotItems(list) {
     const out = [];
     const push = (e) => {
       if (layerOf(e.layer).visible === false) return;
       if (e.type === 'insert') { for (const k of Ent.children(e)) push(k); return; }
-      const it = { e, color: colorOf(e), lt: ltOf(e), lw: lwOf(e) };
+      if (e._refHidden) return;
+      const it = { e, color: colorOf(e), lt: ltOf(e), lw: lwOf(e), aci: colorIdx(e) };
       if (e.type === 'image') it.img = imageData(e.src);
       out.push(it);
     };
@@ -3055,7 +3068,7 @@
     const aw = Math.max(area.x2 - area.x1, 1e-9), ah = Math.max(area.y2 - area.y1, 1e-9);
     const k = o.fit ? Math.min((pw - 2 * margin) / aw, (ph - 2 * margin) / ah) : scaleValue(o);
     const ox = o.center ? (pw - aw * k) / 2 : margin, oy = o.center ? (ph - ah * k) / 2 : margin;
-    return { area, k, ox, oy, pw, ph, clip: { x1: margin, y1: margin, x2: pw - margin, y2: ph - margin }, mono: o.mono, plotLw: o.plotLw, ltScale: S.ltScale };
+    return { area, k, ox, oy, pw, ph, clip: { x1: margin, y1: margin, x2: pw - margin, y2: ph - margin }, mono: o.mono, plotLw: o.plotLw, ltScale: S.ltScale, ctb: window.AcadPlus5 ? AcadPlus5.resolvePlotStyle(o.ctb) : null };
   }
   function exportSVG() {
     const e = extents();
@@ -3088,6 +3101,7 @@
     $('#plScale').innerHTML = PLOT_SCALES.map((s) => `<option value="${s}" ${s === o.scale ? 'selected' : ''}>${s === 'custom' ? 'Custom' : s}</option>`).join('');
     $('#plArea').value = o.area; $('#plFit').checked = o.fit; $('#plCustom').value = o.custom; $('#plCenter').checked = o.center;
     $('#plMono').checked = o.mono; $('#plLw').checked = o.plotLw;
+    if ($('#plCtb') && window.AcadPlus5) $('#plCtb').innerHTML = AcadPlus5.plotStyleNames().map((n) => `<option value="${esc(n === 'None' ? '' : n)}" ${(o.ctb || '') === (n === 'None' ? '' : n) ? 'selected' : ''}>${esc(n)}</option>`).join('');
     $$('input[name=plOrient]').forEach((r) => { r.checked = r.value === o.orient; });
     togglePalette('#dlgPlot', true);
     updatePlotDialog();
@@ -3095,7 +3109,7 @@
   function readPlotDialog() {
     const o = S.plot;
     o.paper = $('#plPaper').value; o.area = $('#plArea').value; o.fit = $('#plFit').checked; o.scale = $('#plScale').value;
-    o.custom = parseFloat($('#plCustom').value) || 1; o.center = $('#plCenter').checked; o.mono = $('#plMono').checked; o.plotLw = $('#plLw').checked;
+    o.custom = parseFloat($('#plCustom').value) || 1; o.center = $('#plCenter').checked; o.mono = $('#plMono').checked; o.plotLw = $('#plLw').checked; if ($('#plCtb')) o.ctb = $('#plCtb').value;
     o.orient = ($$('input[name=plOrient]').find((r) => r.checked) || { value: 'landscape' }).value;
     o.gray = $('#plGray').checked;
     if (space.mode !== 'model') { const L = curLayout(); if (L.paper !== o.paper || L.orient !== o.orient) { L.paper = o.paper; L.orient = o.orient; L.view = null; } }
@@ -3146,7 +3160,7 @@
     }
     pc.restore();
   }
-  ['#plPaper', '#plArea', '#plFit', '#plScale', '#plCustom', '#plCenter', '#plMono', '#plLw'].forEach((id) => { $(id).addEventListener('change', updatePlotDialog); });
+  ['#plPaper', '#plArea', '#plFit', '#plScale', '#plCustom', '#plCenter', '#plMono', '#plLw', '#plCtb'].forEach((id) => { if ($(id)) $(id).addEventListener('change', updatePlotDialog); });
   $$('input[name=plOrient]').forEach((r) => r.addEventListener('change', updatePlotDialog));
   $('#plWinBtn').onclick = () => {
     $('#dlgPlot').hidden = true;
@@ -3701,7 +3715,7 @@
     try {
       const bytes = await DWG.fromDXF(IO.toDXF2000(doc));
       IO.download(fileName + '.dwg', new Blob([bytes], { type: 'application/acad' }), 'application/acad');
-      log(`Saved ${fileName}.dwg (AutoCAD 2018 format).`);
+      log(`Saved ${fileName}.dwg (DWG 2018 format).`);
     } catch (err) {
       console.error(err);
       log('Could not write DWG: ' + (err.message || err), 'err');
@@ -4117,7 +4131,7 @@
   }
   function layoutGeom(L, o) {
     const [pw, ph] = paperSize(L);
-    return { area: { x1: 0, y1: 0, x2: pw, y2: ph }, k: 1, ox: 0, oy: 0, pw, ph, clip: { x1: 5, y1: 5, x2: pw - 5, y2: ph - 5 }, mono: o.mono, gray: o.gray, plotLw: o.plotLw, ltScale: S.ltScale };
+    return { area: { x1: 0, y1: 0, x2: pw, y2: ph }, k: 1, ox: 0, oy: 0, pw, ph, clip: { x1: 5, y1: 5, x2: pw - 5, y2: ph - 5 }, mono: o.mono, gray: o.gray, plotLw: o.plotLw, ltScale: S.ltScale, ctb: window.AcadPlus5 ? AcadPlus5.resolvePlotStyle(o.ctb) : null };
   }
   const currentPlotItems = () => (space.mode === 'model' ? plotItems(doc.entities) : layoutItems(curLayout()));
   /* ================= Sheet Set Manager: the layouts as numbered sheets of one set ================= */
@@ -4384,7 +4398,7 @@
   cmdInput.focus();
 
   window.WebCAD = {
-    submit, get doc() { return doc; }, view, S, selection, sheets: { open: () => openSheetSet(), newSheet: (t, n) => { const L = newSheet(t, n); updateTitleBlocks(); refreshLayoutTabs(); return L; }, updateTitleBlocks, sheetListTable }, workAnno, annoModel, ucsToW, wToUcs, blockEditInfo: () => blockEdit(), undo, redo, zoomExtents, startCommand, log, loadText, openDWGBytes,
+    submit, get doc() { return doc; }, view, S, selection, tabsInfo: () => { stashTab(); return tabs.map((t, i) => ({ index: i, name: t.fileName, active: i === activeTab })); }, docOfTab: (i) => (i === activeTab ? doc : tabs[i] && tabs[i].doc), sheets: { open: () => openSheetSet(), newSheet: (t, n) => { const L = newSheet(t, n); updateTitleBlocks(); refreshLayoutTabs(); return L; }, updateTitleBlocks, sheetListTable }, workAnno, annoModel, ucsToW, wToUcs, blockEditInfo: () => blockEdit(), undo, redo, zoomExtents, startCommand, log, loadText, openDWGBytes,
     get fileName() { return fileName; },
     json: () => JSON.stringify({ app: 'WebCAD', version: 3, ...doc }, null, 1),
     dxf2000: () => IO.toDXF2000(doc),

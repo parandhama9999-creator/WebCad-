@@ -93,7 +93,7 @@
     if (bo === 'Shell') { W().startCommand('SHELL'); return; }
     const e = yield* pickSolid(api, 'Select a 3D solid'); if (!e) return;
     const shape = Kernel.shapeOf(e);
-    if (bo === 'Check') { const okv = K(api, 'Check', () => Kernel.check(shape)); api.log(okv ? 'This object is a valid ShapeManager solid.' : 'The solid has errors. Try SOLIDEDIT Body Clean, or rebuild it.'); return; }
+    if (bo === 'Check') { const okv = K(api, 'Check', () => Kernel.check(shape)); api.log(okv ? 'The solid is valid.' : 'The solid has errors. Try SOLIDEDIT Body Clean, or rebuild it.'); return; }
     if (bo === 'Clean') { const r = K(api, 'Clean', () => Kernel.clean(shape)); if (!r) return; const n0 = shape.faces.length, n1 = r.faces.length; api.replace(e.id, { ...ent(r, e.kind || 'Solid'), ...keep(e) }); api.log(`Cleaned: ${n0} faces -> ${n1} faces.`); return; }
     const parts = K(api, 'Separate', () => Kernel.separate(shape)); if (!parts) return;
     if (parts.length < 2) { api.log('The solid has only one lump; nothing to separate.'); return; }
@@ -265,8 +265,9 @@
     return null;
   }
   /* Catmull–Clark subdivision of a polygon mesh (one level) */
+  /* m.c: creased edges ("a,b" with a < b): kept sharp through every level */
   function catmullClark(m) {
-    const V = m.v, F = m.f, nv = V.length;
+    const V = m.v, F = m.f, nv = V.length, crease = new Set(m.c || []);
     const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
     const fp = F.map((fc) => mul(fc.reduce((s, i) => add(s, V[i]), [0, 0, 0]), 1 / fc.length));
     const ek = (a, b) => (a < b ? a + ',' + b : b + ',' + a);
@@ -275,7 +276,7 @@
     const ePt = new Map(), out = V.map((p) => p.slice());
     for (const [key, e] of edges) {
       const mid = mul(add(V[e.a], V[e.b]), 0.5);
-      ePt.set(key, e.faces.length === 2 ? mul(add(add(V[e.a], V[e.b]), add(fp[e.faces[0]], fp[e.faces[1]])), 0.25) : mid);
+      ePt.set(key, e.faces.length === 2 && !crease.has(key) ? mul(add(add(V[e.a], V[e.b]), add(fp[e.faces[0]], fp[e.faces[1]])), 0.25) : mid);
     }
     // vertex points
     const vFaces = Array.from({ length: nv }, () => []), vEdges = Array.from({ length: nv }, () => []);
@@ -283,9 +284,9 @@
     for (const [key, e] of edges) { vEdges[e.a].push(e); vEdges[e.b].push(e); }
     for (let i = 0; i < nv; i++) {
       const n = vFaces[i].length; if (!n) continue;
-      const border = vEdges[i].filter((e) => e.faces.length < 2);
-      if (border.length) {   // boundary vertex: keep the boundary curve smooth
-        if (border.length === 2) out[i] = add(mul(V[i], 0.75), mul(add(mul(add(V[border[0].a], V[border[0].b]), 0.5), mul(add(V[border[1].a], V[border[1].b]), 0.5)), 0.125));
+      const sharp = vEdges[i].filter((e) => e.faces.length < 2 || crease.has(ek(e.a, e.b)));
+      if (sharp.length >= 2) {   // boundary or crease vertex: smooth along the sharp curve; 3+ sharp edges make a corner
+        if (sharp.length === 2) { const o1 = sharp[0].a === i ? sharp[0].b : sharp[0].a, o2 = sharp[1].a === i ? sharp[1].b : sharp[1].a; out[i] = add(mul(V[i], 0.75), mul(add(V[o1], V[o2]), 0.125)); }
         continue;
       }
       const Fq = mul(vFaces[i].reduce((s, fi) => add(s, fp[fi]), [0, 0, 0]), 1 / n);
@@ -296,7 +297,9 @@
     for (const [key, p] of ePt) { eIdx.set(key, v.length); v.push(p); }
     const f = [];
     F.forEach((fc, fi) => fc.forEach((a, k) => { const b = fc[(k + 1) % fc.length], z = fc[(k + fc.length - 1) % fc.length]; f.push([a, eIdx.get(ek(a, b)), fIdx[fi], eIdx.get(ek(z, a))]); }));
-    return { v, f };
+    const c = [];
+    for (const key of crease) { const e = edges.get(key); if (!e) continue; const m0 = eIdx.get(key); c.push(ek(e.a, m0), ek(m0, e.b)); }
+    return { v, f, c };
   }
   const levelMesh = (base, level) => { let m = base; for (let i = 0; i < level; i++) m = catmullClark(m); return m; };
   /* polygon mesh -> entity mesh (flat v, triangles t) and its polygon edges for display */
@@ -308,7 +311,7 @@
       for (let k = 1; k < fc.length - 1; k++) t.push(fc[0], fc[k], fc[k + 1]);
       fc.forEach((a, k) => { const b = fc[(k + 1) % fc.length], key = a < b ? a + ',' + b : b + ',' + a; if (seen.has(key)) return; seen.add(key); edges.push(...m.v[a], ...m.v[b]); });
     }
-    return { type: 'solid', kind: 'Mesh', isMesh: true, mesh: { v, t }, edges, pmesh: { v: pm.v, f: pm.f }, smooth: level, ...extra };
+    return { type: 'solid', kind: 'Mesh', isMesh: true, mesh: { v, t }, edges, pmesh: { v: pm.v, f: pm.f, ...(pm.c && pm.c.length ? { c: pm.c } : {}) }, smooth: level, ...extra };
   }
   function* MESH(api) {
     const k = yield req('keyword', 'Enter an option [Box/Cone/Cylinder/Pyramid/Sphere/Torus] <Box>', { options: ['Box', 'Cone', 'Cylinder', 'Pyramid', 'Sphere', 'Torus'], default: { option: 'Box' } });
@@ -550,5 +553,5 @@
     RECOVER: [RECOVER, 'Opens a damaged drawing, repairing what it can'],
   });
   Object.assign(Commands.aliases, { INF: 'INTERFERE', SURFEXT: 'SURFEXTRUDE', MLS: 'MLEADERSTYLE', TS: 'TABLESTYLE' });
-  window.AcadPlus4 = { catmullClark, meshPrimitive, meshEntity, repairDXF, repairDoc, recoverText, levelMesh };
+  window.AcadPlus4 = { catmullClark, meshPrimitive, meshEntity, repairDXF, repairDoc, recoverText, levelMesh, weld };
 })();

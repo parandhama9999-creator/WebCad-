@@ -6,6 +6,7 @@
 
 (() => {
   function toDXF2000(doc) {
+    if (doc.refEdit || doc.entities.some((e) => e._refedit || e._refHidden)) doc = { ...doc, entities: doc.entities.filter((e) => !e._refedit).map((e) => { if (!e._refHidden) return e; const t = { ...e }; delete t._refHidden; delete t.visible; return t; }) };   // saved as before REFEDIT
     if (Ent.flattenArr) doc = Ent.flattenArr(doc);
     if (Ent.flattenDyn) doc = Ent.flattenDyn(doc);
     if (Ent.bakeAnno) doc = Ent.bakeAnno(doc, doc.annoScale || 1);   // annotative sizes written at the current annotation scale

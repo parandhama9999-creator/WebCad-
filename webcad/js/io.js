@@ -9,6 +9,7 @@ const IO = (() => {
      DXF export (AutoCAD R12 ASCII — readable by every CAD program)
      ====================================================================== */
   function toDXF(doc) {
+    if (doc.refEdit || doc.entities.some((e) => e._refedit || e._refHidden)) doc = { ...doc, entities: doc.entities.filter((e) => !e._refedit).map((e) => { if (!e._refHidden) return e; const t = { ...e }; delete t._refHidden; delete t.visible; return t; }) };   // saved as before REFEDIT
     if (Ent.flattenArr) doc = Ent.flattenArr(doc);
     if (Ent.flattenDyn) doc = Ent.flattenDyn(doc);
     if (Ent.bakeAnno) doc = Ent.bakeAnno(doc, doc.annoScale || 1);
@@ -850,7 +851,15 @@ const IO = (() => {
       let color = it.color.toLowerCase();
       if (geom.mono || color === '#ffffff') color = '#000000';
       else if (geom.gray) { const n = parseInt(color.slice(1), 16), l = Math.round(0.3 * (n >> 16 & 255) + 0.59 * (n >> 8 & 255) + 0.11 * (n & 255)); const v = Math.min(200, l).toString(16).padStart(2, '0'); color = '#' + v + v + v; }
-      const width = geom.plotLw ? Math.max(0.05, it.lw) : 0.18;
+      let width = geom.plotLw ? Math.max(0.05, it.lw) : 0.18;
+      if (geom.ctb) {   // plot style table: colour, lineweight and screening by object colour
+        const st = geom.ctb[it.aci] || geom.ctb.all;
+        if (st) {
+          if (st.color) color = st.color;
+          if (st.lw != null) width = Math.max(0.05, st.lw);
+          if (st.screen != null && st.screen < 100) { const n = parseInt(color.slice(1), 16), k = st.screen / 100, mix = (c) => Math.round(255 - (255 - c) * k).toString(16).padStart(2, '0'); color = '#' + mix(n >> 16 & 255) + mix(n >> 8 & 255) + mix(n & 255); }
+        }
+      }
       const def = LINETYPES[it.lt];
       const dash = def && def.pat.length && !['dim', 'text', 'mtext', 'leader', 'hatch'].includes(it.e.type)
         ? def.pat.map((v) => Math.max(0.1, Math.abs(v) * (geom.ltScale || 1) * k)) : null;

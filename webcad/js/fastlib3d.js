@@ -344,7 +344,7 @@
         ensureLayer(api, 'PARTS3D', 7); ensureLayer(api, 'PLATES', 8);
         for (const e of toEnts(made, r, rot, 'PARTS3D')) api.add(e);
         api.markDirty();
-        api.log(`Placed 3D ${made.title} (${made.solids.length} solid${made.solids.length > 1 ? 's' : ''}). Use the ViewCube or an isometric view to see it in 3D.`);
+        api.log(`Placed 3D ${made.title} (${made.solids.length} solid${made.solids.length > 1 ? 's' : ''}). Use the view cube or an isometric view to see it in 3D.`);
         return;
       }
     })());

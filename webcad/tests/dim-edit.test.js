@@ -153,7 +153,7 @@ assert.ok(Ent.hitDist(patHatch, { x: 200, y: 200 }, 5) > 5, 'point outside hatch
   vm.runInThisContext(fs.readFileSync(dwgFull, 'utf8'), { filename: dwgFull });
   const dwgBytes = await DWG.fromDXF(exportedDxf, 'AC1032');
   assert.ok(dwgBytes instanceof Uint8Array && dwgBytes.length > 100);
-  assert.strictEqual(DWG.version(dwgBytes), 'AutoCAD 2018+');
+  assert.strictEqual(DWG.version(dwgBytes), 'DWG 2018+');
   const roundtripDxf = await DWG.toDXF(dwgBytes);
   const re = IO.fromDXF(roundtripDxf);
   assert.ok(re.entities.some((e) => e.type === 'text' && e.text === 'CENTERED'), 'built-in DWG roundtrip must preserve entities');

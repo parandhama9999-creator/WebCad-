@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.7
+
+- **Rendering**: `RENDER` (Draft / Medium / High quality, physically based materials, soft shadows, studio lighting, Save PNG), `MATERIALS` (steel, stainless, aluminium, brass, copper, chrome, cast iron, titanium, plastic, rubber, glass, painted, ceramic, plus your own), `LIGHT` (point, spot, distant), `RENDERENVIRONMENT` (background, shadows, exposure) and `CAMERA` (named views). New **Render** panel on the Visualize tab.
+- **LISP**: a built-in LISP interpreter compatible with common AutoLISP® programs: `defun` / `c:` commands, `(command ...)`, `getpoint` and the other `get` functions, `entget` / `entmod` / `entmake`, `ssget` with filters, `getvar` / `setvar`, lists, strings and math. Type LISP at the command line (also as an answer inside a command, and `!var`), load `.lsp` files with `APPLOAD` (with a startup suite), and use the `VLISP` console.
+- **NURBS surfaces**: `NURBSSURF`, `CONVTONURBS`, `CVEDIT` (drag control vertices), `CVREBUILD`, `CVSHOW` / `CVHIDE`; `THICKEN` works on NURBS surfaces.
+- **Mesh face editing**: `MESHEXTRUDE`, `MESHCREASE` / `MESHUNCREASE` (sharp edges kept through smoothing), `MESHMERGE`, `MESHCOLLAPSE`.
+- **`REFEDIT` / `REFCLOSE`**: edit a block reference in place and save the changes to every reference (or discard them). A drawing saved during the edit is saved as it was before it.
+- **`DWGCOMPARE`**: compares two open drawings and shows unchanged, only-in-this, only-in-other and changed-properties objects on coloured layers in a new tab.
+- **Plot style tables**: `PLOTSTYLE` with monochrome, grayscale and screening tables and your own `.ctb` tables (plotted colour, lineweight and screening per colour); chosen in the Plot dialog.
+- Product text no longer uses third-party trademarks as names of WebCAD features or file types.
+
 ## v1.2.6
 
 - **`SOLIDEDIT`**: face Extrude / Move / Offset (along the face normal, negative presses in) and Taper (draft angle about a neutral plane), picked by clicking faces in a 3D view; body Separate, Clean, Check and Shell. Delete face is not available in the bundled OpenCascade build and says so.

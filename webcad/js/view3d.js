@@ -590,7 +590,7 @@ const View3D = (() => {
   }
   function buildViewCube(host) {
     const T = THREE;
-    vcCanvas = document.createElement('canvas'); vcCanvas.id = 'vc3d'; vcCanvas.hidden = true; vcCanvas.title = 'ViewCube: click a face, edge or corner; drag to orbit'; host.appendChild(vcCanvas);
+    vcCanvas = document.createElement('canvas'); vcCanvas.id = 'vc3d'; vcCanvas.hidden = true; vcCanvas.title = 'View cube: click a face, edge or corner; drag to orbit'; host.appendChild(vcCanvas);
     vcRenderer = new T.WebGLRenderer({ canvas: vcCanvas, antialias: true, alpha: true }); vcRenderer.setPixelRatio(window.devicePixelRatio || 1); vcRenderer.setSize(120, 120, false);
     vcScene = new T.Scene(); vcCam = new T.OrthographicCamera(-1.9, 1.9, 1.9, -1.9, -10, 10);
     // BoxGeometry face order: +X, -X, +Y, -Y, +Z, -Z

@@ -81,7 +81,7 @@
     <canvas id="cv"></canvas>
     <div id="vpLabel" title="Viewport controls"><span>[–]</span><span>[Top]</span><span>[2D Wireframe]</span></div>
 
-    <div id="viewcube" title="ViewCube — click to zoom extents">
+    <div id="viewcube" title="View cube — click to zoom extents">
       <svg viewBox="0 0 120 130">
         <circle cx="60" cy="58" r="44" class="vc-ring"/>
         <text x="60" y="11" class="vc-dir">N</text><text x="60" y="112" class="vc-dir">S</text>
@@ -245,6 +245,7 @@
           </fieldset>
           <fieldset><legend>Plot options</legend>
             <label class="chk"><input type="checkbox" id="plMono"> Monochrome (all black)</label>
+            <label>Plot style table <select id="plCtb"></select></label>
             <label class="chk"><input type="checkbox" id="plGray"> Grayscale</label>
             <label class="chk"><input type="checkbox" id="plLw"> Plot object lineweights</label>
           </fieldset>
@@ -363,12 +364,12 @@
     <div class="about-head">
       <div>
         <div class="about-title" id="aboutTitle">WebCAD</div>
-        <div class="about-sub" id="aboutSub">Version 1.2.6 · Commercial Edition</div>
+        <div class="about-sub" id="aboutSub">Version 1.2.7 · Commercial Edition</div>
       </div>
       <button class="about-x" data-about-close aria-label="Close">&times;</button>
     </div>
     <div class="about-body">
-      <p>WebCAD is a commercial, AutoCAD-style 2D/3D CAD program for desktop engineering and fastener design.<br>
+      <p>WebCAD is a commercial 2D/3D CAD program, compatible with DWG and DXF files, for desktop engineering and fastener design.<br>
          Copyright (C) 2024–2026 Parandhama. All Rights Reserved.</p>
 
       <h3>Commercial Licence</h3>
@@ -436,6 +437,9 @@
 <script src="js/acadplus2.js"></script>
 <script src="js/acadplus3.js"></script>
 <script src="js/acadplus4.js"></script>
+<script src="js/lisp.js"></script>
+<script src="js/render.js"></script>
+<script src="js/acadplus5.js"></script>
 <script src="js/acad2027.js"></script>
 <script src="js/ai_providers.js"></script>
 <script src="js/ai-schema.js"></script>

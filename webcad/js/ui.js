@@ -456,7 +456,7 @@ const UI = (() => {
       ] },
       { name: 'Viewport Tools', items: [
         L('UCSICON', 'UCS\nIcon', 'ucs', 'Shows or hides the UCS icon.'),
-        L('NAVVCUBE', 'View\nCube', 'viewcube', 'Shows or hides the ViewCube.'),
+        L('NAVVCUBE', 'View\nCube', 'viewcube', 'Shows or hides the view cube.'),
         L('NAVBAR', 'Navigation\nBar', 'navbar', 'Shows or hides the navigation bar.'),
       ] },
       { name: 'Palettes', items: [
@@ -466,7 +466,7 @@ const UI = (() => {
         L('ACTIVITYINSIGHTS', 'Activity\nInsights', 'script', 'Shows drawing revision & command activity history.'),
         L('COMMANDLINE', 'Command\nLine', 'cmdline', 'Shows or hides the command line (Ctrl+9).'),
       ] },
-      { name: 'Interface', items: [L('CLEANSCREEN', 'Clean\nScreen', 'clean', 'Maximizes the drawing area (Ctrl+0).'), L('START', 'Start\nTab', 'model', 'Opens the AutoCAD Start tab with templates and recent files.')] },
+      { name: 'Interface', items: [L('CLEANSCREEN', 'Clean\nScreen', 'clean', 'Maximizes the drawing area (Ctrl+0).'), L('START', 'Start\nTab', 'model', 'Opens the Start tab with templates and recent files.')] },
     ] },
     { tab: 'Layout', panels: [
       { name: 'Layout', items: [L('LAYOUT', 'New\nLayout', 'layoutnew', 'Creates a new paper space layout (sheet).'), L('PAGESETUP', 'Page\nSetup', 'pagesetup', 'Sets the paper size and orientation of the current layout.')] },
@@ -489,6 +489,7 @@ const UI = (() => {
       ] },
       { name: 'Manage', items: [L('PARAMETERS', 'Parameters\nManager', 'params', 'Lists the dimensional constraints and lets you change them with values or expressions (d2 = d1/2). Double-click a constraint value to edit it.'), L('DELCONSTRAINT', 'Delete\nConstraints', 'delcon', 'Removes all constraints from the selected objects.')] },
       { name: 'Block', items: [L('BEDIT', 'Block\nEditor', 'bedit', 'Opens a block definition in the Block Editor. Every reference updates when you save. (Or double-click a block.)'),
+        { t: 'col', items: [S('REFEDIT', 'Edit in Place', 'bedit', 'Edits a block reference right where it is in the drawing. REFCLOSE saves or discards.'), S('REFCLOSE', 'Close Ref Edit', 'bedit', 'Saves or discards the in-place block edit.')] },
         { t: 'col', items: [S('BPARAMETER', 'Parameter', 'bparam', 'In the Block Editor: adds a Linear (stretch), Flip or Visibility parameter, making the block dynamic.'), S('DYNPROPS', 'Dynamic Props', 'bparam', 'Changes the parameter values of a dynamic block reference (or drag its grips).'), S('BATTMAN', 'Attrib Manager', 'attedit', 'Block Attribute Manager: add, edit or delete attribute definitions of a block.')] }] },
     ] },
     { tab: '3D Modeling', panels: [
@@ -535,7 +536,7 @@ const UI = (() => {
         { t: 'col', items: [S('3DMOVE', '3D Move', 'move', 'Moves objects in X, Y and Z.'), S('3DROTATE', '3D Rotate', 'rotate', 'Rotates objects about the X, Y or Z axis.'), S('MIRROR3D', '3D Mirror', 'mirror', 'Mirrors objects about the XY, YZ or ZX plane.')] },
       ] },
       { name: 'View', items: [
-        { t: 'L', label: 'Views', split: [X('VIEWSEISO', 'SE Isometric', 'v3iso', 'South-east isometric view (AutoCAD default 3D view).'), X('VIEWSWISO', 'SW Isometric', 'v3iso', 'South-west isometric view.'), X('VIEWNEISO', 'NE Isometric', 'v3iso', 'North-east isometric view.'), X('VIEWNWISO', 'NW Isometric', 'v3iso', 'North-west isometric view.'), X('VIEWTOP', 'Top', 'v3top', 'Plan view from above.'), X('VIEWBOTTOM', 'Bottom', 'v3top', 'View from below.'), X('VIEWLEFT', 'Left', 'v3side', 'View from the left.'), X('VIEWRIGHT', 'Right', 'v3side', 'View from the right.'), X('VIEWFRONT', 'Front', 'v3side', 'View from the front.'), X('VIEWBACK', 'Back', 'v3side', 'View from the back.')] },
+        { t: 'L', label: 'Views', split: [X('VIEWSEISO', 'SE Isometric', 'v3iso', 'South-east isometric view (default 3D view).'), X('VIEWSWISO', 'SW Isometric', 'v3iso', 'South-west isometric view.'), X('VIEWNEISO', 'NE Isometric', 'v3iso', 'North-east isometric view.'), X('VIEWNWISO', 'NW Isometric', 'v3iso', 'North-west isometric view.'), X('VIEWTOP', 'Top', 'v3top', 'Plan view from above.'), X('VIEWBOTTOM', 'Bottom', 'v3top', 'View from below.'), X('VIEWLEFT', 'Left', 'v3side', 'View from the left.'), X('VIEWRIGHT', 'Right', 'v3side', 'View from the right.'), X('VIEWFRONT', 'Front', 'v3side', 'View from the front.'), X('VIEWBACK', 'Back', 'v3side', 'View from the back.')] },
         { t: 'L', label: 'Visual\nStyles', split: [X('VS_CONCEPTUAL', 'Conceptual', 'vsconc', 'Shaded, warm colours, edges.'), X('VS_SHADEDEDGES', 'Shaded with edges', 'vsshade', 'Shaded with visible edges.'), X('VS_SHADED', 'Shaded', 'vsshade', 'Smooth shading.'), X('VS_REALISTIC', 'Realistic', 'vsreal', 'Metallic shading.'), X('VS_HIDDEN', 'Hidden', 'vshidden', 'Lines with hidden edges removed.'), X('VS_WIREFRAME', 'Wireframe', 'vswire', 'Edges only.'), X('VS_XRAY', 'X-ray', 'vsxray', 'Transparent faces.'), X('VS_GRAY', 'Shades of Gray', 'vsshade', 'Gray shading with edges.'), X('VS_2D', '2D Wireframe', 'vswire', '2D wireframe (plan view drafting).')] },
         { t: 'col', items: [S('3DORBIT', 'Orbit', 'v3orbit', 'Rotates the view (also Shift + middle mouse button).'), S('PERSPECTIVE', 'Perspective', 'v3iso', 'Parallel / perspective projection.'), S('PLAN', 'Plan View', 'v3top', 'Back to the 2D plan view.')] },
       ] },
@@ -565,17 +566,19 @@ const UI = (() => {
         { t: 'custom', html: '<div class="rb-stack"><label class="rb-field">Linetype scale <input id="rbLtScale" type="number" step="any"></label></div>' },
       ] },
       { name: 'Styles', items: [L('STYLE', 'Text\nStyle', 'textstyle', 'Text style manager.'), L('DIMSTYLE', 'Dimension\nStyle', 'dimstyle', 'Dimension style manager.')] },
+      { name: 'Applications', items: [L('APPLOAD', 'Load\nApplication', 'script', 'Loads LISP (.lsp) programs and manages the startup suite.'), L('VLISP', 'LISP\nConsole', 'script', 'Opens the LISP console to type and test LISP expressions.')] },
+      { name: 'Compare', items: [L('DWGCOMPARE', 'Drawing\nCompare', 'overkill', 'Compares this drawing with another open drawing and shows the differences in colour.')] },
       { name: 'Cleanup', items: [L('PURGE', 'Purge', 'purge', 'Removes unused layers from the drawing.'), L('OVERKILL', 'Delete\nDuplicates', 'overkill', 'Deletes duplicate objects and merges overlapping lines.')] },
     ] },
     { tab: 'Output', panels: [
-      { name: 'Plot', items: [L('PLOT', 'Plot', 'plot', 'Plots the drawing at an exact scale on a chosen paper size, to vector PDF or a printer.')] },
+      { name: 'Plot', items: [L('PLOT', 'Plot', 'plot', 'Plots the drawing at an exact scale on a chosen paper size, to vector PDF or a printer.'), L('PLOTSTYLE', 'Plot\nStyles', 'gear', 'Plot style tables (.ctb): plotted colour, lineweight and screening for each object colour.')] },
       { name: 'Export', items: [
-        L('SAVEDWG', 'Save\nDWG', 'save', 'Saves the drawing as an AutoCAD DWG file (AutoCAD 2018 format).'),
+        L('SAVEDWG', 'Save\nDWG', 'save', 'Saves the drawing as a DWG file (DWG 2018 format).'),
         L('EXPORTPDF', 'Export\nPDF', 'pdf', 'Saves a vector PDF using the current plot settings.'),
         L('PUBLISH', 'Publish\nSheets', 'publish', 'Plots every layout into one multi-sheet PDF.'),
         L('STEPOUT', 'Export\nSTEP', 'dxf', 'Exports 3D solids to STEP AP214 format for other CAD software.'),
         L('IGESOUT', 'Export\nIGES', 'dxf', 'Exports 3D solids to IGES format.'),
-        L('DXFOUT', 'Export\nDXF', 'dxf', 'Saves the drawing in AutoCAD DXF (R12) format.'),
+        L('DXFOUT', 'Export\nDXF', 'dxf', 'Saves the drawing in DXF (R12) format.'),
         L('SVG', 'Export\nSVG', 'svg', 'Exports the drawing as a scalable vector image.'),
         L('PNG', 'Export\nPNG', 'png', 'Saves an image of the current view.'),
       ] },
@@ -618,15 +621,23 @@ const UI = (() => {
         { t: 'col', items: [S('3DARRAY', '3D Array', 'array', 'Rectangular or polar array of solids in 3D.'), S('COPY', 'Copy', 'copy', 'Copies objects.'), S('ERASE', 'Erase', 'erase', 'Removes objects.')] }] },
       pnl('View'),
     ] };
-    const visualize = { tab: 'Visualize', ws: ['3d'], panels: [pnl('View'), pnl('Output')] };
+    const visualize = { tab: 'Visualize', ws: ['3d'], panels: [pnl('View'),
+      { name: 'Render', items: [L('RENDER', 'Render', 'm3uni', 'Renders a realistic image of the 3D model with materials, lights and shadows.'),
+        { t: 'col', items: [S('MATERIALS', 'Materials', 'm3mass', 'Assigns realistic materials (steel, brass, glass, plastic...) to solids.'), S('LIGHT', 'Lights', 'm3sphere', 'Adds point, spot and distant lights.'), S('RENDERENVIRONMENT', 'Environment', 'gear', 'Background, shadows and exposure of rendered images.')] },
+        { t: 'col', items: [S('CAMERA', 'Cameras', 'v3iso', 'Saves and restores named camera views.')] }] },
+      pnl('Output')] };
     const surface = { tab: 'Surface', ws: ['3d'], panels: [
       { name: 'Create', items: [L('PLANESURF', 'Planar', 'rect', 'Creates a flat surface from two corners or from closed objects.'), L('SURFEXTRUDE', 'Extrude', 'm3ext', 'Extrudes lines, arcs and curves into surfaces (EXTRUDE of an open curve does the same).'),
         { t: 'col', items: [S('SURFREVOLVE', 'Revolve', 'm3rev', 'Revolves curves about an axis into a surface.'), S('SURFLOFT', 'Loft', 'm3ext', 'Lofts a surface through cross-section curves.'), S('CONVTOSURFACE', 'Convert', 'region', 'Converts closed 2D objects and regions into surfaces.')] }] },
       { name: 'Edit', items: [L('SURFOFFSET', 'Offset', 'offset', 'Creates a parallel surface at a distance.'), L('THICKEN', 'Thicken', 'm3ext', 'Turns surfaces into solids of a given thickness.')] },
+      { name: 'Control Vertices', items: [L('NURBSSURF', 'NURBS\nSurface', 'rect', 'Creates a NURBS surface shaped by a grid of control vertices.'), L('CVEDIT', 'Move\nCVs', 'move', 'Drags control vertices to reshape a NURBS surface.'),
+        { t: 'col', items: [S('CONVTONURBS', 'Convert to NURBS', 'region', 'Converts surfaces into NURBS surfaces with control vertices.'), S('CVREBUILD', 'Rebuild', 'm3uni', 'Rebuilds a NURBS surface with a new number of control vertices.'), S('CVSHOW', 'Show CVs', 'rect', 'Shows the control vertex grid (CVHIDE hides it).')] }] },
     ] };
     const mesh = { tab: 'Mesh', ws: ['3d'], panels: [
       { name: 'Primitives', items: [L('MESH', 'Mesh\nPrimitive', 'm3box', 'Creates mesh boxes, cylinders, cones, pyramids, spheres and tori.'), L('MESHSMOOTH', 'Smooth\nObject', 'm3uni', 'Converts solids and surfaces into mesh objects.')] },
       { name: 'Mesh', items: [{ t: 'col', items: [S('MESHSMOOTHMORE', 'Smooth More', 'm3uni', 'Rounds the mesh one level more (Catmull-Clark subdivision).'), S('MESHSMOOTHLESS', 'Smooth Less', 'm3uni', 'Goes back one level of smoothness.'), S('MESHREFINE', 'Refine', 'm3uni', 'Multiplies the mesh faces at the current smoothness.')] }] },
+      { name: 'Edit Faces', items: [L('MESHEXTRUDE', 'Extrude\nFace', 'm3ext', 'Pulls mesh faces out (or in) by a distance.'),
+        { t: 'col', items: [S('MESHCREASE', 'Add Crease', 'm3box', 'Keeps the selected edges sharp when the mesh is smoothed (MESHUNCREASE removes it).'), S('MESHMERGE', 'Merge Faces', 'm3box', 'Merges neighbouring faces into one.'), S('MESHCOLLAPSE', 'Collapse Face', 'm3box', 'Collapses a face to its centre point.')] }] },
       { name: 'Convert Mesh', items: [L('CONVTOSOLID', 'Convert\nto Solid', 'm3box', 'Turns closed mesh objects into exact 3D solids.')] },
     ] };
     const at = RIBBON.indexOf(solid);
