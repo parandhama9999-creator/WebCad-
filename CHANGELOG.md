@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.15
+
+- **Match Properties (`MATCHPROP` / `MA`) improved**: pick or window the destination objects, each pick is applied at once (no Enter needed); Enter or Esc ends. New **Settings** option (at both prompts) with check boxes for Color, Layer, Linetype, Lineweight, Material, Text (style, height, font, bold, italic, width factor), Dimension / leader style, Hatch (pattern, scale, angle, gradient) and Annotative; the choice is remembered. Text, dimension and hatch properties are copied only between objects of the same kind. Objects on locked layers are skipped, and one `U` undoes the whole command.
+
 ## v1.2.14
 
 - **Smaller Windows installers again** (a few MB instead of about 290 MB): the WebView2 runtime is no longer packed into the installer. Windows 10 and 11 already have it; on a PC without it the installer downloads and installs it automatically.

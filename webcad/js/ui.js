@@ -385,7 +385,7 @@ const UI = (() => {
         X('LAYDEL', 'Delete Layer', 'overkill', 'Deletes a layer and all objects on it.'),
       ] },
       { name: 'Properties', items: [
-        L('MATCHPROP', 'Match\nProps', 'matchprop', 'Applies the properties of a selected object to other objects.'),
+        L('MATCHPROP', 'Match\nProps', 'matchprop', 'Copies the properties of one object (colour, layer, linetype, lineweight, text style, dimension style, hatch) to other objects. Pick or window the targets; Settings chooses which properties.'),
         { t: 'custom', html: '<div class="rb-stack props-stack"><select id="rbColor" class="dd" title="Object Color"></select><select id="rbLtype" class="dd" title="Linetype"></select><select id="rbLw" class="dd" title="Lineweight"></select></div>' },
       ], drawer: [
         X('PROPERTIES', 'Properties', 'props', 'Shows the Properties palette (Ctrl+1).'),

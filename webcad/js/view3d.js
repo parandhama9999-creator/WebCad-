@@ -1048,6 +1048,7 @@ const View3D = (() => {
         const grp = I().groupMembers(id), sel = W().selection;
         if (ev.shiftKey) grp.forEach((g) => sel.delete(g)); else grp.forEach((g) => sel.add(g));
         if (r && r.type === 'select') W().log(`1 found, ${sel.size} total`);
+        if (I().selectDone && I().selectDone()) return;
         I().refreshSelectionUI(); I().render();
         return;
       }
@@ -1129,6 +1130,7 @@ const View3D = (() => {
       if (inside || (crossing && overlap)) { for (const g of I().groupMembers(e.id)) { if (remove) sel.delete(g); else sel.add(g); } n++; }
     }
     if (req() && req().type === 'select') W().log(`${n} found, ${sel.size} total`);
+    if (I().selectDone && I().selectDone()) return;
     I().refreshSelectionUI();
   }
   /* crosshair, snap marker, 3D grips and window rectangle drawn in an overlay canvas */

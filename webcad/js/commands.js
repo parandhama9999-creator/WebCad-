@@ -718,23 +718,97 @@ const Commands = (() => {
     api.log(`Polar array of ${N} items created.`);
   }
 
+  /* ---- MATCHPROP: copy properties from one object to others ---- */
+  const MP_GROUPS = [
+    // [setting key, label, applies to, property keys]
+    ['color', 'Color', null, ['color', 'trueColor']],
+    ['layer', 'Layer', null, ['layer']],
+    ['lt', 'Linetype', null, ['lt']],
+    ['lw', 'Lineweight', null, ['lw', '_lwDxf']],
+    ['material', 'Material (3D solids)', ['solid'], ['material']],
+    ['text', 'Text (style, height, font, bold, italic, width)', ['text', 'mtext', 'attdef'], ['style', 'h', 'font', 'bold', 'italic', 'wf']],
+    ['dim', 'Dimension / leader style', ['dim', 'leader'], ['dimstyle', 'mlstyle']],
+    ['hatch', 'Hatch (pattern, scale, angle, gradient)', ['hatch'], ['pattern', 'pat', 'scale', 'angle', 'grad']],
+    ['anno', 'Annotative', ['text', 'mtext', 'dim', 'leader', 'hatch'], ['anno']],
+  ];
+  const TEXTISH = new Set(['text', 'mtext', 'attdef']);
+  const mpSettings = () => {
+    const S = window.WebCAD.S;
+    if (!S.matchProp) S.matchProp = {};
+    for (const [k] of MP_GROUPS) if (S.matchProp[k] == null) S.matchProp[k] = true;
+    return S.matchProp;
+  };
+  const sameKind = (a, b) => a === b || (TEXTISH.has(a) && TEXTISH.has(b));
+  /* a copy of dst with the chosen properties of src (null when nothing changes) */
+  function matchedProps(src, dst, set) {
+    const t = Ent.clone ? Ent.clone(dst) : JSON.parse(JSON.stringify(dst));
+    let changed = false;
+    for (const [k, , kinds, keys] of MP_GROUPS) {
+      if (!set[k]) continue;
+      if (kinds && !(kinds.includes(src.type) && kinds.includes(dst.type))) continue;
+      if (kinds && k !== 'anno' && !sameKind(src.type, dst.type)) continue;
+      for (const key of keys) {
+        if (k === 'hatch' && key === 'grad' && src.grad === undefined && dst.grad === undefined) continue;
+        const before = JSON.stringify(t[key]);
+        if (src[key] === undefined) delete t[key]; else t[key] = JSON.parse(JSON.stringify(src[key]));
+        if (JSON.stringify(t[key]) !== before) changed = true;
+      }
+    }
+    return changed ? t : null;
+  }
+  function mpDialog(api) {
+    const set = mpSettings();
+    const wrap = document.createElement('div'); wrap.className = 'askbox-wrap';
+    const box = document.createElement('div'); box.className = 'askbox mp-box'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+    box.innerHTML = '<div class="askbox-title">Property Settings</div><div class="mp-hint">Properties copied from the source object:</div><div class="mp-list"></div><div class="askbox-btns"></div>';
+    const list = box.querySelector('.mp-list');
+    for (const [k, label] of MP_GROUPS) {
+      const l = document.createElement('label'); l.className = 'mp-item';
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!set[k]; cb.dataset.k = k;
+      l.append(cb, document.createTextNode(' ' + label)); list.appendChild(l);
+    }
+    const close = (ok) => {
+      if (ok) { for (const cb of list.querySelectorAll('input')) set[cb.dataset.k] = cb.checked; if (window.WebCAD._int.saveSettings) window.WebCAD._int.saveSettings(); api.log('Match Properties settings saved.', 'muted'); }
+      document.removeEventListener('keydown', onKey, true); wrap.remove();
+      const c = document.getElementById('cmd'); if (c) c.focus();
+    };
+    const btns = box.querySelector('.askbox-btns');
+    const mk = (label, fn, primary) => { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; return b; };
+    const all = (v) => () => list.querySelectorAll('input').forEach((cb) => { cb.checked = v; });
+    btns.append(mk('Select All', all(true)), mk('Clear All', all(false)), mk('OK', () => close(true), true), mk('Cancel', () => close(false)));
+    const onKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(false); } else if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); close(true); } };
+    document.addEventListener('keydown', onKey, true);
+    wrap.appendChild(box); document.body.appendChild(wrap);
+  }
   function* MATCHPROP(api) {
-    const s = yield req('entity', 'Select source object');
-    if (!s || !s.id) return;
-    const src = api.get(s.id);
+    let src = null;
+    for (;;) {
+      const s = yield req('entity', 'Select source object or [Settings]', { options: ['Settings'] });
+      if (s && s.option === 'Settings') { mpDialog(api); continue; }
+      if (!s || !s.id) return;
+      src = api.get(s.id); break;
+    }
+    const set = mpSettings();
+    const on = MP_GROUPS.filter(([k]) => set[k]).map(([, l]) => l.replace(/ \(.*$/, ''));
+    api.log(`Current active settings: ${on.length ? on.join(', ') : 'none (use Settings)'}`, 'muted');
     api.highlight = [src.id];
-    const keys = ['layer', 'color', 'lt', 'lw'];
     let n = 0;
     for (;;) {
-      const d = yield req('entity', 'Select destination object(s) or <exit>');
-      if (!d || !d.id) break;
-      if (!api.editable(d.id)) { api.log('Object is on a locked layer.'); continue; }
-      const t = api.get(d.id);
-      for (const k of keys) { if (src[k] === undefined) delete t[k]; else t[k] = src[k]; }
-      api.replace(d.id, t); n++;
+      const ids = yield req('select', 'Select destination object(s) or [Settings]', { options: ['Settings'], immediate: true });
+      if (ids && ids.option === 'Settings') { mpDialog(api); continue; }
+      if (!ids || !ids.length) break;
+      let locked = 0, same = 0;
+      for (const id of ids) {
+        if (id === src.id) continue;
+        if (!api.editable(id)) { locked++; continue; }
+        const t = matchedProps(src, api.get(id), mpSettings());
+        if (!t) { same++; continue; }
+        api.replace(id, t); n++;
+      }
+      if (locked) api.log(`${locked} object(s) on locked layers were skipped.`);
     }
     api.highlight = [];
-    if (n) api.log(`Properties matched on ${n} object(s).`);
+    api.log(n ? `Properties matched on ${n} object(s).` : 'No objects were changed.');
   }
 
   let clipBase = null;   // base point chosen with COPYBASE (null: lower-left corner of the copied objects)

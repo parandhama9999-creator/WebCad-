@@ -871,3 +871,9 @@ html.icons-l #navbar button { width: 38px; height: 36px; }
 .feat-note { opacity: .7; }
 .feat-msg { min-height: 18px; font-size: 12px; margin-top: 6px; }
 .feat-msg.err { color: #e5484d; }
+
+/* Match Properties settings dialog */
+.askbox.mp-box { width: min(420px, calc(100vw - 32px)); }
+.mp-hint { font-size: 12px; opacity: .75; margin: 4px 0 8px; }
+.mp-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.mp-item { display: flex; align-items: center; gap: 6px; cursor: pointer; }

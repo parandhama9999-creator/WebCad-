@@ -1487,7 +1487,16 @@
     }
     win = null;
     if (cmd && cmd.req && cmd.req.type === 'select') log(`${n} found, ${selection.size} total`);
+    if (selectDone()) return;
     refreshSelectionUI(); render();
+  }
+  /* a select prompt with { immediate: true } (MATCHPROP) takes each pick or window at once, without Enter */
+  function selectDone() {
+    if (!(cmd && cmd.req && cmd.req.type === 'select' && cmd.req.immediate && selection.size)) return false;
+    const ids = [...selection].filter((id) => byId(id));
+    selection.clear(); refreshSelectionUI();
+    step(ids);
+    return true;
   }
   function finishWindow(sx, sy, remove) {
     const a = s2w(win.sx, win.sy), b = s2w(sx, sy);
@@ -1504,6 +1513,7 @@
     }
     win = null;
     if (cmd && cmd.req && cmd.req.type === 'select') log(`${n} found, ${selection.size} total`);
+    if (selectDone()) return;
     refreshSelectionUI(); render();
   }
 
@@ -1565,6 +1575,7 @@
       const grp = groupMembers(id);
       if (ev.shiftKey) grp.forEach((g) => selection.delete(g)); else grp.forEach((g) => selection.add(g));
       if (r && r.type === 'select') log(`1 found, ${selection.size} total`);
+      if (selectDone()) return;
       refreshSelectionUI(); render();
       return;
     }
@@ -4501,7 +4512,7 @@
       feedPoint, step, req: () => cmd && cmd.req, cmd: () => cmd,
       startGrip: (g) => { if (g) runGen('GRIP', Commands.GRIP(api, g.id, g.index), { silent: true, plane: g.plane !== undefined ? g.plane : null }); },
       refreshSelectionUI, render, groupMembers, editEntityAt, closeTextEditor, showSnapOverrideMenu,
-      w2s, s2w, pickAllAt, gripAt, hoverId: () => hoverId, setHoverHighlight: (id) => { hoverId = id; render(); },
+      w2s, s2w, pickAllAt, gripAt, selectDone, hoverId: () => hoverId, setHoverHighlight: (id) => { hoverId = id; render(); },
       typeNames: TYPE_NAMES, setWorkspace, applyUiTheme, saveSettings: autosave,
     },
   };
