@@ -110,7 +110,7 @@ const near = (a, b, t = 1e-6) => Math.abs(a - b) < t;
   }).catch((e) => ({ err: e.message }));
   check('JOIN polyline-with-arc + line works', joined.n === 1 && !joined.line && joined.pts === 5 && joined.bul && joined.bul.some((x) => Math.abs(x - tq) < 1e-6), JSON.stringify(joined));
 
-  await page.screenshot({ path: path.join(__dirname, 'dimgrips.png') });
+  await page.screenshot({ path: path.join(require('os').tmpdir(), 'webcad-dimgrips.png') });
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   await b.close(); process.exit(fails ? 1 : 0);
 })();
