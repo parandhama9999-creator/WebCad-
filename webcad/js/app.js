@@ -126,8 +126,15 @@
     osnapModes: { ...DEFAULT_OSNAP },
     textHeight: 2.5, dimHeight: 2.5, offsetDist: 10, filletRadius: 0, chamferDist: 5, polySides: 6, lastRadius: undefined,
     hatchPattern: 'ANSI31', hatchScale: 1, hatchAngle: 0, lastBlock: null, textStyle: 'Standard', dimStyle: 'ISO-25', otrack: true, selectionCycling: true, t2dEngine: 'rust',
+    uiStyle: 'depth', uiMode: 'dark', view3dQuality: 'enhanced',
     plot: { paper: 'ISO A4', orient: 'landscape', area: 'extents', fit: true, scale: '1:1', custom: 1, center: true, mono: false, plotLw: true },
   };
+  function applyUiTheme() {
+    const root = document.documentElement;
+    root.classList.toggle('ui-depth', S.uiStyle !== 'flat');
+    root.classList.toggle('ui-light', S.uiMode === 'light');
+    if (window.View3D && View3D.setQuality) View3D.setQuality(S.view3dQuality === 'standard' ? 'standard' : 'enhanced', true);
+  }
   const newLayer = (name, color = 7) => ({ name, color, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 });
   const newLayout = (name) => ({ name, paper: 'ISO A3', orient: 'landscape', ents: [], view: null, init: false });
   const emptyDoc = () => ({ layers: [newLayer('0')], entities: [], blocks: {}, currentLayer: '0', nextId: 1 });
@@ -2583,6 +2590,7 @@
   };
 
   /* ---------- Drafting settings dialog ---------- */
+  const STR_SETTINGS = new Set(['uiStyle', 'uiMode', 'view3dQuality']);
   function loadSettingsDialog() {
     $$('#dlgSettings [data-set]').forEach((el) => {
       const k = el.dataset.set;
@@ -2594,6 +2602,7 @@
     $$('#dlgSettings [data-set]').forEach((el) => {
       const k = el.dataset.set;
       if (el.type === 'checkbox') S[k] = el.checked;
+      else if (STR_SETTINGS.has(k)) S[k] = el.value;
       else { const v = parseFloat(el.value); if (isFinite(v) && v >= (+el.min || 0) && v > (k === 'precision' || k === 'crossSize' ? -1 : 0)) S[k] = v; }
     });
     S.precision = Math.min(8, Math.round(S.precision));
@@ -2602,6 +2611,7 @@
     $$('#dlgSettings [data-osnap]').forEach((cb) => { S.osnapModes[cb.dataset.osnap] = cb.checked; });
     if (S.ortho && S.polar) S.polar = false;
     $('#dlgSettings').hidden = true;
+    applyUiTheme();
     autosave(); syncStatus(); refreshAll(); cmdInput.focus();
   };
   $('#dsCancel').onclick = () => { $('#dlgSettings').hidden = true; cmdInput.focus(); };
@@ -4374,6 +4384,7 @@
     const s = JSON.parse(localStorage.getItem(STORE_SET) || 'null');
     if (s) { Object.assign(S, s); S.osnapModes = { ...DEFAULT_OSNAP, ...(s.osnapModes || {}) }; }
   } catch (e) { /* ignore */ }
+  applyUiTheme();
   Ent.precision = S.precision;
   let restored = false;
   try {
@@ -4422,7 +4433,7 @@
       startGrip: (g) => { if (g) runGen('GRIP', Commands.GRIP(api, g.id, g.index), { silent: true, plane: g.plane !== undefined ? g.plane : null }); },
       refreshSelectionUI, render, groupMembers, editEntityAt, closeTextEditor, showSnapOverrideMenu,
       w2s, s2w, pickAllAt, gripAt, hoverId: () => hoverId, setHoverHighlight: (id) => { hoverId = id; render(); },
-      typeNames: TYPE_NAMES, setWorkspace,
+      typeNames: TYPE_NAMES, setWorkspace, applyUiTheme, saveSettings: autosave,
     },
   };
   setTimeout(() => { try { if (window.View3D) View3D.labelMenus(); } catch (e) { /* ignore */ } }, 0);

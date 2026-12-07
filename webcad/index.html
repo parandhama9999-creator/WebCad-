@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="ui-depth">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -79,9 +79,9 @@
   <!-- ============ Drawing area ============ -->
   <main id="viewport">
     <canvas id="cv"></canvas>
-    <div id="vpLabel" title="Viewport controls"><span>[–]</span><span>[Top]</span><span>[2D Wireframe]</span></div>
+    <div id="vpLabel" title="Viewport controls"><span>[–]</span><span>[Top]</span><span>[2D Wireframe]</span><span>[Enhanced]</span></div>
 
-    <div id="viewcube" title="View cube — click to zoom extents">
+    <div id="viewcube" title="3D View Cube — click to zoom extents">
       <svg viewBox="0 0 120 130">
         <circle cx="60" cy="58" r="44" class="vc-ring"/>
         <text x="60" y="11" class="vc-dir">N</text><text x="60" y="112" class="vc-dir">S</text>
@@ -183,6 +183,11 @@
           <label>Dimension text height <input type="number" step="any" min="0" data-set="dimHeight"></label>
           <label class="chk"><input type="checkbox" data-set="lwt"> Display lineweight</label>
           <label class="chk"><input type="checkbox" data-set="dyn"> Dynamic input (F12)</label>
+        </fieldset>
+        <fieldset><legend>Appearance &amp; 3D Viewport</legend>
+          <label>UI Style <select data-set="uiStyle"><option value="depth">Depth</option><option value="flat">Flat</option></select></label>
+          <label>Color Theme <select data-set="uiMode"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+          <label>3D View Quality <select data-set="view3dQuality"><option value="enhanced">Enhanced</option><option value="standard">Standard</option></select></label>
         </fieldset>
         <div class="dlg-buttons"><button id="dsOk" class="btn primary">OK</button><button id="dsCancel" class="btn">Cancel</button></div>
       </div>
@@ -364,7 +369,7 @@
     <div class="about-head">
       <div>
         <div class="about-title" id="aboutTitle">WebCAD</div>
-        <div class="about-sub" id="aboutSub">Version 1.2.8 · Commercial Edition</div>
+        <div class="about-sub" id="aboutSub">Version 1.2.9 · Commercial Edition</div>
       </div>
       <button class="about-x" data-about-close aria-label="Close">&times;</button>
     </div>

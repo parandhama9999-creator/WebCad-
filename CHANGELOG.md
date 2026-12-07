@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.9
+
+- **3D Depth UI Theme & Light Mode**: Added switchable **Depth / Flat** UI style (`html.ui-depth`, default `Depth`) and **Dark / Light** color theme (`html.ui-light`) in Drafting Settings (`localStorage`), featuring layered soft shadows, subtle surface gradients, tactile hover/active button depth, 120–180 ms transitions, dialog entrance animations, and `prefers-reduced-motion` support.
+- **Enhanced 3D Viewport Quality**: Added switchable **Enhanced / Standard** 3D view quality in Drafting Settings and the viewport label menu (`localStorage`), featuring physically based materials (reusing `Render3D.PRESETS` + document materials, with neutral satin fallback), studio PMREM environment lighting, ACES Filmic tone mapping, soft ground shadow catcher, smooth camera transitions for view changes and zoom extents, 60 fps orbit shadow-drop optimization, WebGL context loss/restore handling, and full GPU resource disposal.
+
 ## v1.2.8
 
 - **`FILLETEDGE` / `CHAMFEREDGE` work on the edges you pick** (before, every edge of the solid was changed). Point at an edge in a 3D view: it lights up; click to add it (click again to remove it, `Undo` removes the last). `Radius` / `Distance` options while picking. After Enter the result is previewed in place of the solid; Enter accepts, `Radius` / `Distance` changes the value and updates the preview, Esc leaves the solid unchanged. Edges of several solids can be picked in one go. Chamfers can use two different distances (the first is on the face you click on).
@@ -32,6 +37,12 @@
 - **DXF/DWG anonymous blocks**: blocks whose names start with `*` are written as AutoCAD anonymous blocks; WebCAD's `*A` associative-array blocks are renamed `*U<n>` (with references), and generated `*D` dimension blocks never reuse an imported `*D` name, so AutoCAD no longer gets invalid or duplicate block names.
 - **`TRIM` with explicit cutting edges**: a cutting edge that is itself trimmed stays a cutting edge (its pieces replace it); the next pick no longer fails with an error.
 - `api.get` returns `null` for objects that no longer exist instead of throwing.
+=======
+## v1.2.5
+
+- **3D Depth UI Theme & Light Mode**: Added switchable **Depth / Flat** UI style (`html.ui-depth`, default `Depth`) and **Dark / Light** color theme (`html.ui-light`) in Drafting Settings (`localStorage`), featuring layered soft shadows, subtle surface gradients, tactile hover/active button depth, 120–180 ms transitions, dialog entrance animations, and `prefers-reduced-motion` support.
+- **Enhanced 3D Viewport Quality**: Added switchable **Enhanced / Standard** 3D view quality in Drafting Settings and the viewport label menu (`localStorage`), featuring physically based materials (`e.material` presets + neutral satin fallback), studio PMREM environment lighting, ACES Filmic tone mapping, soft ground shadow catcher, smooth camera transitions for view changes and zoom extents, 60 fps orbit shadow-drop optimization, WebGL context loss/restore handling, and full GPU resource disposal.
+>>>>>>> 143d573 (Release v1.2.5: 3D Depth UI theme and Enhanced 3D viewport quality)
 
 ## v1.2.4
 

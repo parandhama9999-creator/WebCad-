@@ -66,6 +66,9 @@ jobs:
       - name: Run 3D dimension overlay tests
         run: node webcad/tests/dim3d-overlay.test.js
 
+      - name: Run UI Depth & 3D quality unit tests
+        run: node webcad/tests/ui-depth-view3d.test.js
+
       - name: Run block & tolerance tests
         run: node webcad/tests/block-tolerance.test.js
 
@@ -115,6 +118,17 @@ jobs:
 
       - name: Run real-browser Text-to-Drawing accept test
         run: node webcad/tests/browser/accept.test.js
+
+      - name: Run real-browser UI Depth & 3D quality test
+        run: node webcad/tests/browser/depth-view3d.test.js
+
+      - name: Upload UI Depth & 3D quality screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: depth-view3d-screenshots
+          path: webcad/tests/browser/screenshots/*.png
+          if-no-files-found: ignore
 
       - name: Run WebCAD Assistant tests
         run: node webcad/tests/assistant/assistant.test.js
