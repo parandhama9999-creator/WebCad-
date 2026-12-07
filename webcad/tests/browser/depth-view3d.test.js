@@ -92,10 +92,10 @@ function startServer() {
 
     /* 5. Build 3D model and toggle Standard vs Enhanced in SE Isometric Realistic */
     await page.evaluate(() => {
-      const m = window.CSG3.box(0, 0, 0, 60, 40, 35);
-      const cyl = window.CSG3.cylinder(30, 20, 35, 12, 20, 32);
-      window.WebCAD.api.add({ type: 'solid', name: 'Box', material: 'Steel', mesh: m, color: 7, layer: '0' });
-      window.WebCAD.api.add({ type: 'solid', name: 'Cyl', material: 'Brass', mesh: cyl, color: 2, layer: '0' });
+      for (const s of ['BOX', '0,0', '60,40', '35', 'CYLINDER', '30,20', '12', '20']) window.WebCAD.submit(s);
+      const ents = window.WebCAD.api.allEntities();
+      if (ents[0]) window.WebCAD.api.replace(ents[0].id, { ...ents[0], material: 'Steel' });
+      if (ents[1]) window.WebCAD.api.replace(ents[1].id, { ...ents[1], material: 'Brass', color: 2 });
       window.View3D.setView('SE Isometric', { instant: true, fit: true });
       window.View3D.setStyle('Realistic');
       window.View3D.setQuality('standard');
