@@ -653,6 +653,7 @@ html.ui-light svg.ico { stroke: #2c3544; }
 html.ui-light #viewport svg.ico, html.ui-light #vpLabel, html.ui-light #navbar svg.ico { stroke: #dfe4ec; }
 html.ui-light #titlebar, html.ui-light #ribbon, html.ui-light #fileTabs, html.ui-light #bottombar { border-color: #c2cad6; }
 html.ui-light #docTitle b, html.ui-light .rtab.active, html.ui-light .rtab:hover, html.ui-light button.rp-title.rp-more:hover { color: #111827; }
+html.ui-light #fileTabs { background: #d3d9e3; border-bottom-color: #bcc5d3; }
 html.ui-light .ftab { background: #dce2eb; border-color: #bcc5d3; }
 html.ui-light .ftab.active { background: #f5f7fa; color: #111827; }
 html.ui-light .ftab.start { color: #146ad4; }

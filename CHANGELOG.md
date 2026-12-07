@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.10
+
+- **Enhanced 3D view is smoother**: zooming, panning and orbiting no longer rebuild every solid's material when the camera stops (no shader recompiles, no stutter on large models); only the shadows are switched back on.
+- **Ground shadows are visible** in the Enhanced 3D view: the key light now follows the view (from the upper left), so shadows fall beside the objects instead of hidden behind them, and they are a little darker.
+- **Light theme**: the drawing tab bar now follows the light colours too.
+- Changelog cleanup (left-over merge markers removed).
+
 ## v1.2.9
 
 - **3D Depth UI Theme & Light Mode**: Added switchable **Depth / Flat** UI style (`html.ui-depth`, default `Depth`) and **Dark / Light** color theme (`html.ui-light`) in Drafting Settings (`localStorage`), featuring layered soft shadows, subtle surface gradients, tactile hover/active button depth, 120–180 ms transitions, dialog entrance animations, and `prefers-reduced-motion` support.
@@ -37,12 +44,6 @@
 - **DXF/DWG anonymous blocks**: blocks whose names start with `*` are written as AutoCAD anonymous blocks; WebCAD's `*A` associative-array blocks are renamed `*U<n>` (with references), and generated `*D` dimension blocks never reuse an imported `*D` name, so AutoCAD no longer gets invalid or duplicate block names.
 - **`TRIM` with explicit cutting edges**: a cutting edge that is itself trimmed stays a cutting edge (its pieces replace it); the next pick no longer fails with an error.
 - `api.get` returns `null` for objects that no longer exist instead of throwing.
-=======
-## v1.2.5
-
-- **3D Depth UI Theme & Light Mode**: Added switchable **Depth / Flat** UI style (`html.ui-depth`, default `Depth`) and **Dark / Light** color theme (`html.ui-light`) in Drafting Settings (`localStorage`), featuring layered soft shadows, subtle surface gradients, tactile hover/active button depth, 120–180 ms transitions, dialog entrance animations, and `prefers-reduced-motion` support.
-- **Enhanced 3D Viewport Quality**: Added switchable **Enhanced / Standard** 3D view quality in Drafting Settings and the viewport label menu (`localStorage`), featuring physically based materials (`e.material` presets + neutral satin fallback), studio PMREM environment lighting, ACES Filmic tone mapping, soft ground shadow catcher, smooth camera transitions for view changes and zoom extents, 60 fps orbit shadow-drop optimization, WebGL context loss/restore handling, and full GPU resource disposal.
->>>>>>> 143d573 (Release v1.2.5: 3D Depth UI theme and Enhanced 3D viewport quality)
 
 ## v1.2.4
 

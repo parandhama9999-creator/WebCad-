@@ -119,6 +119,13 @@ const View3D = (() => {
     for (const tex of imgTexCache.values()) tex.dispose();
     imgTexCache.clear();
   }
+  /* renderer, environment and shadow switches only (cheap: no materials are rebuilt) */
+  function applyShadows() {
+    const enh = st.quality === 'enhanced';
+    if (renderer) renderer.shadowMap.enabled = enh && !interacting;
+    if (keyLight) keyLight.castShadow = enh && !interacting;
+    if (shadowPlane) shadowPlane.visible = enh && !interacting && !st.style.includes('Wireframe') && st.style !== 'Hidden';
+  }
   function applyQuality() {
     const enh = st.quality === 'enhanced';
     if (renderer) {
@@ -160,7 +167,7 @@ const View3D = (() => {
     idleTimer = setTimeout(() => {
       if (!interacting) return;
       interacting = false;
-      applyQuality();
+      applyShadows();   // materials already carry the quality; rebuilding them here recompiled shaders after every zoom
       if (active()) I().render();
     }, 150);
   }
@@ -187,7 +194,7 @@ const View3D = (() => {
     scene.add(keyLight); scene.add(keyLight.target);
     fillLight = new T.DirectionalLight(0x9bbce8, 0.42); scene.add(fillLight); scene.add(fillLight.target);
     rimLight = new T.DirectionalLight(0xffffff, 0.36); scene.add(rimLight); scene.add(rimLight.target);
-    shadowPlane = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShadowMaterial({ opacity: 0.28, depthWrite: false }));
+    shadowPlane = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShadowMaterial({ opacity: 0.38, depthWrite: false }));
     shadowPlane.receiveShadow = true;
     shadowPlane.renderOrder = -5;
     scene.add(shadowPlane);
@@ -741,7 +748,12 @@ const View3D = (() => {
         const r = Math.max(b.getSize(new THREE.Vector3()).length() * 0.8, 25);
         shadowPlane.position.set(ctr.x, ctr.y, b.min.z - 0.05);
         shadowPlane.scale.set(r * 6, r * 6, 1);
-        keyLight.position.set(ctr.x + r * 1.4, ctr.y - r * 1.1, ctr.z + r * 2.2);
+        // light from the upper left of the view and slightly behind the viewer: shadows fall to the right, where they are seen
+        const zUp = new THREE.Vector3(0, 0, 1), side = right.clone().setZ(0);
+        if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+        side.normalize();
+        const ld = zUp.clone().multiplyScalar(1.7).addScaledVector(side, -1.0).addScaledVector(st.dir.clone().setZ(0), 0.45).normalize();
+        keyLight.position.copy(ctr).addScaledVector(ld, r * 2.6);
         keyLight.target.position.copy(ctr);
         const sc = keyLight.shadow.camera;
         sc.left = -r * 1.6; sc.right = r * 1.6; sc.top = r * 1.6; sc.bottom = -r * 1.6;
