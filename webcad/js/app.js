@@ -1162,6 +1162,17 @@
     ctx.fillStyle = color; ctx.fillText(text, x + 5, y + 13);
   }
 
+  /* read-only graphics for objects kept verbatim from DXF/DWG (MLINE, 3DFACE, MULTILEADER, TABLE ...) */
+  function drawProxies() {
+    const raw = doc.dxfRaw && doc.dxfRaw.entities;
+    if (!raw || !raw.length || !window.DxfProxy) return;
+    for (const e of DxfProxy.ents(raw, doc)) {
+      if (layerOf(e.layer).visible === false) continue;
+      let col = colorOf(e);
+      if (exportMode) { if (col === '#ffffff') col = '#000000'; else if (col === '#ffff00') col = '#a89200'; }
+      drawEntity(e, col, { noLw: true });
+    }
+  }
   function drawList(list, onPaper, current) {
     const batches = new Map();
     const tl = s2w(0, 0), br = s2w(W, H);
@@ -1248,6 +1259,7 @@
       ctx.fillRect(0, 0, W, H);
       if (S.grid && !exportMode) drawGrid();
       drawImages(doc.entities);
+      drawProxies();
       drawList(doc.entities, false, true);
     } else {
       const L = curLayout(), [pw, ph] = paperSize(L);

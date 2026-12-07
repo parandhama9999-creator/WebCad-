@@ -397,7 +397,10 @@
       if (!rec || !rec.type) return;
       let paperDone = !addPaper;
       buf.push('0', String(rec.type));
-      for (const [c, v] of rec.groups || []) {
+      const gs = rec.groups || [];
+      // a record without its own handle (hand-made or from a minimal DXF) still needs one, and an owner
+      if (!gs.some(([c]) => String(c) === '5')) { buf.push('5', H()); if (owner != null && !gs.some(([c]) => String(c) === '330')) buf.push('330', owner); }
+      for (const [c, v] of gs) {
         let vv = String(v);
         if (String(c) === '330') {
           const up = vv.toUpperCase();
@@ -565,8 +568,14 @@
 
     /* ---------- OBJECTS ---------- */
     w(0, 'SECTION'); w(2, 'OBJECTS');
-    const rawObjs = raw.objects || [];
     const grp = (r, code) => { const f = (r.groups || []).find((p) => p[0] === code); return f ? f[1] : null; };
+    /* Layouts of the opened file are not passed through: they point at paper-space block records
+       (*Paper_Space0, ...) that are rebuilt here under new handles, and a layout without its block
+       record makes DWG writers and AutoCAD fail. Readers recreate the layouts. */
+    const allRaw = raw.objects || [];
+    const rootRaw = allRaw.find((r) => r.type === 'DICTIONARY' && String(grp(r, 330) || '0') === '0');
+    const layoutDict = (() => { const gs = (rootRaw && rootRaw.groups) || []; for (let k = 0; k < gs.length - 1; k++) if (gs[k][0] === 3 && gs[k][1] === 'ACAD_LAYOUT' && gs[k + 1][0] === 350) return String(gs[k + 1][1]).toUpperCase(); return null; })();
+    const rawObjs = allRaw.filter((r) => r.type !== 'LAYOUT' && !(layoutDict && String(grp(r, 5) || '').toUpperCase() === layoutDict));
     const rawRoot = rawObjs.find((r) => r.type === 'DICTIONARY' && String(grp(r, 330) || '0') === '0');
     const rawHandles = new Set(rawObjs.map((r) => grp(r, 5)).filter(Boolean).map((x) => String(x).toUpperCase()));
     const rootEntries = [], seenEntries = new Set();
