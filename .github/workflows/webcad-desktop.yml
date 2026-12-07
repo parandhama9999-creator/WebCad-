@@ -119,7 +119,7 @@ jobs:
 
             ### First run
             - Windows Firewall may ask to allow WebCAD network access (needed for the AI assistant feature). Click **Allow**.
-            - WebCAD uses Microsoft Edge WebView2 (pre-installed on Windows 10/11).
+            - The Windows installers are offline installers: they include the Microsoft Edge WebView2 runtime and install it if the PC does not have it, so no internet connection is needed to install WebCAD.
           files: |
             artifacts/**/*.msi
             artifacts/**/*.exe

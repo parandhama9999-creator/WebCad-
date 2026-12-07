@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.12
+
+- **Offline Windows installers**: the `.msi` and `.exe` installers now include the Microsoft Edge WebView2 runtime and install it silently when a PC does not have it, so WebCAD installs without an internet connection. The installers are about 130 MB larger.
+
 ## v1.2.11
 
 - **Bigger icons**: new **Icon Size** setting (Small / Medium / Large) in Drafting Settings → Appearance; **Large is the default** (40 px ribbon icons, larger small buttons, quick access, status bar and navigation bar icons). The ribbon grows to fit.
