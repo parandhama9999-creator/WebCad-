@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.15
+
+- **Polished Depth UI**: Refined `html.ui-depth` panel cards, rounded palettes/dialogs/menus, crisp antialiased typography, focus rings, primary button gradients, and slim custom scrollbars across Dark and Light themes.
+
 ## v1.2.14
 
 - **Smaller Windows installers again** (a few MB instead of about 290 MB): the WebView2 runtime is no longer packed into the installer. Windows 10 and 11 already have it; on a PC without it the installer downloads and installs it automatically.
