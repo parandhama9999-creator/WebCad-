@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.27
+
+- **Documentation: AutoCAD feature audit** — `docs/AUTOCAD-FEATURE-AUDIT.md` compares WebCAD's coverage with AutoCAD area by area (2D drawing and modify, selection and drafting aids, layers, annotation, blocks, xrefs and underlays, layouts and plotting, 3D solids, surfaces, mesh, rendering, file interchange, automation/LISP, constraints, Express Tools, cloud and vertical toolsets), with a prioritised gap list and roadmap.
+- No application code changed in this release; the desktop installers are built from the same sources as v1.2.26.
+- README version corrected to the current release.
+
 ## v1.2.26
 
 - **Array Levels**: rectangular, polar and path arrays have a **Levels** option and a Levels group in the Array Creation panel (Levels, Between, Total). Levels are copies of the whole array stacked along Z (the normal of the drawing plane), shown in 3D views and included in zoom extents.
