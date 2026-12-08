@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.23
+
+- **Ordinate dimension datum**: DIMORDINATE has a **Datum** option to pick the point (0,0) that ordinate dimensions measure from, and the new **DIMDATUM** command (Annotate → Dimension menu → Ordinate Datum) sets it too. The datum is saved in the drawing and can be undone. Without a datum point, ordinate dimensions measure from the UCS origin (they used to measure from the world origin even with a UCS). Each dimension's datum can still be changed in Properties (Datum X / Datum Y).
+
 ## v1.2.22
 
 - **Undo goes back one step at a time**: each step of a command that changes the drawing is now its own undo step: every LINE segment, every COPY, every TRIM / EXTEND pick, every Match Properties pick, every -FEATURES edit. U / Ctrl+Z used to go back to before the whole command.

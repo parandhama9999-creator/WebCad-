@@ -2091,20 +2091,44 @@ const Commands = (() => {
   }
   function* DIMBASELINE(api) { yield* dimChain(api, true); }
   function* DIMCONTINUE(api) { yield* dimChain(api, false); }
+  /* ordinate datum (the 0,0 every ordinate dimension measures from): a point set with the Datum
+     option (saved in the drawing), else the UCS origin, else the world origin */
+  const ordDatum = () => {
+    const d = (typeof window !== 'undefined' && window.WebCAD && window.WebCAD.doc) || {};
+    if (d.ordDatum) return { x: d.ordDatum.x, y: d.ordDatum.y, from: 'datum point' };
+    if (d.ucs) return { x: d.ucs.ox, y: d.ucs.oy, from: 'UCS origin' };
+    return { x: 0, y: 0, from: 'world origin' };
+  };
+  function* setOrdDatum(api) {
+    const d = window.WebCAD.doc, cur = ordDatum();
+    const r = yield req('point', `Specify datum point (0,0 of ordinate dimensions) or [Ucs/World] <${Ent.fmt(cur.x)},${Ent.fmt(cur.y)}>`, { options: ['Ucs', 'World'] });
+    if (opt(r) === 'Ucs' || opt(r) === 'World') { delete d.ordDatum; if (opt(r) === 'World' && d.ucs) d.ordDatum = { x: 0, y: 0 }; api.markDirty(); }
+    else if (isPt(r)) { d.ordDatum = { x: r.x, y: r.y }; api.markDirty(); }
+    const n = ordDatum();
+    api.log(`Ordinate datum: ${Ent.fmt(n.x)}, ${Ent.fmt(n.y)} (${n.from}).`);
+  }
   function* DIMORDINATE(api) {
-    const f = yield req('point', 'Specify feature location');
-    if (!isPt(f)) return;
+    let f0;
+    for (;;) {
+      const dt = ordDatum();
+      f0 = yield req('point', `Specify feature location or [Datum] (datum ${Ent.fmt(dt.x)},${Ent.fmt(dt.y)})`, { options: ['Datum'] });
+      if (opt(f0) === 'Datum') { yield* setOrdDatum(api); continue; }
+      break;
+    }
+    const fp = f0;
+    if (!isPt(fp)) return;
     let force = null;
-    const mk = (c) => ({ type: 'dim', kind: 'ord', x1: f.x, y1: f.y, ox: c.x, oy: c.y, axis: force || (Math.abs(c.x - f.x) < Math.abs(c.y - f.y) ? 'x' : 'y'), bx: 0, by: 0, dimstyle: api.S.dimStyle });
+    const mk = (c) => { const dt = ordDatum(); return { type: 'dim', kind: 'ord', x1: fp.x, y1: fp.y, ox: c.x, oy: c.y, axis: force || (Math.abs(c.x - fp.x) < Math.abs(c.y - fp.y) ? 'x' : 'y'), bx: dt.x, by: dt.y, dimstyle: api.S.dimStyle }; };
     for (;;) {
       api.preview = (c) => [mk(c)];
-      const p = yield req('point', 'Specify leader endpoint', { base: f, options: ['Xdatum', 'Ydatum'] });
+      const p = yield req('point', 'Specify leader endpoint or [Xdatum/Ydatum]', { base: fp, options: ['Xdatum', 'Ydatum'] });
       if (opt(p) === 'Xdatum') { force = 'x'; continue; }
       if (opt(p) === 'Ydatum') { force = 'y'; continue; }
       if (isPt(p)) api.add(mk(p));
       return;
     }
   }
+  function* DIMDATUM(api) { yield* setOrdDatum(api); }
   function* DIMARC(api) {
     const r = yield req('entity', 'Select arc');
     if (!r || !r.id) return;
@@ -2182,6 +2206,7 @@ const Commands = (() => {
     DIMBASELINE: [DIMBASELINE, 'Baseline dimensions from the last linear dimension'],
     DIMCONTINUE: [DIMCONTINUE, 'Chain dimensions from the last linear dimension'],
     DIMORDINATE: [DIMORDINATE, 'Ordinate (X/Y datum) dimension'],
+    DIMDATUM: [DIMDATUM, 'Set the datum point (0,0) that ordinate dimensions measure from'],
     DIMARC: [DIMARC, 'Arc length dimension'],
     ATTDEF: [ATTDEF, 'Define a block attribute (editable field)'],
     EATTEDIT: [EATTEDIT, 'Edit the attribute values of a block'],

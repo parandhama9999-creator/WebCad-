@@ -346,6 +346,7 @@ const UI = (() => {
         X('DIMRADIUS', 'Radius Dim', 'dimradius', 'Creates radius dimensions.'),
         X('DIMDIAMETER', 'Diameter Dim', 'dimdiameter', 'Creates diameter dimensions.'),
         X('DIMORDINATE', 'Ordinate Dim', 'dimord', 'Creates X/Y ordinate dimensions.'),
+        X('DIMDATUM', 'Ordinate Datum', 'dimord', 'Sets the datum point (0,0) that ordinate dimensions measure from.'),
         X('TOLERANCE', 'Tolerance', 'tolerance', 'Creates a geometric tolerance frame (GD&T feature control frame).'),
         X('DATUM', 'Datum', 'tolerance', 'Creates a datum feature symbol (GD&T).'),
         X('CENTERMARK', 'Center Mark', 'centermark', 'Adds center marks to circles and arcs.'),
