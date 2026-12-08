@@ -2,3 +2,5 @@ node_modules/
 webcad-desktop/src-tauri/target/
 webcad-desktop/src-tauri/gen/
 webcad/tests/browser/screenshots/
+# Vendor signing key for licence keys — NEVER commit (see tools/licence-keygen.js)
+tools/vendor-private-key.txt

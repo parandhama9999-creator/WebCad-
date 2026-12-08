@@ -617,6 +617,21 @@
       window.__TAURI__.app.getVersion().then((v) => { if (v) sub.textContent = `Version ${v} · Commercial Edition`; }).catch(() => {});
     }
     dlg.hidden = false;
+    if (window.WebCADLicence) {
+      const licEl = document.getElementById('aboutLicence');
+      if (licEl) {
+        window.WebCADLicence.status().then((s) => {
+          if (s.mode === 'licensed') licEl.textContent = `Licensed to ${s.name || '—'} · ${s.serial} · ${s.plan === 'lifetime' ? 'Lifetime licence' : 'Licence expires ' + (s.exp || '—')}`;
+          else if (s.mode === 'trial') licEl.textContent = `Trial: ${s.daysLeft} day(s) remaining (expires ${s.expiresOn}). Activate with a licence key to keep using WebCAD.`;
+          else if (s.mode === 'expired') licEl.textContent = `Trial expired on ${s.expiresOn}. Activate with a licence key to keep using WebCAD.`;
+          else licEl.textContent = `Licence key problem: ${s.reasonText || s.reason}. Re-activate below.`;
+        }).catch(() => {});
+      }
+      const act = document.getElementById('aboutActivate');
+      if (act) act.onclick = () => { dlg.hidden = true; window.WebCADLicence.showGate().then(() => { const c = document.getElementById('cmd'); if (c) c.focus(); }); };
+      const rem = document.getElementById('aboutRemoveKey');
+      if (rem) rem.onclick = () => { window.WebCADLicence.removeStoredKey(); window.WebCADLicence.resetTrial(); log('Licence key removed and the 14-day trial restarted.', 'muted'); };
+    }
 
     const close = () => {
       dlg.hidden = true;
@@ -4652,6 +4667,23 @@
   window.addEventListener('unhandledrejection', (ev) => { ev.preventDefault(); reportUnexpected(ev.reason); });
 
   /* ================================ Boot ================================ */
+  // Licence gate: a 14-day trial, then a licence key is required (see js/licence.js).
+  // Shown ahead of the rest of boot so an expired copy cannot be used.
+  function bootLicence() {
+    if (!window.WebCADLicence) return Promise.resolve(null);
+    const lic = window.WebCADLicence;
+    return (async () => {
+      try {
+        if (lic.needsGate()) await lic.showGate();
+        const s = await lic.status();
+        if (s.mode === 'licensed') log(`Licence: activated (${s.name ? s.name + ' · ' : ''}${s.serial})`, 'muted');
+        else if (s.mode === 'trial') log(`WebCAD trial: ${s.daysLeft} day(s) remaining (expires ${s.expiresOn}).`, 'muted');
+        else if (s.mode === 'invalid') log(`Saved licence could not be verified (${s.reason}). Re-activate from ABOUT, or remove the key to restart the trial.`, 'err');
+        return s;
+      } catch (e) { return null; }
+    })();
+  }
+  bootLicence();
   try {
     const s = JSON.parse(localStorage.getItem(STORE_SET) || 'null');
     if (s) { Object.assign(S, s); S.osnapModes = { ...DEFAULT_OSNAP, ...(s.osnapModes || {}) }; }

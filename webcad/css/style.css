@@ -577,6 +577,11 @@ svg.ico .fr { fill: #ff5d5d; stroke: none; }
 .about-warn { color: #ffcf8a; }
 .about-foot { display: flex; justify-content: flex-end; padding: 10px 16px; border-top: 1px solid var(--line); }
 
+/* Licence activation gate */
+#licenceGate { z-index: 900; }
+#licenceGate a.btn { text-decoration: none; display: inline-block; }
+#licenceGate [data-lic-key] { font-family: Consolas, Menlo, monospace; font-size: 12px; word-break: break-all; }
+
 /* ================= AutoCAD 2027 UX additions ================= */
 .ftab.start { padding: 0 10px; gap: 5px; font-weight: 600; color: #9ec5f8; }
 #startOverlay { position: absolute; inset: 0; z-index: 25; background: #1e242c; color: var(--text); overflow: auto; padding: 26px 32px; }

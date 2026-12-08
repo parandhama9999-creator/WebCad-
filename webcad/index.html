@@ -383,6 +383,9 @@
          See <code>LICENSE</code> for EULA terms, <code>NOTICE</code> for product notices, and
          <code>THIRD_PARTY_LICENSES.md</code> for third-party open-source attributions.
          Unauthorized copying, resale, or redistribution is prohibited.</p>
+      <p id="aboutLicence" class="about-muted">Licence status unavailable.</p>
+      <p><button class="btn primary" id="aboutActivate">Activate / change licence key…</button>
+         <button class="btn" id="aboutRemoveKey">Remove key &amp; restart trial</button></p>
 
       <h3>Third-party components</h3>
       <ul>
@@ -413,6 +416,31 @@
          Verify all dimensions, tolerances, materials, geometry and exported files independently against governing standards prior to aerospace, tooling, manufacturing, or regulatory use.</p>
     </div>
     <div class="about-foot"><button class="btn primary" data-about-close>Close</button></div>
+  </div>
+</div>
+
+<div id="licenceGate" class="about-wrap" hidden style="display:none">
+  <div class="about-box" role="dialog" aria-modal="true" aria-labelledby="licTitle" style="width:min(520px,100%)">
+    <div class="about-head">
+      <div>
+        <div class="about-title" id="licTitle">Activate WebCAD</div>
+        <div class="about-sub">WebCAD Commercial Edition · 14-day free trial</div>
+      </div>
+    </div>
+    <div class="about-body">
+      <p>Your 14-day free trial has ended. Paste the licence key from your purchase email to keep using WebCAD.</p>
+      <p data-lic-price class="about-muted">₹50,000 lifetime licence (one-time payment).</p>
+      <label style="display:block;margin:10px 0 4px">Licence key</label>
+      <input data-lic-key type="text" spellcheck="false" autocomplete="off" placeholder="WCAD1.…"
+             style="width:100%;padding:8px;background:var(--input);color:var(--text);border:1px solid #5d6a80;border-radius:2px">
+      <p data-lic-msg class="about-warn" role="status"></p>
+      <p><a data-lic-buy class="btn primary" href="#" target="_blank" rel="noopener" data-lic-url="">Buy a licence — ₹50,000 lifetime</a></p>
+      <p class="about-muted">No key yet? Buy one above, then paste the key you receive here. Payment is one-time; the licence never expires.</p>
+    </div>
+    <div class="about-foot" style="gap:8px">
+      <button class="btn" data-lic-continue hidden>Continue trial</button>
+      <button class="btn primary" data-lic-activate>Activate</button>
+    </div>
   </div>
 </div>
 
@@ -471,6 +499,7 @@
 <script src="js/assistant/router.js"></script>
 <script src="js/assistant/panel.js"></script>
 <script src="js/text2dwg.js"></script>
+<script src="js/licence.js"></script>
 <script src="js/ai.js"></script>
 </body>
 </html>
