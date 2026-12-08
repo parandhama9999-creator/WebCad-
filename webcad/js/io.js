@@ -89,7 +89,7 @@ const IO = (() => {
         case 'image': break;
         case 'ellipse': emitPolyline(e, Ent.ellipsePts(e, 96), true); break;
         case 'insert':
-          common(e, 'INSERT'); w(2, e.name); w(10, num(e.x)); w(20, num(e.y)); w(30, 0);
+          common(e, 'INSERT'); w(2, e.name); w(10, num(e.x)); w(20, num(e.y)); w(30, num(e.z || 0));
           w(41, num(e.sx == null ? 1 : e.sx)); w(42, num(e.sy == null ? 1 : e.sy)); w(43, 1); w(50, deg(e.rot || 0));
           {
             const def = (doc.blocks || {})[e.name];
@@ -573,7 +573,8 @@ const IO = (() => {
           let sx = isIns ? getN(g, 41, 1) : 1, sy = isIns ? getN(g, 42, 1) : 1;
           let rot = isIns ? G.rad(getN(g, 50)) : 0;
           if (sy < 0) { sy = -sy; sx = -sx; rot += Math.PI; }
-          return { ...base(g), type: 'insert', name, x: isIns ? getN(g, 10) : 0, y: isIns ? getN(g, 20) : 0, sx, sy, rot };
+          const z = isIns ? getN(g, 30) : 0;
+          return { ...base(g), type: 'insert', name, x: isIns ? getN(g, 10) : 0, y: isIns ? getN(g, 20) : 0, sx, sy, rot, ...(z ? { z } : {}) };
         }
         case 'SOLID': case 'TRACE': {
           const pts = [P(getN(g, 10), getN(g, 20)), P(getN(g, 11), getN(g, 21)), P(getN(g, 13), getN(g, 23)), P(getN(g, 12), getN(g, 22))];

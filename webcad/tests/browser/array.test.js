@@ -102,6 +102,30 @@ const near = (a, b, t = 1e-6) => Math.abs(a - b) < t;
   check('ARRAYEDIT opens the Array panel and options (with Source)', (await panel()) && /Source/.test(await prompt()) && (await page.textContent('#arTitle')) === 'ARRAY', await prompt());
   await sub('R', '5', '10'); a = await arr(); check('ARRAYEDIT Rows 5, 10 apart', a.rows === 5 && near(a.dy, 10));
   await sub('');
+  // ---- Levels (stacked along Z) ----
+  await load(); await page.evaluate(() => window.WebCAD.api.setSelection([1]));
+  await sub('ARRAYRECT');
+  check('Levels is an option of every array type', /Levels/.test(await prompt()));
+  await sub('L', '3', '10'); a = await arr();
+  check('Levels: 3 levels 10 apart', a.levels === 3 && near(a.dz, 10), JSON.stringify(a));
+  check('panel shows Levels / Between / Total', (await page.inputValue('#arN3')) === '3' && (await page.inputValue('#arB3')) === '10' && (await page.inputValue('#arT3')) === '20');
+  await page.fill('#arT3', '40'); await page.dispatchEvent('#arT3', 'change'); a = await arr();
+  check('panel Levels Total 40 -> 20 apart', near(a.dz, 20), JSON.stringify(a));
+  const lv = await page.evaluate(() => { const e = window.WebCAD.doc.entities.find((x) => x.arr); return Ent.arrLevelPlanes(e).map((p) => (p ? p.o.z : 0)); });
+  check('level planes at z 0, 20, 40', JSON.stringify(lv) === '[0,20,40]', JSON.stringify(lv));
+  const flat = await page.evaluate(() => { const d = Ent.flattenArr(window.WebCAD.doc); return d.entities.filter((e) => e.type === 'insert').map((e) => e.z || 0); });
+  check('DXF export: one insert per item and level, with its elevation (12 x 3)', flat.length === 36 && flat.filter((z) => z === 40).length === 12, String(flat.length));
+  await page.evaluate(() => View3D.setView('SE Isometric', { fit: true })); await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(require('os').tmpdir(), 'webcad-array-levels.png') });
+  await page.evaluate(() => View3D.setView('Top', { fit: true })); await page.waitForTimeout(200);
+  await page.click('#arAssoc'); await sub('');
+  const ex = await page.evaluate(() => { const c = window.WebCAD.doc.entities.filter((e) => e.type === 'circle'); return { n: c.length, top: c.filter((e) => e.plane && e.plane.o.z === 40).length }; });
+  check('not associative: separate copies on every level (36, 12 at z 40)', ex.n === 36 && ex.top === 12, JSON.stringify(ex));
+  // polar with levels
+  await load(); await page.evaluate(() => window.WebCAD.api.setSelection([1]));
+  await sub('ARRAYPOLAR', '50,10', 'L', '2', '', 'X'); a = await arr();
+  check('polar Levels with the default spacing', a.levels === 2 && a.dz > 0 && (await items()) === 6, JSON.stringify(a));
+
   check('no page errors', errs.length === 0, errs.join(' | '));
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   await b.close(); process.exit(fails ? 1 : 0);

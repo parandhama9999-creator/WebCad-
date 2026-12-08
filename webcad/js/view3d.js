@@ -344,7 +344,10 @@ const View3D = (() => {
     for (const e of lastEnts) if (e.type !== 'solid') {
       const bb = Ent.bbox(e);
       if (isFinite(bb.x1)) {
-        if (Ent.hasPlane(e)) {
+        const lvl = e.type === 'insert' && (e.z || (e.arr && (e.arr.levels | 0) > 1)) && Ent.arrLevelPlanes ? Ent.arrLevelPlanes(e) : null;
+        if (lvl) {   // every level of an array (or an insert's elevation)
+          for (const lp of lvl) for (const q of [{ x: bb.x1, y: bb.y1 }, { x: bb.x2, y: bb.y2 }]) { const w = pt3(lp ? { plane: lp } : e, q); b.expandByPoint(new THREE.Vector3(w.x, w.y, w.z || 0)); }
+        } else if (Ent.hasPlane(e)) {
           for (const q of [{ x: bb.x1, y: bb.y1 }, { x: bb.x2, y: bb.y1 }, { x: bb.x2, y: bb.y2 }, { x: bb.x1, y: bb.y2 }]) {
             const w = pt3(e, q); b.expandByPoint(new THREE.Vector3(w.x, w.y, w.z));
           }
@@ -614,12 +617,21 @@ const View3D = (() => {
       if (e.type === 'helix') { const p = Solid3D.helixPath(e); for (let i = 0; i < p.length - 1; i++) add({ x: p[i][0], y: p[i][1], z: p[i][2] }, { x: p[i + 1][0], y: p[i + 1][1], z: p[i + 1][2] }); continue; }
       if (e.type === 'image') addImageQuad(e);
       let pr; try { pr = Ent.prims(e); } catch (er) { continue; }
-      for (const q of pr) {
-        if (q.k === 'text') { try { textBoxes.push({ id: e.id, poly: Ent.textRect(q).map((w) => pt3(e, w)) }); } catch (er) {} continue; }
-        if (q.k === 'fill') addFillMesh(e, q, c);
-        for (const pl of Ent.tessAll(q)) for (let i = 0; i < pl.length - 1; i++) add(pt3(e, pl[i]), pt3(e, pl[i + 1]));
+      // an array with levels (or an insert with an elevation) is drawn once per level plane
+      const lvl = e.type === 'insert' && (e.z || (e.arr && (e.arr.levels | 0) > 1)) && Ent.arrLevelPlanes ? Ent.arrLevelPlanes(e) : null;
+      for (const lp of lvl || [undefined]) {
+        const E = lp === undefined ? e : { plane: lp };
+        for (const q of pr) {
+          if (q.k === 'text') { try { textBoxes.push({ id: e.id, poly: Ent.textRect(q).map((w) => pt3(E, w)) }); } catch (er) {} continue; }
+          if (q.k === 'fill' && lp === undefined) addFillMesh(e, q, c);
+          for (const pl of Ent.tessAll(q)) for (let i = 0; i < pl.length - 1; i++) add(pt3(E, pl[i]), pt3(E, pl[i + 1]));
+        }
+        if (snapPts.length < 40000) try { for (const s of Ent.snaps(e)) {
+          // snaps of an entity with a plane are already 3D: shift them to the level; others go onto the level plane
+          const w = !lp ? s : Ent.hasPlane(e) ? { x: s.x + lp.o.x - e.plane.o.x, y: s.y + lp.o.y - e.plane.o.y, z: (s.z || 0) + (lp.o.z || 0) - (e.plane.o.z || 0) } : Ent.planeTo3D(lp, s);
+          snapPts.push([w.x, w.y, w.z || 0, s.k]);
+        } } catch (er) { /* ignore */ }
       }
-      if (snapPts.length < 40000) try { for (const s of Ent.snaps(e)) snapPts.push([s.x, s.y, s.z || 0, s.k]); } catch (er) { /* ignore */ }
     }
     for (const o of gSolids.children) {
       const s = Solid3D.edgeSegs(o.userData.e);

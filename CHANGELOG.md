@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.26
+
+- **Array Levels**: rectangular, polar and path arrays have a **Levels** option and a Levels group in the Array Creation panel (Levels, Between, Total). Levels are copies of the whole array stacked along Z (the normal of the drawing plane), shown in 3D views and included in zoom extents.
+- Associative off with levels gives separate copies on every level; DXF export writes one insert per item and level with its elevation.
+- DXF: insert elevation (Z) is now read and written, and inserts with an elevation are drawn at that height in 3D views.
+
 ## v1.2.25
 
 - **ARRAY works the standard CAD way**: ARRAY asks for the type `[Rectangular/PAth/POlar]`; ARRAYRECT, ARRAYPOLAR and ARRAYPATH start one type directly. The array appears at once with default values (4 columns x 3 rows; 6 items over 360°; items along the whole path), then `Select grip to edit array or [...] <eXit>` lets you change it until Enter.

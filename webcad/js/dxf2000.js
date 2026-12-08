@@ -303,7 +303,7 @@
           if (e.lt) W(6, e.lt);
           if (e.lw != null) W(370, lwRaw(e));
           W(100, 'AcDbBlockReference'); if (atts.length) W(66, 1);
-          W(2, e.name); P3(10, { x: e.x, y: e.y }); W(41, num(e.sx == null ? 1 : e.sx)); W(42, num(e.sy == null ? 1 : e.sy)); W(43, 1); W(50, deg(e.rot || 0));
+          W(2, e.name); W(10, num(e.x)); W(20, num(e.y)); W(30, num(e.z || 0)); W(41, num(e.sx == null ? 1 : e.sx)); W(42, num(e.sy == null ? 1 : e.sy)); W(43, 1); W(50, deg(e.rot || 0));
           xdOverlay(e, ['anno']);
           if (atts.length) {
             const co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0), sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy;

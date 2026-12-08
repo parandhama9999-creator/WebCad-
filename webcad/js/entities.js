@@ -966,16 +966,32 @@ const Ent = (() => {
     }
     return out.length ? out : [[1, 0, 0, 1, 0, 0]];
   }
-  /* array inserts become one plain insert per item (for DXF/DWG) */
+  /* levels of an array: copies of the whole array stacked along the normal of its plane (world Z for a
+     drawing on the XY plane), arr.levels of them arr.dz apart. One plane per level, null = no offset. */
+  function arrLevelPlanes(e) {
+    const a = e.arr, L = a ? Math.max(1, a.levels | 0) : 1, dz = (a && a.dz) || 0;
+    // an insert's elevation (z, e.g. read from DXF) lifts it like a plane at that height
+    const pl = hasPlane(e) ? e.plane : e.z ? { o: { x: 0, y: 0, z: e.z }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 } } : null;
+    if (L < 2 || !dz) return [pl];
+    const X = pl ? pl.x : { x: 1, y: 0, z: 0 }, Y = pl ? pl.y : { x: 0, y: 1, z: 0 }, O = pl ? pl.o : { x: 0, y: 0, z: 0 };
+    const n = { x: (X.y || 0) * (Y.z || 0) - (X.z || 0) * (Y.y || 0), y: (X.z || 0) * (Y.x || 0) - (X.x || 0) * (Y.z || 0), z: (X.x || 0) * (Y.y || 0) - (X.y || 0) * (Y.x || 0) };
+    const out = [];
+    for (let l = 0; l < L; l++) out.push(!l ? pl : { o: { x: O.x + n.x * l * dz, y: O.y + n.y * l * dz, z: (O.z || 0) + n.z * l * dz }, x: X, y: Y });
+    return out;
+  }
+  /* array inserts become one plain insert per item (for DXF/DWG); levels get their elevation (z) */
   function flattenArr(doc) {
     const blocks = doc.blocks || {};
     const fixList = (list) => list.flatMap((e) => {
       if (e.type !== 'insert' || !e.arr || !blocks[e.name]) return [e];
       const base = blocks[e.name].base || P(0, 0), m = insertMatrix(e, base);
-      return arrMatrices(e.arr).map((Mi) => {
+      const L = Math.max(1, e.arr.levels | 0), dz = e.arr.dz || 0;
+      return arrMatrices(e.arr).flatMap((Mi) => {
         const M = mmul(m, Mi), sx = Math.hypot(M[0], M[1]), rot = Math.atan2(M[1], M[0]), sy = (M[0] * M[3] - M[1] * M[2]) / (sx || 1), q = G.ap(M, base);
         const { arr, id, ...rest } = e;
-        return { ...rest, x: q.x, y: q.y, rot, sx, sy };
+        const one = { ...rest, x: q.x, y: q.y, rot, sx, sy };
+        if (L < 2 || !dz) return [one];
+        return Array.from({ length: L }, (_, l) => (l ? { ...one, z: (e.z || 0) + l * dz } : one));
       });
     });
     return { ...doc, entities: fixList(doc.entities), layouts: (doc.layouts || []).map((L) => ({ ...L, ents: fixList(L.ents) })),
@@ -1906,7 +1922,7 @@ const Ent = (() => {
   return {
     clone, fmt, measure, prims, tess, tessAll, textRect, bbox, hitDist, insideRect, crossesRect, snaps, grips,
     transform, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
-    geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
+    geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, arrLevelPlanes, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
     bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, dimLabel, dimTolerance, arrowShape, insertMatrix, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
     hasPlane, planeTo3D, planeFrom3D, displayPrims, viewPrims,
     setStyleSource(fn) { styleSource = fn; },

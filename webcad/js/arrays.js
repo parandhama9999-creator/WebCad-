@@ -44,14 +44,20 @@
   function explodeArray(api, id) {
     const e = api.get(id); if (!e || !e.arr) return 0;
     const def = api.blocks()[e.name]; if (!def) return 0;
-    const parts = Ent.children(e) || [];
-    parts.forEach((c) => { const t = Ent.clone(c); delete t.id; api.add(t); });
+    const parts = Ent.children(e) || [], planes = Ent.arrLevelPlanes ? Ent.arrLevelPlanes(e) : [null];
+    let n = 0;
+    planes.forEach((pl) => parts.forEach((c) => {   // one copy per level, lifted onto its level plane
+      const t = Ent.clone(c); delete t.id;
+      if (pl && !t.plane && t.type !== 'solid') t.plane = JSON.parse(JSON.stringify(pl));
+      api.add(t); n++;
+    }));
     api.remove(id);
     const b = { ...api.blocks() }; delete b[e.name];
     W().doc.blocks = b; api.markDirty();
-    return parts.length;
+    return n;
   }
-  const count = (a) => (a.kind === 'rect' ? Math.max(1, a.rows | 0) * Math.max(1, a.cols | 0) : Math.max(1, a.n | 0) * Math.max(1, a.rows | 0));
+  const levels = (a) => Math.max(1, a.levels | 0);
+  const count = (a) => (a.kind === 'rect' ? Math.max(1, a.rows | 0) * Math.max(1, a.cols | 0) : Math.max(1, a.n | 0) * Math.max(1, a.rows | 0)) * levels(a);
   const isFull = (a) => Math.abs(Math.abs(a.fill) - 360) < 1e-9;
   const between = (a) => (isFull(a) || a.n < 2 ? a.fill / a.n : a.fill / (a.n - 1));
   function pathLen(a) { let L = 0; for (let i = 1; i < a.pts.length; i++) L += G.dist(a.pts[i - 1], a.pts[i]); return L; }
@@ -83,6 +89,10 @@
             <label><span>Rows:</span><input id="arN2" type="number" step="1" min="1"></label>
             <label><span>Between:</span><input id="arB2" type="number" step="any"></label>
             <label><span>Total:</span><input id="arT2" type="number" step="any"></label></div>
+          <div class="arr-group"><div class="arr-gt">Levels</div>
+            <label><span>Levels:</span><input id="arN3" type="number" step="1" min="1"></label>
+            <label><span>Between:</span><input id="arB3" type="number" step="any"></label>
+            <label><span>Total:</span><input id="arT3" type="number" step="any"></label></div>
           <div class="arr-group arr-props"><div class="arr-gt">Properties</div>
             <div class="arr-btns">
               <button id="arAssoc" class="arr-tog" title="One editable array object, or separate copies">Associative</button>
@@ -113,6 +123,9 @@
         else if (a.n > 1) patch({ method: 'measure', ds: Math.max(1e-9, Math.abs(v) / (a.n - 1)) });
       });
       on('arN2', (v) => patch({ rows: Math.max(1, Math.round(v)) }));
+      on('arN3', (v, a) => patch({ levels: Math.max(1, Math.round(v)), ...(a.dz ? {} : { dz: state.defGap }) }));
+      on('arB3', (v) => patch({ dz: v }));
+      on('arT3', (v, a) => { const L = Math.max(1, a.levels | 0); if (L > 1) patch({ dz: v / (L - 1) }); });
       on('arB2', (v, a) => patch(a.kind === 'rect' ? { dy: v } : { dr: v }));
       on('arT2', (v, a) => { const R = Math.max(1, a.rows | 0); if (R > 1) patch(a.kind === 'rect' ? { dy: v / (R - 1) } : { dr: v / (R - 1) }); });
       box.querySelector('#arMethod').addEventListener('change', (ev) => { if (state) patch(ev.target.value === 'measure' ? { method: 'measure', ds: state.arr.ds || pathLen(state.arr) / Math.max(1, (state.arr.n | 0) - 1) } : { method: 'divide' }); });
@@ -149,6 +162,8 @@
         else { const L = pathLen(a), d = a.method === 'measure' ? a.ds : (a.closed ? L / a.n : L / Math.max(1, a.n - 1)); set('arB1', d); set('arT1', d * (a.n - 1)); }
         const R = Math.max(1, a.rows | 0); set('arN2', R); set('arB2', a.dr || 0); set('arT2', (a.dr || 0) * (R - 1));
       }
+      { const L = Math.max(1, a.levels | 0); set('arN3', L); set('arB3', a.dz || state.defGap); set('arT3', (a.dz || state.defGap) * (L - 1)); }
+      $('arB3').title = 'Distance between levels (along Z, the normal of the drawing plane)';
       $('arB1').title = a.kind === 'polar' ? 'Angle between items (degrees)' : 'Distance between items';
       $('arT1').title = a.kind === 'polar' ? 'Angle to fill (degrees, + counterclockwise, - clockwise)' : 'Distance between the first and the last item';
       $('arT1').disabled = a.kind === 'path' && a.method !== 'measure';
@@ -180,18 +195,20 @@
 
   /* ---------- editing loop shared by every array type ---------- */
   const OPTS = {
-    rect: ['ASsociative', 'Base point', 'COUnt', 'Spacing', 'COLumns', 'Rows', 'eXit'],
-    polar: ['ASsociative', 'Base point', 'Items', 'Angle between', 'Fill angle', 'ROWs', 'ROTate items', 'eXit'],
-    path: ['ASsociative', 'Method', 'Base point', 'Tangent direction', 'Items', 'Rows', 'Align items', 'eXit'],
+    rect: ['ASsociative', 'Base point', 'COUnt', 'Spacing', 'COLumns', 'Rows', 'Levels', 'eXit'],
+    polar: ['ASsociative', 'Base point', 'Items', 'Angle between', 'Fill angle', 'ROWs', 'Levels', 'ROTate items', 'eXit'],
+    path: ['ASsociative', 'Method', 'Base point', 'Tangent direction', 'Items', 'Rows', 'Levels', 'Align items', 'eXit'],
   };
-  function describe(a) {
+  const lvText = (a) => (levels(a) > 1 ? `, ${levels(a)} levels ${f(a.dz)} apart` : '');
+  function describe(a) { return describe0(a) + lvText(a); }
+  function describe0(a) {
     if (a.kind === 'rect') return `${a.cols} columns x ${a.rows} rows, ${f(a.dx)} x ${f(a.dy)} apart`;
     if (a.kind === 'polar') return `${a.n} items over ${f(a.fill)}° (${f(between(a))}° apart)${(a.rows | 0) > 1 ? `, ${a.rows} rows ${f(a.dr)} apart` : ''}`;
     return `${a.n} items ${a.method === 'measure' ? f(a.ds) + ' apart' : 'divided along the path'}${(a.rows | 0) > 1 ? `, ${a.rows} rows ${f(a.dr)} apart` : ''}`;
   }
 
   function* editLoop(api, id, creating) {
-    const st = { creating, assoc: api.S.arrayAssoc !== false, arr: (api.get(id) || {}).arr };
+    const st = { creating, assoc: api.S.arrayAssoc !== false, arr: (api.get(id) || {}).arr, defGap: defRowGap(api, id) };
     const cur = () => api.get(id);
     const apply = (p) => {
       const e = cur(); if (!e) return false;
@@ -199,6 +216,7 @@
       if (a.kind === 'rect') { a.rows = Math.max(1, a.rows | 0); a.cols = Math.max(1, a.cols | 0); }
       else { a.n = Math.max(1, a.n | 0); a.rows = Math.max(1, a.rows | 0); }
       if (a.kind === 'polar') a.fill = Math.max(-360, Math.min(360, a.fill));
+      a.levels = Math.max(1, a.levels | 0);
       if (count(a) > MAX_ITEMS) { api.log(`Too many items (more than ${MAX_ITEMS}).`, 'err'); return false; }
       api.replace(id, { ...e, arr: a });
       return true;
@@ -299,6 +317,18 @@
           if (!num(dd)) continue;
           apply({ rows: N, dr: dd }); continue;
         }
+        if (o === 'Levels') {
+          const L0 = levels(a), d0 = a.dz || st.defGap;
+          const n = yield req('number', `Enter the number of levels <${L0}>`, { default: L0 }); if (!num(n)) continue;
+          const N = Math.max(1, Math.round(n));
+          const d = yield req('distance', `Specify the distance between levels or [Total] <${f(d0)}>`, { default: d0, options: ['Total'] });
+          let dd = d;
+          if (opt(d) === 'Total') { const t = yield req('distance', `Specify the distance between the first and last level <${f(d0 * (N - 1))}>`, { default: d0 * (N - 1) }); if (!num(t)) continue; dd = N > 1 ? t / (N - 1) : d0; }
+          if (!num(dd)) continue;
+          apply({ levels: N, dz: dd });
+          if (N > 1) api.log('Levels are stacked along Z: see them in a 3D view (View cube or VIEW → SE Isometric).');
+          continue;
+        }
         if (a.kind === 'polar') {
           if (o === 'Items') { const n = yield req('number', `Enter number of items in array <${a.n}>`, { default: a.n }); if (num(n)) apply({ n: Math.max(1, Math.round(n)) }); continue; }
           if (o === 'Angle between') { const d = yield req('number', `Specify the angle between items <${f(between(a))}>`, { default: between(a) }); if (num(d)) setBetweenPolar(a, d); continue; }
@@ -370,7 +400,7 @@
     const orig = ids.map((i) => api.get(i)), bb = bboxOf(orig);
     const w = bb.x2 - bb.x1, h = bb.y2 - bb.y1, s = Math.max(w, h) || 10;
     const dx = +((w || s) * 1.5).toFixed(6), dy = +((h || s) * 1.5).toFixed(6);
-    const ins = makeArray(api, orig, { kind: 'rect', rows: 3, cols: 4, dx, dy }, P(bb.x1, bb.y1));
+    const ins = makeArray(api, orig, { kind: 'rect', rows: 3, cols: 4, dx, dy, levels: 1, dz: Math.max(dx, dy) }, P(bb.x1, bb.y1));
     api.log('Type = Rectangular  Associative = ' + (api.S.arrayAssoc !== false ? 'Yes' : 'No'));
     yield* editLoop(api, ins.id, true);
   }
@@ -385,7 +415,7 @@
       if (!isPt(r)) return;
       c = r; break;
     }
-    const ins = makeArray(api, orig, { kind: 'polar', n: 6, fill: 360, cx: c.x, cy: c.y, rotate: true, bx: base.x, by: base.y, rows: 1, dr: 0 }, base);
+    const ins = makeArray(api, orig, { kind: 'polar', n: 6, fill: 360, cx: c.x, cy: c.y, rotate: true, bx: base.x, by: base.y, rows: 1, dr: 0, levels: 1, dz: 0 }, base);
     yield* editLoop(api, ins.id, true);
   }
   function* ARRAYPATH(api, preIds) {
@@ -408,7 +438,7 @@
     if (ds > L) ds = L / 2;
     // the base point (the middle of the objects) goes on the start of the path; Base point changes it
     const base = P((bb.x1 + bb.x2) / 2, (bb.y1 + bb.y2) / 2);
-    const arr = { kind: 'path', pts: tmp.pts, method: 'measure', ds, n: 1, align: true, closed, bx: base.x, by: base.y, rows: 1, dr: 0 };
+    const arr = { kind: 'path', pts: tmp.pts, method: 'measure', ds, n: 1, align: true, closed, bx: base.x, by: base.y, rows: 1, dr: 0, levels: 1, dz: 0 };
     arr.n = closed ? Math.max(1, Math.floor(L / ds + 1e-9)) : fitCount(arr);
     const ins = makeArray(api, orig, arr, base);
     yield* editLoop(api, ins.id, true);
