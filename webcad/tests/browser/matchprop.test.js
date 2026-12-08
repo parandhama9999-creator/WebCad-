@@ -71,6 +71,57 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   const c3b = await get(3);
   check('with Layer off only the other properties are copied', c3b.layer === '0' && c3b.color === 5 && c3b.lt === 'HIDDEN', JSON.stringify(c3b));
   check('settings are remembered', await page.evaluate(() => window.WebCAD.S.matchProp.layer === false));
+  await page.evaluate(() => { const m = window.WebCAD.S.matchProp; for (const k of Object.keys(m)) m[k] = true; });
+
+  // every kind of object in one crossing window gets the general properties
+  const doc2 = {
+    layers: [{ name: '0', color: 7 }, { name: 'RED', color: 1 }],
+    entities: [
+      { id: 1, type: 'line', layer: 'RED', color: 3, lt: 'DASHED', lw: 0.7, x1: -30, y1: -30, x2: -20, y2: -30 },
+      { id: 2, type: 'line', layer: '0', x1: 0, y1: 0, x2: 10, y2: 0 },
+      { id: 3, type: 'circle', layer: '0', cx: 20, cy: 5, r: 3 },
+      { id: 4, type: 'arc', layer: '0', cx: 30, cy: 5, r: 3, a1: 0, a2: 2 },
+      { id: 5, type: 'pline', layer: '0', pts: [{ x: 40, y: 0 }, { x: 45, y: 5 }, { x: 50, y: 0 }], closed: false },
+      { id: 6, type: 'ellipse', layer: '0', cx: 60, cy: 5, ra: 4, rb: 2, rot: 0 },
+      { id: 7, type: 'spline', layer: '0', pts: [{ x: 70, y: 0 }, { x: 73, y: 6 }, { x: 77, y: 0 }], closed: false },
+      { id: 8, type: 'text', layer: '0', x: 0, y: 20, h: 3, text: 'T', style: 'Standard' },
+      { id: 9, type: 'mtext', layer: '0', x: 20, y: 25, h: 3, w: 20, text: 'M', style: 'Standard' },
+      { id: 10, type: 'dim', layer: '0', x1: 40, y1: 20, x2: 60, y2: 20, ox: 50, oy: 26, rot: 0, dimstyle: 'Standard' },
+      { id: 11, type: 'hatch', layer: '0', pattern: 'ANSI31', scale: 1, loops: [[{ x: 70, y: 18 }, { x: 78, y: 18 }, { x: 78, y: 26 }, { x: 70, y: 26 }]] },
+      { id: 12, type: 'point', layer: '0', x: 5, y: 10 },
+      { id: 13, type: 'leader', layer: '0', pts: [{ x: 85, y: 0 }, { x: 90, y: 6 }], text: 'L', h: 2.5 },
+      { id: 14, type: 'circle', layer: '0', color: 4, cx: 95, cy: 20, r: 2 },
+    ],
+    blocks: {}, currentLayer: '0', nextId: 20,
+  };
+  await page.evaluate((d) => { window.WebCAD.loadText('mp2.json', JSON.stringify(d)); for (const x of ['ZOOM', 'W', '-40,-50', '110,60']) window.WebCAD.submit(x); }, doc2);
+  await page.waitForTimeout(300);
+  await run('MATCHPROP'); await pickAt(-25, -30);
+  await windowSel({ x: 105, y: -10 }, { x: -5, y: 35 });   // right to left: crossing window
+  await run('');
+  const all = await page.evaluate(() => window.WebCAD.doc.entities.filter((e) => e.id !== 1));
+  const bad = all.filter((e) => !(e.layer === 'RED' && e.color === 3 && e.lt === 'DASHED' && e.lw === 0.7)).map((e) => e.id + ':' + e.type);
+  check('crossing window: every object type gets layer, colour, linetype, lineweight', bad.length === 0, bad.join(' '));
+
+  // dimension overrides follow, the text override does not
+  const doc3 = {
+    layers: [{ name: '0', color: 7 }], blocks: {}, currentLayer: '0', nextId: 10,
+    entities: [
+      { id: 1, type: 'dim', layer: '0', x1: 0, y1: 0, x2: 20, y2: 0, ox: 10, oy: 6, rot: 0, dimstyle: 'Standard', h: 5, asz: 4, arrow: 'oblique', dec: 3, prefix: '%%c', suffix: ' mm', tolMode: 'symmetric', tolUpper: 0.1, scale: 2 },
+      { id: 2, type: 'dim', layer: '0', x1: 0, y1: 30, x2: 20, y2: 30, ox: 10, oy: 36, rot: 0, dimstyle: 'Standard', text: 'KEEP' },
+      { id: 3, type: 'leader', layer: '0', pts: [{ x: 40, y: 0 }, { x: 45, y: 6 }], text: 'A', h: 4, landingDist: 6 },
+      { id: 4, type: 'leader', layer: '0', pts: [{ x: 40, y: 30 }, { x: 45, y: 36 }], text: 'B', h: 2.5 },
+    ],
+  };
+  await page.evaluate((d) => { window.WebCAD.loadText('mp3.json', JSON.stringify(d)); for (const x of ['ZOOM', 'W', '-10,-10', '60,50']) window.WebCAD.submit(x); }, doc3);
+  await page.waitForTimeout(300);
+  await run('MATCHPROP'); await pickAt(5, 6); await pickAt(5, 36); await run('');
+  const d2 = await get(2);
+  check('dimension overrides follow (height, arrows, decimals, prefix, suffix, tolerance, scale)', d2.h === 5 && d2.asz === 4 && d2.arrow === 'oblique' && d2.dec === 3 && d2.prefix === '%%c' && d2.suffix === ' mm' && d2.tolMode === 'symmetric' && d2.tolUpper === 0.1 && d2.scale === 2, JSON.stringify(d2));
+  check('the dimension text override stays', d2.text === 'KEEP');
+  await run('MATCHPROP'); await pickAt(42.5, 3); await pickAt(42.5, 33); await run('');
+  const l4 = await get(4);
+  check('leader text height and landing follow', l4.h === 4 && l4.landingDist === 6 && l4.text === 'B', JSON.stringify(l4));
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   await b.close(); process.exit(fails ? 1 : 0);
 })();

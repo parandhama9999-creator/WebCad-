@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.20
+
+- **Fixed: Match Properties did not copy everything to dimensions and leaders**. Besides the dimension style it now copies a dimension's own settings made in Properties: text height, text style, text position, arrow type and size, extension line offset and extension, decimal places, measurement scale, prefix, suffix, tolerance and overall scale. The measured text override of the destination is kept. Leaders get the text height, landing distance and arrow; tables get the text style and text height. Checked with every object type in one crossing window.
+
 ## v1.2.19
 
 - **Move dialogs anywhere**: every dialog and palette (Dimension Style, Text Style, Layers, Properties, Plot, Settings, Match Properties settings, Feature History, Mass Properties, AI and Fasteners panels, About …) now moves by its title bar to any part of the window: over the ribbon, over the command line, to every edge. The title bar always stays on screen, a double-click on it centres the dialog, and the dialog you move or open comes to the front. After the window is resized, moved dialogs are pulled back into view.

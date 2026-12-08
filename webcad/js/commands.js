@@ -726,8 +726,12 @@ const Commands = (() => {
     ['lt', 'Linetype', null, ['lt']],
     ['lw', 'Lineweight', null, ['lw', '_lwDxf']],
     ['material', 'Material (3D solids)', ['solid'], ['material']],
-    ['text', 'Text (style, height, font, bold, italic, width)', ['text', 'mtext', 'attdef'], ['style', 'h', 'font', 'bold', 'italic', 'wf']],
-    ['dim', 'Dimension / leader style', ['dim', 'leader'], ['dimstyle', 'mlstyle']],
+    ['text', 'Text (style, height, font, bold, italic, width)', ['text', 'mtext', 'attdef', 'table'],
+      (type) => (type === 'table' ? ['style', 'th'] : ['style', 'h', 'font', 'bold', 'italic', 'wf'])],
+    // a dimension's own overrides (set in Properties) follow with its style; the measured text override does not
+    ['dim', 'Dimension / leader style and overrides', ['dim', 'leader'],
+      (type) => (type === 'leader' ? ['mlstyle', 'h', 'landingDist', 'arrow', 'asz']
+        : ['dimstyle', 'scale', 'h', 'tstyle', 'tad', 'asz', 'arrow', 'exo', 'exe', 'dec', 'lfac', 'prefix', 'suffix', 'tolMode', 'tolUpper', 'tolLower', 'tolFac', 'tolDec'])],
     ['hatch', 'Hatch (pattern, scale, angle, gradient)', ['hatch'], ['pattern', 'pat', 'scale', 'angle', 'grad']],
     ['anno', 'Annotative', ['text', 'mtext', 'dim', 'leader', 'hatch'], ['anno']],
   ];
@@ -747,7 +751,7 @@ const Commands = (() => {
       if (!set[k]) continue;
       if (kinds && !(kinds.includes(src.type) && kinds.includes(dst.type))) continue;
       if (kinds && k !== 'anno' && !sameKind(src.type, dst.type)) continue;
-      for (const key of keys) {
+      for (const key of (typeof keys === 'function' ? keys(dst.type) : keys)) {
         if (k === 'hatch' && key === 'grad' && src.grad === undefined && dst.grad === undefined) continue;
         const before = JSON.stringify(t[key]);
         if (src[key] === undefined) delete t[key]; else t[key] = JSON.parse(JSON.stringify(src[key]));
