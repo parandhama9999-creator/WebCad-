@@ -48,7 +48,9 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   check('locked layer is skipped', (await get(5)).layer === 'LOCK');
   await run('');
   await run('U'); await page.waitForTimeout(200);
-  check('one U undoes the whole MATCHPROP', (await get(2)).layer === '0' && (await get(4)).layer === '0');
+  check('U undoes only the last match (the window)', (await get(2)).layer === 'RED' && (await get(4)).layer === '0');
+  await run('U'); await page.waitForTimeout(200);
+  check('next U undoes the first match', (await get(2)).layer === '0');
 
   // text properties between texts
   await run('MATCHPROP'); await pickAt(2, 101); await pickAt(2, 120.5); await run('');

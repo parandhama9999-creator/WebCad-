@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.22
+
+- **Undo goes back one step at a time**: each step of a command that changes the drawing is now its own undo step: every LINE segment, every COPY, every TRIM / EXTEND pick, every Match Properties pick, every -FEATURES edit. U / Ctrl+Z used to go back to before the whole command.
+- **U / Ctrl+Z inside a command** that has its own Undo option (LINE, PLINE, COPY, SPLINE, HATCH ...) takes back only its last step and the command keeps running, as with the command's Undo option.
+- REDO brings steps back one at a time.
+
 ## v1.2.21
 
 - **Dimension Style Manager opens on the right style**: on the style of the selected dimensions, or else on the current style (marked ▶). It used to open on Standard, so changes were often made to a style no dimension used and nothing changed in the drawing.

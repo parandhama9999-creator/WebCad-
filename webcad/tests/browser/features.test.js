@@ -63,7 +63,10 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   await run(''); await waitIdle();
   await run('U'); await page.waitForTimeout(400);
   s = await solids();
-  check('one U undoes the whole -FEATURES session', Math.abs(s[0].vol - (holeVol - (1 - Math.PI / 4) * 9 * 40)) < 0.05, String(s[0].vol));
+  check('U undoes only the last -FEATURES edit (hole back)', Math.abs(s[0].vol - v1) < 0.05, `${s[0].vol} vs ${v1}`);
+  await run('U'); await run('U'); await run('U'); await page.waitForTimeout(400);
+  s = await solids();
+  check('three more U: back to before -FEATURES, one edit at a time', Math.abs(s[0].vol - (holeVol - (1 - Math.PI / 4) * 9 * 40)) < 0.05, String(s[0].vol));
   // ---- moved solid keeps its history; rebuild keeps the move ----
   await run('MOVE'); await pick([fid]); await run('0,0', '100,0'); await waitIdle();
   s = await solids();

@@ -306,6 +306,8 @@
     if (i >= 0) { ents()[i] = { ...e, id }; markDirty(); }
   }
   function undo() {
+    // inside a command that has its own Undo option (LINE, COPY, PLINE ...): take back only its last step
+    if (cmd && cmd.req && Array.isArray(cmd.req.options) && cmd.req.options.includes('Undo')) { log(`${promptText()}: Undo`, 'muted'); step({ option: 'Undo' }); return; }
     if (cmd) cancelCommand();
     if (!undoStack.length) { log('Nothing to undo.'); return; }
     redoStack.push(serialize());
@@ -369,7 +371,7 @@
   /* ================================ Command engine ================================ */
   function runGen(name, gen, opts = {}) {
     if (cmd) cancelCommand();
-    cmd = { name, gen, req: null, snapshot: serialize(), dirty: false, plane: opts.plane !== undefined ? opts.plane : undefined };
+    cmd = { name, gen, req: null, snapshot: serialize(), dirty: false, steps: 0, plane: opts.plane !== undefined ? opts.plane : undefined };
     api.preview = null; api.highlight = []; api.previewHide = null;
     if (!opts.silent) log(`Command: ${name}`, 'echo');
     step(undefined);
@@ -379,6 +381,7 @@
     let r;
     try { r = cmd.gen.next(val); } catch (err) { console.error(err); log('Error: ' + err.message, 'err'); finishCommand(); return; }
     if (r.done) { finishCommand(); return; }
+    commitStep(val && val.option === 'Undo');
     cmd.req = r.value;
     if (cmd.req.type === 'select' && selection.size) {
       const ids = [...selection].filter((id) => byId(id));
@@ -395,13 +398,24 @@
       });
     }
   }
+  /* every step of a command that changed the drawing is its own undo step (each LINE segment, each
+     COPY, each TRIM ...), so U goes back one step at a time, not to before the whole command */
+  function commitStep(undoOpt) {
+    if (!cmd || !cmd.dirty) return;
+    if (undoOpt && cmd.steps > 0) {   // the command's own Undo took back its last step: drop that step's undo entry too
+      undoStack.pop(); cmd.steps--; docTick++;
+      cmd.snapshot = serialize(); cmd.dirty = false; autosave();
+      return;
+    }
+    if (window.Cons && !Cons.afterEdit(doc, cmd.snapshot)) { restore(cmd.snapshot); cmd.dirty = false; return; }
+    pushUndo(cmd.snapshot); autosave();
+    cmd.snapshot = serialize(); cmd.dirty = false; cmd.steps = (cmd.steps || 0) + 1;
+  }
   function finishCommand() {
     if (!cmd) return;
     if (cmd.dirty && window.Cons && !Cons.afterEdit(doc, cmd.snapshot)) { restore(cmd.snapshot); cmd.dirty = false; }
-    if (cmd.dirty) {
-      pushUndo(cmd.snapshot); autosave();
-      if (window.Acad2027 && cmd.name !== 'GRIP') Acad2027.logActivity(cmd.name, 'Executed drawing command');
-    }
+    if (cmd.dirty) { pushUndo(cmd.snapshot); autosave(); cmd.steps = (cmd.steps || 0) + 1; }
+    if (cmd.steps && window.Acad2027 && cmd.name !== 'GRIP') Acad2027.logActivity(cmd.name, 'Executed drawing command');
     cmd = null;
     api.preview = null; api.highlight = []; api.previewHide = null;
     ptMod = null; oneShot = null; tracked = []; trackHit = null;
