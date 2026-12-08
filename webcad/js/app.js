@@ -445,7 +445,7 @@
     XATTACH: [() => xAttach(), 'Attach another drawing (DXF/JSON) as a reference'], XA: [() => xAttach(), 'Attach a drawing'],
     INSERTFILE: [() => insertBlockFromFile(), 'Insert a block from a DWG/DXF/JSON file'],
     STYLE: [() => openTextStyleDlg(), 'Text Style manager'], ST: [() => openTextStyleDlg(), 'Text Style manager'],
-    DIMSTYLE: [() => openDimStyleDlg(), 'Dimension Style manager'], D: [() => openDimStyleDlg(), 'Dimension Style manager'],
+    DIMSTYLE: [() => openDimStyleDlg(true), 'Dimension Style manager'], D: [() => openDimStyleDlg(true), 'Dimension Style manager'],
     QSELECT: [() => openQSelect(), 'Quick Select by type and property'],
     PUBLISH: [() => publish(), 'Plot all layouts to one multi-sheet PDF'],
     SHEETSET: [() => openSheetSet(), 'Sheet Set Manager: number, title, order, title blocks and publishing of all sheets (layouts)'],
@@ -4349,7 +4349,38 @@
 
   let dsSel = 'Standard';
   const DS_FIELDS = [['txt', 'Text height'], ['asz', 'Arrow size'], ['exo', 'Extension offset from origin'], ['exe', 'Extension beyond dim line'], ['dec', 'Decimal places'], ['scale', 'Overall scale'], ['lfac', 'Measurement scale factor'], ['prefix', 'Prefix', 's'], ['suffix', 'Suffix', 's'], ['tolUpper', 'Tolerance upper (DIMTP)'], ['tolLower', 'Tolerance lower (DIMTM)'], ['tolFac', 'Tolerance height factor (DIMTFAC)'], ['tolDec', 'Tolerance decimal places (DIMTDEC)']];
-  function openDimStyleDlg() {
+  /* the style a dimension follows (no name, no own height: Standard) */
+  const dimStyleName = (e) => (e.dimstyle && doc.dimStyles[e.dimstyle] ? e.dimstyle : (e.dimstyle || e.h == null ? 'Standard' : null));
+  const DIM_OVR = [['h', 'text height'], ['scale', 'overall scale'], ['asz', 'arrow size'], ['arrow', 'arrowheads'], ['exo', 'extension offset'], ['exe', 'extension beyond'],
+    ['dec', 'decimal places'], ['lfac', 'measurement scale'], ['prefix', 'prefix'], ['suffix', 'suffix'], ['tad', 'text placement'], ['tstyle', 'text style'],
+    ['tolMode', 'tolerance type'], ['tolUpper', 'tolerance upper'], ['tolLower', 'tolerance lower'], ['tolFac', 'tolerance height'], ['tolDec', 'tolerance decimals']];
+  const allDims = () => [...doc.entities, ...doc.layouts.flatMap((L) => L.ents)].filter((e) => e.type === 'dim');
+  function dimStyleInfo() {
+    const box = $('#dsInfo'); if (!box) return;
+    const users = allDims().filter((e) => dimStyleName(e) === dsSel);
+    const withOvr = users.filter((e) => DIM_OVR.some(([k]) => e[k] != null));
+    const keys = DIM_OVR.filter(([k]) => withOvr.some((e) => e[k] != null)).map(([, l]) => l);
+    let h = `<div><b>${esc(dsSel)}</b>${dsSel === S.dimStyle ? ' (current: new dimensions use it)' : ''}</div>`;
+    h += `<div>Used by <b>${users.length}</b> dimension${users.length === 1 ? '' : 's'} in this drawing.</div>`;
+    const other = allDims().length - users.length;
+    if (!users.length && other) h += `<div class="ds-warn">No dimension uses this style, so changing it changes nothing in the drawing. Pick the style marked ▶ or the one your dimensions use.</div>`;
+    if (withOvr.length) {
+      h += `<div class="ds-warn"><b>${withOvr.length}</b> of them have their own settings (from Properties or Match Properties) that win over the style: ${esc(keys.join(', '))}.`
+        + '<button class="btn" id="dsClearOvr" title="Remove the own settings of these dimensions, so they follow the style again">Make them follow the style</button></div>';
+    }
+    box.innerHTML = h;
+    const b = $('#dsClearOvr');
+    if (b) b.onclick = () => {
+      recordChange(() => { for (const e of withOvr) for (const [k] of DIM_OVR) delete e[k]; });
+      styleVersion++; render(); dimStyleInfo();
+      log(`${withOvr.length} dimension(s) now follow the "${dsSel}" style.`);
+    };
+  }
+  function openDimStyleDlg(fresh) {
+    if (fresh) {   // open on the style of the selected dimensions, else on the current style
+      const sel = [...selection].map(byId).filter((e) => e && e.type === 'dim').map(dimStyleName).filter(Boolean);
+      dsSel = sel.length ? sel[0] : S.dimStyle;
+    }
     if (!doc.dimStyles[dsSel]) dsSel = S.dimStyle in doc.dimStyles ? S.dimStyle : 'Standard';
     const st = doc.dimStyles[dsSel];
     $('#dsList').innerHTML = Object.keys(doc.dimStyles).map((n) => `<div class="sitem ${n === dsSel ? 'on' : ''}" data-n="${esc(n)}">${n === S.dimStyle ? '▶ ' : ''}${esc(n)}</div>`).join('');
@@ -4372,6 +4403,7 @@
     });
     togglePalette('#dlgDimStyle', true);
     drawDimPreview();
+    dimStyleInfo();
   }
   function drawDimPreview() {
     const cv = $('#dsPreview'), g = cv.getContext('2d'), dpr = devicePixelRatio || 1;

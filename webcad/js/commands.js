@@ -794,6 +794,8 @@ const Commands = (() => {
     }
     const set = mpSettings();
     const on = MP_GROUPS.filter(([k]) => set[k]).map(([, l]) => l.replace(/ \(.*$/, ''));
+    const tn = (e) => ((window.WebCAD._int.typeNames || {})[e.type] || e.type) + (e.type === 'dim' ? ` (style ${e.dimstyle || 'Standard'})` : '');
+    api.log(`Source: ${tn(src)} on layer ${src.layer || '0'}.`);
     api.log(`Current active settings: ${on.length ? on.join(', ') : 'none (use Settings)'}`, 'muted');
     api.highlight = [src.id];
     let n = 0;
@@ -810,6 +812,7 @@ const Commands = (() => {
         api.replace(id, t); n++;
       }
       if (locked) api.log(`${locked} object(s) on locked layers were skipped.`);
+      if (same && !locked && same === ids.filter((i) => i !== src.id).length) api.log(`${same} object(s) already have these properties.`, 'muted');
     }
     api.highlight = [];
     api.log(n ? `Properties matched on ${n} object(s).` : 'No objects were changed.');

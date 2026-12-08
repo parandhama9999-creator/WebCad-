@@ -944,3 +944,13 @@ html.icons-l #navbar button { width: 38px; height: 36px; }
 .askbox-title, .about-head, #massReport .mr-head { cursor: move; user-select: none; }
 .dragging, .dragging * { user-select: none !important; }
 .dragging { box-shadow: 0 14px 38px rgba(0,0,0,.6); }
+
+/* Dimension Style Manager: which dimensions use the style, and their own overrides */
+.dsside { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.dsinfo { font-size: 12px; line-height: 1.45; color: var(--text-dim); }
+.dsinfo b { color: var(--text); font-weight: 600; }
+.dsinfo .ds-warn { margin-top: 6px; padding: 6px 8px; border: 1px solid #8a6d2b; background: rgba(214, 170, 60, .10); color: var(--text); border-radius: 3px; }
+.dsinfo .btn { margin-top: 6px; width: 100%; }
+/* a dialog never grows past the window: its body scrolls instead, the buttons stay reachable */
+.palette.dialog { max-height: calc(100vh - 8px); }
+.palette.dialog > .pal-body { overflow: auto; }

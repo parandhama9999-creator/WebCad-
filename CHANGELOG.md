@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.21
+
+- **Dimension Style Manager opens on the right style**: on the style of the selected dimensions, or else on the current style (marked ▶). It used to open on Standard, so changes were often made to a style no dimension used and nothing changed in the drawing.
+- **Which dimensions follow the style**: the manager shows how many dimensions use the selected style, warns when none do, and lists dimensions that have their own settings (from Properties or Match Properties) which win over the style, with a **Make them follow the style** button (one undo step).
+- **Dialogs always fit in the window**: a dialog that opens partly below the window moves up so its buttons can be reached; a dialog taller than the window scrolls inside. Dialog sizes are now measured correctly while their opening animation runs.
+- **Match Properties** names the source object (and a dimension's style) in the command line, and says when the destination objects already have the same properties.
+
 ## v1.2.20
 
 - **Fixed: Match Properties did not copy everything to dimensions and leaders**. Besides the dimension style it now copies a dimension's own settings made in Properties: text height, text style, text position, arrow type and size, extension line offset and extension, decimal places, measurement scale, prefix, suffix, tolerance and overall scale. The measured text override of the destination is kept. Leaders get the text height, landing distance and arrow; tables get the text style and text height. Checked with every object type in one crossing window.

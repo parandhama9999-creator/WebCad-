@@ -15,20 +15,22 @@
 
   /* switch the dialog to window coordinates once, keeping it where it is on screen */
   function toFixed(box) {
-    const r = box.getBoundingClientRect();
+    // layout size and position (an opening animation may still be scaling the dialog around its centre)
+    const rr = box.getBoundingClientRect(), w = box.offsetWidth || rr.width, h = box.offsetHeight || rr.height;
+    const r = { left: rr.left + rr.width / 2 - w / 2, top: rr.top + rr.height / 2 - h / 2, width: w, height: h };
     if (box.dataset.dragFixed !== '1') {
       box.style.position = 'fixed';
       box.style.margin = '0';
       box.style.right = 'auto'; box.style.bottom = 'auto'; box.style.transform = 'none';
-      box.style.boxSizing = 'border-box'; box.style.width = r.width + 'px';   // keep its size when it leaves a flex / grid parent
+      box.style.boxSizing = 'border-box'; box.style.width = w + 'px';   // keep its size when it leaves a flex / grid parent
       box.dataset.dragFixed = '1';
     }
     box.style.left = r.left + 'px'; box.style.top = r.top + 'px';
     return r;
   }
   function clamp(box, x, y) {
-    const r = box.getBoundingClientRect(), h = headOf(box);
-    const hb = h ? h.getBoundingClientRect().bottom - r.top : 26;   // title bar bottom, from the dialog's top edge
+    const r = { width: box.offsetWidth || box.getBoundingClientRect().width }, h = headOf(box);
+    const hb = h ? box.clientTop + h.offsetTop + h.offsetHeight : 26;   // title bar bottom, from the dialog's outer top edge
     const vw = window.innerWidth, vh = window.innerHeight;
     x = Math.min(vw - KEEP_X, Math.max(KEEP_X - r.width, x));
     y = Math.min(vh - hb, Math.max(0, y));
@@ -74,6 +76,33 @@
     const r = toFixed(box);
     clamp(box, (window.innerWidth - r.width) / 2, Math.max(0, (window.innerHeight - r.height) / 2));
   });
+
+  /* a dialog that opens partly below the window is moved up so its buttons can be reached
+     (a dialog taller than the window gets max-height in CSS and scrolls inside) */
+  function fitOnScreen(box) {
+    if (box.hidden || !box.matches('.palette.dialog, .palette')) return;
+    const rr = box.getBoundingClientRect();
+    if (!rr.height) return;
+    // real size (an opening animation may still scale it): keep the centre, use the layout size
+    const w = box.offsetWidth, h = box.offsetHeight;
+    const r = { left: rr.left + rr.width / 2 - w / 2, top: rr.top + rr.height / 2 - h / 2 };
+    r.right = r.left + w; r.bottom = r.top + h;
+    const vh = window.innerHeight, vw = window.innerWidth;
+    if (r.bottom <= vh - 4 && r.top >= 0 && r.right <= vw && r.left >= 0) return;
+    toFixed(box);
+    clamp(box, Math.min(Math.max(4, r.left), Math.max(4, vw - w - 4)), Math.max(4, Math.min(r.top, vh - h - 4)));
+  }
+  // check when a dialog opens, and again whenever it grows while open (content filled in later)
+  const sizeWatch = typeof ResizeObserver !== 'undefined' ? new ResizeObserver((list) => { for (const en of list) fitOnScreen(en.target); }) : null;
+  new MutationObserver((list) => {
+    for (const m of list) {
+      const el = m.target;
+      if (el.nodeType !== 1 || !el.matches(BOXES)) continue;
+      if (el.hidden) { if (sizeWatch) sizeWatch.unobserve(el); continue; }
+      requestAnimationFrame(() => fitOnScreen(el));
+      if (sizeWatch && el.matches('.palette')) sizeWatch.observe(el);
+    }
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['hidden'], subtree: true });
 
   // after the window is resized, pull moved dialogs back in
   addEventListener('resize', () => {
