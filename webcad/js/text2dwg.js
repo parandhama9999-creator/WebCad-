@@ -166,15 +166,6 @@ Rules:
     $('#t2dNew').onclick = () => { convo = []; last = null; $('#t2dOut').innerHTML = ''; $('#t2dText').value = ''; $('#t2dText').placeholder = 'Describe the drawing…'; };
     $('#t2dText').addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); generate($('#t2dText').value); } });
     panel.querySelectorAll('[data-ex]').forEach((a) => { a.onclick = (ev) => { ev.preventDefault(); $('#t2dText').value = EXAMPLES[+a.dataset.ex]; }; });
-    const head = $('.pal-head');
-    head.addEventListener('pointerdown', (ev) => {
-      if (ev.target.closest('button')) return;
-      const r = panel.getBoundingClientRect(), host = panel.offsetParent.getBoundingClientRect();
-      const ox = ev.clientX - r.left, oy = ev.clientY - r.top;
-      const mv = (e) => { panel.style.left = (e.clientX - host.left - ox) + 'px'; panel.style.top = Math.max(0, e.clientY - host.top - oy) + 'px'; panel.style.right = 'auto'; };
-      const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
-      addEventListener('pointermove', mv); addEventListener('pointerup', up);
-    });
     syncModel();
   }
   const syncModel = () => { if (panel) panel.querySelector('.t2d-model').textContent = 'AI: ' + AIProviders.label(); };

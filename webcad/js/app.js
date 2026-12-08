@@ -1873,25 +1873,14 @@
     if (sel === '#cmdHistory') { el.classList.add('expanded'); el.classList.remove('faded'); return; }
     const vis = show !== undefined ? show : el.hidden;
     el.hidden = !vis;
-    if (vis) { el.style.zIndex = ++zTop; if (sel === '#palLayers') refreshLayers(); if (sel === '#palProps') updateProps(); if (sel === '#dlgSettings') loadSettingsDialog(); }
+    if (vis) { el.style.zIndex = nextZ(); if (sel === '#palLayers') refreshLayers(); if (sel === '#palProps') updateProps(); if (sel === '#dlgSettings') loadSettingsDialog(); }
   }
   let zTop = 30;
+  /* next z-index above every open dialog / palette (also those moved by js/dialog-drag.js) */
+  const nextZ = () => { for (const b of document.querySelectorAll('.palette, .askbox, .about-box, #massReport')) zTop = Math.max(zTop, parseInt(b.style.zIndex, 10) || 0); return ++zTop; };
   $$('.palette').forEach((p) => {
-    const head = p.querySelector('.pal-head');
-    head.addEventListener('pointerdown', (ev) => {
-      if (ev.target.closest('button')) return;
-      const r = p.getBoundingClientRect(), host = p.offsetParent.getBoundingClientRect();
-      const ox = ev.clientX - r.left, oy = ev.clientY - r.top;
-      p.style.zIndex = ++zTop;
-      const move = (e) => {
-        p.style.left = Math.max(0, Math.min(host.width - 60, e.clientX - host.left - ox)) + 'px';
-        p.style.top = Math.max(0, Math.min(host.height - 30, e.clientY - host.top - oy)) + 'px';
-        p.style.right = 'auto';
-      };
-      const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
-      addEventListener('pointermove', move); addEventListener('pointerup', up);
-    });
-    p.addEventListener('pointerdown', () => { p.style.zIndex = ++zTop; });
+    // dragging by the title bar: js/dialog-drag.js (all dialogs and palettes)
+    p.addEventListener('pointerdown', () => { p.style.zIndex = nextZ(); });
     p.querySelector('.pal-close').onclick = () => { p.hidden = true; cmdInput.focus(); };
   });
 
@@ -3655,7 +3644,7 @@
     hatchEditSnap = serialize();
     selection.clear(); selection.add(id); refreshSelectionUI();
     const p = $('#palHatch');
-    p.hidden = false; p.style.zIndex = ++zTop;
+    p.hidden = false; p.style.zIndex = nextZ();
     syncHatchPanel(h);
     render();
   }

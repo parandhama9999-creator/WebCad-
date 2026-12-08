@@ -653,27 +653,89 @@ const View3D = (() => {
     for (const id of sel) addHi(id, gSel, 0x4da3ff, 0.95);
     if (hoverId && !sel.has(hoverId)) addHi(hoverId, gHover, 0x9fd0ff, 0.6);
   }
+  /* Working-plane grid: covers the whole viewport, minor lines every 1/2/5×10ⁿ units (at least ~12 px apart),
+     stronger major lines, the plane's two axes in their world-axis colours (X red, Y green, Z blue),
+     and a soft fade toward the edge of the grid so it never ends in a hard border. Rebuilt only when it changes. */
+  let gridKey = '';
   function syncGrid() {
-    while (gGrid.children.length) { const c = gGrid.children.pop(); if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); }
-    if (!W().S.grid) return;
-    const step = Math.pow(10, Math.floor(Math.log10(Math.max(1e-6, st.halfH / 2.5))));
-    const n = Math.min(40, Math.max(15, Math.ceil((st.halfH * 2.2) / step)));
+    const S = W().S;
+    if (!S.grid) { gridKey = ''; clearGrid(); return; }
+    const vr = $('#viewport').getBoundingClientRect(), Hpx = Math.max(1, vr.height), asp = vr.width / Hpx;
     const wp = workingPlane();
     const ox = wp ? wp.o.x : 0, oy = wp ? wp.o.y : 0, oz = wp ? wp.o.z : 0;
     const ax = wp ? wp.x : V(1, 0, 0), ay = wp ? wp.y : V(0, 1, 0);
+    const nrm = planeNormal(wp);
+    // how face-on the plane is: an oblique plane needs a larger grid to reach the screen edges
+    const facing = Math.max(0.2, Math.abs(nrm.x * st.dir.x + nrm.y * st.dir.y + nrm.z * st.dir.z));
+    const halfW = st.halfH * asp;
+    let R = Math.hypot(halfW, st.halfH) * 1.15 / facing;
+    if (st.persp) R *= 3;
+    // minor spacing: smallest 1/2/5 × 10ⁿ that is at least 16 px on screen (measured across the foreshortened direction)
+    const pxPerUnit = Hpx / (2 * st.halfH) * Math.max(0.4, facing);
+    const raw = 16 / pxPerUnit, e10 = Math.pow(10, Math.floor(Math.log10(raw)));
+    let mant = [1, 2, 5, 10].find((m) => m * e10 >= raw), minor = mant * e10;
+    if (mant === 10) { mant = 1; }
+    let majorK = mant === 5 ? 10 : 5;            // 1 → every 5, 2 → every 5 (=10), 5 → every 10 (=50)
+    const MAXL = 260;                              // lines per direction
+    while (R / minor > MAXL) { minor *= majorK; majorK = 5; }
+    const major = minor * majorK;
     const dx = st.target.x - ox, dy = st.target.y - oy, dz = st.target.z - oz;
-    const cx = Math.round((dx * ax.x + dy * ax.y + dz * ax.z) / step) * step;
-    const cy = Math.round((dx * ay.x + dy * ay.y + dz * ay.z) / step) * step;
-    const pos = [], col = [];
-    const minor = new THREE.Color(0x28303a), major = new THREE.Color(0x343e4b);
+    const cu = Math.round((dx * ax.x + dy * ax.y + dz * ax.z) / major) * major;
+    const cv = Math.round((dx * ay.x + dy * ay.y + dz * ay.z) / major) * major;
+    const key = [minor, major, cu, cv, Math.round(R / major), ox, oy, oz, ax.x, ax.y, ax.z, ay.x, ay.y, ay.z, scene.background && scene.background.getHex()].join('|');
+    if (key === gridKey && gGrid.children.length) return;
+    gridKey = key;
+    clearGrid();
+
+    const bg = scene.background ? scene.background.clone() : new THREE.Color(BG);
+    const lum = 0.299 * bg.r + 0.587 * bg.g + 0.114 * bg.b, ink = new THREE.Color(lum > 0.5 ? 0x000000 : 0xffffff);
+    const cMinor = bg.clone().lerp(ink, lum > 0.5 ? 0.08 : 0.065), cMajor = bg.clone().lerp(ink, lum > 0.5 ? 0.22 : 0.18);
+    const worldAxisColor = (a) => {   // the world axis a plane direction runs along
+      const m = Math.max(Math.abs(a.x), Math.abs(a.y), Math.abs(a.z));
+      const hex = m === Math.abs(a.x) ? 0xc0504a : m === Math.abs(a.y) ? 0x5aa14f : 0x4a7fd0;
+      return bg.clone().lerp(new THREE.Color(hex), 0.85);
+    };
+    const cAxU = worldAxisColor(ax), cAxV = worldAxisColor(ay);
+    const n = Math.ceil(R / minor), half = n * minor;
+    const fade0 = half * 0.55;
     const mapP = (u, v) => [ox + u * ax.x + v * ay.x, oy + u * ax.y + v * ay.y, oz + u * ax.z + v * ay.z];
+    const buckets = new Map();   // one geometry per colour class, faded vertex colours
+    const pushLine = (cls, base, u0, v0, u1, v1) => {
+      let b = buckets.get(cls); if (!b) { b = { pos: [], col: [] }; buckets.set(cls, b); }
+      const SEG = 12;
+      for (let k = 0; k < SEG; k++) {
+        for (const t of [k / SEG, (k + 1) / SEG]) {
+          const u = u0 + (u1 - u0) * t, v = v0 + (v1 - v0) * t;
+          const d = Math.hypot(u - cu, v - cv);
+          const f = d <= fade0 ? 0 : Math.min(1, (d - fade0) / (half - fade0));
+          const w = f * f * (3 - 2 * f);   // smoothstep
+          const c = base.clone().lerp(bg, w).convertSRGBToLinear();   // mixed as screen colours; the renderer's sRGB output turns them back
+          b.pos.push(...mapP(u, v)); b.col.push(c.r, c.g, c.b);
+        }
+      }
+    };
+    const iu0 = Math.round(cu / minor), iv0 = Math.round(cv / minor), mk = Math.round(major / minor);
     for (let i = -n; i <= n; i++) {
-      const c = (Math.round(cx / step) + i) % 10 === 0 ? major : minor, c2 = (Math.round(cy / step) + i) % 10 === 0 ? major : minor;
-      pos.push(...mapP(cx + i * step, cy - n * step), ...mapP(cx + i * step, cy + n * step)); col.push(c.r, c.g, c.b, c.r, c.g, c.b);
-      pos.push(...mapP(cx - n * step, cy + i * step), ...mapP(cx + n * step, cy + i * step)); col.push(c2.r, c2.g, c2.b, c2.r, c2.g, c2.b);
+      const u = (iu0 + i) * minor, v = (iv0 + i) * minor;
+      const uIdx = iu0 + i, vIdx = iv0 + i;
+      // lines of constant u (run along v)
+      if (uIdx === 0) pushLine('axV', cAxV, u, cv - half, u, cv + half);
+      else pushLine(uIdx % mk === 0 ? 'major' : 'minor', uIdx % mk === 0 ? cMajor : cMinor, u, cv - half, u, cv + half);
+      // lines of constant v (run along u)
+      if (vIdx === 0) pushLine('axU', cAxU, cu - half, v, cu + half, v);
+      else pushLine(vIdx % mk === 0 ? 'major' : 'minor', vIdx % mk === 0 ? cMajor : cMinor, cu - half, v, cu + half, v);
     }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    const gl = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.78, depthWrite: false, depthTest: true, toneMapped: false })); gl.renderOrder = -10; gGrid.add(gl);
+    const order = { minor: -12, major: -11, axU: -10, axV: -10 };
+    for (const [cls, b] of buckets) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
+      const ln = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, depthWrite: false, depthTest: true, toneMapped: false }));
+      ln.renderOrder = order[cls]; gGrid.add(ln);
+    }
+  }
+  function clearGrid() {
+    while (gGrid.children.length) { const c = gGrid.children.pop(); if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); }
   }
   function syncPreview() {
     while (gPrev.children.length) { const c = gPrev.children.pop(); if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); }

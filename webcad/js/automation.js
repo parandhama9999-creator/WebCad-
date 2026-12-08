@@ -190,16 +190,6 @@
     $('#autoSave').onclick = () => { const js = $('#autoMode').value === 'js'; IO.download(js ? 'webcad-script.js' : 'webcad-script.scr', $('#autoCode').value, 'text/plain'); };
     $('#autoLoad').onclick = () => pickText('.scr,.js,.txt', (name, text) => { $('#autoMode').value = /\.js$/i.test(name) ? 'js' : 'script'; $('#autoCode').value = text; syncPanel(); });
     $('#autoCode').addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); run(); } if (ev.key === 'Tab') { ev.preventDefault(); document.execCommand('insertText', false, '  '); } });
-    // drag the palette by its header like the others
-    const head = $('.pal-head');
-    head.addEventListener('pointerdown', (ev) => {
-      if (ev.target.closest('button')) return;
-      const r = panel.getBoundingClientRect(), host = panel.offsetParent.getBoundingClientRect();
-      const ox = ev.clientX - r.left, oy = ev.clientY - r.top;
-      const mv = (e) => { panel.style.left = (e.clientX - host.left - ox) + 'px'; panel.style.top = Math.max(0, e.clientY - host.top - oy) + 'px'; panel.style.right = 'auto'; };
-      const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
-      addEventListener('pointermove', mv); addEventListener('pointerup', up);
-    });
   }
   function syncPanel() {
     if (!panel) return;

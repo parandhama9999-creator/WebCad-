@@ -939,3 +939,8 @@ html.icons-l #navbar button { width: 38px; height: 36px; }
 .mp-hint { font-size: 12px; opacity: .75; margin: 4px 0 8px; }
 .mp-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
 .mp-item { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+
+/* ================= Movable dialogs (js/dialog-drag.js) ================= */
+.askbox-title, .about-head, #massReport .mr-head { cursor: move; user-select: none; }
+.dragging, .dragging * { user-select: none !important; }
+.dragging { box-shadow: 0 14px 38px rgba(0,0,0,.6); }

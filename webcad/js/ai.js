@@ -156,15 +156,6 @@ Keep proposals small and correct; explain briefly what they do. Never invent obj
       settlePending('The user chose not to run these commands (a new chat was started).');
       history = []; plain = []; $('#aiLog').innerHTML = ''; note('New conversation.');
     };
-    const head = $('.pal-head');
-    head.addEventListener('pointerdown', (ev) => {
-      if (ev.target.closest('button')) return;
-      const r = panel.getBoundingClientRect(), host = panel.offsetParent.getBoundingClientRect();
-      const ox = ev.clientX - r.left, oy = ev.clientY - r.top;
-      const mv = (e) => { panel.style.left = (e.clientX - host.left - ox) + 'px'; panel.style.top = Math.max(0, e.clientY - host.top - oy) + 'px'; panel.style.right = 'auto'; };
-      const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
-      addEventListener('pointermove', mv); addEventListener('pointerup', up);
-    });
   }
   const syncModel = () => { if (panel) panel.querySelector('.ai-model').textContent = 'AI: ' + AIProviders.label(); };
   function openPanel() { if (!panel) buildPanel(); panel.hidden = false; syncModel(); setTimeout(() => panel.querySelector('#aiText').focus(), 0); }

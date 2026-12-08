@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.19
+
+- **Move dialogs anywhere**: every dialog and palette (Dimension Style, Text Style, Layers, Properties, Plot, Settings, Match Properties settings, Feature History, Mass Properties, AI and Fasteners panels, About …) now moves by its title bar to any part of the window: over the ribbon, over the command line, to every edge. The title bar always stays on screen, a double-click on it centres the dialog, and the dialog you move or open comes to the front. After the window is resized, moved dialogs are pulled back into view.
+- **Professional 3D grid**: the working-plane grid now fills the whole viewport (it used to stop in a square), with quiet minor lines every 1, 2 or 5 × 10ⁿ units (never closer than about 16 px, also on tilted views), clearer major lines, the plane's axes in their colours (X red, Y green, Z blue) and a soft fade at its far edge (toward the horizon in perspective). Its colours are now mixed correctly for the screen, so the lines are no longer too bright.
+
 ## v1.2.18
 
 - **Radius and diameter dimension grips**: a selected radius dimension now has three grips: the arrow point on the arc (drag it around the centre; the text keeps its distance), the text, and the centre (moves the whole dimension). A diameter dimension has a grip on both arrow points. Object snap also finds the arrow points.

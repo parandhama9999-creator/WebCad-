@@ -668,15 +668,6 @@ const FastLib = (() => {
     } catch (e) { /* ignore */ }
     for (const id of ['#shNo', '#shMat', '#shDrawn', '#shCo']) q(id).addEventListener('change', saveForm);
     renderParams();
-    const head = q('.pal-head');
-    head.addEventListener('pointerdown', (ev) => {
-      if (ev.target.closest('button')) return;
-      const r = panel.getBoundingClientRect(), host = panel.offsetParent.getBoundingClientRect();
-      const ox = ev.clientX - r.left, oy = ev.clientY - r.top;
-      const mv = (e) => { panel.style.left = (e.clientX - host.left - ox) + 'px'; panel.style.top = Math.max(0, e.clientY - host.top - oy) + 'px'; panel.style.right = 'auto'; };
-      const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
-      addEventListener('pointermove', mv); addEventListener('pointerup', up);
-    });
   }
   function saveTables() {
     const diff = {};
