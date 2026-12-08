@@ -683,40 +683,7 @@ const Commands = (() => {
     targets.forEach((e) => api.replace(e.id, Ent.stretch(e, rect, p.x - base.x, p.y - base.y)));
   }
 
-  /* associative array: the source objects go into an anonymous block, repeated by one insert with array parameters */
-  function makeArray(api, orig, arr, base) {
-    const blocks = api.blocks();
-    let i = 1; while (blocks[`*A${i}`]) i++;
-    const name = `*A${i}`;
-    api.defineBlock(name, { base: P(base.x, base.y), ents: orig.map((e) => { const t = Ent.clone(e); delete t.id; return t; }) });
-    orig.forEach((e) => api.remove(e.id));
-    const layer = orig.every((e) => e.layer === orig[0].layer) ? orig[0].layer : undefined;
-    return api.add({ type: 'insert', name, x: base.x, y: base.y, sx: 1, sy: 1, rot: 0, arr, ...(layer ? { layer } : {}) });
-  }
-  const assoc = (api) => api.S.arrayAssoc !== false;
-  function* ARRAYPOLAR(api) {
-    const ids = yield* selectObjects(api);
-    if (!ids) return;
-    const c = yield req('point', 'Specify center point of array');
-    if (!isPt(c)) return;
-    const n = yield req('number', 'Enter number of items <6>', { default: 6 });
-    if (typeof n !== 'number') return;
-    const N = Math.round(n);
-    if (N < 2 || N > 5000) { api.log('Number of items must be between 2 and 5000.'); return; }
-    const f = yield req('angle', 'Specify the angle to fill (+=ccw, -=cw) <360>', { default: 360 });
-    if (typeof f !== 'number' || Math.abs(f) < 1e-9) return;
-    const step = Math.abs(Math.abs(f) - 360) < 1e-9 ? f / N : f / (N - 1);
-    const orig = ids.map((id) => api.get(id));
-    if (assoc(api)) {
-      let bb = Ent.bbox(orig[0]); for (const e of orig) { const b = Ent.bbox(e); bb = { x1: Math.min(bb.x1, b.x1), y1: Math.min(bb.y1, b.y1), x2: Math.max(bb.x2, b.x2), y2: Math.max(bb.y2, b.y2) }; }
-      const bp = P((bb.x1 + bb.x2) / 2, (bb.y1 + bb.y2) / 2);
-      makeArray(api, orig, { kind: 'polar', n: N, fill: f, cx: c.x, cy: c.y, rotate: true, bx: bp.x, by: bp.y }, bp);
-      api.log(`Associative polar array of ${N} items created (ARRAYEDIT or double-click to change it).`);
-      return;
-    }
-    for (let i = 1; i < N; i++) orig.forEach((e) => { const t = Ent.transform(e, G.mRotate(c, G.rad(step * i))); delete t.id; api.add(t); });
-    api.log(`Polar array of ${N} items created.`);
-  }
+  /* ARRAY, ARRAYRECT, ARRAYPOLAR, ARRAYPATH and ARRAYEDIT are in arrays.js */
 
   /* ---- MATCHPROP: copy properties from one object to others ---- */
   const MP_GROUPS = [
@@ -975,33 +942,6 @@ const Commands = (() => {
       n++;
     }
     api.log(n ? `${n} object(s) exploded.` : 'Nothing could be exploded (polylines and dimensions only).');
-  }
-
-  function* ARRAY(api) {
-    const ids = yield* selectObjects(api);
-    if (!ids) return;
-    const rows = yield req('number', 'Enter number of rows <3>', { default: 3 });
-    const cols = yield req('number', 'Enter number of columns <3>', { default: 3 });
-    if (typeof rows !== 'number' || typeof cols !== 'number') return;
-    const R = Math.max(1, Math.round(rows)), C = Math.max(1, Math.round(cols));
-    if (R * C > 10000) { api.log('Too many items.'); return; }
-    const orig = ids.map((id) => api.get(id));
-    let bb = Ent.bbox(orig[0]);
-    for (const e of orig) { const b = Ent.bbox(e); bb = { x1: Math.min(bb.x1, b.x1), y1: Math.min(bb.y1, b.y1), x2: Math.max(bb.x2, b.x2), y2: Math.max(bb.y2, b.y2) }; }
-    const defR = +((bb.y2 - bb.y1) * 1.5 || 10).toFixed(4), defC = +((bb.x2 - bb.x1) * 1.5 || 10).toFixed(4);
-    const dy = R > 1 ? yield req('distance', `Specify distance between rows <${Ent.fmt(defR)}>`, { default: defR }) : 0;
-    const dx = C > 1 ? yield req('distance', `Specify distance between columns <${Ent.fmt(defC)}>`, { default: defC }) : 0;
-    if (typeof dx !== 'number' || typeof dy !== 'number') return;
-    if (assoc(api) && R * C > 1) {
-      makeArray(api, orig, { kind: 'rect', rows: R, cols: C, dx, dy }, P(bb.x1, bb.y1));
-      api.log(`Associative array of ${R} x ${C} created (drag its grips, ARRAYEDIT or double-click to change it).`);
-      return;
-    }
-    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
-      if (!r && !c) continue;
-      orig.forEach((e) => { const t = Ent.transform(e, G.mTranslate(c * dx, r * dy)); delete t.id; api.add(t); });
-    }
-    api.log(`Array of ${R} x ${C} created.`);
   }
 
   /* ------------------------------------------------ Inquiry / view ------------------------------------------------ */
@@ -1871,49 +1811,6 @@ const Commands = (() => {
     api.log(`${ids.length} object(s) aligned.`);
   }
 
-  function* ARRAYPATH(api) {
-    const ids = yield* selectObjects(api);
-    if (!ids) return;
-    const r = yield req('entity', 'Select path curve (line, polyline, arc, circle, spline)');
-    if (!r || !r.id) return;
-    const path = api.get(r.id);
-    let pts;
-    if (path.type === 'line') pts = [P(path.x1, path.y1), P(path.x2, path.y2)];
-    else if (path.type === 'pline') { pts = Ent.plineFlat(path); if (path.closed) pts.push(pts[0]); }
-    else if (path.type === 'spline') pts = Ent.splinePts(path);
-    else if (path.type === 'arc' || path.type === 'circle') { pts = Ent.tess(Ent.prims(path)[0]); }
-    else { api.log('Select a line, polyline, arc, circle or spline.'); return; }
-    const n = yield req('number', 'Enter number of items along path <5>', { default: 5 });
-    if (typeof n !== 'number' || n < 2) return;
-    const k = yield req('keyword', 'Align items to the path? <Yes>', { options: ['Yes', 'No'], default: { option: 'Yes' } });
-    const align = opt(k) !== 'No';
-    const cum = [0];
-    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + G.dist(pts[i - 1], pts[i]));
-    const L = cum[cum.length - 1];
-    const at = (s) => { let i = 1; while (i < pts.length - 1 && cum[i] < s) i++; const t = (s - cum[i - 1]) / Math.max(cum[i] - cum[i - 1], 1e-12); return { p: G.lerp(pts[i - 1], pts[i], t), a: G.angle(pts[i - 1], pts[i]) }; };
-    const orig = ids.map((id) => api.get(id));
-    let bb = null;
-    for (const e of orig) { const b = Ent.bbox(e); bb = bb ? { x1: Math.min(bb.x1, b.x1), y1: Math.min(bb.y1, b.y1), x2: Math.max(bb.x2, b.x2), y2: Math.max(bb.y2, b.y2) } : b; }
-    const base = P((bb.x1 + bb.x2) / 2, (bb.y1 + bb.y2) / 2);
-    const closed = G.dist(pts[0], pts[pts.length - 1]) < 1e-9;
-    const N = Math.round(n), a0 = at(0).a;
-    const mul = (A, B) => [A[0] * B[0] + A[2] * B[1], A[1] * B[0] + A[3] * B[1], A[0] * B[2] + A[2] * B[3], A[1] * B[2] + A[3] * B[3], A[0] * B[4] + A[2] * B[5] + A[4], A[1] * B[4] + A[3] * B[5] + A[5]];
-    if (assoc(api)) {
-      makeArray(api, orig, { kind: 'path', pts: pts.map((q) => P(q.x, q.y)), n: N, align, closed, bx: base.x, by: base.y }, base);
-      api.log(`Associative path array of ${N} items created.`);
-      return;
-    }
-    for (let i = 0; i < N; i++) {
-      const s = closed ? L * i / N : L * i / (N - 1);
-      const q = at(Math.min(s, L));
-      let m = G.mTranslate(q.p.x - base.x, q.p.y - base.y);
-      if (align) m = mul(G.mRotate(q.p, q.a - a0), m);
-      orig.forEach((e) => { const t = Ent.transform(e, m); delete t.id; api.add(t); });
-    }
-    ids.forEach((id) => api.remove(id));
-    api.log(`Path array of ${N} items created.`);
-  }
-
   function* OVERKILL(api) {
     const ids = yield req('select', 'Select objects (Enter = all)');
     const ents = (ids && ids.length ? ids.map((id) => api.get(id)) : api.visibleEntities().map((e) => Ent.clone(e))).filter((e) => api.editable(e.id));
@@ -2196,7 +2093,6 @@ const Commands = (() => {
     PEDIT: [PEDIT, 'Edit polylines (close, join, spline, decurve, reverse)'],
     LENGTHEN: [LENGTHEN, 'Change the length of lines and arcs'],
     ALIGN: [ALIGN, 'Move/rotate/scale objects to align with other objects'],
-    ARRAYPATH: [ARRAYPATH, 'Array objects along a path'],
     OVERKILL: [OVERKILL, 'Delete duplicate and overlapping objects'],
     DRAWORDER: [DRAWORDER, 'Bring objects to front or send to back'],
     GROUP: [GROUP, 'Group objects so they select together'],
@@ -2226,7 +2122,6 @@ const Commands = (() => {
     FILLET: [FILLET, 'Fillet two lines with a radius'],
     CHAMFER: [CHAMFER, 'Chamfer two lines'],
     STRETCH: [STRETCH, 'Stretch objects crossed by a window'],
-    ARRAYPOLAR: [ARRAYPOLAR, 'Polar array around a center'],
     MATCHPROP: [MATCHPROP, 'Copy properties between objects'],
     COPYCLIP: [COPYCLIP, 'Copy objects to the clipboard'],
     CUTCLIP: [CUTCLIP, 'Cut objects to the clipboard'],
@@ -2240,7 +2135,6 @@ const Commands = (() => {
     PURGE: [PURGE, 'Remove unused layers'],
     ID: [ID, 'Show the coordinates of a point'],
     EXPLODE: [EXPLODE, 'Break polylines/dimensions/ellipses into parts'],
-    ARRAY: [ARRAY, 'Rectangular array'],
     DIST: [DIST, 'Measure distance and angle'],
     AREA: [AREA, 'Measure area and perimeter'],
     ZOOM: [ZOOM, 'Zoom extents / window / factor'],
@@ -2253,7 +2147,7 @@ const Commands = (() => {
     M: 'MOVE', CO: 'COPY', CP: 'COPY', RO: 'ROTATE', SC: 'SCALE', MI: 'MIRROR', E: 'ERASE', DEL: 'ERASE',
     O: 'OFFSET', TR: 'TRIM', EX: 'EXTEND', F: 'FILLET', X: 'EXPLODE', AR: 'ARRAY', DI: 'DIST', AA: 'AREA',
     Z: 'ZOOM', P: 'PAN', CHA: 'CHAMFER', S: 'STRETCH', MA: 'MATCHPROP', PAINTER: 'MATCHPROP',
-    PU: 'PURGE', ARRAYRECT: 'ARRAY', SPL: 'SPLINE', PE: 'PEDIT', LEN: 'LENGTHEN', AL: 'ALIGN', OV: 'OVERKILL', DR: 'DRAWORDER',
+    PU: 'PURGE', SPL: 'SPLINE', PE: 'PEDIT', LEN: 'LENGTHEN', AL: 'ALIGN', OV: 'OVERKILL', DR: 'DRAWORDER',
     G: 'GROUP', TB: 'TABLE', DBA: 'DIMBASELINE', DCO: 'DIMCONTINUE', DOR: 'DIMORDINATE', DAR: 'DIMARC', ATT: 'ATTDEF',
     ATE: 'EATTEDIT', ATTEDIT: 'EATTEDIT', MV: 'MVIEW', TITLE: 'TITLEBLOCK',
   };

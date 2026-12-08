@@ -921,6 +921,22 @@ const Ent = (() => {
   }
   /* ---- associative arrays: an insert with e.arr repeats its block; instance matrices in block coordinates ---- */
   const mmul = (A, B) => [A[0] * B[0] + A[2] * B[1], A[1] * B[0] + A[3] * B[1], A[0] * B[2] + A[2] * B[3], A[1] * B[2] + A[3] * B[3], A[0] * B[4] + A[2] * B[5] + A[4], A[1] * B[4] + A[3] * B[5] + A[5]];
+  /* path helpers (block coordinates): cumulative lengths, point + tangent at a distance, nearest distance */
+  function arrPath(a) {
+    const pts = a.pts, cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + G.dist(pts[i - 1], pts[i]));
+    const L = cum[cum.length - 1];
+    const at = (s) => { let i = 1; while (i < pts.length - 1 && cum[i] < s) i++; const t = (s - cum[i - 1]) / Math.max(cum[i] - cum[i - 1], 1e-12); return { p: G.lerp(pts[i - 1], pts[i], t), a: G.angle(pts[i - 1], pts[i]) }; };
+    const near = (q) => { let best = Infinity, bs = 0; for (let i = 1; i < pts.length; i++) { const A = pts[i - 1], B = pts[i], d = G.sub(B, A), l2 = G.dot(d, d) || 1e-12; const t = Math.max(0, Math.min(1, G.dot(G.sub(q, A), d) / l2)); const dd = G.dist(q, G.add(A, G.mul(d, t))); if (dd < best) { best = dd; bs = cum[i - 1] + t * Math.sqrt(l2); } } return bs; };
+    return { L, at, near };
+  }
+  /* distances along the path of the items: Divide spreads n items over the whole path, Measure puts them ds apart */
+  function arrPathStations(a, L) {
+    const n = Math.max(1, a.n | 0), out = [];
+    if (a.method === 'measure' && a.ds > 1e-12) { for (let i = 0; i < n; i++) out.push(Math.min(i * a.ds, L)); return out; }
+    for (let i = 0; i < n; i++) out.push(a.closed ? L * i / n : n < 2 ? 0 : L * i / (n - 1));
+    return out;
+  }
   function arrMatrices(a) {
     const out = [];
     if (a.kind === 'rect') {
@@ -928,22 +944,24 @@ const Ent = (() => {
       for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) out.push(G.mTranslate(c * a.dx, r * a.dy));
     } else if (a.kind === 'polar') {
       const n = Math.max(1, a.n | 0), full = Math.abs(Math.abs(a.fill) - 360) < 1e-9, step = full || n < 2 ? a.fill / n : a.fill / (n - 1), c = P(a.cx, a.cy);
-      for (let i = 0; i < n; i++) {
-        const m = G.mRotate(c, G.rad(step * i));
-        if (a.rotate !== false) out.push(m);
-        else { const q = G.ap(m, P(a.bx, a.by)); out.push(G.mTranslate(q.x - a.bx, q.y - a.by)); }
+      const rows = Math.max(1, a.rows | 0), u = G.norm(G.sub(P(a.bx, a.by), c));   // rows step outward from the centre
+      for (let r = 0; r < rows; r++) {
+        const off = G.mul(u.x || u.y ? u : P(1, 0), r * (a.dr || 0)), T = G.mTranslate(off.x, off.y), b = G.add(P(a.bx, a.by), off);
+        for (let i = 0; i < n; i++) {
+          const m = G.mRotate(c, G.rad(step * i));
+          if (a.rotate !== false) out.push(mmul(m, T));
+          else { const q = G.ap(m, b); out.push(G.mTranslate(q.x - a.bx, q.y - a.by)); }
+        }
       }
     } else if (a.kind === 'path' && a.pts && a.pts.length > 1) {
-      const pts = a.pts, cum = [0];
-      for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + G.dist(pts[i - 1], pts[i]));
-      const L = cum[cum.length - 1], n = Math.max(1, a.n | 0);
-      const at = (s) => { let i = 1; while (i < pts.length - 1 && cum[i] < s) i++; const t = (s - cum[i - 1]) / Math.max(cum[i] - cum[i - 1], 1e-12); return { p: G.lerp(pts[i - 1], pts[i], t), a: G.angle(pts[i - 1], pts[i]) }; };
-      const a0 = at(0).a;
-      for (let i = 0; i < n; i++) {
-        const s = a.closed ? L * i / n : n < 2 ? 0 : L * i / (n - 1), q = at(Math.min(s, L));
-        let m = G.mTranslate(q.p.x - a.bx, q.p.y - a.by);
-        if (a.align !== false) m = mmul(G.mRotate(q.p, q.a - a0), m);
-        out.push(m);
+      const { L, at } = arrPath(a), a0 = a.tan != null ? a.tan : at(0).a, rows = Math.max(1, a.rows | 0);
+      for (let r = 0; r < rows; r++) {
+        for (const s of arrPathStations(a, L)) {
+          const q = at(Math.min(s, L)), nrm = P(-Math.sin(q.a), Math.cos(q.a)), p = G.add(q.p, G.mul(nrm, r * (a.dr || 0)));
+          let m = G.mTranslate(p.x - a.bx, p.y - a.by);
+          if (a.align !== false) m = mmul(G.mRotate(p, q.a - a0), m);
+          out.push(m);
+        }
       }
     }
     return out.length ? out : [[1, 0, 0, 1, 0, 0]];
@@ -963,19 +981,59 @@ const Ent = (() => {
     return { ...doc, entities: fixList(doc.entities), layouts: (doc.layouts || []).map((L) => ({ ...L, ents: fixList(L.ents) })),
       blocks: Object.fromEntries(Object.entries(blocks).map(([n, b]) => [n, { ...b, ents: fixList(b.ents) }])) };
   }
+  /* array grips (like the CAD standard): rectangular: column / row spacing at the second item, count at the
+     last column / row, both counts at the far corner; polar: angle between at the second item, fill angle at
+     the last item, row spacing on the second row; path: item spacing at the second item, item count at the
+     last item, row spacing on the second row. (The insertion point grip moves the whole array.) */
   function arrGrips(e, tr) {
     const def = blockSource()[e.name], a = e.arr;
-    if (!def || !a || a.kind !== 'rect') return;
+    if (!def || !a) return;
     const base = def.base || P(0, 0), m = insertMatrix(e, base), inv = invAff(m);
     const g = (dx, dy) => G.ap(m, P(base.x + dx, base.y + dy));
     const loc = (p) => { const q = G.ap(inv, p); return P(q.x - base.x, q.y - base.y); };
-    if (a.cols > 1) {
-      let q = g(a.dx, 0); tr(q.x, q.y, (t, p) => { const l = loc(p); if (Math.abs(l.x) > 1e-9) t.arr = { ...a, dx: l.x }; });
-      q = g(a.dx * (a.cols - 1), 0); tr(q.x, q.y, (t, p) => { const l = loc(p); t.arr = { ...a, cols: Math.max(1, Math.round(l.x / a.dx) + 1) }; });
-    }
-    if (a.rows > 1) {
-      let q = g(0, a.dy); tr(q.x, q.y, (t, p) => { const l = loc(p); if (Math.abs(l.y) > 1e-9) t.arr = { ...a, dy: l.y }; });
-      q = g(0, a.dy * (a.rows - 1)); tr(q.x, q.y, (t, p) => { const l = loc(p); t.arr = { ...a, rows: Math.max(1, Math.round(l.y / a.dy) + 1) }; });
+    const W = (p) => G.ap(m, p), B = (p) => G.ap(inv, p);
+    if (a.kind === 'rect') {
+      if (a.cols > 1) {
+        let q = g(a.dx, 0); tr(q.x, q.y, (t, p) => { const l = loc(p); if (Math.abs(l.x) > 1e-9) t.arr = { ...a, dx: l.x }; });
+        q = g(a.dx * (a.cols - 1), 0); tr(q.x, q.y, (t, p) => { const l = loc(p); t.arr = { ...a, cols: Math.max(1, Math.round(l.x / a.dx) + 1) }; });
+      }
+      if (a.rows > 1) {
+        let q = g(0, a.dy); tr(q.x, q.y, (t, p) => { const l = loc(p); if (Math.abs(l.y) > 1e-9) t.arr = { ...a, dy: l.y }; });
+        q = g(0, a.dy * (a.rows - 1)); tr(q.x, q.y, (t, p) => { const l = loc(p); t.arr = { ...a, rows: Math.max(1, Math.round(l.y / a.dy) + 1) }; });
+      }
+      if (a.cols > 1 && a.rows > 1) {
+        const q = g(a.dx * (a.cols - 1), a.dy * (a.rows - 1));
+        tr(q.x, q.y, (t, p) => { const l = loc(p); t.arr = { ...a, cols: Math.max(1, Math.round(l.x / a.dx) + 1), rows: Math.max(1, Math.round(l.y / a.dy) + 1) }; });
+      }
+    } else if (a.kind === 'polar') {
+      const c = P(a.cx, a.cy), b0 = P(a.bx, a.by), n = Math.max(1, a.n | 0), full = Math.abs(Math.abs(a.fill) - 360) < 1e-9;
+      const step = full || n < 2 ? a.fill / n : a.fill / (n - 1), ang = (p) => G.deg(G.angle(c, B(p)) - G.angle(c, b0));
+      const norm180 = (d) => { d %= 360; if (d > 180) d -= 360; if (d < -180) d += 360; return d; };
+      if (n > 1) {
+        let q = W(G.add(c, G.rot(G.sub(b0, c), G.rad(step))));
+        tr(q.x, q.y, (t, p) => { const d = norm180(ang(p)); if (Math.abs(d) < 1e-6) return; let f = d * (full ? n : n - 1); if (Math.abs(f) >= 360 - 1e-6) f = Math.sign(f) * 360; t.arr = { ...a, fill: f }; });
+        if (!full) {
+          q = W(G.add(c, G.rot(G.sub(b0, c), G.rad(a.fill))));
+          tr(q.x, q.y, (t, p) => { let d = ang(p); d = ((d % 360) + 360) % 360; if (a.fill < 0) d -= 360; if (Math.abs(d) < 1e-6) return; t.arr = { ...a, fill: d }; });
+        }
+      }
+      const u = G.norm(G.sub(b0, c)), rows = Math.max(1, a.rows | 0);
+      if (u.x || u.y) {
+        const q = W(G.add(b0, G.mul(u, rows > 1 ? (a.dr || 0) : G.dist(c, b0) * 0.5)));
+        tr(q.x, q.y, (t, p) => { const d = G.dot(G.sub(B(p), b0), u); if (Math.abs(d) < 1e-9) return; t.arr = rows > 1 ? { ...a, dr: d } : { ...a, rows: 2, dr: d }; });
+      }
+    } else if (a.kind === 'path' && a.pts && a.pts.length > 1) {
+      const P_ = arrPath(a), st = arrPathStations(a, P_.L);
+      const itemPt = (s) => P_.at(Math.min(s, P_.L)).p;   // the grip sits on the path
+      if (st.length > 1) {
+        let q = W(itemPt(st[1]));
+        tr(q.x, q.y, (t, p) => { const s = P_.near(B(p)); if (s < 1e-9) return; t.arr = a.method === 'measure' ? { ...a, ds: s } : { ...a, method: 'measure', ds: s }; });
+        q = W(itemPt(st[st.length - 1]));
+        tr(q.x, q.y, (t, p) => { const s = P_.near(B(p)); const n = a.method === 'measure' && a.ds > 0 ? Math.max(1, Math.floor(s / a.ds + 1e-9) + 1) : Math.max(2, Math.round((a.n | 0) * s / (st[st.length - 1] || 1))); t.arr = { ...a, n }; });
+      }
+      const q0 = P_.at(0), nrm = P(-Math.sin(q0.a), Math.cos(q0.a)), rows = Math.max(1, a.rows | 0);
+      const rg = W(G.add(q0.p, G.mul(nrm, rows > 1 ? (a.dr || 0) : Math.max(P_.L * 0.1, 1e-6))));
+      tr(rg.x, rg.y, (t, p) => { const d = G.dot(G.sub(B(p), q0.p), nrm); if (Math.abs(d) < 1e-9) return; t.arr = rows > 1 ? { ...a, dr: d } : { ...a, rows: 2, dr: d }; });
     }
   }
   /* anonymous blocks for DXF/DWG: names starting with '*' must be AutoCAD anonymous types (*U, *D, *X, *T, *E);

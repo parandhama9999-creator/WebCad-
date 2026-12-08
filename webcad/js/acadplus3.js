@@ -558,32 +558,7 @@
   }
 
   /* ================= associative arrays ================= */
-  function* ARRAYEDIT(api) {
-    let e = preselected(['insert']);
-    if (!e || !e.arr) { const pick = yield req('entity', 'Select array'); if (!pick || !pick.id) return; e = api.get(pick.id); }
-    if (!e || e.type !== 'insert' || !e.arr) { api.log('Select an associative array (made with ARRAY, ARRAYPOLAR or ARRAYPATH).'); return; }
-    const id = e.id, hist = [];
-    const set = (arr) => { const cur = api.get(id); hist.push(cur.arr); api.replace(id, { ...cur, arr }); };
-    for (;;) {
-      const a = api.get(id).arr;
-      let opts, desc;
-      if (a.kind === 'rect') { opts = ['Rows', 'Columns', 'Spacing', 'Source', 'Undo', 'eXit']; desc = `${a.rows} rows x ${a.cols} columns, spacing ${f(a.dy)} x ${f(a.dx)}`; }
-      else if (a.kind === 'polar') { opts = ['Items', 'Fill angle', 'Rotate items', 'Source', 'Undo', 'eXit']; desc = `${a.n} items over ${f(a.fill)}°${a.rotate === false ? ', not rotated' : ''}`; }
-      else { opts = ['Items', 'Align items', 'Source', 'Undo', 'eXit']; desc = `${a.n} items along the path${a.align === false ? ', not aligned' : ''}`; }
-      const k = yield req('keyword', `Array: ${desc}. Enter an option [${opts.join('/')}] <eXit>`, { options: opts, default: { option: 'eXit' } });
-      const o = opt(k); if (!o || o === 'eXit') break;
-      const num = function* (prompt, cur, int) { const v = yield req(int ? 'number' : 'distance', `${prompt} <${int ? cur : f(cur)}>`, { default: cur }); if (typeof v !== 'number') return null; return int ? Math.round(v) : v; };
-      if (o === 'Undo') { if (hist.length) { const cur = api.get(id); api.replace(id, { ...cur, arr: hist.pop() }); } else api.log('Nothing to undo.'); continue; }
-      if (o === 'Source') { api.log('Edit the source objects in the Block Editor; BSAVE updates every item.'); W().startCommand('BEDIT:' + api.get(id).name.toUpperCase()); return; }
-      if (o === 'Rows') { const v = yield* num('Number of rows', a.rows, true); if (v >= 1 && v * a.cols <= 10000) set({ ...a, rows: v }); continue; }
-      if (o === 'Columns') { const v = yield* num('Number of columns', a.cols, true); if (v >= 1 && v * a.rows <= 10000) set({ ...a, cols: v }); continue; }
-      if (o === 'Spacing') { const r = yield* num('Distance between rows', a.dy); if (r == null) continue; const c = yield* num('Distance between columns', a.dx); if (c == null) continue; set({ ...a, dy: r, dx: c }); continue; }
-      if (o === 'Items') { const v = yield* num('Number of items', a.n, true); if (v >= 1 && v <= 10000) set({ ...a, n: v }); continue; }
-      if (o === 'Fill angle') { const v = yield req('number', `Angle to fill (+=ccw, -=cw) <${f(a.fill)}>`, { default: a.fill }); if (typeof v === 'number' && Math.abs(v) > 1e-9) set({ ...a, fill: Math.max(-360, Math.min(360, v)) }); continue; }
-      if (o === 'Rotate items') { set({ ...a, rotate: a.rotate === false }); continue; }
-      if (o === 'Align items') { set({ ...a, align: a.align === false }); continue; }
-    }
-  }
+  /* ARRAYEDIT is in arrays.js */
   function* ARRAYASSOC(api) {
     const k = yield req('keyword', `New arrays are associative [Yes/No] <${api.S.arrayAssoc === false ? 'No' : 'Yes'}>`, { options: ['Yes', 'No'] });
     if (!opt(k)) return;
@@ -592,7 +567,6 @@
   }
 
   Object.assign(Commands.defs, {
-    ARRAYEDIT: [ARRAYEDIT, 'Edits an associative array: rows, columns, spacing, items, fill angle, source objects'],
     ARRAYASSOC: [ARRAYASSOC, 'Sets whether new arrays are associative'],
     CANNOSCALE: [CANNOSCALE, 'Sets the annotation scale for annotative objects in model space'],
     SCALELISTEDIT: [SCALELISTEDIT, 'Adds, deletes or resets scales in the annotation scale list'],

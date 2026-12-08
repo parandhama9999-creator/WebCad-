@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.25
+
+- **ARRAY works the standard CAD way**: ARRAY asks for the type `[Rectangular/PAth/POlar]`; ARRAYRECT, ARRAYPOLAR and ARRAYPATH start one type directly. The array appears at once with default values (4 columns x 3 rows; 6 items over 360°; items along the whole path), then `Select grip to edit array or [...] <eXit>` lets you change it until Enter.
+- **Array Creation panel** over the ribbon while the array is being made or edited: Columns / Rows / Items with **Between** and **Total**, Associative, Base Point, Rotate Items, Direction, Tangent Direction, Align Items, Measure / Divide and **Close Array**.
+- **Options**: rectangular ASsociative / Base point / COUnt / Spacing (with Unit cell) / COLumns / Rows (with Total); polar ASsociative / Base point / Items / Angle between / Fill angle / ROWs / ROTate items; path ASsociative / Method (Divide / Measure) / Base point / Tangent direction / Items (Fill entire path) / Rows / Align items.
+- **Grips while the command runs**: drag the column / row spacing, counts, the far corner, the polar angle between and fill angle, the path item spacing and count, and the row spacing of polar and path arrays.
+- **New**: rows in polar arrays (rings outward) and path arrays (offset from the path); path arrays put the middle of the objects on the start of the path; Associative off makes separate copies when the array is closed.
+- ARRAYEDIT (or double-click an array) uses the same options, panel and grips, plus Source.
+- Typed option short keys: the capital letters of an option select it (X = eXit, COU = COUnt, ROT = ROTate items).
+
 ## v1.2.24
 
 - **Every command option is a clickable link**: prompts that already list their options in brackets (TOLERANCE, UCS, LINE, SPLINEDIT, ARRAYEDIT ...) now show those options as blue links in place, not as plain text with the links cut off at the end.

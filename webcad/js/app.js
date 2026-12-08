@@ -392,7 +392,7 @@
   function runGen(name, gen, opts = {}) {
     if (cmd) cancelCommand();
     cmd = { name, gen, req: null, snapshot: serialize(), dirty: false, steps: 0, plane: opts.plane !== undefined ? opts.plane : undefined };
-    api.preview = null; api.highlight = []; api.previewHide = null;
+    api.preview = null; api.highlight = []; api.previewHide = null; api.gripIds = null;
     if (!opts.silent) log(`Command: ${name}`, 'echo');
     step(undefined);
   }
@@ -437,7 +437,7 @@
     if (cmd.dirty) { pushUndo(cmd.snapshot); autosave(); cmd.steps = (cmd.steps || 0) + 1; }
     if (cmd.steps && window.Acad2027 && cmd.name !== 'GRIP') Acad2027.logActivity(cmd.name, 'Executed drawing command');
     cmd = null;
-    api.preview = null; api.highlight = []; api.previewHide = null;
+    api.preview = null; api.highlight = []; api.previewHide = null; api.gripIds = null;
     ptMod = null; oneShot = null; tracked = []; trackHit = null;
     for (const id of [...selection]) if (!byId(id)) selection.delete(id);
     updatePrompt(); refreshAll(); updateTooltip();
@@ -551,6 +551,9 @@
     const T = text.toUpperCase();
     const exact = options.find((o) => o.toUpperCase() === T);
     if (exact) return exact;
+    // the capital letters of an option are its short key: eXit -> X, COUnt -> COU, ROTate items -> ROT
+    const key = (o) => (o.match(/[A-Z]+/g) || []).join('');
+    if (/^[A-Z]+$/.test(T)) { const k = options.find((o) => /[a-z]/.test(o) && key(o) === T); if (k) return k; }
     if (/^[A-Z]/.test(T)) return options.find((o) => o.toUpperCase().startsWith(T)) || null;
     if (T.length === 1) return options.find((o) => /^\d/.test(o) && o[0] === T) || null;
     return null;
@@ -1389,8 +1392,9 @@
     if (window.Cons && space.mode === 'model') Cons.draw(ctx, w2s, doc, S);
     drawBlockEditorFrame();
 
-    if (!cmd || cmd.name === 'GRIP') {
-      if (selection.size <= 200) for (const id of selection) {
+    if (!cmd || cmd.name === 'GRIP' || api.gripIds) {
+      const gripIds = cmd && cmd.name !== 'GRIP' && api.gripIds ? api.gripIds : selection;   // a command may show the grips of what it edits (ARRAY)
+      if (gripIds.size <= 200) for (const id of gripIds) {
         const e = byId(id); if (!e) continue;
         for (const g of Ent.grips(e)) {
           const s = w2s(g);
