@@ -535,8 +535,8 @@ const FastLib = (() => {
       if (L != null) prm.L = L;
       made.push(make(type, prm, opts));
     }
-    const colW = Math.max(...made.map((m) => m.bbox.x2 - m.bbox.x1)) * 1.25 + 10;
-    const rowH = Math.max(...made.map((m) => m.bbox.y2 - m.bbox.y1)) * 1.3 + 10;
+    const colW = made.reduce((w, m) => Math.max(w, m.bbox.x2 - m.bbox.x1), -Infinity) * 1.25 + 10;
+    const rowH = made.reduce((h, m) => Math.max(h, m.bbox.y2 - m.bbox.y1), -Infinity) * 1.3 + 10;
     made.forEach((m, i) => {
       const r = Math.floor(i / ls.length), c = i % ls.length;
       m.dx = c * colW - m.bbox.x1; m.dy = -r * rowH;

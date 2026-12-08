@@ -5,8 +5,11 @@
 'use strict';
 
 (() => {
+  /* Common English words carry no command meaning and, once the index covers every command,
+     could otherwise make a nonsense question look like a real hit (e.g. "do" matching alias DO). */
+  const STOPWORDS = new Set(['a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'can', 'do', 'does', 'for', 'from', 'how', 'i', 'if', 'in', 'is', 'it', 'me', 'my', 'of', 'on', 'or', 'the', 'to', 'what', 'when', 'where', 'which', 'why', 'with']);
   function tokenize(s) {
-    return [...new Set(String(s || '').toLowerCase().match(/[a-z0-9]+/g) || [])].filter((t) => t.length > 1);
+    return [...new Set(String(s || '').toLowerCase().match(/[a-z0-9]+/g) || [])].filter((t) => t.length > 1 && !STOPWORDS.has(t));
   }
 
   function score(entry, tokens, queryUpper) {

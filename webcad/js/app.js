@@ -200,14 +200,26 @@
     MAP = vp ? vpMap(Lm, vp) : Lm;
   }
   function normalizeDoc(d) {
-    d.layers = (d.layers || []).map((l) => ({ ...newLayer(l.name, l.color), ...l }));
+    if (!d || typeof d !== 'object') d = emptyDoc();
+    if (!Array.isArray(d.entities)) d.entities = [];
+    d.entities = d.entities.filter((e) => e && typeof e === 'object');
+    d.layers = (Array.isArray(d.layers) ? d.layers : []).filter((l) => l && typeof l === 'object').map((l) => ({ ...newLayer(l.name, l.color), ...l }));
     if (!d.layers.some((l) => l.name === '0')) d.layers.unshift(newLayer('0'));
     if (!d.layers.some((l) => l.name === d.currentLayer)) d.currentLayer = '0';
-    if (!d.blocks || typeof d.blocks !== 'object') d.blocks = {};
-    d.textStyles = { ...DEFAULT_TEXT_STYLES(), ...(d.textStyles || {}) };
-    d.dimStyles = { ...DEFAULT_DIM_STYLES(), ...(d.dimStyles || {}) };
-    if (!d.groups) d.groups = {};
+    if (!d.blocks || typeof d.blocks !== 'object' || Array.isArray(d.blocks)) d.blocks = {};
+    for (const [name, def] of Object.entries(d.blocks)) {
+      if (!def || typeof def !== 'object') delete d.blocks[name];
+      else if (!Array.isArray(def.ents)) def.ents = [];
+    }
+    d.textStyles = { ...DEFAULT_TEXT_STYLES(), ...(d.textStyles && typeof d.textStyles === 'object' ? d.textStyles : {}) };
+    d.dimStyles = { ...DEFAULT_DIM_STYLES(), ...(d.dimStyles && typeof d.dimStyles === 'object' ? d.dimStyles : {}) };
+    if (!d.groups || typeof d.groups !== 'object' || Array.isArray(d.groups)) d.groups = {};
     if (!Array.isArray(d.layouts) || !d.layouts.length) d.layouts = [newLayout('Layout1'), newLayout('Layout2')];
+    d.layouts = d.layouts.filter((L) => L && typeof L === 'object').map((L) => {
+      const name = String(L.name == null ? 'Layout' : L.name);
+      return { ...newLayout(name), ...L, name, ents: Array.isArray(L.ents) ? L.ents.filter((e) => e && typeof e === 'object') : [] };
+    });
+    if (!d.layouts.length) d.layouts = [newLayout('Layout1'), newLayout('Layout2')];
     return d;
   }
 
@@ -280,15 +292,70 @@
     styleVersion++;
     syncMap(); refreshLayoutTabs(); refreshAll();
   }
+  const UNDO_MAX_ENTRIES = 200, UNDO_MAX_CHARS = 32 * 1024 * 1024;   // ~64 MB of UTF-16 strings
+  let undoBytes = 0, redoBytes = 0;
+  function trimUndo() {
+    while (undoStack.length > UNDO_MAX_ENTRIES || undoBytes > UNDO_MAX_CHARS) {
+      const old = undoStack.shift();
+      if (old == null) break;
+      undoBytes -= old.length;
+    }
+  }
+  function trimRedo() {
+    while (redoStack.length > UNDO_MAX_ENTRIES || redoBytes > UNDO_MAX_CHARS) {
+      const old = redoStack.shift();
+      if (old == null) break;
+      redoBytes -= old.length;
+    }
+  }
+  function historyBytes(stack) { let n = 0; for (const s of stack) n += s ? s.length : 0; return n; }
   function pushUndo(snap) {
     docTick++;
     undoStack.push(snap);
-    if (undoStack.length > 200) undoStack.shift();
+    undoBytes += snap.length;
+    trimUndo();
     redoStack = [];
+    redoBytes = 0;
     setModified(true);
   }
-  function autosave() {
-    try { localStorage.setItem(STORE_DOC, serialize()); localStorage.setItem(STORE_SET, JSON.stringify(S)); } catch (e) { /* storage unavailable */ }
+  /* Autosave: settings are written immediately; the (potentially large) drawing is written after a
+     short debounce, and always flushed before the page is hidden or unloaded. A full or disabled
+     storage area is reported instead of being swallowed, because the recovery copy then stops
+     updating and the user must save manually. */
+  let autosaveTimer = null, pendingDoc = null, lastSavedDoc = null, autosaveOk = true, autosaveWarned = false;
+  function noteStorageError(err) {
+    autosaveOk = false;
+    if (autosaveWarned) return;
+    autosaveWarned = true;
+    const full = err && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22 || err.code === 1014);
+    log(`Autosave failed: ${full ? 'browser storage is full' : 'browser storage is unavailable'}. Changes are no longer saved automatically — use SAVE (Ctrl+S) or save a .wcad.json copy.`, 'err');
+    const st = document.getElementById('status');
+    if (st && !st.querySelector('.autosave-warn')) {
+      const w = document.createElement('span');
+      w.className = 'autosave-warn';
+      w.title = 'Automatic saving to browser storage failed. Save the drawing with Ctrl+S.';
+      w.textContent = '⚠ Autosave off';
+      st.appendChild(w);
+    }
+  }
+  function clearStorageWarning() {
+    autosaveOk = true;
+    const w = document.querySelector('#status .autosave-warn');
+    if (w) w.remove();
+  }
+  function flushAutosave() {
+    if (autosaveTimer !== null) { clearTimeout(autosaveTimer); autosaveTimer = null; }
+    const json = pendingDoc; pendingDoc = null;
+    if (json == null) return;
+    try {
+      if (json !== lastSavedDoc) { localStorage.setItem(STORE_DOC, json); lastSavedDoc = json; }
+      if (!autosaveOk) { clearStorageWarning(); log('Autosave is working again.', 'muted'); }
+    } catch (err) { noteStorageError(err); }
+  }
+  function autosave(serialized) {
+    try { localStorage.setItem(STORE_SET, JSON.stringify(S)); } catch (err) { noteStorageError(err); }
+    pendingDoc = serialized || serialize();
+    if (autosaveTimer === null) autosaveTimer = setTimeout(flushAutosave, 300);
   }
   function markDirty() { if (cmd) cmd.dirty = true; }
   function recordChange(fn) {
@@ -296,12 +363,19 @@
     const snap = serialize();
     fn();
     if (window.Cons && !Cons.afterEdit(doc, snap)) { restore(snap); return; }
-    if (serialize() !== snap) {
-      pushUndo(snap); autosave();
+    const next = serialize();   // serialize once and reuse it for the undo entry and the autosave copy
+    if (next !== snap) {
+      pushUndo(snap); autosave(next);
       if (window.Acad2027) Acad2027.logActivity('Edit', 'Modified objects/properties');
     }
     refreshAll();
   }
+  window.addEventListener('beforeunload', (ev) => {
+    flushAutosave();
+    if (modified && !autosaveOk) { ev.preventDefault(); ev.returnValue = ''; }
+  });
+  window.addEventListener('pagehide', flushAutosave);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAutosave(); });
   const ANNO_NEW = new Set(['text', 'mtext', 'dim', 'leader', 'hatch']);
   function addEntity(e) {
     const t = { ...e };
@@ -330,15 +404,21 @@
     if (cmd && cmd.req && Array.isArray(cmd.req.options) && cmd.req.options.includes('Undo')) { log(`${promptText()}: Undo`, 'muted'); step({ option: 'Undo' }); return; }
     if (cmd) cancelCommand();
     if (!undoStack.length) { log('Nothing to undo.'); return; }
-    redoStack.push(serialize());
-    restore(undoStack.pop());
+    const snap = undoStack.pop();
+    undoBytes -= snap ? snap.length : 0;
+    const cur = serialize();
+    redoStack.push(cur); redoBytes += cur.length; trimRedo();
+    restore(snap);
     setModified(true); autosave(); log('Undo.');
   }
   function redo() {
     if (cmd) cancelCommand();
     if (!redoStack.length) { log('Nothing to redo.'); return; }
-    undoStack.push(serialize());
-    restore(redoStack.pop());
+    const snap = redoStack.pop();
+    redoBytes -= snap ? snap.length : 0;
+    const cur = serialize();
+    undoStack.push(cur); undoBytes += cur.length; trimUndo();
+    restore(snap);
     setModified(true); autosave(); log('Redo.');
   }
 
@@ -502,6 +582,15 @@
       return;
     }
     const full = Commands.aliases[name] || name;
+    /* an alias may target an immediate command (e.g. DDIM -> DIMSTYLE), which lives outside
+       Commands.defs; resolve it here instead of reporting the alias as unknown. */
+    if (IMMEDIATE[full]) {
+      if (cmd) cancelCommand();
+      log(`Command: ${full}`, 'echo');
+      IMMEDIATE[full][0]();
+      if (!['U', 'UNDO', 'REDO'].includes(full)) lastCmd = raw;
+      return;
+    }
     const def = Commands.defs[full];
     if (!def) { log(`Unknown command "${name}".  Press F1 or type HELP for a list of commands.`, 'err'); return; }
     lastCmd = preset ? `${full}:${preset}` : full;
@@ -2816,6 +2905,7 @@
     activeTab = i;
     const t = tabs[i];
     doc = t.doc; fileName = t.fileName; undoStack = t.undo; redoStack = t.redo; space = t.space || { mode: 'model' };
+    undoBytes = historyBytes(undoStack); redoBytes = historyBytes(redoStack);
     if (t.view) Object.assign(view, t.view);
     selection.clear(); styleVersion++;
     setModified(t.modified);
@@ -2856,7 +2946,9 @@
     if (!tabs.length) tabs.push(blankTab());
     let n = activeTab;
     if (i < activeTab) n = activeTab - 1; else if (i === activeTab) n = Math.min(i, tabs.length - 1);
-    showTab(n);
+    /* Closing a background tab leaves the active drawing untouched. Re-running showTab would
+       reload it and clear the user's selection, so only the tab strip changes in that case. */
+    if (i === activeTab || n !== activeTab) showTab(n); else renderFileTabs();
   }
   function renderFileTabs() {
     const box = $('#fileTabs');
@@ -2908,7 +3000,13 @@
     if (ents2.some((e) => Ent.usesBlock(e, be.name))) { log('A block cannot contain a reference to itself.', 'err'); return false; }
     stashTab();
     const pt = tabs[pi], pdoc = pt.doc;
-    pt.undo.push(JSON.stringify(pdoc)); if (pt.undo.length > 200) pt.undo.shift(); pt.redo = [];
+    const pSnap = JSON.stringify(pdoc);
+    pt.undo.push(pSnap); pt.redo = [];
+    if (pt === tabs[activeTab]) { undoBytes += pSnap.length; redoBytes = 0; trimUndo(); }
+    else {
+      let b = historyBytes(pt.undo);
+      while (pt.undo.length > UNDO_MAX_ENTRIES || b > UNDO_MAX_CHARS) { const old = pt.undo.shift(); if (old == null) break; b -= old.length; }
+    }
     pdoc.blocks = { ...pdoc.blocks };
     for (const [n, d] of Object.entries(doc.blocks)) if (n !== be.name && !pdoc.blocks[n]) pdoc.blocks[n] = JSON.parse(JSON.stringify(d));
     pdoc.blocks[be.name] = { ...(pdoc.blocks[be.name] || {}), base: { ...be.base }, ents: ents2 };
@@ -3150,7 +3248,7 @@
     if (!t) { saveAsDialog(); return; }
     writeAs(t, fileName, window.WebCADDesktop ? tab.path : null);
   }
-  function exportDXF() { IO.download(`${fileName}.dxf`, IO.toDXF2000(doc), 'application/dxf'); setModified(false); log(`Exported ${fileName}.dxf (DXF 2000).`); }
+  function exportDXF() { IO.download(`${fileName}.dxf`, IO.toDXF2000(doc), 'application/dxf'); log(`Exported ${fileName}.dxf (DXF 2000).`); }   // export is a copy: keep the modified flag so the close prompt still works
   function exportDXF12() { IO.download(`${fileName}-r12.dxf`, IO.toDXF(doc), 'application/dxf'); log(`Exported ${fileName}-r12.dxf (DXF R12, maximum compatibility).`); }
   /* ---------- flattened, colour-resolved list for plotting ---------- */
   function plotItems(list) {
@@ -3839,7 +3937,9 @@
     }
   }
   function loadDWG(file) {
-    file.arrayBuffer().then((b) => openDWGBytes(file.name, new Uint8Array(b)));
+    file.arrayBuffer()
+      .then((b) => openDWGBytes(file.name, new Uint8Array(b)))
+      .catch((err) => log(`Could not read ${file.name}: ${(err && err.message) || err}`, 'err'));
   }
 
   /* Drag & drop files onto the drawing area */
@@ -4084,17 +4184,29 @@
       let src;
       try {
         if (isDxf) src = IO.fromDXF(text, { dimBlocks: true });   // an attached drawing keeps AutoCAD's own dimension pictures
-        else { const j = JSON.parse(text); src = { entities: j.entities || [], blocks: j.blocks || {}, layers: j.layers || [] }; }
+        else {
+          const j = JSON.parse(text);
+          if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('Not a WebCAD drawing');
+          const bl = j.blocks && typeof j.blocks === 'object' && !Array.isArray(j.blocks) ? j.blocks : {};
+          src = { entities: Array.isArray(j.entities) ? j.entities : [], blocks: bl, layers: Array.isArray(j.layers) ? j.layers : [] };
+        }
       } catch (err) { log('Could not read the file: ' + err.message, 'err'); return; }
+      if (!src || typeof src !== 'object') { log('Could not read the file: empty drawing.', 'err'); return; }
+      if (!Array.isArray(src.entities)) src.entities = [];
+      if (!src.blocks || typeof src.blocks !== 'object' || Array.isArray(src.blocks)) src.blocks = {};
+      if (!Array.isArray(src.layers)) src.layers = [];
       const base = f.name.replace(/\.(wcad\.json|json|dxf|dwg)$/i, '').replace(/[<>/\\":;?*|=`,]/g, '_');
       let name = base, n = 1;
       while (doc.blocks[name]) name = `${base}(${++n})`;
       const prefix = name + '|';
       const blocks = { ...doc.blocks };
       const ren = (e) => (e.type === 'insert' ? { ...e, name: prefix + e.name } : e);
-      for (const [bn, def] of Object.entries(src.blocks || {})) blocks[prefix + bn] = { base: def.base, ents: def.ents.map(ren) };
+      for (const [bn, def] of Object.entries(src.blocks)) {
+        if (!def || typeof def !== 'object') continue;
+        blocks[prefix + bn] = { base: def.base || P(0, 0), ents: (Array.isArray(def.ents) ? def.ents : []).map(ren) };
+      }
       blocks[name] = { base: P(0, 0), ents: src.entities.map((e) => { const t = ren({ ...e }); delete t.id; return t; }), xref: f.name };
-      for (const l of src.layers || []) if (!doc.layers.some((x) => x.name === l.name)) doc.layers.push(newLayer(l.name, l.color || 7));
+      for (const l of src.layers) if (l && typeof l === 'object' && l.name && !doc.layers.some((x) => x.name === l.name)) doc.layers.push(newLayer(l.name, l.color || 7));
       doc.blocks = blocks;
       runGen('XATTACH', (function* () {
         api.preview = (c) => [{ type: 'insert', name, x: c.x, y: c.y, sx: 1, sy: 1, rot: 0 }];
@@ -4124,8 +4236,14 @@
           src = IO.fromDXF(await f.text());
         } else {
           const j = JSON.parse(await f.text());
-          src = { entities: j.entities || [], blocks: j.blocks || {}, layers: j.layers || [] };
+          if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('Not a WebCAD drawing');
+          const bl = j.blocks && typeof j.blocks === 'object' && !Array.isArray(j.blocks) ? j.blocks : {};
+          src = { entities: Array.isArray(j.entities) ? j.entities : [], blocks: bl, layers: Array.isArray(j.layers) ? j.layers : [] };
         }
+        if (!src || typeof src !== 'object') throw new Error('Empty drawing');
+        if (!Array.isArray(src.entities)) src.entities = [];
+        if (!src.blocks || typeof src.blocks !== 'object' || Array.isArray(src.blocks)) src.blocks = {};
+        if (!Array.isArray(src.layers)) src.layers = [];
         const base = f.name.replace(/\.(wcad\.json|json|dxf|dwg)$/i, '').replace(/[<>/\\":;?*|=`,]/g, '_') || 'BLOCK';
         const blocks = { ...doc.blocks };
         const renameMap = {};
@@ -4140,7 +4258,8 @@
         const ren = (e) => (e.type === 'insert' && renameMap[e.name] ? { ...e, name: renameMap[e.name] } : e);
         for (const [bn, def] of Object.entries(src.blocks || {})) {
           const target = renameMap[bn];
-          if (!blocks[target]) blocks[target] = { base: def.base || P(0, 0), ents: (def.ents || []).map((x) => { const t = ren(Ent.clone(x)); delete t.id; return t; }), ...(def.dyn ? { dyn: def.dyn } : {}), ...(def.attribs ? { attribs: def.attribs } : {}) };
+          if (!target || !def || typeof def !== 'object') continue;
+          if (!blocks[target]) blocks[target] = { base: def.base || P(0, 0), ents: (Array.isArray(def.ents) ? def.ents : []).map((x) => { const t = ren(Ent.clone(x)); delete t.id; return t; }), ...(def.dyn ? { dyn: def.dyn } : {}), ...(def.attribs ? { attribs: def.attribs } : {}) };
         }
         const mainEnts = (src.entities || []).map((x) => { const t = ren(Ent.clone(x)); delete t.id; return t; });
         let name = base, i = 1;
@@ -4517,6 +4636,20 @@
     $('#dlgQS').hidden = true; refreshSelectionUI(); render(); cmdInput.focus();
   };
   $('#qsCancel').onclick = () => { $('#dlgQS').hidden = true; };
+
+  /* Last-resort reporting for errors thrown outside a command's own try/catch, so a render or
+     async failure is visible in the command history instead of only in the browser console. */
+  let lastErrorText = '', lastErrorAt = 0;
+  function reportUnexpected(err) {
+    const text = (err && err.message) || String(err || 'Unknown error');
+    const now = Date.now();
+    if (text === lastErrorText && now - lastErrorAt < 3000) return;
+    lastErrorText = text; lastErrorAt = now;
+    console.error(err);
+    try { log('Unexpected error: ' + text, 'err'); } catch (e) { /* history unavailable */ }
+  }
+  window.addEventListener('error', (ev) => reportUnexpected(ev.error || ev.message));
+  window.addEventListener('unhandledrejection', (ev) => { ev.preventDefault(); reportUnexpected(ev.reason); });
 
   /* ================================ Boot ================================ */
   try {

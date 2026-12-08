@@ -881,7 +881,7 @@ const Solid3D = (() => {
         const p = [r.x, r.y, r.z || 0], flatZ = !in3D() && r.z == null;
         let bd = Infinity;
         for (const c of flat) { const d = dPtPoly(p, c.it.pts, flatZ); if (d < bd) { bd = d; f = c; } }
-        const size = Math.max(...sets.map((st) => { const b = st.shape.boundingBox.bounds; return Math.hypot(b[1][0] - b[0][0], b[1][1] - b[0][1], b[1][2] - b[0][2]); }));
+        const size = sets.reduce((m, st) => { const b = st.shape.boundingBox.bounds; return Math.max(m, Math.hypot(b[1][0] - b[0][0], b[1][1] - b[0][1], b[1][2] - b[0][2])); }, 0);
         if (bd > size * 0.04 + 1e-6) f = null;
       }
       if (!f) { api.log('No edge there. Point at an edge of a solid (it lights up) and click.'); continue; }

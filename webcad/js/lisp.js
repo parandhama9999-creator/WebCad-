@@ -159,7 +159,8 @@ const Lisp = (() => {
   def('/', (...a) => { if (a.length === 1) return a[0]; let r = num(a[0]); for (let k = 1; k < a.length; k++) { const d = num(a[k]); if (d === 0) err('divide by zero'); r = allInt([a[0], a[k]]) && Number.isInteger(r) ? Math.trunc(r / d) : r / d; } return allInt(a) ? int(r) : r; });
   def('1+', (a) => (a instanceof LInt ? int(a.v + 1) : a + 1)); def('1-', (a) => (a instanceof LInt ? int(a.v - 1) : a - 1));
   def('ABS', (a) => (a instanceof LInt ? int(Math.abs(a.v)) : Math.abs(a)));
-  def('MIN', (...a) => { const r = Math.min(...a.map(num)); return allInt(a) ? int(r) : r; }); def('MAX', (...a) => { const r = Math.max(...a.map(num)); return allInt(a) ? int(r) : r; });
+  def('MIN', (...a) => { let r = Infinity; for (const v of a) r = Math.min(r, num(v)); return allInt(a) ? int(r) : r; });
+  def('MAX', (...a) => { let r = -Infinity; for (const v of a) r = Math.max(r, num(v)); return allInt(a) ? int(r) : r; });
   def('REM', (a, b) => { const r = num(a) % num(b); return allInt([a, b]) ? int(r) : r; });
   def('GCD', (a, b) => { let p = Math.abs(num(a)), q = Math.abs(num(b)); while (q) [p, q] = [q, p % q]; return int(p); });
   for (const [n, fn] of [['SQRT', Math.sqrt], ['SIN', Math.sin], ['COS', Math.cos], ['EXP', Math.exp], ['LOG', Math.log]]) def(n, (a) => fn(num(a)));
@@ -201,7 +202,7 @@ const Lisp = (() => {
   def('VL-POSITION', (x, l) => { const k = (l || []).findIndex((v) => equal(v, x)); return k < 0 ? nil : int(k); });
   def('ASSOC', (k, al) => (al || []).find((p) => equal(car(p), k)) || nil);
   def('SUBST', (n, o, l) => (l || []).map((v) => (equal(v, o) ? n : v)));
-  def('MAPCAR', function* (f, ...ls) { const n = Math.min(...ls.map((l) => (l ? l.length : 0))), out = []; for (let k = 0; k < n; k++) out.push(yield* apply(f, ls.map((l) => l[k]), 'mapcar')); return out.length ? out : nil; });
+  def('MAPCAR', function* (f, ...ls) { const n = ls.reduce((m, l) => Math.min(m, l ? l.length : 0), Infinity), out = []; for (let k = 0; k < n; k++) out.push(yield* apply(f, ls.map((l) => l[k]), 'mapcar')); return out.length ? out : nil; });
   def('APPLY', function* (f, l) { return yield* apply(f, l || [], 'apply'); });
   def('VL-REMOVE-IF', function* (f, l) { const out = []; for (const v of l || []) if (!truthy(yield* apply(f, [v], 'pred'))) out.push(v); return out.length ? out : nil; });
   def('VL-REMOVE-IF-NOT', function* (f, l) { const out = []; for (const v of l || []) if (truthy(yield* apply(f, [v], 'pred'))) out.push(v); return out.length ? out : nil; });

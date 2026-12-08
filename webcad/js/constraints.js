@@ -277,7 +277,7 @@ const Cons = (() => {
     }
     const x = Float64Array.from(x0);
     const tol = 1e-9 * ctx.L;
-    let r = residuals(doc, ctx, x, vals), norm = Math.max(0, ...r.map(Math.abs));
+    let r = residuals(doc, ctx, x, vals), norm = r.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
     for (let it = 0; it < 80 && norm > tol; it++) {
       const m = r.length, J = Array.from({ length: m }, () => new Float64Array(N));
       for (let j = 0; j < N; j++) {
@@ -306,7 +306,7 @@ const Cons = (() => {
       let step = 1, improved = false;
       for (let t = 0; t < 12; t++) {
         const xn = Float64Array.from(x, (v, j) => v + step * dx[j]);
-        const rn = residuals(doc, ctx, xn, vals), nn = Math.max(0, ...rn.map(Math.abs));
+        const rn = residuals(doc, ctx, xn, vals), nn = rn.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
         if (nn < norm || nn <= tol) { x.set(xn); r = rn; norm = nn; improved = true; break; }
         step /= 2;
       }
@@ -595,7 +595,7 @@ const Cons = (() => {
     if (!ids || !ids.length) return;
     const doc = W().doc, es = ids.map((id) => api.get(id)).filter((e) => e && SUPPORTED.has(e.type));
     if (!doc.constraints) doc.constraints = [];
-    const tolP = 1e-6 * Math.max(1, ...es.map((e) => { const b = Ent.bbox(e); return Math.max(b.x2 - b.x1, b.y2 - b.y1); }));
+    const tolP = 1e-6 * es.reduce((m, e) => { const b = Ent.bbox(e); return Math.max(m, b.x2 - b.x1, b.y2 - b.y1); }, 1);
     const has = (type, refs) => doc.constraints.some((c) => c.type === type && JSON.stringify(c.refs) === JSON.stringify(refs));
     const add = (c) => { if (!has(c.type, c.refs) && addConstraint(api, c, null, true)) count++; };
     let count = 0;

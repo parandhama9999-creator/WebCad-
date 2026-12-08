@@ -979,7 +979,7 @@ T flange od=150 bore=60 n=6 d=11 pcd=120`;
       const cx = holes.reduce((s, h) => s + h.cx, 0) / holes.length;
       const cy = holes.reduce((s, h) => s + h.cy, 0) / holes.length;
       const ds = holes.map((h) => dist(P(h.cx, h.cy), P(cx, cy)));
-      if (ds.length >= 2 && Math.max(...ds) - Math.min(...ds) < 0.01) pcdsAll.push(r6(ds[0] * 2));
+      if (ds.length >= 2 && ds.reduce((a, b) => Math.max(a, b), -Infinity) - ds.reduce((a, b) => Math.min(a, b), Infinity) < 0.01) pcdsAll.push(r6(ds[0] * 2));
       else if (ds.length === 2) pcdsAll.push(r6(ds[0]));
     }
     /* a 2 × 2 grid also sits on a circle; only report a pitch circle when the DSL asked for one */

@@ -409,8 +409,8 @@ const Commands = (() => {
       for (const pr of prims) for (const t of Ent.lineVsPrim(a, b, pr)) if (t > eps && t < 1 - eps) ts.push(t);
       if (!ts.length) return allowWhole ? [] : null;
       const tp = G.projT(pick, a, b);
-      const lo = Math.max(0, ...ts.filter((t) => t < tp));
-      const hi = Math.min(1, ...ts.filter((t) => t > tp));
+      const lo = ts.reduce((m, t) => (t < tp ? Math.max(m, t) : m), 0);
+      const hi = ts.reduce((m, t) => (t > tp ? Math.min(m, t) : m), 1);
       const out = [];
       const piece = (t1, t2) => { const p1 = G.lerp(a, b, t1), p2 = G.lerp(a, b, t2); out.push({ ...e, x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }); };
       if (lo > eps) piece(0, lo);
@@ -441,8 +441,8 @@ const Commands = (() => {
       }
       if (!ss.length) return allowWhole ? [] : null;
       const sp = G.normAng(G.angle(c, pick) - e.a1);
-      const lo = Math.max(0, ...ss.filter((s) => s < sp));
-      const hi = Math.min(span, ...ss.filter((s) => s > sp));
+      const lo = ss.reduce((m, s) => (s < sp ? Math.max(m, s) : m), 0);
+      const hi = ss.reduce((m, s) => (s > sp ? Math.min(m, s) : m), span);
       const out = [];
       if (lo > eps) out.push({ ...e, a2: e.a1 + lo });
       if (hi < span - eps) out.push({ ...e, a1: e.a1 + hi });
@@ -460,7 +460,7 @@ const Commands = (() => {
       for (const pr of prims) for (const t of Ent.lineVsPrim(a, b, pr)) if (t > eps && t < 1 - eps) ts.push(t);
       if (!ts.length) return allowWhole ? [{ type: 'line', x1: a.x, y1: a.y, x2: b.x, y2: b.y, ...style }] : [];
       const tp = G.projT(pick, a, b);
-      const lo = Math.max(0, ...ts.filter((t) => t < tp)), hi = Math.min(1, ...ts.filter((t) => t > tp));
+      const lo = ts.reduce((m, t) => (t < tp ? Math.max(m, t) : m), 0), hi = ts.reduce((m, t) => (t > tp ? Math.min(m, t) : m), 1);
       const p1 = G.lerp(a, b, lo), p2 = G.lerp(a, b, hi);
       return [{ type: 'line', x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, ...style }];
     }
@@ -484,7 +484,7 @@ const Commands = (() => {
         }
         if (!ss.length) return allowWhole ? [{ type: 'arc', cx: e.cx, cy: e.cy, r: e.r, a1: e.a1, a2: e.a2, ...style }] : [];
         const sp = G.normAng(G.angle(c, pick) - e.a1);
-        const lo = Math.max(0, ...ss.filter((s) => s < sp)), hi = Math.min(span, ...ss.filter((s) => s > sp));
+        const lo = ss.reduce((m, s) => (s < sp ? Math.max(m, s) : m), 0), hi = ss.reduce((m, s) => (s > sp ? Math.min(m, s) : m), span);
         return [{ type: 'arc', cx: e.cx, cy: e.cy, r: e.r, a1: e.a1 + lo, a2: e.a1 + hi, ...style }];
       }
     }

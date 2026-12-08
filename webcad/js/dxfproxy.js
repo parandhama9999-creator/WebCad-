@@ -63,7 +63,7 @@ const DxfProxy = (() => {
       verts.push(v);
     }
     if (verts.length < 2) return;
-    const nEl = Math.max(...verts.map((v) => v.offs.length));
+    const nEl = verts.reduce((n, v) => Math.max(n, v.offs.length), 0);
     for (let e = 0; e < nEl; e++) {
       const pts = verts.map((v) => { const d = v.offs[e] || 0; return pt(v.p.x + v.m.x * d, v.p.y + v.m.y * d); });
       out.push({ ...o, type: 'pline', pts, closed });
@@ -71,7 +71,7 @@ const DxfProxy = (() => {
     if (!closed) {   // end caps
       for (const v of [verts[0], verts[verts.length - 1]]) {
         if (v.offs.length < 2) continue;
-        const lo = Math.min(...v.offs), hi = Math.max(...v.offs);
+        const lo = v.offs.reduce((a, b) => Math.min(a, b), Infinity), hi = v.offs.reduce((a, b) => Math.max(a, b), -Infinity);
         out.push({ ...o, type: 'line', x1: v.p.x + v.m.x * lo, y1: v.p.y + v.m.y * lo, x2: v.p.x + v.m.x * hi, y2: v.p.y + v.m.y * hi });
       }
     }

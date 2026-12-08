@@ -1202,7 +1202,7 @@ const View3D = (() => {
       if (e.type === 'solid') { const o = objCache.get(e); if (!o) continue; const b = o.userData.box; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) pts.push([x, y, z]); }
       else { const b = Ent.bbox(e); pts = [{ x: b.x1, y: b.y1 }, { x: b.x2, y: b.y1 }, { x: b.x1, y: b.y2 }, { x: b.x2, y: b.y2 }].map((q) => { const w = pt3(e, q); return [w.x, w.y, w.z]; }); }
       const s = pts.map(toScreen), inside = s.every(([x, y]) => x >= L && x <= R && y >= Tt && y <= B);
-      const minX = Math.min(...s.map((q) => q[0])), maxX = Math.max(...s.map((q) => q[0])), minY = Math.min(...s.map((q) => q[1])), maxY = Math.max(...s.map((q) => q[1]));
+      const minX = s.reduce((m, q) => Math.min(m, q[0]), Infinity), maxX = s.reduce((m, q) => Math.max(m, q[0]), -Infinity), minY = s.reduce((m, q) => Math.min(m, q[1]), Infinity), maxY = s.reduce((m, q) => Math.max(m, q[1]), -Infinity);
       const overlap = !(maxX < L || minX > R || maxY < Tt || minY > B);
       if (inside || (crossing && overlap)) { for (const g of I().groupMembers(e.id)) { if (remove) sel.delete(g); else sel.add(g); } n++; }
     }

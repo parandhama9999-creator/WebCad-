@@ -227,7 +227,7 @@
     const ts = ids.map((id) => api.get(id)).filter((e) => e && e.type === 'text');
     if (!ts.length) { api.log('No single-line text selected.'); return; }
     ts.sort((a, b) => b.y - a.y || a.x - b.x);
-    const boxes = ts.map((t) => Ent.bbox(t)), x = Math.min(...boxes.map((b) => b.x1)), top = Math.max(...boxes.map((b) => b.y2)), w = Math.max(...boxes.map((b) => b.x2)) - x;
+    const boxes = ts.map((t) => Ent.bbox(t)), x = boxes.reduce((a, b) => Math.min(a, b.x1), Infinity), top = boxes.reduce((a, b) => Math.max(a, b.y2), -Infinity), w = boxes.reduce((a, b) => Math.max(a, b.x2), -Infinity) - x;
     ts.forEach((t) => api.remove(t.id));
     api.add({ type: 'mtext', x, y: top, w: w * 1.05, h: ts[0].h, text: ts.map((t) => t.text).join('\n'), align: 'left', layer: ts[0].layer });
     api.log(`${ts.length} text line(s) combined into one multiline text.`);

@@ -65,4 +65,18 @@ function bodyOf(signature) {
   assert.ok(/r === 'cancel'\) return/.test(around), 'block editor Cancel aborts');
 }
 
+/* 5. Export commands write a copy and must never clear the modified flag, or closing the tab
+ *    would discard unsaved work without prompting (DXFOUT used to do exactly that). */
+{
+  const names = [...src.matchAll(/function (export[A-Za-z0-9_]*)\(/g)].map((m) => m[1]);
+  assert.ok(names.length >= 3, 'export helpers are present');
+  for (const name of names) {
+    const body = bodyOf(`function ${name}(`);
+    assert.ok(!/setModified\(false\)/.test(body), `${name} must keep the modified flag`);
+    assert.ok(!/tabs\[activeTab\]\.modified\s*=\s*false/.test(body), `${name} must not mark the tab saved`);
+  }
+  assert.ok(/DXFOUT: \[exportDXF,/.test(src), 'DXFOUT still points at the shared export helper');
+  assert.ok(/DXFOUTR12: \[exportDXF12,/.test(src), 'DXFOUTR12 still points at the R12 export helper');
+}
+
 console.log('close-prompt: all assertions passed');

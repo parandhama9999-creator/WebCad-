@@ -90,10 +90,37 @@ const AIProviders = (() => {
   const labelFor = (p) => (PROVIDERS[p] && PROVIDERS[p].label) || p;
   const hostOf = (u) => { try { return new URL(u).host; } catch (e) { return u; } };
   /* the key the browser transport would send (older builds stored Anthropic's key under another name) */
+  const keyNames = (provider) => ['webcad.ai.key.' + provider].concat(provider === 'anthropic' ? ['webcad.anthropic.key'] : []);
+  function rememberKeys() { return config().all.rememberKey === true; }
+  function setRememberKeys(on) {
+    const c = config().all;
+    c.rememberKey = !!on;
+    try { localStorage.setItem(LS, JSON.stringify(c)); } catch (e) { /* ignore */ }
+  }
+  /* Keys are session-only by default. Older builds stored them in localStorage; move such a key to
+     sessionStorage on first read unless the user explicitly opted in to remembering it. */
   function savedKey(provider) {
+    const names = keyNames(provider);
     try {
-      return localStorage.getItem('webcad.ai.key.' + provider) || (provider === 'anthropic' ? localStorage.getItem('webcad.anthropic.key') || '' : '');
+      for (const n of names) { const v = sessionStorage.getItem(n); if (v) return v; }
+      const remember = rememberKeys();
+      for (const n of names) {
+        const v = localStorage.getItem(n);
+        if (!v) continue;
+        if (!remember) {
+          try { sessionStorage.setItem(n, v); localStorage.removeItem(n); } catch (e) { /* keep reading it */ }
+        }
+        return v;
+      }
     } catch (e) { return ''; }
+    return '';
+  }
+  function storeKey(provider, key, remember) {
+    const names = keyNames(provider);
+    const keep = remember ? localStorage : sessionStorage;
+    const drop = remember ? sessionStorage : localStorage;
+    for (const n of names) { try { drop.removeItem(n); } catch (e) { /* ignore */ } }
+    keep.setItem(names[0], key);
   }
   /* true when a key is available: Rust checks saved keys and environment variables, the browser checks storage */
   async function hasKey(provider) {
@@ -289,6 +316,7 @@ const AIProviders = (() => {
       <label>Model <input data-ai="model" spellcheck="false" autocomplete="off" list="${listId}"><datalist id="${listId}"></datalist></label>
       <label data-ai-row="url">Server address <input data-ai="url" spellcheck="false"></label>
       <label data-ai-row="key">API key <input data-ai="key" type="password" placeholder="leave empty to keep the saved key"></label>
+      <label data-ai-row="remember"><input type="checkbox" data-ai="remember"> Remember the key on this device (stored unencrypted in the browser)</label>
       <div class="small muted" data-ai="hint"></div>
       <label data-ai-row="company"><input type="checkbox" data-ai="company"> Company mode — local models only (blocks hosted providers)</label>
       <div class="small" data-ai="keystate"></div>
@@ -313,12 +341,14 @@ const AIProviders = (() => {
       if (list) list.innerHTML = (MODEL_SUGGESTIONS[prov] || []).map((m) => `<option value="${m}"></option>`).join('');
       q('url').value = per.url || P.url;
       q('company').checked = !!c.companyMode;
+      q('remember').checked = !!c.all.rememberKey;
       root.querySelector('[data-ai-row="url"]').style.display = ['custom', 'ollama', 'lmstudio'].includes(prov) ? '' : 'none';
       root.querySelector('[data-ai-row="key"]').style.display = P.key || prov === 'custom' ? '' : 'none';
+      root.querySelector('[data-ai-row="remember"]').style.display = isDesktop() ? 'none' : '';
       const notes = [];
       if (retired[wanted]) notes.push(`${wanted} was retired by the provider — press Save to keep ${model}.`);
       else if (model !== wanted) notes.push(`Model name corrected to ${model}: use the API id, not the name shown in the provider's console.`);
-      q('hint').textContent = P.hint + (notes.length ? '  ' + notes.join(' ') : '') + (isDesktop() ? '' : '  (In a browser most providers block direct calls; the desktop app works with all of them.)');
+      q('hint').textContent = P.hint + (notes.length ? '  ' + notes.join(' ') : '') + (isDesktop() ? '' : '  (In a browser most providers block direct calls; the desktop app works with all of them. The key is kept for this browser session unless you tick Remember.)');
       showKeyState(prov);
     };
     async function showKeyState(prov) {
@@ -336,11 +366,12 @@ const AIProviders = (() => {
       q('model').value = model;
       saveConfig(prov, model, url);
       setCompanyMode(q('company').checked);
+      if (!isDesktop()) setRememberKeys(q('remember').checked);
       try {
         if (isDesktop()) {
           if (['custom', 'ollama', 'lmstudio'].includes(prov) && url) await window.__TAURI__.core.invoke('ai_allow_host', { url });
           if (key) await window.__TAURI__.core.invoke('ai_set_key', { provider: prov, key });
-        } else if (key) localStorage.setItem('webcad.ai.key.' + prov, key);
+        } else if (key) storeKey(prov, key, !!q('remember').checked);
         q('key').value = '';
         showKeyState(prov);
         if (notify && onSaved) onSaved(`AI settings saved: ${PROVIDERS[prov].label}, model ${model}.${q('company').checked && !COMPANY_LOCAL.includes(prov) ? ' Company mode is ON — this hosted provider will be blocked until you switch to Ollama/LM Studio.' : ''}`);

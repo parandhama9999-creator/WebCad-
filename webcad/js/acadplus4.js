@@ -256,7 +256,7 @@
   }
   function meshRevolve(profile, c, seg) {   // profile: [[r, z]] from bottom to top, revolved about the z axis at c
     const m = gridQuads(profile.length - 1, seg, (i, j) => { const a = j / seg * 2 * Math.PI, [r, z] = profile[i]; return [c.x + r * Math.cos(a), c.y + r * Math.sin(a), z]; }, true);
-    return weld(m, 1e-7 * (1 + Math.max(...profile.map((q) => Math.abs(q[0]) + Math.abs(q[1])))));
+    return weld(m, 1e-7 * (1 + profile.reduce((a, q) => Math.max(a, Math.abs(q[0]) + Math.abs(q[1])), 0)));
   }
   function meshPrimitive(kind, p) {
     const seg = 12;
