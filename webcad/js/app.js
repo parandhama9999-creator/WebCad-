@@ -230,12 +230,32 @@
     const r = cmd.req;
     return r.prompt + (r.options && r.options.length && !/\[[^\]]*\]/.test(r.prompt) ? ` [${r.options.join('/')}]` : '');   // prompts that already list their options are shown as written
   }
+  /* prompt text with its options as clickable links. A prompt that already lists its options in
+     brackets ("[Position/Flatness/...]") gets those words turned into links in place; otherwise the
+     options are added at the end in brackets. */
+  function promptHtml(r) {
+    const text = String(r.prompt || ''), opts = r.options && r.options.length ? r.options : null;
+    if (!opts) return esc(text);
+    const link = (o, label) => `<a data-opt="${esc(o)}">${esc(label)}</a>`;
+    const find = (w) => { const k = w.trim().toLowerCase(); return k ? opts.find((o) => o.toLowerCase() === k) : null; };
+    const re = /\[([^\]]+)\]/g; let m, best = null;
+    while ((m = re.exec(text))) {
+      const words = m[1].split('/'), hit = words.filter((w) => find(w)).length;
+      if (hit && hit >= words.length / 2 && (!best || hit > best.hit)) best = { m: [m[0], m[1]], at: m.index, hit, words };
+    }
+    if (best) {
+      const used = new Set(best.words.map((w) => find(w)).filter(Boolean));
+      const inner = best.words.map((w) => { const o = find(w); return o ? link(o, w.trim()) : esc(w); }).join(' ');
+      const extra = opts.filter((o) => !used.has(o)).map((o) => link(o, o)).join(' ');
+      return esc(text.slice(0, best.at)) + '[' + inner + (extra ? ' ' + extra : '') + ']' + esc(text.slice(best.at + best.m[0].length));
+    }
+    return `${esc(text)} [${opts.map((o) => link(o, o)).join(' ')}]`;
+  }
   function updatePrompt() {
     const el = $('#prompt');
     if (!cmd || !cmd.req) { el.innerHTML = ''; $('#cmd').placeholder = 'Type a command'; return; }
     const r = cmd.req;
-    const opts = r.options && r.options.length ? ` [${r.options.map((o) => `<a data-opt="${esc(o)}">${esc(o)}</a>`).join(' ')}]` : '';
-    el.innerHTML = `<span class="pname">${esc(cmd.name)}</span> ${esc(r.prompt)}${opts}:`;
+    el.innerHTML = `<span class="pname">${esc(cmd.name)}</span> ${promptHtml(r)}:`;
     $('#cmd').placeholder = '';
   }
   $('#prompt').addEventListener('click', (ev) => {

@@ -201,13 +201,14 @@ button.rp-title.rp-more:hover { background: #3b4453; color: #fff; }
 #cmdHistory .muted { color: #9aa4b3; }
 #cmdHistory .err { color: #ff8a8a; }
 #cmdHistory .mono { color: #c3cbd6; }
-#cmdBar { display: flex; align-items: center; width: 100%; height: 30px; background: #f4f6f8; border-top: 1px solid #8994a6; box-shadow: 0 -2px 10px rgba(0,0,0,.35); cursor: text; }
-#cmdBar > button { height: 29px; min-width: 24px; display: flex; align-items: center; justify-content: center; gap: 1px; background: #e2e6ec; border: none; border-right: 1px solid #c3cad5; color: #3a4252; font-size: 16px; padding: 0 5px; cursor: pointer; }
+#cmdBar { display: flex; align-items: stretch; width: 100%; min-height: 30px; background: #f4f6f8; border-top: 1px solid #8994a6; box-shadow: 0 -2px 10px rgba(0,0,0,.35); cursor: text; }
+#cmdBar > button { min-height: 29px; min-width: 24px; display: flex; align-items: center; justify-content: center; gap: 1px; background: #e2e6ec; border: none; border-right: 1px solid #c3cad5; color: #3a4252; font-size: 16px; padding: 0 5px; cursor: pointer; }
 #cmdBar > button:hover { background: #d0d7e2; }
 #cmdBar > button svg.ico { stroke: #3a4252; }
 #cmdBar > button svg.ico .a { stroke: #1a6fd6; }
-#cmdLineInner { flex: 1; display: flex; align-items: center; gap: 6px; padding: 0 10px; min-width: 0; height: 100%; color: #1d232b; font: 13px Consolas, "Cascadia Mono", Menlo, monospace; cursor: text; }
-#prompt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 75%; }
+#cmdLineInner { flex: 1; display: flex; align-items: center; gap: 6px; padding: 0 10px; min-width: 0; color: #1d232b; font: 13px Consolas, "Cascadia Mono", Menlo, monospace; cursor: text; }
+#prompt { white-space: normal; overflow-wrap: anywhere; line-height: 20px; padding: 4px 0; flex: 0 1 auto; max-width: 75%; }
+#prompt a { white-space: nowrap; display: inline-block; line-height: 17px; margin: 1px 0; }
 #prompt .pname { color: #fff; background: #1f6fd1; padding: 0 5px; border-radius: 2px; margin-right: 2px; font-weight: 600; }
 #prompt a { color: #0b5cc4; background: #e2edfb; border-radius: 2px; padding: 0 3px; cursor: pointer; }
 #prompt a:hover { background: #c6dcf8; }

@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.24
+
+- **Every command option is a clickable link**: prompts that already list their options in brackets (TOLERANCE, UCS, LINE, SPLINEDIT, ARRAYEDIT ...) now show those options as blue links in place, not as plain text with the links cut off at the end.
+- **Long prompts wrap**: the command line grows to a second line instead of cutting the prompt off with "…", so every option can be seen and clicked.
+
 ## v1.2.23
 
 - **Ordinate dimension datum**: DIMORDINATE has a **Datum** option to pick the point (0,0) that ordinate dimensions measure from, and the new **DIMDATUM** command (Annotate → Dimension menu → Ordinate Datum) sets it too. The datum is saved in the drawing and can be undone. Without a datum point, ordinate dimensions measure from the UCS origin (they used to measure from the world origin even with a UCS). Each dimension's datum can still be changed in Properties (Datum X / Datum Y).
