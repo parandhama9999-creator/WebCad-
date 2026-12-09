@@ -14,7 +14,8 @@
 //! needs the `rand_core`/`std` set below). No network code is linked in.
 
 use base64::Engine;
-use ed25519_dalek::{SigningKey, VerifyingKey};
+use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
+use ed25519_dalek::pkcs8::DecodePublicKey;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -194,7 +195,9 @@ fn generate_key(request: KeyRequest, private_key_b64: String) -> Result<KeyResul
 fn public_key_from_private(private_key_b64: String) -> Result<String, String> {
     let signing = signing_key_from_b64(&private_key_b64)?;
     let vk: VerifyingKey = signing.verifying_key();
-    Ok(base64::engine::general_purpose::STANDARD.encode(vk.to_public_key_bytes()))
+    // SPKI DER (44 bytes) is what licence.js expects.
+    let der = vk.to_public_key_der().map_err(|e| format!("public key: {e}"))?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(der.as_bytes()))
 }
 
 /// Read a vendor private key file the owner picked on their own machine.
