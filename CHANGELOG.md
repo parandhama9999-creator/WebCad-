@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.31
+
+- **Licence dialog always-visible fix**: the activation gate now forces display/visibility when shown (shared-dialog guard also re-displays it), so expired/tampered-trial users reliably see the “Activate WebCAD” dialog. Previously a hidden inline style could keep the gate invisible.
+- **Version shown in About** now reads the installed app version (already wired) — check About → version to confirm you are on 1.2.31+.
+
 ## v1.2.30
 
 - **Licence dialog fix**: the activation gate is now a single shared dialog (boot + continuous re-check can no longer race/close each other) and it re-opens until a valid key is entered. Previously the dialog could fail to appear on expired trials.

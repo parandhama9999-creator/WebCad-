@@ -256,8 +256,14 @@ const WebCADLicence = (() => {
   // Show the activation modal. Resolves true when the copy becomes usable (licensed or trial left).
   let gatePromise = null;
   function showGate(onActivated) {
-    // Re-entrancy guard: boot + watchLicence can both ask at once. Share one dialog.
-    if (gatePromise) return gatePromise;
+    // Shared dialog: boot + watchLicence can both ask at once — one visible gate.
+    // display is forced here (not via .hidden alone) so the gate is visible even
+    // if a previous finish() hid it with inline style.
+    if (gatePromise) {
+      const root0 = document.getElementById('licenceGate');
+      if (root0) { root0.hidden = false; root0.style.display = 'grid'; }
+      return gatePromise;
+    }
     gatePromise = new Promise((resolve) => {
       const root = document.getElementById('licenceGate');
       if (!root) { gatePromise = null; resolve(true); return; }
@@ -313,6 +319,8 @@ const WebCADLicence = (() => {
       if (input) input.onkeydown = (ev) => { if (ev.key === 'Enter' && btn && !btn.disabled) btn.click(); };
       root.hidden = false;
       root.style.display = 'grid';
+      root.style.visibility = 'visible';
+      root.style.opacity = '1';
       refresh();
       if (input) setTimeout(() => input.focus(), 0);
     });
