@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.30
+
+- **Licence dialog fix**: the activation gate is now a single shared dialog (boot + continuous re-check can no longer race/close each other) and it re-opens until a valid key is entered. Previously the dialog could fail to appear on expired trials.
+- **Key Generator one-click build**: new manual GitHub workflow “Build Key Generator (owner only)” (`Run workflow` button) produces Windows/Linux/macOS installers as artifacts — no terminal needed on the owner's PC. Double-click launchers (`tools/keygen-app/START-HERE.bat`, `start-here.sh`) included. The key generator is never bundled in customer installers.
+- Plugin registry guards for browser contexts (`Commands` may be undefined).
+
 ## v1.2.29
 
 - **Licence authority moved to the Rust backend** (`licence.rs`, bundled in the installer — no server): Ed25519 verification with `ed25519-dalek`, MAC-protected trial state in app-data/app-config files, fail-closed status. Desktop builds ask Rust first; the browser build keeps the WebCrypto fallback.
