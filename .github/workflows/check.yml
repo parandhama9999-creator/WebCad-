@@ -102,6 +102,15 @@ jobs:
       - name: Run close-document prompt tests
         run: node webcad/tests/close-prompt.test.js
 
+      - name: Run autosave/undo/import robustness tests
+        run: node webcad/tests/app-robustness.test.js
+
+      - name: Run command registry & help index consistency tests
+        run: node webcad/tests/registry-consistency.test.js
+
+      - name: Run licence & trial tests
+        run: node webcad/tests/licence.test.js
+
       - name: Run Text-to-Drawing accept execute tests
         run: node webcad/tests/ai-execute.test.js
 
