@@ -9,7 +9,21 @@ the private key is never embedded, stored, or sent anywhere by this app.
 > The private key file (`tools/vendor-private-key.txt`) must also never be
 > committed or shared.
 
-## Run (development)
+## Easiest way — no terminal needed (recommended)
+
+1. Open <https://github.com/parandhama9999-creator/WebCad-> in your browser.
+2. Click the **Actions** tab → **Build Key Generator (owner only)** → **Run workflow**.
+3. Wait ~5 minutes, open the finished run, download your OS artifact
+   (Windows `.exe` / Linux `.deb` · `.rpm` / macOS `.dmg`).
+4. Double-click the installer. After that, launch **“WebCAD Key Generator”**
+   from your Start menu / Applications — no terminal ever needed.
+5. In the app: paste your private key (or Load key file…), fill customer details,
+   press **Generate licence key**, then **Copy key** and send it to the customer.
+
+Double-click launchers also live here: `START-HERE.bat` (Windows) /
+`start-here.sh` (Linux/macOS).
+
+## Run (development, terminal)
 
 Requirements: Rust stable + Node 18+, plus Tauri system dependencies
 (see `webcad-desktop/README.md`).
