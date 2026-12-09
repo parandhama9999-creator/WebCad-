@@ -514,6 +514,16 @@ svg.ico .fr { fill: #ff5d5d; stroke: none; }
 .fl-params { display: flex; flex-direction: column; gap: 4px; }
 .fl-opts { display: flex; gap: 12px; font-size: 12px; }
 .fl-btns { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+/* Plugin Manager */
+#palPlugins { top: 34px; left: 20px; width: 640px; max-height: calc(100% - 120px); }
+#palPlugins .pal-body.plg { display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+.plg-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.plg-list { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.plg-row { display: flex; gap: 10px; justify-content: space-between; align-items: flex-start; background: #232b36; border: 1px solid #3a465c; border-radius: 6px; padding: 10px 12px; }
+.plg-info { min-width: 0; }
+.plg-btns { display: flex; gap: 6px; flex-wrap: wrap; flex-shrink: 0; }
+.plg-btns .btn { padding: 5px 10px; font-size: 12px; }
+
 #palFast details { border-top: 1px solid #3a4250; padding-top: 4px; font-size: 12px; }
 #palFast details > summary { cursor: pointer; color: #9fb3c8; margin-bottom: 4px; }
 #palFast details .fl-row { margin-bottom: 4px; }

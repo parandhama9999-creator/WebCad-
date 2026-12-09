@@ -561,6 +561,7 @@ const UI = (() => {
       { name: 'Insights', items: [L('ACTIVITYINSIGHTS', 'Activity\nInsights', 'script', 'Timeline of drawing edits, saves, exports and commands.')] },
       { name: 'Smart Blocks', items: [L('BCONVERT', 'Search &\nConvert', 'bconvert', 'Finds every copy of the selected geometry (also rotated) and converts them all to one block.'), L('BREPLACE', 'Smart\nReplace', 'breplace', 'Replaces block references with a similar block suggested by WebCAD.'), L('COUNT', 'Count', 'count', 'Counts block references and selects them.'), L('INSERT', 'Smart\nPlacement', 'blockins', 'INSERT aligns blocks to nearby lines and learns how you usually place each block.')] },
       { name: 'Automation', items: [L('AUTOMATION', 'Automation\nEditor', 'script', 'Write and run command scripts or JavaScript (cad API).'), L('SCRIPT', 'Run\nScript', 'script', 'Runs a command script file (.scr).'), L('ACTRECORD', 'Record', 'record', 'Records what you type and click as a reusable script. Stop with ACTSTOP.'), L('ACTSTOP', 'Stop', 'record', 'Stops recording and opens the recorded script.')] },
+      { name: 'Plugins', items: [L('PLUGINS', 'Plugins', 'script', 'Install, enable, load and remove WebCAD plugins (folders, .js, .lsp or .zip packs).'), L('PLUGINLOAD', 'Install\nPlugin', 'script', 'Pick a plugin folder, .js/.lsp file or .zip pack to install.')] },
     ] },
     { tab: 'Manage', panels: [
       { name: 'Settings', items: [

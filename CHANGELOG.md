@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.29
+
+- **Licence authority moved to the Rust backend** (`licence.rs`, bundled in the installer — no server): Ed25519 verification with `ed25519-dalek`, MAC-protected trial state in app-data/app-config files, fail-closed status. Desktop builds ask Rust first; the browser build keeps the WebCrypto fallback.
+- **Plugin system**: `PLUGINS` manager (ribbon: AI & Automation → Plugins) — install plugin folders (`.zip` packs, `plugin.json` + `.js`/`.lsp`), single `.js`/`.lsp` files, enable/disable, load/unload, remove, and automatic startup loading. Plugins register commands via `api.registerCommand(...)` and use the `cad` automation API. Example plugin in `tools/plugins/hello-box/`; guide in `docs/PLUGINS.md`. Plugins are trusted code (like `.lsp` scripts) — there is no DLL plugin ABI by design.
+- Help index regenerated (269 commands).
+
 ## v1.2.28
 
 - **Licence system**: 14-day free trial with an activation gate, then a signed licence key is required (Ed25519, verified offline). Keys are issued only by the author; there is no price or payment link in the app.

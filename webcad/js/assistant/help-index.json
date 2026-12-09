@@ -1474,6 +1474,12 @@
     ]
   },
   {
+    "name": "PLUGINUNLOAD",
+    "aliases": [],
+    "description": "Unload a plugin and remove its commands",
+    "options": []
+  },
+  {
     "name": "POINT",
     "aliases": [
       "PO"
