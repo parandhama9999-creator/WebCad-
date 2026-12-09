@@ -15,7 +15,6 @@
 
 use base64::Engine;
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
-use ed25519_dalek::pkcs8::DecodePublicKey;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -195,9 +194,15 @@ fn generate_key(request: KeyRequest, private_key_b64: String) -> Result<KeyResul
 fn public_key_from_private(private_key_b64: String) -> Result<String, String> {
     let signing = signing_key_from_b64(&private_key_b64)?;
     let vk: VerifyingKey = signing.verifying_key();
-    // SPKI DER (44 bytes) is what licence.js expects.
-    let der = vk.to_public_key_der().map_err(|e| format!("public key: {e}"))?;
-    Ok(base64::engine::general_purpose::STANDARD.encode(der.as_bytes()))
+    // SPKI DER (44 bytes) is what licence.js expects. Built by hand so the
+    // keygen needs no extra `pkcs8` feature flag.
+    const SPKI_PREFIX: [u8; 12] = [
+        0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+    ];
+    let mut der = Vec::with_capacity(44);
+    der.extend_from_slice(&SPKI_PREFIX);
+    der.extend_from_slice(&vk.to_bytes());
+    Ok(base64::engine::general_purpose::STANDARD.encode(der))
 }
 
 /// Read a vendor private key file the owner picked on their own machine.
