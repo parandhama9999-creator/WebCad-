@@ -157,11 +157,9 @@ const WebCADLicence = (() => {
       const input = root.querySelector('[data-lic-key]');
       const btn = root.querySelector('[data-lic-activate]');
       const cont = root.querySelector('[data-lic-continue]');
-      const buy = root.querySelector('[data-lic-buy]');
       const price = root.querySelector('[data-lic-price]');
       const t = trialState();
-      if (price) price.textContent = `₹50,000 lifetime licence (one-time payment). 14-day free trial — ${t.daysLeft} day(s) left.`;
-      if (buy && buy.dataset.licUrl) buy.href = buy.dataset.licUrl;
+      if (price) price.textContent = `14-day free trial — ${t.daysLeft} day(s) left. Licence keys are issued only by the software author.`;
       const refresh = async () => {
         const s = await status();
         if (cont) cont.hidden = !(s.mode === 'trial' && s.daysLeft > 0);
