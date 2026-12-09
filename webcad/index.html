@@ -370,7 +370,7 @@
     <div class="about-head">
       <div>
         <div class="about-title" id="aboutTitle">WebCAD</div>
-        <div class="about-sub" id="aboutSub">Version 1.2.26 · Commercial Edition</div>
+        <div class="about-sub" id="aboutSub">Version 1.2.32 · Commercial Edition</div>
       </div>
       <button class="about-x" data-about-close aria-label="Close">&times;</button>
     </div>
@@ -428,7 +428,7 @@
       </div>
     </div>
     <div class="about-body">
-      <p>Your 14-day free trial has ended. Paste the licence key given to you by the software author to keep using WebCAD.</p>
+      <p data-lic-lead>Your 14-day free trial has ended. Paste the licence key given to you by the software author to keep using WebCAD.</p>
       <p data-lic-price class="about-muted">14-day free trial.</p>
       <label style="display:block;margin:10px 0 4px">Licence key</label>
       <input data-lic-key type="text" spellcheck="false" autocomplete="off" placeholder="WCAD1.…"
@@ -458,6 +458,8 @@
 <script src="js/acadplus.js"></script>
 <script src="js/smart.js"></script>
 <script src="js/ui.js"></script>
+<!-- licence.js must load before app.js (boot gate) and plugins.js (plugins need a licence or trial) -->
+<script src="js/licence.js"></script>
 <script src="js/app.js"></script>
 <script src="js/kernel.js"></script>
 <script src="js/solids.js"></script>
@@ -499,7 +501,6 @@
 <script src="js/assistant/panel.js"></script>
 <script src="js/text2dwg.js"></script>
 <script src="js/plugins.js"></script>
-<script src="js/licence.js"></script>
 <script src="js/ai.js"></script>
 </body>
 </html>

@@ -170,7 +170,7 @@ webcad-desktop/
 ├── package.json              Tauri CLI
 ├── app-icon.png              source icon (npm run icons regenerates src-tauri/icons)
 └── src-tauri/
-    ├── tauri.conf.json       window, bundle and file associations; frontend = ../../webcad
+    ├── tauri.conf.json       window, bundle and file associations; frontend = ../dist-web (copy of ../../webcad without tests, made by build.rs)
     ├── capabilities/         permissions for the window
     └── src/
         ├── main.rs

@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.32
+
+Fixes from the v1.2.31 audit.
+
+- **Licence gate now actually runs (critical).** `licence.js` declared `const WebCADLicence` (not a `window` property) and loaded after `app.js`, so `bootLicence()` found nothing and the trial/licence was never enforced in the browser or the desktop app. `licence.js` now loads before `app.js` and publishes a frozen, read-only `window.WebCADLicence`. A missing licence module or an unexpected error now keeps the app locked (fail closed).
+- **Gate hardening.** While the gate is open the rest of the page is inert and keys typed outside the dialog are swallowed, so nothing reaches the command line behind it. A well-formed but forged stored key is caught at boot (not 15 s later). The continuous check keeps running while blocked and re-shows a gate hidden by hand within seconds. Gate text and days-left come from the authoritative status (Rust on desktop). Opening the gate from ABOUT on a licensed copy can be closed again.
+- **Plugins.** The Plugin Manager registered `PLUGINS`, `PLUGINLOAD`, `PLUGINUNLOAD` and every plugin command into a separate `window.Commands` object the app never reads, so none of them worked; they now use the live registry. No plugin code runs unless the copy is licensed or in its trial (checked on every load), so a plugin cannot skip the gate. `PLUGINUNLOAD` no longer throws (`yield*` on an async function).
+- **AI keys (desktop).** Adding a custom AI server now needs a native confirmation dialog (a page script cannot add one silently), and each built-in provider's API key is only ever sent to that provider's own host.
+- **Installer.** The desktop build now ships a staged copy of `webcad/` without `tests/` (1.7 MB), `README.md` and the npm files (`src-tauri/build.rs` → `dist-web`).
+- New tests: `tests/browser/licence-gate.test.js` (27 checks) and licence/unload checks in `tests/plugins.test.js`, both added to CI; Rust test for the provider-host rule. Help index regenerated (271 commands). `Cargo.lock` brought in sync with `Cargo.toml`. Browser About shows the current version.
+
 ## v1.2.31
 
 - **Licence dialog always-visible fix**: the activation gate now forces display/visibility when shown (shared-dialog guard also re-displays it), so expired/tampered-trial users reliably see the “Activate WebCAD” dialog. Previously a hidden inline style could keep the gate invisible.

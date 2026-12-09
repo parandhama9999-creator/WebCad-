@@ -7,3 +7,5 @@ tools/vendor-private-key.txt
 # Keygen app build output (owner-only tool, installers are local artifacts)
 tools/keygen-app/src-tauri/target/
 tools/keygen-app/node_modules/
+# Installer copy of webcad/ (made by src-tauri/build.rs, without tests)
+webcad-desktop/dist-web/

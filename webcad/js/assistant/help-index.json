@@ -1474,6 +1474,26 @@
     ]
   },
   {
+    "name": "PLUGINLOAD",
+    "aliases": [],
+    "description": "Install a WebCAD plugin (.zip pack, folder with plugin.json, .js or .lsp)",
+    "options": [
+      ".zip pack",
+      "folder with plugin.json",
+      ".js or .lsp"
+    ]
+  },
+  {
+    "name": "PLUGINS",
+    "aliases": [],
+    "description": "Open the Plugin Manager (install / enable / load plugins)",
+    "options": [
+      "install",
+      "enable",
+      "load plugins"
+    ]
+  },
+  {
     "name": "PLUGINUNLOAD",
     "aliases": [],
     "description": "Unload a plugin and remove its commands",

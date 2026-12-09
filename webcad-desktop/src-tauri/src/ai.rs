@@ -43,6 +43,35 @@ pub fn check_url(url: &str, allowed: &[String]) -> Result<(), String> {
     Err(format!("{host} is not a known AI service. Save it in AI settings (⚙) as a Custom server first."))
 }
 
+/// The one host each built-in provider's API key may be sent to.
+pub fn provider_host(provider: &str) -> Option<&'static str> {
+    Some(match provider {
+        "anthropic" => "api.anthropic.com",
+        "openai" => "api.openai.com",
+        "gemini" => "generativelanguage.googleapis.com",
+        "openrouter" => "openrouter.ai",
+        "mistral" => "api.mistral.ai",
+        "groq" => "api.groq.com",
+        "deepseek" => "api.deepseek.com",
+        "xai" => "api.x.ai",
+        _ => return None,
+    })
+}
+
+/// `check_url`, and a built-in provider's key only ever goes to that provider's own host — so a
+/// changed address (or a script in the page) cannot send, say, the Anthropic key to another server.
+/// Custom / local providers use their own key with the servers the user allowed.
+pub fn check_provider_url(provider: &str, url: &str, allowed: &[String]) -> Result<(), String> {
+    check_url(url, allowed)?;
+    let host = host_of(url).unwrap_or_default();
+    match provider_host(provider) {
+        Some(own) if own != host => Err(format!(
+            "The {provider} API key is only sent to {own}, not {host}. To use another server, choose the Custom (OpenAI-compatible) provider."
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// Headers for a provider. `key` may be empty for local servers.
 pub fn provider_headers(provider: &str, key: &str) -> Vec<(&'static str, String)> {
     let mut h = vec![("content-type", "application/json".to_string())];
@@ -131,6 +160,25 @@ mod tests {
         assert!(h.contains(&("x-api-key", "sk-test".into())));
         assert!(h.contains(&("anthropic-version", "2026-10-21".into())));
         assert!(h.iter().any(|(k, v)| *k == "anthropic-beta" && v.starts_with("server-side-fallback")));
+    }
+
+    #[test]
+    fn provider_keys_stay_on_their_own_host() {
+        let none: Vec<String> = vec![];
+        let allowed = vec!["llm.example.com".to_string()];
+        assert!(check_provider_url("anthropic", "https://api.anthropic.com/v1/messages", &none).is_ok());
+        assert!(check_provider_url("openai", "https://api.openai.com/v1/chat/completions", &none).is_ok());
+        // a built-in provider's key never goes to another known service, a user-allowed server or localhost
+        assert!(check_provider_url("anthropic", "https://api.openai.com/v1/chat/completions", &none).is_err());
+        assert!(check_provider_url("openai", "https://llm.example.com/v1/chat/completions", &allowed).is_err());
+        assert!(check_provider_url("anthropic", "http://localhost:8080/v1/messages", &none).is_err());
+        assert!(check_provider_url("gemini", "https://evil.example/v1", &none).is_err());
+        // custom / local providers: the servers the user allowed, and localhost
+        assert!(check_provider_url("custom", "https://llm.example.com/v1/chat/completions", &allowed).is_ok());
+        assert!(check_provider_url("custom", "https://other.example/v1/chat/completions", &allowed).is_err());
+        assert!(check_provider_url("ollama", "http://localhost:11434/v1/chat/completions", &none).is_ok());
+        assert_eq!(provider_host("groq"), Some("api.groq.com"));
+        assert_eq!(provider_host("custom"), None);
     }
 
     #[test]

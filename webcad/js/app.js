@@ -4686,42 +4686,55 @@
     try { return await window.WebCADLicence.rustStatus(); } catch (e) { return null; }
   }
   function bootLicence() {
-    if (!window.WebCADLicence) return Promise.resolve(null);
+    if (!window.WebCADLicence) {
+      // licence.js missing or broken: fail closed instead of running unlicensed.
+      log('The licence module is missing or damaged. Reinstall WebCAD.', 'err');
+      try {
+        const g = document.getElementById('licenceGate');
+        if (g) {
+          g.hidden = false; g.style.display = 'grid';
+          const m = g.querySelector('[data-lic-msg]');
+          if (m) m.textContent = 'The licence module is missing or damaged. Reinstall WebCAD.';
+        }
+        for (const el of Array.from(document.body.children)) if (el !== g && el.tagName !== 'SCRIPT') el.inert = true;
+      } catch (e) { /* no DOM */ }
+      return Promise.resolve(null);
+    }
     const lic = window.WebCADLicence;
-    const watch = () => lic.watchLicence((blocked) => {
-      log(`Licence check failed (${blocked.mode}${blocked.reason ? ': ' + blocked.reason : ''}).`, 'err');
+    const watch = () => lic.watchLicence((blocked, first) => {
+      if (first) log(`Licence check failed (${blocked.mode}${blocked.reason ? ': ' + blocked.reason : ''}).`, 'err');
       lic.showGate();
     });
+    const blockedMode = (st) => !st || st.mode === 'expired' || st.mode === 'invalid';
+    const report = (st) => {
+      if (st.mode === 'licensed') log(`Licence: activated (${st.name ? st.name + ' · ' : ''}${st.serial})`, 'muted');
+      else if (st.mode === 'trial') log(`WebCAD trial: ${st.daysLeft} day(s) remaining (expires ${st.expiresOn}).`, 'muted');
+    };
+    // Watch from the start, so a gate hidden by hand during boot comes straight back too.
+    watch();
     return (async () => {
       try {
-        const rs = await rustStatus();
+        // Desktop: Rust decides. The gate stays up until the copy is usable again.
+        let rs = await rustStatus();
         if (rs) {
-          if (rs.mode === 'expired' || rs.mode === 'invalid') {
-            await lic.showGate();
-            const after = await rustStatus();
-            if (after && (after.mode === 'expired' || after.mode === 'invalid')) {
-              // Gate was closed without a valid key — keep it open until activation.
-              await lic.showGate();
-            }
-          }
-          const s = (await rustStatus()) || rs;
-          if (s.mode === 'licensed') log(`Licence: activated (${s.name ? s.name + ' · ' : ''}${s.serial})`, 'muted');
-          else if (s.mode === 'trial') log(`WebCAD trial: ${s.daysLeft} day(s) remaining (expires ${s.expiresOn}).`, 'muted');
-          watch();
-          return s;
+          while (blockedMode(rs)) { await lic.showGate(); rs = await rustStatus(); }
+          report(rs);
+          return rs;
         }
-        if (lic.needsGate()) {
-          await lic.showGate();
-          const after = await lic.status();
-          if (after.mode === 'expired' || after.mode === 'invalid') await lic.showGate();
-        }
-        const s = await lic.status();
-        if (s.mode === 'licensed') log(`Licence: activated (${s.name ? s.name + ' · ' : ''}${s.serial})`, 'muted');
-        else if (s.mode === 'trial') log(`WebCAD trial: ${s.daysLeft} day(s) remaining (expires ${s.expiresOn}).`, 'muted');
-        else if (s.mode === 'invalid') log(`Saved licence could not be verified (${s.reason}). Re-activate from ABOUT.`, 'err');
-        watch();
+        // Browser: show the gate at once from the quick check, then confirm with the full
+        // (signature) check — a stored key that is well formed but forged is caught here.
+        if (lic.needsGate()) lic.showGate();
+        let s = await lic.status();
+        if (s.mode === 'invalid') log(`Saved licence could not be verified (${s.reason}). Paste a valid licence key.`, 'err');
+        while (blockedMode(s)) { await lic.showGate(); s = await lic.status(); }
+        report(s);
         return s;
-      } catch (e) { return null; }
+      } catch (e) {
+        // Fail closed: an unexpected error keeps the gate up rather than unlocking the app.
+        log('Licence check failed: ' + (e && e.message ? e.message : e), 'err');
+        try { lic.showGate(); } catch (e2) { /* ignore */ }
+        return null;
+      }
     })();
   }
   bootLicence();

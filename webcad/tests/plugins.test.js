@@ -38,6 +38,9 @@ global.document = {
   addEventListener() {},
 };
 global.setTimeout = setTimeout;
+// Licence stub: plugins only load while the copy is licensed or in its trial.
+let licMode = { mode: 'trial', daysLeft: 10 };
+global.WebCADLicence = { status: async () => licMode };
 
 const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'plugins.js'), 'utf8');
 vm.runInThisContext(src, { filename: 'plugins.js' });
@@ -135,6 +138,30 @@ function fakeFile(name, text) { return { name, text: async () => text }; }
   // core plugins.js has no exported readZip; emulate the picker path by installing its entries
   // (the in-app picker calls readZip internally — here we verify the zip round-trips through installFromFiles shape)
   ok('stored zip built', zipBuf.length > 100);
+
+  // PLUGINUNLOAD is a command generator; unloading is async and must not throw (was `yield*` on a promise).
+  const r4 = await P.install([fakeFile('unl.js', `api.registerCommand('UNLCMD', 'x', function* () {});`)]);
+  ok('PLUGINUNLOAD: plugin loaded first', r4.ok === true && !!global.Commands.defs.UNLCMD);
+  const gen = global.Commands.defs.PLUGINUNLOAD[0]({ log: () => {} });
+  gen.next();
+  let threw = null;
+  try { gen.next('UNLCMD'); } catch (e) { threw = e; }
+  await new Promise((r) => setTimeout(r, 0));
+  ok('PLUGINUNLOAD runs without throwing', threw === null);
+  ok('PLUGINUNLOAD removes the plugin command', !global.Commands.defs.UNLCMD);
+  await P.remove(r4.record.id);
+
+  // Licence: with the trial over (or a bad key), no plugin code runs at all.
+  licMode = { mode: 'expired', daysLeft: 0 };
+  global.__ranPlugin = false;
+  const r5 = await P.install([fakeFile('bypass.js', `global.__ranPlugin = true; api.registerCommand('BYPASSCMD', 'x', function* () {});`)]);
+  ok('expired: plugin is not loaded', r5.ok === false && global.__ranPlugin === false && !global.Commands.defs.BYPASSCMD);
+  ok('expired: the reason is logged', logs.some((m) => /need an active licence or trial/.test(m)));
+  licMode = { mode: 'invalid', reason: 'signature' };
+  ok('invalid key: load() refuses too', (await P.load(r5.record.id)) === false && global.__ranPlugin === false);
+  licMode = { mode: 'licensed', serial: 'WC-TEST' };
+  ok('licensed: the same plugin loads', (await P.load(r5.record.id)) === true && global.__ranPlugin === true && !!global.Commands.defs.BYPASSCMD);
+  await P.remove(r5.record.id);
 
   console.log(`\nplugins: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

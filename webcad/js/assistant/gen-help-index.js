@@ -137,8 +137,9 @@ function scanAssignedObject(src, start, entries) {
   }
 }
 function extractRegistrations(entries) {
-  const assignRe = /Object\.assign\(\s*(Commands\.defs|D)\s*,\s*\{/g;
-  const directRe = /(?:Commands\.defs\s*\.\s*([A-Z][A-Z0-9-]*)|Commands\.defs\s*\[\s*['"](-?[A-Z0-9][A-Z0-9-]*)['"]\s*\]|\bD\s*\.\s*([A-Z][A-Z0-9-]*))\s*=\s*\[/g;
+  /* REG().defs is plugins.js's handle on the same live registry. */
+  const assignRe = /Object\.assign\(\s*((?:Commands|REG\(\))\.defs|D)\s*,\s*\{/g;
+  const directRe = /(?:(?:Commands|REG\(\))\.defs\s*\.\s*([A-Z][A-Z0-9-]*)|(?:Commands|REG\(\))\.defs\s*\[\s*['"](-?[A-Z0-9][A-Z0-9-]*)['"]\s*\]|\bD\s*\.\s*([A-Z][A-Z0-9-]*))\s*=\s*\[/g;
   for (const file of orderedJsFiles()) {
     if (file === 'commands.js') continue;
     const src = fs.readFileSync(path.join(jsDir, file), 'utf8');

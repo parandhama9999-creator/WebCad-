@@ -239,49 +239,123 @@ const WebCADLicence = (() => {
     return t.expired;
   }
   /* Continuous enforcement: re-verify while the app runs, so a key deleted/expired mid-session
-     re-opens the gate instead of staying unlocked. Returns a stop() function. */
+     re-opens the gate instead of staying unlocked. onBlocked(status, first) is called on every
+     blocked check (first === true only on the change from usable to blocked), and checks keep
+     running while blocked, so a gate hidden by hand comes straight back. Returns stop(). */
   function watchLicence(onBlocked, intervalMs) {
-    let stopped = false;
+    const every = intervalMs || 15000;
+    let stopped = false, wasBlocked = false, timer = null;
     const tick = async () => {
       if (stopped) return;
-      try {
-        const s = await status();
-        if (s.mode === 'expired' || s.mode === 'invalid') { if (onBlocked) onBlocked(s); return; }
-      } catch (e) { if (onBlocked) onBlocked({ mode: 'invalid', reason: 'crypto-unavailable' }); return; }
-      if (!stopped) timer = setTimeout(tick, intervalMs || 15000);
+      let s;
+      try { s = await status(); } catch (e) { s = { mode: 'invalid', reason: 'crypto-unavailable' }; }
+      const blocked = s.mode === 'expired' || s.mode === 'invalid';
+      if (blocked && onBlocked) { try { onBlocked(s, !wasBlocked); } catch (e) { /* keep watching */ } }
+      wasBlocked = blocked;
+      if (!stopped) timer = setTimeout(tick, blocked ? Math.min(every, 3000) : every);
     };
-    let timer = setTimeout(tick, intervalMs || 15000);
+    timer = setTimeout(tick, Math.min(every, 3000)); // first check soon after boot
     return () => { stopped = true; clearTimeout(timer); };
   }
+  /* While the gate is open nothing behind it may take input: the rest of the page is made inert,
+     keys typed in the dialog never reach the app's shortcuts, and keys typed anywhere else (after
+     clicking the backdrop, say) are swallowed and focus goes back to the key field. */
+  const KEY_EVENTS = ['keydown', 'keypress', 'keyup'];
+  let lock = null;
+  function lockPage(root) {
+    if (lock) return;
+    const inerted = [];
+    for (const el of Array.from(document.body ? document.body.children : [])) {
+      if (el === root || el.tagName === 'SCRIPT' || el.inert) continue;
+      el.inert = true;
+      inerted.push(el);
+    }
+    const swallow = (ev) => {
+      if (root.contains(ev.target)) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      const input = root.querySelector('[data-lic-key]');
+      if (input && ev.type === 'keydown') input.focus();
+    };
+    const contain = (ev) => ev.stopPropagation();
+    for (const t of KEY_EVENTS) { window.addEventListener(t, swallow, true); root.addEventListener(t, contain); }
+    lock = { root, inerted, swallow, contain };
+  }
+  function unlockPage() {
+    if (!lock) return;
+    for (const el of lock.inerted) el.inert = false;
+    for (const t of KEY_EVENTS) { window.removeEventListener(t, lock.swallow, true); lock.root.removeEventListener(t, lock.contain); }
+    lock = null;
+  }
+  // The gate markup lives in index.html; if it has been removed, build a plain one so the
+  // app still fails closed instead of opening without a licence.
+  function gateRoot() {
+    let root = document.getElementById('licenceGate');
+    if (root) return root;
+    root = document.createElement('div');
+    root.id = 'licenceGate';
+    root.className = 'about-wrap';
+    root.innerHTML = '<div class="about-box" role="dialog" aria-modal="true"><div class="about-head"><div class="about-title">Activate WebCAD</div></div>' +
+      '<div class="about-body"><p data-lic-lead></p><p data-lic-price class="about-muted"></p>' +
+      '<input data-lic-key type="text" spellcheck="false" autocomplete="off" placeholder="WCAD1.…" style="width:100%">' +
+      '<p data-lic-msg class="about-warn" role="status"></p></div>' +
+      '<div class="about-foot"><button class="btn" data-lic-continue hidden>Continue trial</button>' +
+      '<button class="btn primary" data-lic-activate>Activate</button></div></div>';
+    document.body.appendChild(root);
+    return root;
+  }
+  const LEAD_TEXT = {
+    trial: 'You are using the 14-day free trial. Paste the licence key given to you by the software author to activate WebCAD.',
+    expired: 'Your 14-day free trial has ended. Paste the licence key given to you by the software author to keep using WebCAD.',
+    invalid: 'The saved licence key could not be verified. Paste a valid licence key from the software author to keep using WebCAD.',
+    licensed: 'WebCAD is activated. To change the licence, paste the new key from the software author.',
+  };
+  const show = (root) => {
+    root.hidden = false;
+    root.style.display = 'grid';
+    root.style.visibility = 'visible';
+    root.style.opacity = '1';
+    lockPage(root);
+  };
   // Show the activation modal. Resolves true when the copy becomes usable (licensed or trial left).
   let gatePromise = null;
   function showGate(onActivated) {
-    // Shared dialog: boot + watchLicence can both ask at once — one visible gate.
-    // display is forced here (not via .hidden alone) so the gate is visible even
-    // if a previous finish() hid it with inline style.
+    // Shared dialog: boot + watchLicence can both ask at once — one visible gate. Asking again
+    // while it is open re-shows it (display is forced, not only .hidden), e.g. after tampering.
     if (gatePromise) {
       const root0 = document.getElementById('licenceGate');
-      if (root0) { root0.hidden = false; root0.style.display = 'grid'; }
+      if (root0) show(root0);
       return gatePromise;
     }
     gatePromise = new Promise((resolve) => {
-      const root = document.getElementById('licenceGate');
-      if (!root) { gatePromise = null; resolve(true); return; }
+      const root = gateRoot();
       const msg = root.querySelector('[data-lic-msg]');
+      const lead = root.querySelector('[data-lic-lead]');
       const input = root.querySelector('[data-lic-key]');
       const btn = root.querySelector('[data-lic-activate]');
       const cont = root.querySelector('[data-lic-continue]');
       const price = root.querySelector('[data-lic-price]');
-      const t = trialState();
-      if (price) price.textContent = `14-day free trial — ${t.daysLeft} day(s) left. Licence keys are issued only by the software author.`;
+      if (msg) msg.textContent = '';
+      // Text and the Continue button follow the authoritative status (Rust on desktop).
       const refresh = async () => {
-        const s = await status();
-        if (cont) cont.hidden = !(s.mode === 'trial' && s.daysLeft > 0);
+        let s;
+        try { s = await status(); } catch (e) { s = { mode: 'invalid', reason: 'crypto-unavailable' }; }
+        const canClose = (s.mode === 'trial' && s.daysLeft > 0) || s.mode === 'licensed';
+        if (cont) { cont.hidden = !canClose; cont.textContent = s.mode === 'licensed' ? 'Close' : 'Continue trial'; }
+        if (lead) lead.textContent = LEAD_TEXT[s.mode] || LEAD_TEXT.expired;
+        if (price) {
+          price.textContent = s.mode === 'trial'
+            ? `14-day free trial — ${s.daysLeft} day(s) left (ends ${s.expiresOn}). Licence keys are issued only by the software author.`
+            : s.mode === 'expired' ? `The trial ended on ${s.expiresOn || '—'}. Licence keys are issued only by the software author.`
+            : s.mode === 'invalid' ? (s.reasonText || REASON_TEXT[s.reason] || 'This licence key is not valid.')
+            : 'Licence keys are issued only by the software author.';
+        }
         return s;
       };
       const finish = (value) => {
         root.hidden = true;
         root.style.display = 'none';
+        unlockPage();
         gatePromise = null;
         if (onActivated) onActivated(value);
         resolve(value);
@@ -315,23 +389,25 @@ const WebCADLicence = (() => {
           setTimeout(() => finish(true), 350);
         } else if (msg) msg.textContent = REASON_TEXT[v.reason] || 'This licence key is not valid.';
       };
-      if (cont) cont.onclick = () => finish(true);
+      // Continue/Close re-checks first: it only closes while the copy is really usable.
+      if (cont) cont.onclick = async () => {
+        const s = await refresh();
+        if ((s.mode === 'trial' && s.daysLeft > 0) || s.mode === 'licensed') finish(true);
+      };
       if (input) input.onkeydown = (ev) => { if (ev.key === 'Enter' && btn && !btn.disabled) btn.click(); };
-      root.hidden = false;
-      root.style.display = 'grid';
-      root.style.visibility = 'visible';
-      root.style.opacity = '1';
+      show(root);
       refresh();
       if (input) setTimeout(() => input.focus(), 0);
     });
     return gatePromise;
   }
+  const isGateOpen = () => !!gatePromise;
 
   return {
     PUBLIC_KEY_B64, TRIAL_DAYS, TRIAL_KEY,
     parseKey, inspect, verify, trialState, resetTrial,
     readStoredKey, writeStoredKey, removeStoredKey,
-    status, needsGate, showGate, watchLicence,
+    status, needsGate, showGate, isGateOpen, watchLicence,
     // Desktop bridge: Rust status (null when no Tauri). Used by app.js boot.
     rustStatus: async () => {
       try { return fromRustStatus(await tauriInvoke('licence_status')); }
@@ -340,4 +416,10 @@ const WebCADLicence = (() => {
   };
 })();
 
+/* Publish on window (a top-level const is not a window property) as a frozen, read-only value,
+   so app.js and plugins.js find it and later scripts cannot swap or patch its methods. */
+Object.freeze(WebCADLicence);
+if (typeof window !== 'undefined') {
+  try { Object.defineProperty(window, 'WebCADLicence', { value: WebCADLicence, writable: false, configurable: false }); } catch (e) { /* already published */ }
+}
 if (typeof module !== 'undefined' && module.exports) module.exports = WebCADLicence;

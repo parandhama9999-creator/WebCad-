@@ -415,13 +415,29 @@ fn ai_key_status(state: State<AppState>, provider: String) -> bool {
 }
 
 /// Allow AI requests to a custom server (OpenAI-compatible) the user entered in AI settings.
+/// A new server is confirmed in a native dialog, so a script in the page cannot add one silently
+/// (and then send the Custom-server key and drawing data there).
 #[tauri::command]
-fn ai_allow_host(app: AppHandle, state: State<AppState>, url: String) -> Result<(), String> {
+async fn ai_allow_host(app: AppHandle, state: State<'_, AppState>, url: String) -> Result<(), String> {
     let host = ai::host_of(&url).ok_or("Enter an http:// or https:// address.")?;
     if ai::is_local(&host) || ai::KNOWN_HOSTS.contains(&host.as_str()) { return Ok(()); }
+    if state.settings.lock().unwrap().ai_hosts.contains(&host) { return Ok(()); }
+    if !confirm_ai_host(&app, &host) { return Err(format!("{host} was not allowed.")); }
     let mut s = state.settings.lock().unwrap();
     if !s.ai_hosts.contains(&host) { s.ai_hosts.push(host); save_settings(&app, &s); }
     Ok(())
+}
+
+/// Native confirmation before a new AI server is allowed.
+fn confirm_ai_host(app: &AppHandle, host: &str) -> bool {
+    app.dialog()
+        .message(format!(
+            "Allow WebCAD to send AI requests to {host}?\n\nYour Custom-server API key and the drawing data in each AI request will be sent to this server. Only allow servers you trust."
+        ))
+        .title("WebCAD — AI server")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom("Allow".into(), "Cancel".into()))
+        .blocking_show()
 }
 
 fn ai_key_for(s: &Settings, provider: &str) -> Option<String> {
@@ -446,7 +462,7 @@ async fn ai_call(state: State<'_, AppState>, provider: String, url: String, body
         let s = state.settings.lock().unwrap();
         (ai_key_for(&s, &provider), s.ai_hosts.clone())
     };
-    ai::check_url(&url, &hosts)?;
+    ai::check_provider_url(&provider, &url, &hosts)?;
     let key = match key {
         Some(k) => k,
         None if ai::needs_key(&provider) => return Err(format!("No API key for {provider} yet. Open AI settings (⚙) and enter it.")),

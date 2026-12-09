@@ -20,12 +20,31 @@
  * Security note (honest): plugins run as trusted code inside the app — the
  * same trust level as .lsp/.scr scripts. Only install plugins you trust.
  * Rust/native work stays behind Tauri commands; this layer is JS/LISP only.
+ *
+ * Licence: no plugin code runs unless the copy is licensed or inside its trial
+ * (checked again on every load), so a plugin cannot be used to skip the licence gate.
  */
 'use strict';
 
 (() => {
   const W = () => window.WebCAD;
   const STORE_KEY = 'webcad.plugins.v1';
+  /* The live command registry. commands.js declares `const Commands` at script level, which is
+     NOT a window property, so look the binding up directly (a window-level registry is only a
+     fallback for hosts that publish it there, e.g. the Node tests). */
+  const REG = () => {
+    if (typeof Commands !== 'undefined' && Commands && Commands.defs) return Commands;
+    if (!window.Commands) window.Commands = { defs: {}, aliases: {} };
+    if (!window.Commands.defs) window.Commands.defs = {};
+    return window.Commands;
+  };
+  /* Plugins only run while the copy is licensed or in its trial. */
+  async function licenceAllows() {
+    const L = window.WebCADLicence;
+    if (!L || typeof L.status !== 'function') return false;
+    try { const s = await L.status(); return s.mode === 'licensed' || (s.mode === 'trial' && s.daysLeft > 0); }
+    catch (e) { return false; }
+  }
 
   /* ----------------------------- storage ----------------------------- */
   function loadStore() {
@@ -41,7 +60,7 @@
 
   function log(msg, kind) { const w = W(); if (w && w.log) w.log(msg, kind || 'muted'); }
 
-  function snapshotCommands() { return new Set(Object.keys((window.Commands && window.Commands.defs) || {})); }
+  function snapshotCommands() { return new Set(Object.keys(REG().defs)); }
 
   function makeApi(plugin) {
     const w = W();
@@ -55,15 +74,15 @@
         if (!NAME || !/^[A-Z0-9_!-]+$/i.test(NAME)) throw new Error(`Invalid command name: ${name}`);
         const owner = commandOwners.get(NAME);
         if (owner && owner !== plugin.id) throw new Error(`Command ${NAME} already registered by plugin "${owner}"`);
-        if (!window.Commands || !window.Commands.defs) throw new Error('Command registry unavailable');
-        if (window.Commands.defs[NAME] && owner !== plugin.id) {
+        const reg = REG();
+        if (reg.defs[NAME] && owner !== plugin.id) {
           // Builtin commands win — never silently overwrite.
           throw new Error(`Command ${NAME} already exists (built-in)`);
         }
         commandOwners.set(NAME, plugin.id);
         if (!plugin.commands.includes(NAME)) plugin.commands.push(NAME);
         const gen = typeof fn === 'function' ? fn : function* () {};
-        window.Commands.defs[NAME] = [
+        reg.defs[NAME] = [
           function* (apiObj, preset) {
             const r = gen(apiObj, preset);
             if (r && typeof r.next === 'function') yield* r;
@@ -76,7 +95,7 @@
       unregisterCommand(name) {
         const NAME = String(name || '').trim().toUpperCase();
         if (commandOwners.get(NAME) !== plugin.id) return false;
-        if (window.Commands && window.Commands.defs) delete window.Commands.defs[NAME];
+        delete REG().defs[NAME];
         commandOwners.delete(NAME);
         plugin.commands = plugin.commands.filter((c) => c !== NAME);
         return true;
@@ -98,7 +117,7 @@
   function unregisterPluginCommands(plugin) {
     for (const name of [...plugin.commands]) {
       if (commandOwners.get(name) === plugin.id) {
-        if (window.Commands && window.Commands.defs) delete window.Commands.defs[name];
+        delete REG().defs[name];
         commandOwners.delete(name);
       }
     }
@@ -107,6 +126,10 @@
 
   async function loadPlugin(record) {
     if (record.loaded) return true;
+    if (!(await licenceAllows())) {
+      log(`Plugin "${record.name}" was not loaded: plugins need an active licence or trial.`, 'err');
+      return false;
+    }
     const plugin = record;
     plugin._cleanups = plugin._cleanups || [];
     plugin.commands = plugin.commands || [];
@@ -398,27 +421,17 @@
 
   /* ----------------------------- commands ----------------------------- */
   restore();
-  const IMM = {
-    PLUGINS: () => openManager(),
-    PLUGINLOAD: () => pickInstall(),
-  };
-  const defsReady = () => { if (!window.Commands) window.Commands = { defs: {}, aliases: {} }; if (!window.Commands.defs) window.Commands.defs = {}; };
-  defsReady();
-  for (const [name, fn] of Object.entries(IMM)) {
-    window.Commands.defs[name] = [function* () { setTimeout(fn, 0); }, {
-      PLUGINS: 'Open the Plugin Manager (install / enable / load plugins)',
-      PLUGINLOAD: 'Install a WebCAD plugin (.zip pack, folder with plugin.json, .js or .lsp)',
-    }[name]];
-    commandOwners.set(name, '__webcad__');
-  }
-  window.Commands.defs.PLUGINUNLOAD = [function* (apiObj) {
+  REG().defs.PLUGINS = [function* () { setTimeout(openManager, 0); }, 'Open the Plugin Manager (install / enable / load plugins)'];
+  REG().defs.PLUGINLOAD = [function* () { setTimeout(pickInstall, 0); }, 'Install a WebCAD plugin (.zip pack, folder with plugin.json, .js or .lsp)'];
+  for (const name of ['PLUGINS', 'PLUGINLOAD', 'PLUGINUNLOAD']) commandOwners.set(name, '__webcad__');
+  REG().defs.PLUGINUNLOAD = [function* (apiObj) {
     const name = yield { type: 'string', prompt: 'Plugin name or command to unload' };
     if (!name) return;
     const q = String(name).trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
     const rec = installed.get(q) || [...installed.values()].find((r) => r.commands.includes(String(name).toUpperCase()));
     if (!rec) { apiObj.log(`No loaded plugin matching "${name}".`); return; }
-    yield* unloadPlugin(rec);
-    renderList();
+    // unloadPlugin is async (not a generator): start it and refresh the manager when done.
+    unloadPlugin(rec).then(() => { if (panel) renderList(); });
   }, 'Unload a plugin and remove its commands'];
 
   // Startup: load enabled plugins (async, after core boot).

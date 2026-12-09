@@ -3,6 +3,8 @@
 > **Original work only.** No Autodesk/AutoCAD code, DLLs, or assets.
 > Plugins are trusted code that runs inside WebCAD (same trust level as `.lsp` scripts).
 > Only install plugins you trust.
+>
+> Plugins load only while WebCAD is licensed or in its 14-day trial. When the trial has ended and no valid licence key is active, no plugin code runs.
 
 ## Installing a plugin
 
