@@ -4688,29 +4688,38 @@
   function bootLicence() {
     if (!window.WebCADLicence) return Promise.resolve(null);
     const lic = window.WebCADLicence;
+    const watch = () => lic.watchLicence((blocked) => {
+      log(`Licence check failed (${blocked.mode}${blocked.reason ? ': ' + blocked.reason : ''}).`, 'err');
+      lic.showGate();
+    });
     return (async () => {
       try {
         const rs = await rustStatus();
         if (rs) {
-          if (rs.mode === 'expired' || rs.mode === 'invalid') await lic.showGate();
+          if (rs.mode === 'expired' || rs.mode === 'invalid') {
+            await lic.showGate();
+            const after = await rustStatus();
+            if (after && (after.mode === 'expired' || after.mode === 'invalid')) {
+              // Gate was closed without a valid key — keep it open until activation.
+              await lic.showGate();
+            }
+          }
           const s = (await rustStatus()) || rs;
           if (s.mode === 'licensed') log(`Licence: activated (${s.name ? s.name + ' · ' : ''}${s.serial})`, 'muted');
           else if (s.mode === 'trial') log(`WebCAD trial: ${s.daysLeft} day(s) remaining (expires ${s.expiresOn}).`, 'muted');
-          lic.watchLicence((blocked) => {
-            log(`Licence check failed (${blocked.mode}${blocked.reason ? ': ' + blocked.reason : ''}).`, 'err');
-            lic.showGate();
-          });
+          watch();
           return s;
         }
-        if (lic.needsGate()) await lic.showGate();
+        if (lic.needsGate()) {
+          await lic.showGate();
+          const after = await lic.status();
+          if (after.mode === 'expired' || after.mode === 'invalid') await lic.showGate();
+        }
         const s = await lic.status();
         if (s.mode === 'licensed') log(`Licence: activated (${s.name ? s.name + ' · ' : ''}${s.serial})`, 'muted');
         else if (s.mode === 'trial') log(`WebCAD trial: ${s.daysLeft} day(s) remaining (expires ${s.expiresOn}).`, 'muted');
         else if (s.mode === 'invalid') log(`Saved licence could not be verified (${s.reason}). Re-activate from ABOUT.`, 'err');
-        lic.watchLicence((blocked) => {
-          log(`Licence check failed (${blocked.mode}${blocked.reason ? ': ' + blocked.reason : ''}).`, 'err');
-          lic.showGate();
-        });
+        watch();
         return s;
       } catch (e) { return null; }
     })();

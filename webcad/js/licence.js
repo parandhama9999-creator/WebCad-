@@ -254,10 +254,13 @@ const WebCADLicence = (() => {
     return () => { stopped = true; clearTimeout(timer); };
   }
   // Show the activation modal. Resolves true when the copy becomes usable (licensed or trial left).
+  let gatePromise = null;
   function showGate(onActivated) {
-    return new Promise((resolve) => {
+    // Re-entrancy guard: boot + watchLicence can both ask at once. Share one dialog.
+    if (gatePromise) return gatePromise;
+    gatePromise = new Promise((resolve) => {
       const root = document.getElementById('licenceGate');
-      if (!root) { resolve(true); return; }
+      if (!root) { gatePromise = null; resolve(true); return; }
       const msg = root.querySelector('[data-lic-msg]');
       const input = root.querySelector('[data-lic-key]');
       const btn = root.querySelector('[data-lic-activate]');
@@ -273,6 +276,7 @@ const WebCADLicence = (() => {
       const finish = (value) => {
         root.hidden = true;
         root.style.display = 'none';
+        gatePromise = null;
         if (onActivated) onActivated(value);
         resolve(value);
       };
@@ -312,6 +316,7 @@ const WebCADLicence = (() => {
       refresh();
       if (input) setTimeout(() => input.focus(), 0);
     });
+    return gatePromise;
   }
 
   return {
