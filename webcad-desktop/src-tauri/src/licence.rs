@@ -32,7 +32,7 @@ const DAY_MS: i64 = 86_400_000;
 const MAX_SKEW_MS: i64 = 2 * DAY_MS;
 
 /// Licence payload as minted by tools/licence-keygen.js / keygen-app.
-#[derive(Debug, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Payload {
     pub v: u64,
     #[serde(default)]
