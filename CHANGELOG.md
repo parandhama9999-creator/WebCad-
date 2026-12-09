@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.28
+
+- **Licence system**: 14-day free trial with an activation gate, then a signed licence key is required (Ed25519, verified offline). Keys are issued only by the author; there is no price or payment link in the app.
+- **Anti-bypass hardening**: tamper-evident trial clock (MAC + mirrored slots), fail-closed checks, licence re-verified continuously while running, and removing a key no longer restarts the trial.
+- **Owner key generator app** (`tools/keygen-app`): Tauri window app with Rust signing (`ed25519-dalek`); the vendor private key is never stored in the binary. Owner only — never distribute to customers.
+- **Bug fixes B1–B13** from `docs/BUG-AUDIT.md`: autosave quota reporting and flush, DXFOUT no longer clears the modified flag, help-index generator now reads `Object.assign` registrations (268 commands), undo byte budget, single serialization, `DDIM` alias fix, session-only AI keys by default, bounded `Math.max/min` spreads, background-tab close fix, import shape validation, global error handlers, and layout normalization.
+- Install/licence/troubleshooting guide: `docs/INSTALL-LICENCE-GUIDE.md`.
+
 ## v1.2.27
 
 - **Documentation: AutoCAD feature audit** — `docs/AUTOCAD-FEATURE-AUDIT.md` compares WebCAD's coverage with AutoCAD area by area (2D drawing and modify, selection and drafting aids, layers, annotation, blocks, xrefs and underlays, layouts and plotting, 3D solids, surfaces, mesh, rendering, file interchange, automation/LISP, constraints, Express Tools, cloud and vertical toolsets), with a prioritised gap list and roadmap.
