@@ -1,5 +1,14 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD licence verification (browser + desktop).
+/* WebCAD licence UI (browser + desktop).
+ *
+ * Desktop (authoritative): when the Tauri bridge is present, ALL decisions
+ * (signature verification, trial clock, expiry) are made in Rust
+ * (webcad-desktop/src-tauri/src/licence.rs) — this file only renders the dialog
+ * and forwards the typed key. No server, no network: the backend is bundled
+ * inside the installer.
+ *
+ * Browser (fallback): the same checks run here with WebCrypto against the
+ * 14-day tamper-evident trial clock in web storage.
  *
  * A licence key is a self-checking, vendor-signed text token:
  *   WCAD1.<payload>.<signature>
@@ -22,6 +31,8 @@
  *  4. Fail-closed: any verification error (bad signature, expired, corrupted trial state)
  *     blocks use until a valid key is entered. There is no "continue anyway" path.
  *  5. No public reset: removing the key no longer restarts the trial from the UI.
+ *  6. Desktop authority: with Tauri present, the Rust backend decides; the JS verifier
+ *     above is only the browser fallback and cannot override a Rust "blocked" verdict.
  *
  * Honest limits: this is still client-side software. A determined user who can edit the
  * shipped files can ultimately patch the checks out. These measures stop casual use,
@@ -168,6 +179,8 @@ const WebCADLicence = (() => {
   }
   function removeStoredKey() {
     for (const k of KEYS) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } }
+    // Desktop: also delete the Rust-side key file. Trial files are never touched.
+    tauriInvoke('licence_remove_key').catch(() => {});
   }
 
   /* ----------------------------- activation gate ----------------------------- */
@@ -184,7 +197,27 @@ const WebCADLicence = (() => {
     'issued-in-future': 'This licence key is dated in the future. Check the computer clock and try again.',
   };
   // Status of the current copy: {mode:'licensed'|'trial'|'expired'|'invalid', ...}
+  // Desktop: the Rust backend (licence_status) is authoritative when available.
+  const tauriInvoke = (cmd, args) => {
+    const t = (typeof window !== 'undefined' ? window.__TAURI__ : null) || (typeof globalThis !== 'undefined' ? globalThis.__TAURI__ : null);
+    if (t && t.core && t.core.invoke) return t.core.invoke(cmd, args || {});
+    return Promise.reject(new Error('no-tauri'));
+  };
+  const fromRustStatus = (r) => {
+    if (!r) return null;
+    const base = { daysLeft: r.days_left || 0, expiresOn: r.expires_on || null, firstRun: r.first_run || null, tampered: !!r.tampered };
+    if (r.mode === 'licensed') return { mode: 'licensed', serial: r.serial, name: r.name || '', plan: r.plan, exp: r.exp || null, ...base };
+    if (r.mode === 'invalid') return { mode: 'invalid', reason: r.reason, reasonText: r.reason_text || REASON_TEXT[r.reason] || 'This licence key is not valid.', ...base };
+    if (r.mode === 'expired') return { mode: 'expired', ...base };
+    if (r.mode === 'trial') return { mode: 'trial', ...base };
+    return null;
+  };
   async function status(nowMs) {
+    try {
+      const r = await tauriInvoke('licence_status');
+      const s = fromRustStatus(r);
+      if (s) return s; // Rust verdict stands (including blocked)
+    } catch (e) { /* no desktop bridge: fall through to the browser verifier */ }
     const stored = readStoredKey();
     if (stored) {
       const v = await verify(stored, nowMs);
@@ -246,10 +279,28 @@ const WebCADLicence = (() => {
       if (btn) btn.onclick = async () => {
         btn.disabled = true;
         const raw = input ? input.value : '';
+        const clean = String(raw || '').trim();
+        // Desktop: Rust verifies AND persists the key (licence_activate). JS only shows the verdict.
+        try {
+          const payload = await tauriInvoke('licence_activate', { key: clean });
+          btn.disabled = false;
+          if (msg) msg.textContent = `Licence activated — thank you${payload && payload.name ? ', ' + payload.name : ''}.`;
+          setTimeout(() => finish(true), 350);
+          return;
+        } catch (e) {
+          if (e && e !== 'no-tauri' && String(e).indexOf('no-tauri') === -1 && !(e instanceof Error && e.message === 'no-tauri')) {
+            // A Rust verdict (bad signature / expired / ...) is final — show it, do not fall back.
+            const reason = String((e && e.message) || e || '');
+            // Tauri rejects with the error string from Rust; map known reasons, else show raw.
+            btn.disabled = false;
+            if (msg) msg.textContent = REASON_TEXT[reason] || reason || 'This licence key is not valid.';
+            return;
+          }
+        }
         const v = await verify(raw);
         btn.disabled = false;
         if (v.ok) {
-          writeStoredKey(raw.trim());
+          writeStoredKey(clean);
           if (msg) msg.textContent = `Licence activated — thank you${v.payload.name ? ', ' + v.payload.name : ''}.`;
           setTimeout(() => finish(true), 350);
         } else if (msg) msg.textContent = REASON_TEXT[v.reason] || 'This licence key is not valid.';
@@ -268,6 +319,11 @@ const WebCADLicence = (() => {
     parseKey, inspect, verify, trialState, resetTrial,
     readStoredKey, writeStoredKey, removeStoredKey,
     status, needsGate, showGate, watchLicence,
+    // Desktop bridge: Rust status (null when no Tauri). Used by app.js boot.
+    rustStatus: async () => {
+      try { return fromRustStatus(await tauriInvoke('licence_status')); }
+      catch (e) { return null; }
+    },
   };
 })();
 

@@ -4677,11 +4677,31 @@
   // Licence gate: a 14-day trial, then a licence key is required (see js/licence.js).
   // The gate is awaited before the workspace becomes usable, and the licence is re-checked
   // continuously while running so deleting/expiting a key mid-session re-locks the app.
+  /* Desktop: the Rust backend is authoritative. The boot gate asks Rust first and only
+     falls back to the JS verifier when there is no Tauri bridge (browser build). The gate
+     is awaited, and licence.js re-checks continuously, so deleting/expiting a key
+     mid-session re-locks the app. */
+  async function rustStatus() {
+    if (!window.WebCADLicence || !window.WebCADLicence.rustStatus) return null;
+    try { return await window.WebCADLicence.rustStatus(); } catch (e) { return null; }
+  }
   function bootLicence() {
     if (!window.WebCADLicence) return Promise.resolve(null);
     const lic = window.WebCADLicence;
     return (async () => {
       try {
+        const rs = await rustStatus();
+        if (rs) {
+          if (rs.mode === 'expired' || rs.mode === 'invalid') await lic.showGate();
+          const s = (await rustStatus()) || rs;
+          if (s.mode === 'licensed') log(`Licence: activated (${s.name ? s.name + ' · ' : ''}${s.serial})`, 'muted');
+          else if (s.mode === 'trial') log(`WebCAD trial: ${s.daysLeft} day(s) remaining (expires ${s.expiresOn}).`, 'muted');
+          lic.watchLicence((blocked) => {
+            log(`Licence check failed (${blocked.mode}${blocked.reason ? ': ' + blocked.reason : ''}).`, 'err');
+            lic.showGate();
+          });
+          return s;
+        }
         if (lic.needsGate()) await lic.showGate();
         const s = await lic.status();
         if (s.mode === 'licensed') log(`Licence: activated (${s.name ? s.name + ' · ' : ''}${s.serial})`, 'muted');
