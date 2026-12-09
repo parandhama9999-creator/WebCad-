@@ -580,7 +580,17 @@ const IO = (() => {
           const pts = [P(getN(g, 10), getN(g, 20)), P(getN(g, 11), getN(g, 21)), P(getN(g, 13), getN(g, 23)), P(getN(g, 12), getN(g, 22))];
           const uniq = pts.filter((p, k) => k === 0 || G.dist(p, pts[k - 1]) > 1e-12);
           if (uniq.length > 3 && G.dist(uniq[0], uniq[uniq.length - 1]) < 1e-12) uniq.pop();
-          return uniq.length >= 3 ? { ...base(g), type: 'hatch', pattern: 'SOLID', loops: [uniq] } : null;
+          if (uniq.length < 3) return null;
+          // Keep the original quad object editable (was flattened to a hatch).
+          return type === 'TRACE'
+            ? { ...base(g), type: 'trace2d', pts: uniq }
+            : { ...base(g), type: 'solid2d', pts: uniq };
+        }
+        case 'POLYLINE': {
+          // Old-style POLYLINE: flag 8 = 3D polyline, flag 1 = closed. Vertices follow as VERTEX records (handled by caller via seq).
+          const flags = parseInt(get(g, 70, '0'), 10) || 0;
+          if (flags & 8) return { ...base(g), type: '__poly3d_start__', closed: !!(flags & 1) };
+          return null;
         }
         case 'HATCH': return parseHatch(g);
         case 'POINT': return { ...base(g), type: 'point', x: getN(g, 10), y: getN(g, 20) };
@@ -733,11 +743,14 @@ const IO = (() => {
         while (i < pairs.length && pairs[i][0] === 0 && pairs[i][1] === 'VERTEX') {
           const v = readEntity();
           if (parseInt(get(v.g, 70, '0'), 10) & 16) continue;
-          verts.push({ x: getN(v.g, 10), y: getN(v.g, 20), b: getN(v.g, 42, 0) });
+          verts.push({ x: getN(v.g, 10), y: getN(v.g, 20), z: getN(v.g, 30, 0), b: getN(v.g, 42, 0) });
         }
         if (i < pairs.length && pairs[i][1] === 'SEQEND') readEntity();
-        const closed = (parseInt(get(g, 70, '0'), 10) & 1) === 1;
-        if (verts.length >= 2) e = plineFrom(base(g), verts, closed);
+        const flags = parseInt(get(g, 70, '0'), 10) || 0;
+        const closed = (flags & 1) === 1;
+        if (flags & 8) {
+          if (verts.length >= 2) e = { ...base(g), type: 'poly3d', pts: verts.map((v) => ({ x: v.x, y: v.y, z: v.z || 0 })), closed };
+        } else if (verts.length >= 2) e = plineFrom(base(g), verts, closed);
       } else if (type === 'INSERT' && parseInt(get(g, 66, '0'), 10) === 1) {
         try { e = parseEntity(type, g); } catch (err) { e = null; }
         const attribs = {};

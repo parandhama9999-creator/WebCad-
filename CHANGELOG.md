@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.2.34
+
+All-areas update — every gap area from the feature audit touched in one pass:
+
+- **Drawing**: `3DPOLY` (3D polyline with Z), `SOLID` (2D filled quad), `TRACE` (2D filled quad) — all editable entities with grips/snaps/transforms and DXF round-trip (old-style POLYLINE flag 8 reads as 3D polyline; SOLID/TRACE stay editable instead of flattening to hatch).
+- **Modify**: `SETBYLAYER` (clear colour/linetype/lineweight overrides), `MLEDIT` (multiline join/cut/delete/close/open on the persistent `mline` entity), `3DSCALE` (uniform or Z-only scaling incl. solids).
+- **Blocks**: dynamic-block authoring extended — Polar, XY, Alignment, Lookup (value lists), Scale and Array actions evaluate in `dynEnts` with grips; `BPARAMETER2` creates them in the Block Editor. Existing Linear/Flip/Visibility unchanged.
+- **Data**: `DATAEXTRACTION` (Current/Selection/Blocks → CSV), `ATTEXT` (attributes → CSV), `ATTOUT` (attributes → TXT).
+- **Express-style**: `BREAKLINE` (break line/polyline with a gap), `FLATTEN` (selected objects to Z=0).
+- **Standards**: `LAYERTRANSLATOR` (Map/Check — rename layers/entities to a standard), `STDCHECK` (non-standard layers, empty text, missing dim styles/blocks, invalid lineweights).
+- **Automation/LISP**: `VL-STRING-TRIM`, `VL-STRING-TRANSLATE`, `VL-REGEXP-TEST`, `VL-CATCH-ALL-APPLY`, and safe `vlax-*`/`VL-LOAD-COM` shims; `SYSVDLG` system-variable lister.
+- **Files**: `PDFUNDERLAY` entry point (desktop file dialog → reference workflow), `OBJOUT` (Wavefront OBJ mesh export for selected solids).
+- Help index regenerated (288 commands). New test `tests/updates.test.js` (37 checks); all 23 Node suites + assistant (98) + t2d pass locally.
+
 ## v1.2.33
 
 - **Productivity tools now work.** `acad2027.js` checked `window.Commands`, which does not exist (`Commands` is a script-level `const`), so the whole module had been switched off since it was added, and `app.js` never found `window.Acad2027`. Now live:

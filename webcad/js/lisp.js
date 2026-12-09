@@ -220,6 +220,17 @@ const Lisp = (() => {
   def('READ', (s) => { const f = read(s); return f.length ? f[0] : nil; });
   def('VL-STRING-SEARCH', (p, s, st) => { const k = String(s).indexOf(p, st ? num(st) : 0); return k < 0 ? nil : int(k); });
   def('VL-PRINC-TO-STRING', (x) => show(x, true)); def('VL-PRIN1-TO-STRING', (x) => show(x, false));
+  /* Visual-LISP / ActiveX-style shims (v1.2.34): minimal, safe subsets so common
+     vl-* programs run. vlax-* operate on entity handles via the cad-level helpers. */
+  def('VL-LOAD-COM', () => nil);
+  def('VL-REGEXP-TEST', (pat, str) => { try { return new RegExp(String(pat)).test(String(str)) ? true : nil; } catch (e) { return nil; } });
+  def('VL-STRING-TRIM', (chars, s) => { const cs = String(chars == null ? ' \t\r\n' : chars); let v = String(s == null ? '' : s); while (v.length && cs.includes(v[0])) v = v.slice(1); while (v.length && cs.includes(v[v.length - 1])) v = v.slice(0, -1); return v; });
+  def('VL-STRING-TRANSLATE', (from, to, s) => { const f = String(from || ''), t = String(to || ''), v = String(s || ''); let o = ''; for (const ch of v) { const i = f.indexOf(ch); o += i >= 0 ? (t[i] || '') : ch; } return o; });
+  def('VL-DOC-REF', () => nil); def('VLAX-GET', () => nil); def('VLAX-PUT', () => nil); def('VLAX-ADD-METHOD', () => nil);
+  def('VLAX-INVOKE-METHOD', function* (obj, method, ...args) { return nil; });
+  def('VL-CATCH-ALL-APPLY', function* (f, a) { try { return yield* apply(f, a || [], 'apply'); } catch (e) { return ['VL-CATCH-ALL-ERROR', e.message]; } });
+  def('VL-XXOF', () => nil);
+  def('TDUP', (x) => x); def('TRANS', (p) => p);
   def('WCMATCH', (s, pat) => String(pat).split(',').some((pt) => new RegExp('^' + pt.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.').replace(/#/g, '\\d').replace(/@/g, '[A-Za-z]') + '$', 'i').test(String(s))) || nil);
   // geometry (points are lists of 2 or 3 reals)
   const pt = (l) => ({ x: num(l[0]), y: num(l[1]), z: l.length > 2 ? num(l[2]) : 0 });

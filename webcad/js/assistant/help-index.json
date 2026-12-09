@@ -166,6 +166,18 @@
     ]
   },
   {
+    "name": "ATTEXT",
+    "aliases": [],
+    "description": "Extract block attributes to a CSV file",
+    "options": []
+  },
+  {
+    "name": "ATTOUT",
+    "aliases": [],
+    "description": "Write block attributes to a text file",
+    "options": []
+  },
+  {
     "name": "ATTSYNC",
     "aliases": [],
     "description": "Update block references to match their attribute definitions",
@@ -263,6 +275,12 @@
     ]
   },
   {
+    "name": "BPARAMETER2",
+    "aliases": [],
+    "description": "Dynamic block authoring: Polar/XY/Alignment/Lookup/Scale/Array actions",
+    "options": []
+  },
+  {
     "name": "BREAK",
     "aliases": [
       "BR"
@@ -275,6 +293,14 @@
     "aliases": [],
     "description": "Split an object at a point",
     "options": []
+  },
+  {
+    "name": "BREAKLINE",
+    "aliases": [],
+    "description": "Break a line/polyline with a gap (Express-style)",
+    "options": [
+      "Express-style"
+    ]
   },
   {
     "name": "BREPLACE",
@@ -519,6 +545,12 @@
       "CYL"
     ],
     "description": "Creates a 3D solid cylinder",
+    "options": []
+  },
+  {
+    "name": "DATAEXTRACTION",
+    "aliases": [],
+    "description": "Extract object/block data to CSV",
     "options": []
   },
   {
@@ -880,6 +912,12 @@
     ]
   },
   {
+    "name": "FLATTEN",
+    "aliases": [],
+    "description": "Flatten selected objects to Z=0",
+    "options": []
+  },
+  {
     "name": "GEOMCONSTRAINT",
     "aliases": [
       "GCON"
@@ -1033,6 +1071,15 @@
     ],
     "description": "Saves and restores the on/off, lock, colour and linetype settings of all layers",
     "options": []
+  },
+  {
+    "name": "LAYERTRANSLATOR",
+    "aliases": [],
+    "description": "Translate layer names to a standard (Map/Check)",
+    "options": [
+      "Map",
+      "Check"
+    ]
   },
   {
     "name": "LAYFRZ",
@@ -1316,6 +1363,12 @@
     ]
   },
   {
+    "name": "MLEDIT",
+    "aliases": [],
+    "description": "Edit a multiline: join/cut/delete/close/open",
+    "options": []
+  },
+  {
     "name": "MLINE",
     "aliases": [
       "ML"
@@ -1361,6 +1414,12 @@
     "options": [
       "CV"
     ]
+  },
+  {
+    "name": "OBJOUT",
+    "aliases": [],
+    "description": "Export selected solids as Wavefront OBJ",
+    "options": []
   },
   {
     "name": "OFFSET",
@@ -1422,6 +1481,12 @@
       "PDFATTACH"
     ],
     "description": "Imports the vector geometry and text of a PDF page",
+    "options": []
+  },
+  {
+    "name": "PDFUNDERLAY",
+    "aliases": [],
+    "description": "Attach a PDF page as an underlay reference",
     "options": []
   },
   {
@@ -1510,6 +1575,18 @@
     ],
     "description": "Create point objects",
     "options": []
+  },
+  {
+    "name": "POLY3D",
+    "aliases": [
+      "3DP"
+    ],
+    "description": "3D polyline through 3D points (x,y,z)",
+    "options": [
+      "x",
+      "y",
+      "z"
+    ]
   },
   {
     "name": "POLYGON",
@@ -1679,6 +1756,14 @@
     "options": []
   },
   {
+    "name": "SCALE3D",
+    "aliases": [],
+    "description": "Scale objects in 3D (uniform or Z-only)",
+    "options": [
+      "uniform or Z-only"
+    ]
+  },
+  {
     "name": "SCALELISTEDIT",
     "aliases": [],
     "description": "Adds, deletes or resets scales in the annotation scale list",
@@ -1711,6 +1796,12 @@
     "options": []
   },
   {
+    "name": "SETBYLAYER",
+    "aliases": [],
+    "description": "Set selected objects to BYLAYER color/linetype/lineweight",
+    "options": []
+  },
+  {
     "name": "SHELL",
     "aliases": [
       "SH"
@@ -1725,6 +1816,14 @@
     ],
     "description": "Cuts solids with a plane",
     "options": []
+  },
+  {
+    "name": "SOLID",
+    "aliases": [],
+    "description": "Filled quadrilateral SOLID (2D)",
+    "options": [
+      "2D"
+    ]
   },
   {
     "name": "SOLIDEDIT",
@@ -1773,6 +1872,12 @@
     "name": "STATUS",
     "aliases": [],
     "description": "Drawing statistics and settings",
+    "options": []
+  },
+  {
+    "name": "STDCHECK",
+    "aliases": [],
+    "description": "Check the drawing against built-in CAD standards rules",
     "options": []
   },
   {
@@ -1853,6 +1958,14 @@
       "polyline",
       "spline",
       "helix"
+    ]
+  },
+  {
+    "name": "SYSVDLG",
+    "aliases": [],
+    "description": "System variable dialog (list + getvar)",
+    "options": [
+      "list + getvar"
     ]
   },
   {

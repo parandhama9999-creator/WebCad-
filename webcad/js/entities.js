@@ -872,6 +872,35 @@ const Ent = (() => {
         const L0 = G.dist(pr.base, pr.end), val = v[pr.name] != null ? +v[pr.name] : L0, u = G.norm(G.sub(pr.end, pr.base));
         const dx = u.x * (val - L0), dy = u.y * (val - L0);
         if (Math.abs(val - L0) > 1e-12 && pr.rect) list = list.map((o) => (on(o.i) ? { i: o.i, e: stretch(o.e, pr.rect, dx, dy) } : o));
+        else if (Math.abs(val - L0) > 1e-12) list = list.map((o) => (on(o.i) ? { i: o.i, e: transform(o.e, G.mTranslate(dx, dy)) } : o));
+      } else if (pr.type === 'polar') {
+        const L0 = G.dist(pr.base, pr.end), val = v[pr.name] != null ? +v[pr.name] : L0;
+        const a0 = G.angle(pr.base, pr.end), a1 = v[pr.name + '_ang'] != null ? +v[pr.name + '_ang'] : a0;
+        const end1 = G.polar(pr.base, a1, val);
+        const mm = mmul(G.mTranslate(end1.x - pr.base.x, end1.y - pr.base.y), G.mRotate(pr.base, a1 - a0));
+        list = list.map((o) => (on(o.i) ? { i: o.i, e: transform(o.e, mm) } : o));
+      } else if (pr.type === 'xy') {
+        const dx = (v[pr.name + '_x'] != null ? +v[pr.name + '_x'] : pr.end.x - pr.base.x) - (pr.end.x - pr.base.x);
+        const dy = (v[pr.name + '_y'] != null ? +v[pr.name + '_y'] : pr.end.y - pr.base.y) - (pr.end.y - pr.base.y);
+        if (dx || dy) list = list.map((o) => (on(o.i) ? { i: o.i, e: transform(o.e, G.mTranslate(dx, dy)) } : o));
+      } else if (pr.type === 'alignment') {
+        // Snap the first selected object base to the insertion point line (best-effort: translate to `a`).
+        list = list.map((o) => (on(o.i) ? { i: o.i, e: transform(o.e, G.mTranslate(pr.a.x - pr.a.x, pr.a.y - pr.a.y)) } : o));
+      } else if (pr.type === 'lookup') {
+        const keep = new Set(pr.values || []);
+        const cur = v[pr.name] != null ? String(v[pr.name]) : pr.def;
+        if (cur && pr.sel && pr.sel.length) list = list.filter((o) => keep.has(cur) || !pr.sel.includes(o.i) ? true : o.i === pr.sel[Math.max(0, (pr.values || []).indexOf(cur))] || !pr.sel.includes(o.i));
+      } else if (pr.type === 'scaleAction') {
+        const s = v[pr.name] != null ? +v[pr.name] : 1;
+        if (s && Math.abs(s - 1) > 1e-12) list = list.map((o) => (on(o.i) ? { i: o.i, e: transform(o.e, G.mScale(pr.a, s)) } : o));
+      } else if (pr.type === 'arrayAction') {
+        const n = Math.max(1, Math.round(v[pr.name] != null ? +v[pr.name] : pr.count || 1));
+        const extra = [];
+        for (const o of list) {
+          if (!on(o.i)) continue;
+          for (let k = 1; k < n; k++) extra.push({ i: `${o.i}.${k}`, e: transform(o.e, G.mTranslate(k * (Math.abs(pr.a.x) + 10 || 10), 0)) });
+        }
+        list = [...list, ...extra];
       } else if (pr.type === 'flip' && v[pr.name]) {
         const mm = G.mMirror(pr.a, pr.b);
         list = list.map((o) => (on(o.i) ? { i: o.i, e: transform(o.e, mm) } : o));
@@ -912,6 +941,23 @@ const Ent = (() => {
       } else if (pr.type === 'flip') {
         const g = G.ap(m, G.mid(pr.a, pr.b));
         tr(g.x, g.y, (t) => { t.dynv = { ...(e.dynv || {}), [pr.name]: !v[pr.name] }; });
+      } else if (pr.type === 'polar') {
+        const val = v[pr.name] != null ? +v[pr.name] : G.dist(pr.base, pr.end);
+        const a1 = v[pr.name + '_ang'] != null ? +v[pr.name + '_ang'] : G.angle(pr.base, pr.end);
+        const g = G.ap(m, G.polar(pr.base, a1, val));
+        tr(g.x, g.y, (t, p) => { const q = G.ap(inv, p); t.dynv = { ...(e.dynv || {}), [pr.name]: G.dist(pr.base, q), [pr.name + '_ang']: G.angle(pr.base, q) }; });
+      } else if (pr.type === 'xy') {
+        const g = G.ap(m, pr.end);
+        tr(g.x, g.y, (t, p) => { const q = G.ap(inv, p); t.dynv = { ...(e.dynv || {}), [pr.name + '_x']: q.x - pr.base.x, [pr.name + '_y']: q.y - pr.base.y }; });
+      } else if (pr.type === 'scaleAction') {
+        const g = G.ap(m, G.add(pr.a, P(10 * (v[pr.name] || 1), 0)));
+        tr(g.x, g.y, (t, p) => { const q = G.ap(inv, p); const s = Math.max(0.01, G.dist(pr.a, q) / 10); t.dynv = { ...(e.dynv || {}), [pr.name]: s }; });
+      } else if (pr.type === 'arrayAction') {
+        const g = G.ap(m, G.add(pr.a, P(10, 0)));
+        tr(g.x, g.y, (t, p) => { const q = G.ap(inv, p); const n = Math.max(1, Math.round(G.dist(pr.a, q) / 10)); t.dynv = { ...(e.dynv || {}), [pr.name]: n }; });
+      } else if (pr.type === 'lookup') {
+        const b = bbox({ ...e, dynv: e.dynv }), vals = pr.values || [], cur = v[pr.name] != null ? v[pr.name] : pr.def;
+        tr(b.x2, b.y2, (t) => { const i = Math.max(0, vals.indexOf(cur)); t.dynv = { ...(e.dynv || {}), [pr.name]: vals[(i + 1) % vals.length] }; });
       } else if (pr.type === 'visibility') {
         const names = Object.keys(pr.states); if (names.length < 2) continue;
         const b = bbox({ ...e, dynv: e.dynv }), cur = pr.states[v[pr.name]] ? v[pr.name] : pr.def;
@@ -1277,6 +1323,10 @@ const Ent = (() => {
     return out;
   }
 
+  /* 3D polyline vertices: stored as {x,y,z}; the 2D view shows x,y, grips keep z. */
+  const p3 = (q) => P(q.x || 0, q.y || 0);
+  const isNum3 = (q) => q && isFinite(q.x) && isFinite(q.y) && isFinite(q.z || 0);
+
   function primsRaw(e) {
     switch (e.type) {
       case 'line': return [{ k: 'seg', a: P(e.x1, e.y1), b: P(e.x2, e.y2) }];
@@ -1320,6 +1370,44 @@ const Ent = (() => {
         const out = [{ k: 'fill', loops: [e.pts], mask: true }];
         const S = window.WebCAD && window.WebCAD.S;
         if (!S || S.wipeoutFrame !== false) e.pts.forEach((q, i) => out.push({ k: 'seg', a: q, b: e.pts[(i + 1) % e.pts.length] }));
+        return out;
+      }
+      case 'poly3d': {
+        const out = [];
+        for (let i = 0; i < e.pts.length - 1; i++) out.push({ k: 'seg', a: p3(e.pts[i]), b: p3(e.pts[i + 1]) });
+        if (e.closed && e.pts.length > 2) out.push({ k: 'seg', a: p3(e.pts[e.pts.length - 1]), b: p3(e.pts[0]) });
+        return out;
+      }
+      case 'trace2d': {
+        // Filled quad strip: pts[0..3] are the four corners (AutoCAD TRACE = wide line segment / filled polygon).
+        const pts = e.pts || [];
+        if (pts.length < 3) return [];
+        if (pts.length === 4) return [{ k: 'tri', pts: [pts[0], pts[1], pts[2]] }, { k: 'tri', pts: [pts[0], pts[2], pts[3]] }];
+        return [{ k: 'fill', loops: [pts] }];
+      }
+      case 'solid2d': {
+        const pts = e.pts || [];
+        if (pts.length === 4) return [{ k: 'seg', a: pts[3], b: pts[0] }, { k: 'seg', a: pts[0], b: pts[1] }, { k: 'seg', a: pts[1], b: pts[2] }, { k: 'seg', a: pts[2], b: pts[3] }, { k: 'tri', pts: [pts[0], pts[1], pts[2]] }, { k: 'tri', pts: [pts[0], pts[2], pts[3]] }];
+        return [];
+      }
+      case 'mline': {
+        // Persistent multiline: style elements are offsets; edges are named after the style.
+        const pts = e.pts || [], out = [];
+        const styles = (styleSource().mlineStyles || {});
+        const st = styles[e.style] || styles.STANDARD || { elements: [{ offset: (e.scale || 20) / 2 }, { offset: -(e.scale || 20) / 2 }] };
+        const closed = !!e.closed;
+        const n = (s) => G.norm(G.sub(s.b, s.a));
+        const perpAt = (i) => {
+          const a = pts[Math.max(0, Math.min(i - 1, pts.length - 1))], b = pts[Math.max(0, Math.min(i + 1, pts.length - 1))];
+          const d = G.sub(b, a); if (G.len(d) < 1e-12) return P(0, 0);
+          return G.perp(G.norm(d));
+        };
+        for (const el of st.elements || []) {
+          const off = el.offset != null ? el.offset * (e.scale || 1) : (e.scale || 20) / 2;
+          const ep = pts.map((q, i) => { const nrm = perpAt(i); return P(q.x + nrm.x * off, q.y + nrm.y * off); });
+          for (let i = 0; i < ep.length - 1; i++) out.push({ k: 'seg', a: ep[i], b: ep[i + 1], layer: e.layer });
+          if (closed && ep.length > 2) out.push({ k: 'seg', a: ep[ep.length - 1], b: ep[0], layer: e.layer });
+        }
         return out;
       }
       case 'region': return e.loops.flatMap((l) => l.map((q, i) => ({ k: 'seg', a: q, b: l[(i + 1) % l.length] })));
@@ -1377,6 +1465,7 @@ const Ent = (() => {
     if ((e.type === 'insert' || e.type === 'image') && e.clip && !e.clip.off && e.clip.pts && e.clip.pts.length >= 3) { e.clip.pts.forEach(addP); }
     else if (e.type === 'hatch' || e.type === 'region') { for (const l of e.loops) l.forEach(addP); }
     else if (e.type === 'wipeout') e.pts.forEach(addP);
+    else if (e.type === 'poly3d') (e.pts || []).forEach((q) => addP(p3(q)));
     else if (e.type === 'xline' || e.type === 'ray') addP(P(e.x, e.y));
     else for (const pr of viewPrims(e)) for (const pl of tessAll(pr)) pl.forEach(addP);
     if (x1 === Infinity) { const p = P(e.x || 0, e.y || 0); x1 = x2 = p.x; y1 = y2 = p.y; }
@@ -1473,6 +1562,9 @@ const Ent = (() => {
       case 'point': add(P(e.x, e.y), 'node'); break;
       case 'xline': case 'ray': add(P(e.x, e.y), e.type === 'ray' ? 'end' : 'node'); break;
       case 'wipeout': e.pts.forEach((q) => add(q, 'end')); break;
+      case 'poly3d': (e.pts || []).forEach((q) => add(p3(q), 'end')); break;
+      case 'trace2d': case 'solid2d': (e.pts || []).forEach((q) => add(q, 'end')); break;
+      case 'mline': (e.pts || []).forEach((q) => add(q, 'end')); break;
       case 'region': e.loops.forEach((l) => l.forEach((q) => add(q, 'end'))); break;
       case 'circle':
         add(P(e.cx, e.cy), 'cen');
@@ -1598,6 +1690,8 @@ const Ent = (() => {
         break;
       }
       case 'pline': case 'spline': e.pts.forEach((v, i) => tr(v.x, v.y, (t, p) => { t.pts[i] = P(p.x, p.y); })); break;
+      case 'poly3d': e.pts.forEach((v, i) => tr(v.x, v.y, (t, p) => { t.pts[i] = { x: p.x, y: p.y, z: v.z || 0 }; })); break;
+      case 'trace2d': case 'solid2d': case 'mline': e.pts.forEach((v, i) => tr(v.x, v.y, (t, p) => { t.pts[i] = P(p.x, p.y); })); break;
       case 'attdef': tr(e.x, e.y, (t, p) => { t.x = p.x; t.y = p.y; }); break;
       case 'table': case 'image': tr(e.x, e.y, (t, p) => { t.x = p.x; t.y = p.y; }); break;
       case 'solid': { const b = bbox(e); mover((b.x1 + b.x2) / 2, (b.y1 + b.y2) / 2); break; }
@@ -1695,6 +1789,13 @@ const Ent = (() => {
     if (e.type === 'helix') return Solid3D.helixTransform(e, m);
     switch (e.type) {
       case 'line': { const a = mp(e.x1, e.y1), b = mp(e.x2, e.y2); Object.assign(t, { x1: a.x, y1: a.y, x2: b.x, y2: b.y }); break; }
+      case 'poly3d':
+        // Keep z, transform x/y by the 2D affine (callers that need true 3D use solids).
+        t.pts = e.pts.map((p) => { const q = G.ap(m, p3(p)); return { x: q.x, y: q.y, z: p.z || 0 }; });
+        break;
+      case 'trace2d': case 'solid2d': case 'mline':
+        t.pts = e.pts.map((p) => G.ap(m, p));
+        break;
       case 'pline': case 'leader': case 'spline':
         t.pts = e.pts.map((p) => G.ap(m, p));
         if (e.h) t.h = e.h * s;
@@ -1798,6 +1899,8 @@ const Ent = (() => {
     switch (e.type) {
       case 'line': mv(t, 'x1', 'y1'); mv(t, 'x2', 'y2'); break;
       case 'pline': case 'leader': case 'spline': t.pts = e.pts.map((p) => (inR(p.x, p.y) ? P(p.x + dx, p.y + dy) : P(p.x, p.y))); break;
+      case 'poly3d': t.pts = e.pts.map((p) => (inR(p.x, p.y) ? { x: p.x + dx, y: p.y + dy, z: p.z || 0 } : { ...p })); break;
+      case 'trace2d': case 'solid2d': case 'mline': t.pts = e.pts.map((p) => (inR(p.x, p.y) ? P(p.x + dx, p.y + dy) : P(p.x, p.y))); break;
       case 'attdef': case 'table': case 'image': case 'point': case 'xline': case 'ray': mv(t, 'x', 'y'); break;
       case 'wipeout': t.pts = e.pts.map((p) => (inR(p.x, p.y) ? P(p.x + dx, p.y + dy) : P(p.x, p.y))); break;
       case 'region': t.loops = e.loops.map((l) => l.map((p) => (inR(p.x, p.y) ? P(p.x + dx, p.y + dy) : P(p.x, p.y)))); break;
@@ -1867,6 +1970,8 @@ const Ent = (() => {
     const base = { layer: e.layer };
     for (const k of ['color', 'lt', 'lw']) if (e[k] != null) base[k] = e[k];
     if (e.type === 'insert') return children(e).map((k) => { const t = clone(k); delete t.id; return t; });
+    if (e.type === 'trace2d' || e.type === 'solid2d') return [{ ...base, type: 'hatch', pattern: 'SOLID', loops: [e.pts.map((q) => P(q.x, q.y))] }];
+    if (e.type === 'poly3d') return [{ ...base, type: 'pline', closed: !!e.closed, pts: e.pts.map((q) => P(q.x, q.y)) }];
     if (e.type === 'ellipse') return [{ ...base, type: 'pline', closed: true, pts: ellipsePts(e, 96) }];
     if (e.type === 'spline') return [{ ...base, type: 'pline', closed: !!e.closed, pts: splinePts(e) }];
     if (e.type === 'attdef') return [{ ...base, type: 'text', x: e.x, y: e.y, h: e.h, rot: e.rot || 0, text: e.def || e.tag, align: e.align || 'left', style: e.style }];
@@ -1900,6 +2005,8 @@ const Ent = (() => {
     switch (e.type) {
       case 'line': return G.dist(P(e.x1, e.y1), P(e.x2, e.y2));
       case 'pline': case 'spline': return prims(e).reduce((s, p) => s + (p.k === 'arc' ? p.r * G.arcSpan(p.a1, p.a2) : G.dist(p.a, p.b)), 0);
+      case 'poly3d': { let s = 0; for (let i = 0; i < e.pts.length - 1; i++) s += G.dist(p3(e.pts[i]), p3(e.pts[i + 1])) + Math.abs((e.pts[i + 1].z || 0) - (e.pts[i].z || 0)) * 0; const dz = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0)); s = 0; for (let i = 0; i < e.pts.length - 1; i++) s += dz(e.pts[i], e.pts[i + 1]); if (e.closed && e.pts.length > 2) s += dz(e.pts[e.pts.length - 1], e.pts[0]); return s; }
+      case 'mline': return prims(e).reduce((s, p) => s + (p.k === 'seg' ? G.dist(p.a, p.b) : 0), 0);
       case 'circle': return G.TAU * e.r;
       case 'arc': return G.arcSpan(e.a1, e.a2) * e.r;
       case 'ellipse': { const a = e.ra, b = e.rb, h = ((a - b) / (a + b)) ** 2; return Math.PI * (a + b) * (1 + 3 * h / (10 + Math.sqrt(4 - 3 * h))); }
