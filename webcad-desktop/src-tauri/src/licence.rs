@@ -144,13 +144,12 @@ fn trial_mac(first: i64, last: i64) -> String {
 
 fn verifying_key() -> Result<VerifyingKey, String> {
     let der = b64url_decode(PUBLIC_KEY_B64)?;
-    VerifyingKey::from_public_key_bytes(
-        der.get(12..44)
-            .ok_or_else(|| "vendor public key too short".to_string())?
-            .try_into()
-            .map_err(|_| "vendor public key".to_string())?,
-    )
-    .map_err(|e| format!("vendor public key: {e}"))
+    let raw: &[u8; 32] = der
+        .get(12..44)
+        .ok_or_else(|| "vendor public key too short".to_string())?
+        .try_into()
+        .map_err(|_| "vendor public key".to_string())?;
+    VerifyingKey::from_bytes(raw).map_err(|e| format!("vendor public key: {e}"))
 }
 
 pub fn parse_key(raw: &str) -> Result<(Payload, String, Vec<u8>), String> {
