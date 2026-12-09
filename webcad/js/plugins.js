@@ -41,7 +41,7 @@
 
   function log(msg, kind) { const w = W(); if (w && w.log) w.log(msg, kind || 'muted'); }
 
-  function snapshotCommands() { return new Set(Object.keys(window.Commands ? window.Commands.defs : {})); }
+  function snapshotCommands() { return new Set(Object.keys((window.Commands && window.Commands.defs) || {})); }
 
   function makeApi(plugin) {
     const w = W();
@@ -55,6 +55,7 @@
         if (!NAME || !/^[A-Z0-9_!-]+$/i.test(NAME)) throw new Error(`Invalid command name: ${name}`);
         const owner = commandOwners.get(NAME);
         if (owner && owner !== plugin.id) throw new Error(`Command ${NAME} already registered by plugin "${owner}"`);
+        if (!window.Commands || !window.Commands.defs) throw new Error('Command registry unavailable');
         if (window.Commands.defs[NAME] && owner !== plugin.id) {
           // Builtin commands win — never silently overwrite.
           throw new Error(`Command ${NAME} already exists (built-in)`);
@@ -75,7 +76,7 @@
       unregisterCommand(name) {
         const NAME = String(name || '').trim().toUpperCase();
         if (commandOwners.get(NAME) !== plugin.id) return false;
-        delete window.Commands.defs[NAME];
+        if (window.Commands && window.Commands.defs) delete window.Commands.defs[NAME];
         commandOwners.delete(NAME);
         plugin.commands = plugin.commands.filter((c) => c !== NAME);
         return true;
@@ -97,7 +98,7 @@
   function unregisterPluginCommands(plugin) {
     for (const name of [...plugin.commands]) {
       if (commandOwners.get(name) === plugin.id) {
-        delete window.Commands.defs[name];
+        if (window.Commands && window.Commands.defs) delete window.Commands.defs[name];
         commandOwners.delete(name);
       }
     }
@@ -401,6 +402,8 @@
     PLUGINS: () => openManager(),
     PLUGINLOAD: () => pickInstall(),
   };
+  const defsReady = () => { if (!window.Commands) window.Commands = { defs: {}, aliases: {} }; if (!window.Commands.defs) window.Commands.defs = {}; };
+  defsReady();
   for (const [name, fn] of Object.entries(IMM)) {
     window.Commands.defs[name] = [function* () { setTimeout(fn, 0); }, {
       PLUGINS: 'Open the Plugin Manager (install / enable / load plugins)',
