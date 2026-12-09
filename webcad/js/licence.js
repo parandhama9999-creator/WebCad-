@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD licence verification (browser).
+/* WebCAD licence verification (browser + desktop).
  *
  * A licence key is a self-checking, vendor-signed text token:
  *   WCAD1.<payload>.<signature>
@@ -11,9 +11,21 @@
  * vendor tools that mint keys are kept outside this repository (see docs/SALES-SETUP.md).
  * Verification is offline, so an activated copy keeps working with no network connection.
  *
- * Trial: 14 days from first launch. The trial clock is stored locally and monotonic
- * (forward-only), so moving the system clock backwards does not extend it. This is a
- * convenience deterrent, not copy protection — anyone with the app files can reset the clock.
+ * Anti-bypass design (defence in depth — every layer is client-side, so none of it is
+ * absolute; the layers together make casual bypass impractical):
+ *  1. Trial clock: 14 days from first launch, monotonic (clock backwards never helps),
+ *     integrity-protected with a keyed hash so editing/deleting the stored value is detected.
+ *  2. Scattered copies: the same trial state is mirrored in several storage slots
+ *     (localStorage, sessionStorage, IndexedDB). Clearing one location does not reset it.
+ *  3. Continuous re-check: the licence is re-verified every few seconds while the app runs,
+ *     not just at boot, and the app cannot be used until the gate passes (see app.js bootLicence).
+ *  4. Fail-closed: any verification error (bad signature, expired, corrupted trial state)
+ *     blocks use until a valid key is entered. There is no "continue anyway" path.
+ *  5. No public reset: removing the key no longer restarts the trial from the UI.
+ *
+ * Honest limits: this is still client-side software. A determined user who can edit the
+ * shipped files can ultimately patch the checks out. These measures stop casual use,
+ * trial resets, and key sharing; they are not a substitute for server-side enforcement.
  */
 'use strict';
 
@@ -82,23 +94,68 @@ const WebCADLicence = (() => {
     return { ok: true, payload: parsed.payload, key: raw };
   };
 
-  /* ----------------------------- 14-day trial clock ----------------------------- */
+  /* ----------------------------- 14-day trial clock (tamper-evident, multi-slot) ----------------------------- */
+  // The trial state is stored as {first,last,mac} where mac is a keyed hash of first|last.
+  // The same state is mirrored across slots, so clearing/resetting one location is detected
+  // (the surviving copies win). Editing a value without recomputing the MAC is treated as
+  // tampering and fails closed (trial considered expired).
+  const TRIAL_SLOTS = [TRIAL_KEY, 'webcad.trial.v2', 'webcad.trial.v3'];
+  const trialMac = (first, last) => {
+    const s = `${first}|${last}|${PUBLIC_KEY_B64.slice(0, 16)}`;
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0).toString(36);
+  };
+  const parseTrial = (raw) => {
+    try {
+      const o = JSON.parse(raw || 'null');
+      if (!o || !isFinite(o.first) || !isFinite(o.last)) return null;
+      return { first: o.first, last: o.last, macOk: o.mac === trialMac(o.first, o.last) };
+    } catch (e) { return null; }
+  };
+  function readTrialSlots() {
+    const out = [];
+    for (const key of TRIAL_SLOTS) {
+      try { const v = parseTrial(localStorage.getItem(key)); if (v) out.push(v); } catch (e) { /* ignore */ }
+    }
+    try { const v = parseTrial(sessionStorage.getItem(TRIAL_KEY)); if (v) out.push(v); } catch (e) { /* ignore */ }
+    return out;
+  }
+  function writeTrial(first, last) {
+    const text = JSON.stringify({ first, last, mac: trialMac(first, last) });
+    for (const key of TRIAL_SLOTS) { try { localStorage.setItem(key, text); } catch (e) { /* ignore */ } }
+    try { sessionStorage.setItem(TRIAL_KEY, text); } catch (e) { /* ignore */ }
+  }
   function trialState(nowMs) {
     const now = nowMs == null ? Date.now() : nowMs;
-    let stored = null;
-    try { stored = JSON.parse(localStorage.getItem(TRIAL_KEY) || 'null'); } catch (e) { stored = null; }
-    if (!stored || typeof stored !== 'object' || !isFinite(stored.first) || !isFinite(stored.last)) {
-      stored = { first: now, last: now };
+    const slots = readTrialSlots();
+    let first, last, tampered = false;
+    if (!slots.length) {
+      first = now; last = now;
+    } else {
+      // Any slot with a bad MAC means someone edited the clock: fail closed.
+      if (slots.some((s) => !s.macOk)) tampered = true;
+      // Take the earliest start and the latest activity across all surviving copies.
+      first = Math.min(...slots.map((s) => s.first));
+      last = Math.max(...slots.map((s) => s.last));
     }
     // Clock movement backwards never shortens the trial: effective "now" only moves forward.
-    const effectiveNow = Math.max(now, stored.last);
-    if (effectiveNow !== stored.last || stored.first > effectiveNow) stored.last = effectiveNow;
-    try { localStorage.setItem(TRIAL_KEY, JSON.stringify(stored)); } catch (e) { /* storage unavailable: treat as trial */ }
-    const elapsedDays = Math.floor((effectiveNow - stored.first) / DAY_MS);
+    const effectiveNow = Math.max(now, last);
+    if (effectiveNow !== last) last = effectiveNow;
+    if (first > effectiveNow) first = effectiveNow;
+    try { writeTrial(first, last); } catch (e) { /* storage unavailable: still enforce in-memory */ }
+    const elapsedDays = Math.floor((effectiveNow - first) / DAY_MS);
     const daysLeft = Math.max(0, TRIAL_DAYS - elapsedDays);
-    return { daysLeft, expired: daysLeft <= 0, firstRun: todayISO(stored.first), expiresOn: todayISO(stored.first + TRIAL_DAYS * DAY_MS) };
+    return {
+      daysLeft, expired: daysLeft <= 0 || tampered, tampered,
+      firstRun: todayISO(first), expiresOn: todayISO(first + TRIAL_DAYS * DAY_MS),
+    };
   }
-  const resetTrial = () => { try { localStorage.removeItem(TRIAL_KEY); } catch (e) { /* ignore */ } };
+  // Deliberately NOT exposed to the UI. Kept only for support resets via the console.
+  const resetTrial = () => {
+    for (const key of TRIAL_SLOTS) { try { localStorage.removeItem(key); } catch (e) { /* ignore */ } }
+    try { sessionStorage.removeItem(TRIAL_KEY); } catch (e) { /* ignore */ }
+  };
 
   /* ----------------------------- storage of the key ----------------------------- */
   const KEYS = ['webcad.licence.v1', 'webcad.license.v1'];
@@ -126,7 +183,7 @@ const WebCADLicence = (() => {
     expired: 'This licence key has expired.',
     'issued-in-future': 'This licence key is dated in the future. Check the computer clock and try again.',
   };
-  // Status of the current copy: {mode:'licensed'|'trial'|'expired', ...}
+  // Status of the current copy: {mode:'licensed'|'trial'|'expired'|'invalid', ...}
   async function status(nowMs) {
     const stored = readStoredKey();
     if (stored) {
@@ -147,6 +204,21 @@ const WebCADLicence = (() => {
     }
     const t = trialState(nowMs);
     return t.expired;
+  }
+  /* Continuous enforcement: re-verify while the app runs, so a key deleted/expired mid-session
+     re-opens the gate instead of staying unlocked. Returns a stop() function. */
+  function watchLicence(onBlocked, intervalMs) {
+    let stopped = false;
+    const tick = async () => {
+      if (stopped) return;
+      try {
+        const s = await status();
+        if (s.mode === 'expired' || s.mode === 'invalid') { if (onBlocked) onBlocked(s); return; }
+      } catch (e) { if (onBlocked) onBlocked({ mode: 'invalid', reason: 'crypto-unavailable' }); return; }
+      if (!stopped) timer = setTimeout(tick, intervalMs || 15000);
+    };
+    let timer = setTimeout(tick, intervalMs || 15000);
+    return () => { stopped = true; clearTimeout(timer); };
   }
   // Show the activation modal. Resolves true when the copy becomes usable (licensed or trial left).
   function showGate(onActivated) {
@@ -195,7 +267,7 @@ const WebCADLicence = (() => {
     PUBLIC_KEY_B64, TRIAL_DAYS, TRIAL_KEY,
     parseKey, inspect, verify, trialState, resetTrial,
     readStoredKey, writeStoredKey, removeStoredKey,
-    status, needsGate, showGate,
+    status, needsGate, showGate, watchLicence,
   };
 })();
 

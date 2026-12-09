@@ -1,0 +1,25 @@
+[package]
+name = "webcad-keygen"
+version = "1.0.0"
+description = "WebCAD vendor licence key generator (owner only)"
+edition = "2021"
+license = "LicenseRef-Proprietary"
+
+[lib]
+name = "webcad_keygen_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+ed25519-dalek = { version = "2", features = ["std"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

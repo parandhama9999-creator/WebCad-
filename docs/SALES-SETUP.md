@@ -15,6 +15,25 @@
 | Payment | యాప్‌లో లేదు — మీరు ఎలా తీసుకుంటే అది మీ వ్యవహారం |
 | Seats | Default 1 machine (`--seats N` తో పెంచవచ్చు) |
 
+## Bypass ని ఆపే ఏర్పాటు (Anti-bypass)
+
+యాప్‌లో ఈ రక్షణలు ఉన్నాయి — సాధారణ user ఇవి దాటలేడు:
+
+1. **Trial clock tamper-evident:** trial తేదీలను ఎవరైనా మార్చితే (MAC hash) తెలిసిపోతుంది,
+   trial వెంటనే expired అవుతుంది. Clock వెనక్కి తిప్పినా trial పెరగదు (monotonic).
+2. **అనేక చోట్ల నిల్వ:** trial state localStorage లో 3 slots + sessionStorage లో ఉంటుంది.
+   ఒక చోట clear చేసినా మిగతావి మిగిలి ఉంటాయి — trial reset కాదు.
+3. **Key తీసేసినా trial reset కాదు:** About లో “Remove key” ఉంటుంది, కానీ అది trial ని
+   మొదటి నుంచి మొదలుపెట్టదు.
+4. **ప్రతి 15 సెకన్లకు re-check:** యాప్ నడుస్తుండగా key తీసేసినా/expire అయినా gate మళ్లీ
+   తెరుచుకుంటుంది.
+5. **Fail-closed:** ఏదైనా తప్పు జరిగితే (bad signature, expired, tampered clock) valid key
+   లేకుండా యాప్ వాడలేరు. “Continue anyway” అనే option లేదు.
+
+⚠️ **నిజం:** ఇది client-side రక్షణ మాత్రమే. App files ని edit చేయగల expert అయితే checks ని
+patch చేయగలడు — దీనికి పూర్తి పరిష్కారం server-side enforcement (డబ్బు/hosting ఖర్చు అవుతుంది).
+పైనివి casual bypass, trial reset, key sharing ని ఆపుతాయి.
+
 ## Licence key ఎలా తయారు చేయాలి (మీరు మాత్రమే)
 
 Vendor private key `tools/vendor-private-key.txt` లో ఉంది — **ఇది ఎప్పుడూ commit చేయకూడదు**

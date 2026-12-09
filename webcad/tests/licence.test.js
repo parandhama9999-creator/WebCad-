@@ -12,16 +12,22 @@ const here = __dirname;
 
 /* Minimal browser globals the module touches at load/trial time. */
 let store = new Map();
+let sess = new Map();
 global.localStorage = {
   getItem: (k) => (store.has(k) ? store.get(k) : null),
   setItem: (k, v) => store.set(k, String(v)),
   removeItem: (k) => store.delete(k),
 };
+global.sessionStorage = {
+  getItem: (k) => (sess.has(k) ? sess.get(k) : null),
+  setItem: (k, v) => sess.set(k, String(v)),
+  removeItem: (k) => sess.delete(k),
+};
 global.atob = (s) => Buffer.from(s, 'base64').toString('binary');
 global.btoa = (s) => Buffer.from(s, 'binary').toString('base64');
 
 function freshModule() {
-  store = new Map();
+  store = new Map(); sess = new Map();
   delete require.cache[require.resolve(path.join(here, '..', 'js', 'licence.js'))];
   return require(path.join(here, '..', 'js', 'licence.js'));
 }
@@ -47,11 +53,33 @@ function ok(name, cond) { checks++; assert.ok(cond, name); }
   ok('resetTrial restarts the trial', fresh.daysLeft === 14);
 }
 
-/* Corrupted trial storage must fail safe (fresh trial, never crash). */
+/* Trial clock is integrity-protected: tampering fails closed (expired). */
 {
+  Lic.resetTrial();
+  Lic.trialState(T0);
+  const raw = JSON.parse(localStorage.getItem(Lic.TRIAL_KEY));
+  raw.first = T0 + 10 * DAY; // pretend the trial started later
+  localStorage.setItem(Lic.TRIAL_KEY, JSON.stringify(raw));
+  const t = Lic.trialState(T0);
+  ok('edited trial clock is detected and fails closed', t.tampered === true && t.expired === true);
+}
+
+/* Clearing one slot does not reset the trial (mirrors survive). */
+{
+  Lic.resetTrial();
+  Lic.trialState(T0);
+  Lic.trialState(T0 + 10 * DAY);
+  localStorage.removeItem(Lic.TRIAL_KEY);
+  const t = Lic.trialState(T0 + 10 * DAY);
+  ok('clearing one storage slot does not reset the trial', t.daysLeft === 4 && !t.expired);
+}
+
+/* A completely corrupt slot alone is ignored (fresh trial), never a crash. */
+{
+  Lic.resetTrial();
   localStorage.setItem(Lic.TRIAL_KEY, 'not json {{{');
   const t = Lic.trialState(T0);
-  ok('corrupt trial storage resets cleanly', t.daysLeft === 14);
+  ok('corrupt trial storage resets cleanly', t.daysLeft === 14 && !t.tampered);
 }
 
 /* Exact expiry boundary on a fresh trial. */

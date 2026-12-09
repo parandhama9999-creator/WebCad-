@@ -1,0 +1,236 @@
+<!-- Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WebCAD Key Generator — Owner Only</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:"Segoe UI",system-ui,sans-serif; background:#1a1f26; color:#e8ecf1; }
+  .wrap { max-width:640px; margin:0 auto; padding:20px 18px 28px; }
+  h1 { font-size:20px; margin:2px 0 2px; }
+  .sub { color:#9fb0c3; font-size:12px; margin-bottom:14px; }
+  .warn { background:#3a2b12; border:1px solid #8a6d2f; color:#ffd98a; padding:10px 12px; border-radius:6px; font-size:12px; line-height:1.55; margin-bottom:16px; }
+  label.field { display:block; font-size:13px; color:#c7d2e0; margin:12px 0 4px; font-weight:600; }
+  input[type=text], input[type=number], input[type=password], select, textarea {
+    width:100%; padding:9px 10px; background:#232b36; color:#e8ecf1; border:1px solid #46536a;
+    border-radius:5px; font-size:14px; font-family:inherit;
+  }
+  textarea { font-family:Consolas,Menlo,monospace; font-size:12px; min-height:64px; word-break:break-all; }
+  .row { display:flex; gap:10px; }
+  .row > * { flex:1; }
+  button {
+    background:#2b3544; color:#e8ecf1; border:1px solid #4a5a74; border-radius:5px;
+    padding:9px 16px; font-size:14px; cursor:pointer; font-family:inherit;
+  }
+  button:hover { background:#36445a; }
+  button.primary { background:#1f6fd1; border-color:#1f6fd1; color:#fff; font-weight:600; }
+  button.primary:hover { background:#2a7de0; }
+  button:disabled { opacity:.5; cursor:default; }
+  .actions { display:flex; gap:8px; margin-top:18px; flex-wrap:wrap; }
+  .result { display:none; margin-top:18px; background:#1e2b1e; border:1px solid #3f6d3f; border-radius:6px; padding:12px; }
+  .result h2 { font-size:14px; margin:0 0 8px; color:#b7e4b7; }
+  .meta { font-size:12px; color:#b9cbb9; margin-bottom:8px; line-height:1.6; }
+  .keybox { font-family:Consolas,Menlo,monospace; font-size:12px; background:#141a22; border:1px solid #3f6d3f; color:#d8f3d8; padding:10px; border-radius:5px; word-break:break-all; line-height:1.6; }
+  .err { display:none; margin-top:12px; background:#3a1818; border:1px solid #8a3a32; color:#ffb3ab; padding:10px 12px; border-radius:6px; font-size:13px; }
+  .small { font-size:12px; color:#9fb0c3; line-height:1.6; margin-top:8px; }
+  .hidden { display:none !important; }
+  code { background:#232b36; padding:1px 5px; border-radius:3px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>WebCAD Key Generator</h1>
+  <div class="sub">Owner only — never give this app to customers.</div>
+  <div class="warn">
+    ⚠️ This app signs licence keys with <b>your</b> vendor private key. The private key is used on
+    this machine only and is never saved, uploaded, or sent anywhere by this app.
+    Keep <code>tools/vendor-private-key.txt</code> secret and backed up safely.
+  </div>
+
+  <label class="field" for="name">Customer name *</label>
+  <input id="name" type="text" placeholder="e.g. Acme Ltd" autocomplete="off">
+
+  <label class="field" for="email">Email (optional)</label>
+  <input id="email" type="text" placeholder="buyer@example.com" autocomplete="off">
+
+  <div class="row">
+    <div>
+      <label class="field" for="plan">Plan</label>
+      <select id="plan">
+        <option value="lifetime" selected>Lifetime (never expires)</option>
+        <option value="term">Term (expires after N days)</option>
+      </select>
+    </div>
+    <div>
+      <label class="field" for="days">Days (term only)</label>
+      <input id="days" type="number" min="1" value="365">
+    </div>
+    <div>
+      <label class="field" for="seats">Seats</label>
+      <input id="seats" type="number" min="1" value="1">
+    </div>
+  </div>
+
+  <label class="field" for="privkey">Vendor private key (PKCS8 base64)</label>
+  <textarea id="privkey" placeholder="Paste the contents of tools/vendor-private-key.txt — or load the file below"></textarea>
+  <div class="small">Stored only in this window’s memory. Closing the app forgets it. The same key works on every machine — seats are recorded, not enforced offline.</div>
+  <div class="row" style="margin-top:8px">
+    <div><button id="loadFileBtn" type="button">Load key file…</button></div>
+    <div><button id="filePathBtn" type="button">Browse…</button></div>
+  </div>
+  <input id="filePath" type="text" placeholder="…or type the full path to vendor-private-key.txt" style="margin-top:8px">
+  <div class="small">Tip: <code>tools/vendor-private-key.txt</code> in the WebCAD repo folder is the usual file.</div>
+
+  <div class="actions">
+    <button id="genBtn" class="primary" type="button">Generate licence key</button>
+    <button id="pubBtn" type="button">Show app public key</button>
+  </div>
+
+  <div id="errBox" class="err"></div>
+
+  <div id="result" class="result">
+    <h2>✅ Licence key ready — copy and send to the customer</h2>
+    <div id="meta" class="meta"></div>
+    <div id="keyOut" class="keybox"></div>
+    <div class="actions">
+      <button id="copyBtn" class="primary" type="button">Copy key</button>
+      <button id="saveBtn" type="button">Save record (.txt)</button>
+    </div>
+    <div class="small">Record saved next to your last key file (or Downloads if not chosen). Paste the key into the customer’s WebCAD: ABOUT → Activate / change licence key.</div>
+  </div>
+
+  <div id="pubResult" class="result" style="background:#1e2631;border-color:#43536c">
+    <h2>App public key (paste into webcad/js/licence.js)</h2>
+    <div id="pubOut" class="keybox" style="background:#141a22;border-color:#43536c;color:#d6e4f5"></div>
+    <div class="actions"><button id="copyPubBtn" class="primary" type="button">Copy public key</button></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const els = {
+  name: $("name"), email: $("email"), plan: $("plan"), days: $("days"), seats: $("seats"),
+  privkey: $("privkey"), filePath: $("filePath"),
+  errBox: $("errBox"), result: $("result"), meta: $("meta"), keyOut: $("keyOut"),
+  pubResult: $("pubResult"), pubOut: $("pubOut"),
+};
+let last = null; // {key, serial, exp, name, email, plan, seats}
+
+function showErr(msg) {
+  els.errBox.textContent = msg;
+  els.errBox.style.display = msg ? "block" : "none";
+}
+function invoke(cmd, args) {
+  const t = window.__TAURI__;
+  if (!t || !t.core || !t.core.invoke) return Promise.reject(new Error("Tauri bridge unavailable — open this page inside the Keygen app, not a browser."));
+  return t.core.invoke(cmd, args);
+}
+function currentPrivateKey() {
+  const v = (els.privkey.value || "").trim();
+  if (v) return v;
+  showErr("Paste your vendor private key first (or load the key file).");
+  return null;
+}
+async function loadFromPath(path) {
+  showErr("");
+  try {
+    const text = await invoke("load_key_file", { path });
+    els.privkey.value = text;
+    showErr("");
+    els.privkey.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (e) {
+    showErr("Could not load key file: " + String(e && e.message || e));
+  }
+}
+$("filePathBtn").onclick = () => { const p = els.filePath.value.trim(); if (p) loadFromPath(p); else showErr("Type the full path to vendor-private-key.txt first."); };
+$("loadFileBtn").onclick = async () => {
+  // Native dialog if available; otherwise fall back to the path box.
+  try {
+    const dlg = window.__TAURI__ && window.__TAURI__.dialog;
+    if (dlg && dlg.open) {
+      const picked = await dlg.open({ multiple: false, filters: [{ name: "Vendor key", extensions: ["txt"] }] });
+      if (picked) { els.filePath.value = String(picked); loadFromPath(String(picked)); }
+      return;
+    }
+  } catch (e) { /* fall through */ }
+  showErr("File picker unavailable — type the full path in the box below and press Browse…");
+  els.filePath.focus();
+};
+els.plan.onchange = () => { const term = els.plan.value === "term"; $("days").disabled = !term; };
+els.plan.dispatchEvent(new Event("change"));
+
+$("genBtn").onclick = async () => {
+  showErr("");
+  const pk = currentPrivateKey();
+  if (!pk) return;
+  const name = els.name.value.trim();
+  if (!name) { showErr("Customer name is required."); els.name.focus(); return; }
+  const plan = els.plan.value;
+  const days = parseInt(els.days.value, 10) || 0;
+  const seats = Math.max(1, parseInt(els.seats.value, 10) || 1);
+  $("genBtn").disabled = true;
+  try {
+    const r = await invoke("generate_key", {
+      request: { name, email: els.email.value.trim(), plan, days, seats },
+      privateKeyB64: pk,
+    });
+    last = { key: r.key, serial: r.serial, exp: r.exp, name, email: els.email.value.trim(), plan, seats, days };
+    els.keyOut.textContent = r.key;
+    els.meta.textContent =
+      "Serial: " + r.serial + "  ·  Plan: " + plan + (r.exp ? "  ·  Expires: " + r.exp : "  ·  Lifetime") +
+      "  ·  Seats: " + seats + "  ·  Name: " + name;
+    els.result.style.display = "block";
+    els.result.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (e) {
+    showErr("Key generation failed: " + String(e && e.message || e));
+  } finally {
+    $("genBtn").disabled = false;
+  }
+};
+
+$("pubBtn").onclick = async () => {
+  showErr("");
+  const pk = currentPrivateKey();
+  if (!pk) return;
+  try {
+    const pub = await invoke("public_key_from_private", { privateKeyB64: pk });
+    els.pubOut.textContent = pub;
+    els.pubResult.style.display = "block";
+  } catch (e) {
+    showErr("Could not derive public key: " + String(e && e.message || e));
+  }
+};
+
+$("copyBtn").onclick = async () => {
+  if (!last) return;
+  try { await navigator.clipboard.writeText(last.key); $("copyBtn").textContent = "Copied ✓"; setTimeout(() => $("copyBtn").textContent = "Copy key", 1500); }
+  catch (e) { showErr("Copy failed — select the key text and copy manually."); }
+};
+$("copyPubBtn").onclick = async () => {
+  try { await navigator.clipboard.writeText(els.pubOut.textContent); $("copyPubBtn").textContent = "Copied ✓"; setTimeout(() => $("copyPubBtn").textContent = "Copy public key", 1500); }
+  catch (e) { showErr("Copy failed — select the text and copy manually."); }
+};
+$("saveBtn").onclick = async () => {
+  if (!last) return;
+  const line = [
+    new Date().toISOString().slice(0, 10),
+    last.name,
+    last.email || "-",
+    last.serial,
+    last.plan === "lifetime" ? "lifetime" : ("term " + last.days + "d exp " + (last.exp || "-")),
+    last.seats + " seat(s)",
+    last.key,
+  ].join("  |  ") + "\n";
+  const blob = new Blob([line], { type: "text/plain" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "webcad-keys-" + last.serial + ".txt";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+};
+</script>
+</body>
+</html>

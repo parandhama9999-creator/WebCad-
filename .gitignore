@@ -4,3 +4,6 @@ webcad-desktop/src-tauri/gen/
 webcad/tests/browser/screenshots/
 # Vendor signing key for licence keys — NEVER commit (see tools/licence-keygen.js)
 tools/vendor-private-key.txt
+# Keygen app build output (owner-only tool, installers are local artifacts)
+tools/keygen-app/src-tauri/target/
+tools/keygen-app/node_modules/

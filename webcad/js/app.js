@@ -630,7 +630,14 @@
       const act = document.getElementById('aboutActivate');
       if (act) act.onclick = () => { dlg.hidden = true; window.WebCADLicence.showGate().then(() => { const c = document.getElementById('cmd'); if (c) c.focus(); }); };
       const rem = document.getElementById('aboutRemoveKey');
-      if (rem) rem.onclick = () => { window.WebCADLicence.removeStoredKey(); window.WebCADLicence.resetTrial(); log('Licence key removed and the 14-day trial restarted.', 'muted'); };
+      // Removing a key does NOT restart the trial (the trial clock is tamper-evident and
+      // mirrored across slots). The gate re-opens immediately if the trial has expired.
+      if (rem) rem.onclick = async () => {
+        window.WebCADLicence.removeStoredKey();
+        log('Licence key removed. The 14-day trial clock is unchanged.', 'muted');
+        const s = await window.WebCADLicence.status();
+        if (s.mode === 'expired') { dlg.hidden = true; window.WebCADLicence.showGate(); }
+      };
     }
 
     const close = () => {
@@ -4668,7 +4675,8 @@
 
   /* ================================ Boot ================================ */
   // Licence gate: a 14-day trial, then a licence key is required (see js/licence.js).
-  // Shown ahead of the rest of boot so an expired copy cannot be used.
+  // The gate is awaited before the workspace becomes usable, and the licence is re-checked
+  // continuously while running so deleting/expiting a key mid-session re-locks the app.
   function bootLicence() {
     if (!window.WebCADLicence) return Promise.resolve(null);
     const lic = window.WebCADLicence;
@@ -4678,7 +4686,11 @@
         const s = await lic.status();
         if (s.mode === 'licensed') log(`Licence: activated (${s.name ? s.name + ' · ' : ''}${s.serial})`, 'muted');
         else if (s.mode === 'trial') log(`WebCAD trial: ${s.daysLeft} day(s) remaining (expires ${s.expiresOn}).`, 'muted');
-        else if (s.mode === 'invalid') log(`Saved licence could not be verified (${s.reason}). Re-activate from ABOUT, or remove the key to restart the trial.`, 'err');
+        else if (s.mode === 'invalid') log(`Saved licence could not be verified (${s.reason}). Re-activate from ABOUT.`, 'err');
+        lic.watchLicence((blocked) => {
+          log(`Licence check failed (${blocked.mode}${blocked.reason ? ': ' + blocked.reason : ''}).`, 'err');
+          lic.showGate();
+        });
         return s;
       } catch (e) { return null; }
     })();

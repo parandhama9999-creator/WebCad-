@@ -1,0 +1,42 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "WebCAD Key Generator",
+  "version": "1.0.0",
+  "identifier": "app.webcad.keygen",
+  "build": {
+    "frontendDist": "../frontend"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "WebCAD Key Generator — Owner Only",
+        "width": 640,
+        "height": 760,
+        "minWidth": 520,
+        "minHeight": 620,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "dmg", "deb", "rpm"],
+    "publisher": "Parandhama",
+    "category": "DeveloperTool",
+    "license": "LicenseRef-Proprietary",
+    "copyright": "Copyright (C) 2024-2026 Parandhama. All Rights Reserved.",
+    "shortDescription": "Owner-only WebCAD licence key generator — never distribute to customers",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}
