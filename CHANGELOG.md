@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.2.33
+
+- **Productivity tools now work.** `acad2027.js` checked `window.Commands`, which does not exist (`Commands` is a script-level `const`), so the whole module had been switched off since it was added, and `app.js` never found `window.Acad2027`. Now live:
+  - **DIM — Smart Dimension**: pick a line, polyline segment, circle or arc and place the dimension (linear, aligned, Ø or R), or pick two points; `[Angular/Baseline/Continue/Ordinate]` hand over to those commands. `DIM` was an alias of DIMLINEAR.
+  - **QUICKMEASURE (QM)**: live gaps, lengths, angles and radii around the cursor; a click logs them. Also on the status bar.
+  - **COUNTLIST**: the Count palette (blocks with counts, overlapping duplicates, select / step through instances, object totals). `COUNT` stays the command-line count, as in AutoCAD; the ribbon “Count” palette button now runs COUNTLIST (before, it ran nothing useful).
+  - **ACTIVITYINSIGHTS**: timeline of commands and edits for the open drawing. Kept with the drawing in memory but not written into saved files or undo snapshots, and kept across undo.
+  - **TRACE / TRACECLOSE**: translucent review overlay drawing on layer TRACE; Promote moves the markups to MARKUP.
+  - **START**: Start tab with templates, recent documents and tools.
+  - **SELECTIONCYCLING** and the status-bar **SC** button: when on, clicking overlapping objects lists them to choose from. Off by default (it was never active before, so clicks behave as they always have).
+  - **Hover grip menu**: hovering a grip offers Stretch plus object actions (Add/Remove Vertex, Convert to Arc/Line, Lengthen, Dimension, Edit Text, Rotate, Edit Block).
+  - Cursor badge next to the crosshair for common commands.
+- Kept standard behaviour: `SC` stays **SCALE** (the module had remapped it to SELECTIONCYCLING), `COUNT` is not replaced, and the ViewCube Home button keeps zooming to extents in 2D (the module would have switched to a 3D view).
+- Fixed: the selection-cycling list closed itself on the same click that opened it.
+- New browser test `tests/browser/acad2027.test.js` (32 checks); it and `tests/acad2027.test.js` now run in CI. Help index regenerated (272 commands; SC listed under SCALE again).
+
 ## v1.2.32
 
 Fixes from the v1.2.31 audit.

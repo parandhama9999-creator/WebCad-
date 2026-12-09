@@ -114,6 +114,9 @@ jobs:
       - name: Run plugin manager tests (registry, unload, licence gating)
         run: node webcad/tests/plugins.test.js
 
+      - name: Run productivity module tests (Quick Measure geometry)
+        run: node webcad/tests/acad2027.test.js
+
       - name: Run Text-to-Drawing accept execute tests
         run: node webcad/tests/ai-execute.test.js
 
@@ -136,6 +139,9 @@ jobs:
 
       - name: Run real-browser licence gate test
         run: node webcad/tests/browser/licence-gate.test.js
+
+      - name: Run real-browser productivity module test (Smart DIM, Quick Measure, Count, Trace, cycling, grip menu)
+        run: node webcad/tests/browser/acad2027.test.js
 
       - name: Upload UI Depth & 3D quality screenshots
         if: always()

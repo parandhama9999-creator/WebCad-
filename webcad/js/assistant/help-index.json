@@ -471,10 +471,14 @@
   },
   {
     "name": "COUNT",
-    "aliases": [
-      "COUNTLIST"
-    ],
+    "aliases": [],
     "description": "Count block references and select them",
+    "options": []
+  },
+  {
+    "name": "COUNTLIST",
+    "aliases": [],
+    "description": "Open the Count palette to inspect and select block instances",
     "options": []
   },
   {
@@ -1668,7 +1672,9 @@
   },
   {
     "name": "SCALE",
-    "aliases": [],
+    "aliases": [
+      "SC"
+    ],
     "description": "Scale objects",
     "options": []
   },
@@ -1694,9 +1700,7 @@
   },
   {
     "name": "SELECTIONCYCLING",
-    "aliases": [
-      "SC"
-    ],
+    "aliases": [],
     "description": "Toggle selection cycling for overlapping objects",
     "options": []
   },

@@ -125,7 +125,7 @@
     gridSize: 10, snapSize: 10, precision: 2, polarInc: 45, crossSize: 5, ltScale: 1,
     osnapModes: { ...DEFAULT_OSNAP },
     textHeight: 2.5, dimHeight: 2.5, offsetDist: 10, filletRadius: 0, chamferDist: 5, polySides: 6, lastRadius: undefined,
-    hatchPattern: 'ANSI31', hatchScale: 1, hatchAngle: 0, lastBlock: null, textStyle: 'Standard', dimStyle: 'ISO-25', otrack: true, selectionCycling: true, t2dEngine: 'rust',
+    hatchPattern: 'ANSI31', hatchScale: 1, hatchAngle: 0, lastBlock: null, textStyle: 'Standard', dimStyle: 'ISO-25', otrack: true, selCycling: false, t2dEngine: 'rust',
     uiStyle: 'depth', uiMode: 'dark', view3dQuality: 'enhanced', iconSize: 'large',
     plot: { paper: 'ISO A4', orient: 'landscape', area: 'extents', fit: true, scale: '1:1', custom: 1, center: true, mono: false, plotLw: true },
   };
@@ -286,7 +286,9 @@
     if (window.WebCADDesktop && typeof tabs !== 'undefined') window.WebCADDesktop.setDirty(tabs.some((t) => t.modified));
   }
   function restore(json) {
+    const activity = doc && doc.activityLog;   // Activity Insights log is not part of undo snapshots
     doc = normalizeDoc(JSON.parse(json));
+    if (activity) Object.defineProperty(doc, 'activityLog', { value: activity, writable: true, configurable: true, enumerable: false });
     selection.clear();
     if (space.mode !== 'model' && (!doc.layouts[space.li] || (space.mode === 'mspace' && !doc.layouts[space.li].ents.some((e) => e.id === space.vid)))) space = { mode: 'model' };
     styleVersion++;
@@ -1717,7 +1719,7 @@
       if (g) { runGen('GRIP', Commands.GRIP(api, g.id, g.index), { silent: true }); return; }
     }
     const hits = pickAllAt(mouse.raw, true);
-    if (hits.length > 1 && S.selectionCycling && !r && window.Acad2027 && Acad2027.pickCycle(hits, ev.clientX, ev.clientY, ev.shiftKey)) return;
+    if (hits.length > 1 && S.selCycling && !r && window.Acad2027 && Acad2027.pickCycle(hits, ev.clientX, ev.clientY, ev.shiftKey)) return;
     const id = hits.length ? hits[0].id : null;
     if (id) {
       if (r && r.type === 'select') rec(`${f6(mouse.raw.x)},${f6(mouse.raw.y)}`);

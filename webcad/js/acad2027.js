@@ -535,7 +535,9 @@ const Acad2027 = (() => {
   function logActivity(action, detail) {
     const w = W();
     if (!w || !w.doc) return;
-    if (!Array.isArray(w.doc.activityLog)) w.doc.activityLog = [];
+    // Not enumerable: kept with the open drawing but left out of saved files and undo snapshots
+    // (serialize() is JSON.stringify(doc)); app.js restore() carries it over across undo/redo.
+    if (!Array.isArray(w.doc.activityLog)) Object.defineProperty(w.doc, 'activityLog', { value: [], writable: true, configurable: true, enumerable: false });
     const last = w.doc.activityLog[0];
     const ts = Date.now();
     // coalesce rapid identical Edit ticks within 5 seconds
@@ -713,22 +715,25 @@ const Acad2027 = (() => {
   }
 
   /* ================= Init & Command Registration ================= */
-  if (hasDOM && window.Commands) {
+  /* commands.js declares `const Commands` at script level — not a window property — so test the
+     binding itself (checking window.Commands kept this whole module switched off). */
+  if (hasDOM && typeof Commands !== 'undefined' && Commands.defs) {
     Object.assign(Commands.defs, {
       START: [function* () { openStartTab(); }, 'Open the Start tab (templates & recent files)'],
-      SELECTIONCYCLING: [function* (api) { api.S.selectionCycling = !api.S.selectionCycling; W().refreshAll(); api.log(`Selection Cycling is ${api.S.selectionCycling ? 'ON' : 'OFF'}.`, 'muted'); }, 'Toggle selection cycling for overlapping objects'],
+      SELECTIONCYCLING: [function* (api) { api.S.selCycling = !api.S.selCycling; W().refreshAll(); api.log(`Selection Cycling is ${api.S.selCycling ? 'ON — clicking overlapping objects lists them to choose from' : 'OFF'}.`, 'muted'); }, 'Toggle selection cycling for overlapping objects'],
       QUICKMEASURE: [QUICKMEASURE, 'Live Quick Measure hover dimensions and angles'],
       DIM: [DIM, 'Smart Dimension: automatically creates linear, aligned, radius or diameter dimensions'],
-      COUNT: [function* () { openCountPalette(); }, 'Open the Count palette to inspect and select block instances'],
+      // COUNT (smart.js) counts on the command line; COUNTLIST opens the Count palette, as in AutoCAD.
+      COUNTLIST: [function* () { openCountPalette(); }, 'Open the Count palette to inspect and select block instances'],
       ACTIVITYINSIGHTS: [function* () { openActivityInsights(); }, 'Open Activity Insights timeline for the drawing'],
       TRACE: [function* () { setTraceMode(true); }, 'Open a translucent Trace overlay to add review markups'],
       TRACECLOSE: [function* () { setTraceMode(false); }, 'Close the Trace overlay'],
     });
+    // SC stays SCALE (the standard alias); no alias may replace an existing one.
     Object.assign(Commands.aliases, {
-      QM: 'QUICKMEASURE', SC: 'SELECTIONCYCLING', ACTINSIGHTS: 'ACTIVITYINSIGHTS',
-      COUNTLIST: 'COUNT', TRCLOSE: 'TRACECLOSE', STARTTAB: 'START',
+      QM: 'QUICKMEASURE', ACTINSIGHTS: 'ACTIVITYINSIGHTS', TRCLOSE: 'TRACECLOSE', STARTTAB: 'START',
     });
-    // Ensure DIM invokes Smart DIM instead of old DIMLINEAR alias
+    // DIM is the Smart Dimension command (it was an alias of DIMLINEAR).
     delete Commands.aliases.DIM;
 
     setTimeout(() => {
@@ -736,29 +741,12 @@ const Acad2027 = (() => {
       if ($('#traceCloseBtn')) $('#traceCloseBtn').onclick = () => setTraceMode(false);
       if ($('#actFilter')) $('#actFilter').oninput = refreshActivityPalette;
       if ($('#actClear')) $('#actClear').onclick = () => { if (W() && W().doc) { W().doc.activityLog = []; refreshActivityPalette(); } };
+      // Capture phase: a click elsewhere closes the menus BEFORE the canvas handles it, so the
+      // canvas click that opens the selection-cycling list is not closed again by the same event.
       document.addEventListener('pointerdown', (ev) => {
         if (!ev.target.closest('#selCycle')) hideSelCycle();
         if (!ev.target.closest('#gripMenu')) hideGripMenu();
-      });
-      // Wire 2D ViewCube directional & home clicks smoothly into 3D/Plan views
-      const vc = $('#viewcube');
-      if (vc) {
-        vc.addEventListener('click', (ev) => {
-          if (!window.View3D) return;
-          const dir = ev.target.closest('.vc-dir');
-          if (dir) {
-            ev.stopPropagation();
-            const map = { N: 'Back', S: 'Front', E: 'Right', W: 'Left' };
-            const v = map[dir.textContent.trim()];
-            if (v) { View3D.setView(v); View3D.zoomExtents(); }
-            return;
-          }
-          if (ev.target.closest('.vc-home')) {
-            ev.stopPropagation();
-            View3D.setView(View3D.DEFAULT_VIEW || 'Right'); View3D.setStyle('Shaded with edges'); View3D.zoomExtents();
-          }
-        }, true);
-      }
+      }, true);
       logActivity('Opened', (W() && W().fileName) || 'Drawing1');
     }, 0);
   }
@@ -771,3 +759,6 @@ const Acad2027 = (() => {
     setTraceMode, drawOverlay,
   };
 })();
+
+// Published for app.js, which checks window.Acad2027 (a top-level const is not a window property).
+if (typeof window !== 'undefined') window.Acad2027 = Acad2027;

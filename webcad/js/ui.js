@@ -463,7 +463,7 @@ const UI = (() => {
       { name: 'Palettes', items: [
         L('PROPERTIES', 'Properties', 'props', 'Shows the Properties palette (Ctrl+1).'),
         L('LAYER', 'Layer\nProperties', 'layers', 'Opens the Layer Properties Manager.'),
-        L('COUNT', 'Count', 'count', 'Opens the Count palette to inspect and step through block references.'),
+        L('COUNTLIST', 'Count', 'count', 'Opens the Count palette to inspect and step through block references.'),
         L('ACTIVITYINSIGHTS', 'Activity\nInsights', 'script', 'Shows drawing revision & command activity history.'),
         L('COMMANDLINE', 'Command\nLine', 'cmdline', 'Shows or hides the command line (Ctrl+9).'),
       ] },
