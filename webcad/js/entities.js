@@ -65,10 +65,10 @@ const FONTS = {
 };
 const DEFAULT_TEXT_STYLES = () => ({ Standard: { font: 'Arial', height: 0, width: 1 } });
 const DEFAULT_DIM_STYLES = () => ({
-  Standard: { txt: 3.5, asz: 3, arrow: 'closed', exo: 1, exe: 2, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 1, tolDec: null },
-  'ISO-25': { txt: 2.5, asz: 2.5, arrow: 'closed', exo: 0.625, exe: 1.25, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 1, tolDec: null },
-  Annotative: { txt: 2.5, asz: 2.5, arrow: 'closed', exo: 0.625, exe: 1.25, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 1, tolDec: null, anno: true },
-  Architectural: { txt: 2.5, asz: 2.5, arrow: 'oblique', exo: 1, exe: 1.5, dec: 0, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 1, tolDec: null },
+  Standard: { txt: 3.5, asz: 3, arrow: 'closed', exo: 1, exe: 2, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 0.7, tolDec: null },
+  'ISO-25': { txt: 2.5, asz: 2.5, arrow: 'closed', exo: 0.625, exe: 1.25, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 0.7, tolDec: null },
+  Annotative: { txt: 2.5, asz: 2.5, arrow: 'closed', exo: 0.625, exe: 1.25, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 0.7, tolDec: null, anno: true },
+  Architectural: { txt: 2.5, asz: 2.5, arrow: 'oblique', exo: 1, exe: 1.5, dec: 0, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 0.7, tolDec: null },
 });
 
 const Ent = (() => {
@@ -143,7 +143,7 @@ const Ent = (() => {
         dec: e.dec != null ? e.dec : precision,
         prefix: e.prefix != null ? e.prefix : '', suffix: e.suffix != null ? e.suffix : '',
         arrow: e.arrow || 'closed', tad: e.tad || 'above',
-        lfac: e.lfac != null ? e.lfac : 1, tolMode: e.tolMode || '', tolUpper: e.tolUpper != null ? +e.tolUpper : 0, tolLower: e.tolLower != null ? +e.tolLower : 0, tolFac: e.tolFac != null ? +e.tolFac : 1, tolDec: e.tolDec != null ? +e.tolDec : null, font: ts.font, wf: ts.width || 1,
+        lfac: e.lfac != null ? e.lfac : 1, tolMode: e.tolMode || '', tolUpper: e.tolUpper != null ? +e.tolUpper : 0, tolLower: e.tolLower != null ? +e.tolLower : 0, tolFac: e.tolFac != null ? +e.tolFac : 0.7, tolDec: e.tolDec != null ? +e.tolDec : null, font: ts.font, wf: ts.width || 1,
       };
     }
     const all = styleSource().dimStyles || {};
@@ -183,7 +183,8 @@ const Ent = (() => {
     else if (mode === 'limits') suffix = ' +' + f(upper) + '/-' + f(lower);
     return { mode, upper, lower, dec, suffix, fac: ds.tolFac == null ? 1 : +ds.tolFac };
   }
-  const dimLabel = (e, ds) => {
+  /* rich: MTEXT-coded label for drawing (smaller / stacked tolerance); plain otherwise (reports, measuring). */
+  const dimLabel = (e, ds, rich) => {
     ds = ds || dimStyleOf(e);
     let v = dimValue(e);
     if (e.kind !== 'ang') v *= ds.lfac;
@@ -191,7 +192,16 @@ const Ent = (() => {
     const num = n === '-' + (0).toFixed(ds.dec) ? (0).toFixed(ds.dec) : n;
     const base = e.kind === 'rad' ? 'R' + num : e.kind === 'dia' ? 'Ø' + num : e.kind === 'ang' ? num + '°' : e.kind === 'ord' ? Math.abs(+num).toFixed(ds.dec) : num;
     const tol = dimTolerance(e, ds);
-    let inner = ds.prefix + base + tol.suffix + ds.suffix;
+    let tolPart = tol.suffix;
+    if (rich && tol.fac > 0) {
+      // Drawn like AutoCAD: tolerance text at DIMTFAC x the dimension text height; deviation
+      // (limits) values stacked upper over lower, MTEXT-style (\S+0.02^-0.00;).
+      const k = +tol.fac.toFixed(4);
+      const f = (x) => (+x).toFixed(tol.dec);
+      if (tol.mode === 'limits') tolPart = `{\\H${k / 0.7}x;\\S+${f(tol.upper)}^-${f(tol.lower)};}`;
+      else if (tol.mode === 'symmetric') tolPart = ` {\\H${k}x;±${f(tol.upper)}}`;
+    }
+    let inner = ds.prefix + base + tolPart + ds.suffix;
     if (tol.mode === 'basic') inner = '(' + inner + ')';
     const full = inner;
     return e.text && e.text.length ? e.text.replace('<>', full) : full;
@@ -218,9 +228,15 @@ const Ent = (() => {
     const ds = dimStyleOf(e);
     const h = ds.txt;
     const out = [];
-    const txt = (p, rot, s, align) => out.push(...richTextPrims(s, p, h, rot, { align, font: ds.font, wf: ds.wf }));
+    // a stacked deviation tolerance reaches below the baseline: lift the text so it clears the line
+    const tolI = dimTolerance(e, ds);
+    const lift = tolI.mode === 'limits' && tolI.fac > 0 && ds.tad !== 'centered' ? Math.max(0, 1.15 * tolI.fac * h - 0.5 * h) : 0;
+    const txt = (p, rot, s, align) => {
+      const q = lift ? P(p.x - Math.sin(rot) * lift, p.y + Math.cos(rot) * lift) : p;
+      out.push(...richTextPrims(s, q, h, rot, { align, font: ds.font, wf: ds.wf }));
+    };
     const arrow = (tip, dir, size) => out.push(...arrowShape(tip, dir, size, ds.arrow));
-    const label = dimLabel(e, ds);
+    const label = dimLabel(e, ds, true), plain = dimLabel(e, ds);
     if (e.kind === 'rad' || e.kind === 'dia') {
       const c = P(e.x1, e.y1), o = P(e.ox, e.oy);
       let dir = G.norm(G.sub(o, c));
@@ -246,7 +262,7 @@ const Ent = (() => {
       else { out.push({ k: 'seg', a: c, b: pa }); arrow(pa, G.mul(dir, -1), al); }
       if (outside) {
         const sx = dir.x >= 0 ? 1 : -1;
-        const w = measure(label, h, ds.font, ds.wf) + h * 0.6;
+        const w = measure(plain, h, ds.font, ds.wf) + h * 0.6;
         out.push({ k: 'seg', a: o, b: P(o.x + sx * w, o.y) });
         txt(P(o.x + sx * h * 0.3, o.y + h * 0.25), 0, label, sx > 0 ? 'left' : 'right');
       } else txt(P(o.x, o.y + h * 0.25), 0, label, 'center');
@@ -322,7 +338,7 @@ const Ent = (() => {
     const up = P(-Math.sin(tr), Math.cos(tr));
     const mid = G.mid(g.d1, g.d2);
     if (ds.tad === 'centered' && dl > 1e-9) {
-      const w = measure(label, h, ds.font, ds.wf) / 2 + h * 0.4;
+      const w = measure(plain, h, ds.font, ds.wf) / 2 + h * 0.4;
       const u = G.norm(G.sub(g.d2, g.d1));
       if (dl / 2 > w) { out.push({ k: 'seg', a: g.d1, b: G.sub(mid, G.mul(u, w)) }, { k: 'seg', a: G.add(mid, G.mul(u, w)), b: g.d2 }); }
       else out.push({ k: 'seg', a: g.d1, b: g.d2 });
@@ -482,7 +498,12 @@ const Ent = (() => {
         } else {
           const rh = seg.rh, ch = seg.ch;
           const numX = x + (seg.w - seg.nw) / 2, denX = x + (seg.w - seg.dw) / 2;
-          const nDy = baseDy + 0.12 * rh, dDy = baseDy - 0.62 * rh;
+          // a tolerance stack (^) is centred on the middle of the main text, like AutoCAD;
+          // fractions (/ and #) keep their baseline-hugging layout
+          const tolStack = seg.run.stack.kind !== 'bar' && seg.run.stack.kind !== 'diag';
+          const mid = baseDy + 0.5 * h;
+          const nDy = tolStack ? mid + 0.15 * ch : baseDy + 0.12 * rh;
+          const dDy = tolStack ? mid - 1.15 * ch : baseDy - 0.62 * rh;
           const col = runColor(seg.run);
           if (seg.run.stack.num) {
             const pr = { k: 'text', p: at(numX, nDy), h: ch, rot, s: seg.run.stack.num, align: 'left', font: runFont(seg.run), wf: runWf(seg.run) };

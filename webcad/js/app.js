@@ -2374,7 +2374,7 @@
           { k: 'tolMode', label: 'Tolerance type', kind: 'enum', opts: [{ v: '', l: 'None' }, { v: 'symmetric', l: 'Symmetric (±)' }, { v: 'limits', l: 'Limits (+upper/-lower)' }, { v: 'basic', l: 'Basic (parenthesised)' }], get: (e) => (e.tolMode != null ? e.tolMode : (dimBase(e).tolMode || '')), set: (t, v) => { t.tolMode = v; } },
           { k: 'tolUpper', label: 'Upper tolerance', kind: 'num', get: (e) => (e.tolUpper != null ? e.tolUpper : (dimBase(e).tolUpper || 0)), set: (t, v) => { if (v < 0) return false; t.tolUpper = v; } },
           { k: 'tolLower', label: 'Lower tolerance', kind: 'num', get: (e) => (e.tolLower != null ? e.tolLower : (dimBase(e).tolLower || 0)), set: (t, v) => { if (v < 0) return false; t.tolLower = v; } },
-          { k: 'tolFac', label: 'Tol height factor', kind: 'num', get: (e) => (e.tolFac != null ? e.tolFac : (dimBase(e).tolFac == null ? 1 : dimBase(e).tolFac)), set: (t, v) => { if (v <= 0) return false; t.tolFac = v; } },
+          { k: 'tolFac', label: 'Tol height factor', kind: 'num', get: (e) => (e.tolFac != null ? e.tolFac : (dimBase(e).tolFac == null ? 0.7 : dimBase(e).tolFac)), set: (t, v) => { if (v <= 0) return false; t.tolFac = v; } },
         ],
       },
       { sec: 'Geometry', rows: geom },
