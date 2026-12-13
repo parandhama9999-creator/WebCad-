@@ -10,9 +10,10 @@ open-source references below concern third-party components only.
 
 THIRD-PARTY OPEN-SOURCE SOFTWARE
 WebCAD includes third-party open-source components (Open CASCADE Technology via
-replicad under LGPL-2.1 with the OCCT exception, acad-ts, pdf.js, three.js, Tauri
-and Rust crates). Their copyright notices and full licence texts are listed in
-THIRD_PARTY_LICENSES.md and in the webcad/vendor/ folder.
+replicad under LGPL-2.1 with the OCCT exception, acad-ts, pdf.js, three.js, the
+csg.js BSP algorithm, flatbush and opentype.js (both bundled inside replicad),
+Tauri and Rust crates). Their copyright notices and full licence texts are
+listed in THIRD_PARTY_LICENSES.md and in the webcad/vendor/ folder.
 
 LGPL-2.1 WRITTEN OFFER — OPEN CASCADE TECHNOLOGY
 The Open CASCADE Technology kernel (OCCT V8_0_1) is bundled as a separate,

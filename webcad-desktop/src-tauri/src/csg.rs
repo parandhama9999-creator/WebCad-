@@ -1,7 +1,8 @@
 //! Solid booleans (union / subtract / intersect) for WebCAD's 3D solids.
 //!
 //! Same BSP-tree CSG algorithm as `webcad/js/csg.js` (the browser fallback), written iteratively
-//! so large meshes don't overflow the stack. Input: two closed triangle meshes. Output: the result
+//! so large meshes don't overflow the stack. The BSP algorithm follows csg.js by Evan Wallace
+//! (MIT); see THIRD_PARTY_LICENSES.md. Input: two closed triangle meshes. Output: the result
 //! as planar convex polygons; the frontend welds, repairs T-junctions and re-triangulates them.
 
 use serde::{Deserialize, Serialize};

@@ -1,6 +1,7 @@
 /* WebCAD — 3D solid kernel (mesh based).
  * Solids are closed triangle meshes { v: [x,y,z,...], t: [i,j,k,...] }.
  * Booleans use BSP-tree constructive solid geometry (iterative, so large meshes don't overflow the stack).
+ * The BSP algorithm follows csg.js by Evan Wallace (MIT); see THIRD_PARTY_LICENSES.md.
  * The desktop app runs the same algorithm in Rust (src-tauri/src/csg.rs) for speed; see Solid3D.boolean.
  * Primitives, extrude, revolve and sweep build meshes directly. Units: drawing units (mm). */
 'use strict';
