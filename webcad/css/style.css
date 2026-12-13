@@ -215,6 +215,16 @@ button.rp-title.rp-more:hover { background: #3b4453; color: #fff; }
 #cmd { flex: 1; min-width: 80px; background: transparent; border: none; outline: none; font: inherit; color: #111; }
 #cmd::placeholder { color: #7f8896; }
 #acList { bottom: 31px; left: 54px; min-width: 320px; }
+/* auto-minimised command line: a small button instead of the full bar while idle */
+#cmdMini { display: none; align-items: center; gap: 6px; margin: 0 0 6px 8px; padding: 3px 11px 3px 7px; border-radius: 13px; background: rgba(36,42,51,.86); border: 1px solid #5d6a80; color: #dfe4ea; font: 12px Consolas, "Cascadia Mono", Menlo, monospace; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+#cmdMini:hover { background: rgba(48,56,68,.95); border-color: #7f8ca3; }
+#cmdMini svg.ico { width: 15px; height: 15px; stroke: #dfe4ea; }
+#cmdMini svg.ico .a { stroke: #6fb0ff; }
+#cmdWrap.mini { pointer-events: none; right: auto; width: auto; max-width: 60%; }
+#cmdWrap.mini #acList { display: none; }
+/* the bar is folded away, not display:none, so the command input keeps keyboard focus and the first typed key lands in it */
+#cmdWrap.mini #cmdBar { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; min-height: 0; overflow: hidden; opacity: 0; border: 0; box-shadow: none; pointer-events: none; }
+#cmdWrap.mini #cmdMini { display: inline-flex; pointer-events: auto; }
 
 /* ================= Popups / menus ================= */
 .popmenu { position: absolute; display: none; z-index: 300; background: #323a46; border: 1px solid #5d6a80; box-shadow: 0 6px 20px rgba(0,0,0,.5); padding: 3px 0; min-width: 180px; color: var(--text); }

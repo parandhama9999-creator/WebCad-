@@ -1,5 +1,5 @@
 /* WebCAD — display-only graphics for DXF/DWG objects WebCAD keeps verbatim but cannot edit
-   (MLINE, 3DFACE, WIPEOUT, MULTILEADER, ACAD_TABLE, TOLERANCE, POLYFACE meshes ...).
+   (MLINE, 3DFACE, WIPEOUT, LEADER, MULTILEADER, ACAD_TABLE, TOLERANCE, POLYFACE meshes ...).
    The records themselves stay untouched in doc.dxfRaw so a save writes them back unchanged;
    this module only turns them into simple lines / text / block references for drawing. */
 const DxfProxy = (() => {
@@ -108,6 +108,23 @@ const DxfProxy = (() => {
     if (txt && tloc) out.push({ ...o, type: 'text', x: tloc.x, y: tloc.y - th, h: th, rot: 0, text: txt, align: 'left', style: 'Standard' });
   }
 
+  /* classic LEADER (R13-2007 QLEADER): vertex path with an optional arrowhead; its text is a separate MTEXT */
+  function leader(g, o, out, doc) {
+    const pts = [];
+    for (let k = 0; k < g.length; k++) if (g[k][0] === 10) pts.push(pt(num(g[k][1]), k + 1 < g.length && g[k + 1][0] === 20 ? num(g[k + 1][1]) : 0));
+    if (pts.length < 2) return;
+    out.push({ ...o, type: 'pline', pts, closed: false });
+    if ((parseInt(first(g, 71, '1'), 10) || 0) === 0) return;   // no arrowhead
+    const ds = doc && doc.dimStyles ? (doc.dimStyles[first(g, 3, 'Standard')] || doc.dimStyles.Standard) : null;
+    let asz = ds ? (+ds.asz || 2.5) * (+ds.scale || 1) : 2.5;
+    for (let k = 0; k < g.length - 1; k++) if (g[k][0] === 1070 && String(g[k][1]) === '41' && g[k + 1][0] === 1040) asz = num(g[k + 1][1]) * (ds ? +ds.scale || 1 : 1);   // DIMASZ override
+    const a = pts[0], b = pts[1], L = Math.hypot(b.x - a.x, b.y - a.y);
+    if (L < 1e-12) return;
+    const s = Math.min(asz, L / 2), ux = (b.x - a.x) / L, uy = (b.y - a.y) / L, w = s / 6;
+    const q = pt(a.x + ux * s, a.y + uy * s);
+    out.push({ ...o, type: 'hatch', pattern: 'SOLID', loops: [[a, pt(q.x - uy * w, q.y + ux * w), pt(q.x + uy * w, q.y - ux * w)]] });
+  }
+
   function table(g, o, out, doc) {
     const name = first(g, 2);
     if (!name || !doc.blocks || !doc.blocks[name]) return;
@@ -145,6 +162,7 @@ const DxfProxy = (() => {
           case 'MULTILEADER': case 'MLEADER': mleader(g, o, out); break;
           case 'ACAD_TABLE': table(g, o, out, doc); break;
           case 'TOLERANCE': tolerance(g, o, out); break;
+          case 'LEADER': leader(g, o, out, doc); break;
           default: break;
         }
       } catch (err) { /* a malformed record just draws nothing */ }
@@ -154,7 +172,7 @@ const DxfProxy = (() => {
     return out;
   }
   /* which raw types have display graphics (for the import report) */
-  const SHOWN = new Set(['3DFACE', 'WIPEOUT', 'MLINE', 'MULTILEADER', 'MLEADER', 'ACAD_TABLE', 'TOLERANCE']);
+  const SHOWN = new Set(['3DFACE', 'WIPEOUT', 'MLINE', 'MULTILEADER', 'MLEADER', 'ACAD_TABLE', 'TOLERANCE', 'LEADER']);
   return { ents, SHOWN, _plain: plain };
 })();
 if (typeof window !== 'undefined') window.DxfProxy = DxfProxy;

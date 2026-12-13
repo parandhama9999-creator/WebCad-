@@ -1232,8 +1232,13 @@ const View3D = (() => {
           x.fillStyle = hot ? '#ff5555' : '#3a8cff';
           x.strokeStyle = '#ffffff';
           x.lineWidth = 1;
-          x.fillRect(s[0] - 4, s[1] - 4, 8, 8);
-          x.strokeRect(s[0] - 4, s[1] - 4, 8, 8);
+          if (gs[i].shape === 'diamond') {
+            x.beginPath(); x.moveTo(s[0], s[1] - 5.5); x.lineTo(s[0] + 5.5, s[1]); x.lineTo(s[0], s[1] + 5.5); x.lineTo(s[0] - 5.5, s[1]); x.closePath();
+            x.fill(); x.stroke();
+          } else {
+            x.fillRect(s[0] - 4, s[1] - 4, 8, 8);
+            x.strokeRect(s[0] - 4, s[1] - 4, 8, 8);
+          }
         }
       }
     }

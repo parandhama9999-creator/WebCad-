@@ -74,7 +74,7 @@ function ok(name, cond) {
 
 /* Commands registered */
 {
-  for (const c of ['POLY3D', 'SOLID', 'TRACE', 'SETBYLAYER', 'MLEDIT', 'SCALE3D', 'DATAEXTRACTION', 'ATTEXT', 'ATTOUT', 'BREAKLINE', 'FLATTEN', 'LAYERTRANSLATOR', 'STDCHECK', 'SYSVDLG', 'PDFUNDERLAY', 'OBJOUT', 'BPARAMETER2']) {
+  for (const c of ['POLY3D', 'SOLID', 'TRACE2D', 'SETBYLAYER', 'MLEDIT', 'SCALE3D', 'DATAEXTRACTION', 'ATTEXT', 'ATTOUT', 'BREAKLINE', 'FLATTEN', 'LAYERTRANSLATOR', 'STDCHECK', 'SYSVDLG', 'PDFUNDERLAY', 'OBJOUT', 'BPARAMETER2']) {
     ok(`command ${c} registered`, !!Commands.defs[c]);
   }
   ok('alias 3DP -> POLY3D', Commands.aliases['3DP'] === 'POLY3D');

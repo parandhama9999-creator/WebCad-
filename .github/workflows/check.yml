@@ -78,6 +78,9 @@ jobs:
       - name: Run DWG text-encoding tests
         run: node webcad/tests/dwg-unicode.test.js
 
+      - name: Run older-AutoCAD import tests (nested blocks, attributes, layouts, xrefs)
+        run: node webcad/tests/legacy-import.test.js
+
       - name: Run desktop path & converter guard tests
         run: node webcad/tests/desktop-guards.test.js
 
@@ -142,6 +145,15 @@ jobs:
 
       - name: Run real-browser productivity module test (Smart DIM, Quick Measure, Count, Trace, cycling, grip menu)
         run: node webcad/tests/browser/acad2027.test.js
+
+      - name: Run real-browser older-AutoCAD drawing test (title block, named layouts, kept objects)
+        run: node webcad/tests/browser/legacy-open.test.js
+
+      - name: Run real-browser command line auto-minimise test
+        run: node webcad/tests/browser/cmd-mini.test.js
+
+      - name: Run real-browser dimension grip test
+        run: node webcad/tests/browser/dimgrips.test.js
 
       - name: Upload UI Depth & 3D quality screenshots
         if: always()

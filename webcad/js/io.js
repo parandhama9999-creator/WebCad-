@@ -74,10 +74,13 @@ const IO = (() => {
     };
     const emitAttr = (type, e, a, value, m) => {
       const p = m ? G.ap(m, { x: a.x, y: a.y }) : { x: a.x, y: a.y };
-      common({ ...a, layer: a.layer === '0' && e ? e.layer : a.layer }, type);
+      const rot = m ? Math.atan2(m[1] * Math.cos(a.rot || 0) + m[3] * Math.sin(a.rot || 0), m[0] * Math.cos(a.rot || 0) + m[2] * Math.sin(a.rot || 0)) : (a.rot || 0);
+      const al = a.align === 'center' ? 1 : a.align === 'right' ? 2 : 0;
+      common({ ...a, layer: (!a.layer || a.layer === '0') && e ? e.layer : a.layer }, type);
       w(10, num(p.x)); w(20, num(p.y)); w(30, 0); w(40, num(a.h * (m ? Math.sqrt(Math.abs(G.mDet(m))) : 1))); w(1, safeTxt(value));
       if (type === 'ATTDEF') w(3, safeTxt(a.prompt || a.tag));
-      w(2, a.tag); w(70, a.invisible ? 1 : 0); if (a.rot) w(50, deg(a.rot));
+      w(2, a.tag); w(70, a.invisible ? 1 : 0); if (Math.abs(rot) > 1e-12) w(50, deg(rot));
+      if (al) { w(72, al); w(11, num(p.x)); w(21, num(p.y)); w(31, 0); }
     };
     const emitEntity = (e) => {
       switch (e.type) {
@@ -93,14 +96,14 @@ const IO = (() => {
           w(41, num(e.sx == null ? 1 : e.sx)); w(42, num(e.sy == null ? 1 : e.sy)); w(43, 1); w(50, deg(e.rot || 0));
           {
             const def = (doc.blocks || {})[e.name];
-            const atts = def ? def.ents.filter((k) => k.type === 'attdef') : [];
+            const atts = def ? Ent.attribItems(e, def) : [];
             if (atts.length) {
               const idx = out.lastIndexOf('INSERT');
               out.splice(idx + 1, 0, '66', '1');
               const co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0), sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy;
               const a = co * sx, b = si * sx, c = -si * sy, d = co * sy;
               const m = [a, b, c, d, e.x - (a * def.base.x + c * def.base.y), e.y - (b * def.base.x + d * def.base.y)];
-              for (const at of atts) emitAttr('ATTRIB', e, at, e.attribs && e.attribs[at.tag] != null ? e.attribs[at.tag] : (at.def || ''), m);
+              for (const at of atts) emitAttr('ATTRIB', e, { ...at, invisible: at.inv }, at.value, m);
               w(0, 'SEQEND'); w(8, e.layer || '0');
             }
           }
@@ -214,6 +217,10 @@ const IO = (() => {
     const linetypes = {};
     const appIds = new Set();
     const paperRecHandles = new Set();
+    const recNameByHandle = {};
+    const paperBy = new Map();   // paper-space block name (*Paper_Space, *Paper_Space0, ...) -> its objects
+    const paperOf = (name) => { const k = /^[*$]paper_space$/i.test(name || '') ? '*Paper_Space' : name; if (!paperBy.has(k)) paperBy.set(k, []); return paperBy.get(k); };
+    const xrefs = [];
     const classRecs = [], objectRecs = [];
     const raw = { entities: [], paper: [], blocks: {}, objects: [], classes: [], appIds: [] };
     const tableHandles = { layer: {}, ltype: {}, style: {}, dimstyle: {}, block: {}, blockRec: {}, appid: {} };
@@ -662,7 +669,7 @@ const IO = (() => {
       if (section === 'TABLES' && val === 'BLOCK_RECORD') {
         const { g } = readEntity();
         const name = get(g, 2);
-        if (name) { const h = get(g, 5); if (h) { tableHandles.blockRec[name] = h; if (/^\*Paper_Space/i.test(name)) paperRecHandles.add(String(h).toUpperCase()); } }
+        if (name) { const h = get(g, 5); if (h) { tableHandles.blockRec[name] = h; recNameByHandle[String(h).toUpperCase()] = name; if (/^[*$]Paper_Space/i.test(name)) paperRecHandles.add(String(h).toUpperCase()); } }
         continue;
       }
       if (section === 'TABLES' && val === 'APPID') {
@@ -708,17 +715,21 @@ const IO = (() => {
         if (val === 'BLOCK') {
           const { g } = readEntity();
           const name = get(g, 2, '');
-          const ps = /^\*paper_space/i.test(name), ms = /^\*model_space/i.test(name);
-          curBlock = { name, base: P(getN(g, 10), getN(g, 20)), flags: parseInt(get(g, 70, '0'), 10) || 0, ents: [], raw: [], ps, ms, handle: get(g, 5) };
+          const ps = /^[*$]paper_space/i.test(name), ms = /^[*$]model_space/i.test(name);   // R12 writes $MODEL_SPACE / $PAPER_SPACE
+          curBlock = { name, base: P(getN(g, 10), getN(g, 20)), flags: parseInt(get(g, 70, '0'), 10) || 0, ents: [], raw: [], ps, ms, handle: get(g, 5), vps: 0 };
+          if ((curBlock.flags & 4) && !ps && !ms) { curBlock.xref = String(get(g, 1, '') || ''); }
           if (name && curBlock.handle) tableHandles.block[name] = curBlock.handle;
           continue;
         }
         if (val === 'ENDBLK') {
           if (curBlock) {
             const append = (dst, src) => { for (const x of src) dst.push(x); };   // no spread: blocks can hold 100 000+ objects
-            if (curBlock.ps) { append(paper, curBlock.ents); append(raw.paper, curBlock.raw); }
+            if (curBlock.ps) { append(paper, curBlock.ents); append(paperOf(curBlock.name), curBlock.ents); append(raw.paper, curBlock.raw); }
             else if (curBlock.ms) { append(entities, curBlock.ents); append(raw.entities, curBlock.raw); }
-            else { blocks[curBlock.name] = { base: curBlock.base, flags: curBlock.flags, ents: curBlock.ents }; if (curBlock.handle) blocks[curBlock.name]._dxfHandle = curBlock.handle; if (curBlock.raw.length) blocks[curBlock.name].raw = curBlock.raw; }
+            else {
+              blocks[curBlock.name] = { base: curBlock.base, flags: curBlock.flags, ents: curBlock.ents }; if (curBlock.handle) blocks[curBlock.name]._dxfHandle = curBlock.handle; if (curBlock.raw.length) blocks[curBlock.name].raw = curBlock.raw;
+              if (curBlock.xref != null) { blocks[curBlock.name].xref = true; if (curBlock.xref) blocks[curBlock.name].xrefPath = curBlock.xref; xrefs.push({ name: curBlock.name, path: curBlock.xref }); }
+            }
           }
           curBlock = null; readEntity(); continue;
         }
@@ -730,13 +741,18 @@ const IO = (() => {
       let e = null;
       const owner = String(get(g, 330, '')).toUpperCase();
       const inPaper = section === 'ENTITIES' && ((get(g, 67) != null && String(get(g, 67)).trim() === '1') || paperRecHandles.has(owner));
-      let onPaper = inPaper;
+      let onPaper = inPaper, sheetVp = false;
       if (type === 'VIEWPORT') {
         // paper-space viewport into model space; id 1 is the layout's own sheet, status 0 means off
         const id = parseInt(get(g, 69, '2'), 10), status = parseInt(get(g, 68, '1'), 10), w = getN(g, 40), h = getN(g, 41), vh = getN(g, 45);
-        if (section === 'ENTITIES' && id > 1 && status !== 0 && w > 0 && h > 0 && vh > 0) {
+        // a layout that is not the current one keeps its viewports in its *Paper_SpaceN block, all switched off
+        // (status 0, id 0); the first one there is the sheet itself
+        const inBlk = section === 'BLOCKS' && curBlock && curBlock.ps, inLayoutBlock = inBlk && curBlock.vps++ > 0;
+        sheetVp = (inBlk && !inLayoutBlock) || (section === 'ENTITIES' && id === 1);   // the layout's own sheet
+        if (((section === 'ENTITIES' && id > 1 && status !== 0) || inLayoutBlock) && w > 0 && h > 0 && vh > 0) {
           const cx = getN(g, 10), cy = getN(g, 20);
           e = { type: 'vport', x1: cx - w / 2, y1: cy - h / 2, x2: cx + w / 2, y2: cy + h / 2, cx: getN(g, 12) + getN(g, 17), cy: getN(g, 22) + getN(g, 27), k: h / vh, locked: false, layer: get(g, 8, '0') };
+          if (inLayoutBlock) onPaper = true;
         }
       } else if (type === 'POLYLINE') {
         const verts = [];
@@ -753,10 +769,16 @@ const IO = (() => {
         } else if (verts.length >= 2) e = plineFrom(base(g), verts, closed);
       } else if (type === 'INSERT' && parseInt(get(g, 66, '0'), 10) === 1) {
         try { e = parseEntity(type, g); } catch (err) { e = null; }
-        const attribs = {};
-        while (i < pairs.length && pairs[i][0] === 0 && pairs[i][1] === 'ATTRIB') { const a = readEntity(); attribs[get(a.g, 2, '')] = decodeEsc(cleanText(get(a.g, 1, ''))); }
+        const attribs = {}, world = {};
+        while (i < pairs.length && pairs[i][0] === 0 && pairs[i][1] === 'ATTRIB') {
+          const a = readEntity(), tag = get(a.g, 2, '');
+          attribs[tag] = decodeEsc(cleanText(get(a.g, 1, '')));
+          // where AutoCAD shows this attribute (it can differ from the ATTDEF: moved, rotated, resized, hidden)
+          let t = null; try { t = parseEntity('TEXT', a.g); } catch (err) { t = null; }
+          if (t && tag) world[tag] = { x: t.x, y: t.y, h: t.h, rot: t.rot || 0, align: t.align, style: t.style, ...(t.wf != null ? { wf: t.wf } : {}), layer: t.layer, ...(t.color != null ? { color: t.color } : {}), ...((parseInt(get(a.g, 70, '0'), 10) & 1) ? { inv: true } : {}) };
+        }
         if (i < pairs.length && pairs[i][1] === 'SEQEND') readEntity();
-        if (e) e.attribs = attribs;
+        if (e) { e.attribs = attribs; if (Object.keys(world).length) Object.defineProperty(e, '_attWorld', { value: world, enumerable: false, configurable: true, writable: true }); }
       } else {
         try { e = parseEntity(type, g); } catch (err) { e = null; }
       }
@@ -764,24 +786,58 @@ const IO = (() => {
       if (side) { e = applySidecar(e, g); if (side.ps) onPaper = true; }
       if (!e) {
         // Objects WebCAD cannot draw are kept verbatim so a save never loses them.
-        if (section === 'BLOCKS' && curBlock) curBlock.raw.push({ type, groups: g, owner: get(g, 330) });
-        else if (onPaper) raw.paper.push({ type, groups: g, owner: get(g, 330) });
-        else if (section === 'ENTITIES') raw.entities.push({ type, groups: g, owner: get(g, 330) });
+        const r0 = { type, groups: g, owner: get(g, 330) };
+        if (sheetVp) r0.sheet = true;
+        if (section === 'BLOCKS' && curBlock) curBlock.raw.push(r0);
+        else if (onPaper) raw.paper.push(r0);
+        else if (section === 'ENTITIES') raw.entities.push(r0);
         continue;
       }
       if (!e._dxfHandle) { const h = get(g, 5); if (h) e._dxfHandle = h; }
-      if (e.type === 'insert' && !blocks[e.name]) {
-        if (section === 'BLOCKS' && curBlock) curBlock.raw.push({ type, groups: g, owner: get(g, 330) });
-        else if (onPaper) raw.paper.push({ type, groups: g, owner: get(g, 330) });
-        else if (section === 'ENTITIES') raw.entities.push({ type, groups: g, owner: get(g, 330) });
-        continue;
-      }
-      if (section === 'BLOCKS' && curBlock) curBlock.ents.push(e); else if (onPaper) paper.push(e); else if (section === 'ENTITIES') entities.push(e);
+      // a reference to a block defined later in the file (nested title blocks, R12 *U blocks) is resolved at the end
+      if (e.type === 'insert' && !blocks[e.name]) Object.defineProperty(e, '_rawRec', { value: { type, groups: g, owner: get(g, 330) }, enumerable: false, configurable: true });
+      if (section === 'BLOCKS' && curBlock) curBlock.ents.push(e);
+      else if (onPaper) { paper.push(e); paperOf(recNameByHandle[owner] || '*Paper_Space').push(e); }
+      else if (section === 'ENTITIES') entities.push(e);
     }
-    const ok = (e) => e.type !== 'insert' || blocks[e.name];
-    const allEnts = entities.filter(ok);
-    const paperEnts = paper.filter(ok);
-    for (const b of Object.values(blocks)) b.ents = b.ents.filter(ok);
+    /* References whose block is not in the file stay as they were read, so a save keeps them. */
+    const ok = (rawList) => (e) => {
+      if (e.type !== 'insert' || blocks[e.name]) return true;
+      if (e._rawRec) rawList.push(e._rawRec);
+      return false;
+    };
+    const allEnts = entities.filter(ok(raw.entities));
+    const paperEnts = paper.filter(ok(raw.paper));
+    for (const [k, list] of paperBy) paperBy.set(k, list.filter((e) => e.type !== 'insert' || blocks[e.name]));
+    for (const b of Object.values(blocks)) { const r = b.raw || []; b.ents = b.ents.filter(ok(r)); if (r.length) b.raw = r; }
+    /* Attributes keep their own place, size, angle and visibility, stored in block coordinates so they
+       follow the reference when it is moved, rotated or scaled. Only those that differ from the ATTDEF are kept. */
+    const near = (a, b, tol) => Math.abs((a || 0) - (b || 0)) <= tol;
+    const angDiff = (p, q) => { const d = Math.abs(((p - q) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI); return d; };
+    for (const e of [...allEnts, ...paperEnts, ...Object.values(blocks).flatMap((b) => b.ents)]) {
+      const w = e._attWorld;
+      if (!w) continue;
+      delete e._attWorld;
+      const def = blocks[e.name];
+      if (!def) continue;
+      const m = Ent.insertMatrix(e, def.base || P(0, 0)), det = m[0] * m[3] - m[1] * m[2];
+      if (!isFinite(det) || Math.abs(det) < 1e-18) continue;
+      const inv = Ent.invAff(m), geo = {};
+      for (const [tag, wg] of Object.entries(w)) {
+        const l = Ent.transform({ type: 'text', text: '', ...wg }, inv);
+        const g = { x: l.x, y: l.y, h: l.h, rot: l.rot || 0, align: wg.align || 'left', style: wg.style };
+        if (wg.wf != null) g.wf = wg.wf;
+        if (wg.layer) g.layer = wg.layer;
+        if (wg.color != null) g.color = wg.color;
+        if (wg.inv) g.inv = true;
+        const a = def.ents.find((k) => k.type === 'attdef' && k.tag === tag);
+        const tol = Math.max(1e-6, (a ? a.h || 1 : 1) * 1e-3);
+        const same = a && near(a.x, g.x, tol) && near(a.y, g.y, tol) && near(a.h, g.h, tol) && angDiff(a.rot || 0, g.rot) < 1e-4
+          && (a.align || 'left') === g.align && !!a.invisible === !!g.inv && (a.style || 'Standard') === (g.style || 'Standard');
+        if (!same) geo[tag] = g;
+      }
+      if (Object.keys(geo).length) e.attribGeo = geo;
+    }
     for (const e of [...allEnts, ...paperEnts, ...Object.values(blocks).flatMap((b) => b.ents)]) {
       if (e.layer && !layers.has(e.layer)) layers.set(e.layer, { name: e.layer, color: 7, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 });
     }
@@ -805,10 +861,30 @@ const IO = (() => {
       if (st._tstyleHandle && styleByHandle[st._tstyleHandle]) st.tstyle = styleByHandle[st._tstyleHandle];
       const { _raw, _tstyleHandle, ...rest } = st; styles[n] = rest;
     }
+    /* Paper-space layouts by name and tab order (LAYOUT objects point at their *Paper_SpaceN block record). */
+    const paperLayouts = [];
+    {
+      const byRec = {};
+      for (const r of objectRecs) {
+        if (r.type !== 'LAYOUT') continue;
+        const k0 = r.groups.findIndex((p) => p[0] === 100 && p[1] === 'AcDbLayout');
+        const gs = k0 >= 0 ? r.groups.slice(k0) : r.groups;
+        const nm = get(gs, 1), rec = get(gs, 330), tab = parseInt(get(gs, 71, '0'), 10) || 0;
+        const recName = rec != null ? recNameByHandle[String(rec).toUpperCase()] : null;
+        if (!nm || !recName || /^[*$]model_space$/i.test(recName)) continue;
+        byRec[/^[*$]paper_space$/i.test(recName) ? '*Paper_Space' : recName] = { name: nm, tab };
+      }
+      const named = Object.keys(byRec).length > 0;
+      const recOf = (k) => { const n = Object.keys(tableHandles.blockRec).find((x) => (k === '*Paper_Space' ? /^[*$]paper_space$/i.test(x) : x === k)); return n ? String(tableHandles.blockRec[n]).toUpperCase() : null; };
+      const item = (name, tab, k, list) => { const o = { name, tab, ents: list, current: k === '*Paper_Space' }; const r = recOf(k); if (r) o.rec = r; return o; };
+      for (const [k, info] of Object.entries(byRec)) paperLayouts.push(item(info.name, info.tab, k, paperBy.get(k) || []));
+      for (const [k, list] of paperBy) if (!byRec[k] && list.length) paperLayouts.push(item(named ? k.replace(/^[*$]/, '') : 'Layout1', 999, k, list));
+      paperLayouts.sort((a, b) => a.tab - b.tab);
+    }
     const unitsCode = hdr.$INSUNITS != null ? +hdr.$INSUNITS : null;
     const units = unitsCode == null ? null : (({ 1: 'in', 2: 'ft', 4: 'mm', 5: 'cm', 6: 'm' })[unitsCode] || null);
     return {
-      layers: [...layers.values()], entities: allEnts, paper: paperEnts, blocks: keep, dimStyles: styles,
+      layers: [...layers.values()], entities: allEnts, paper: paperEnts, paperLayouts, xrefs: xrefs.filter((x) => keep[x.name]), blocks: keep, dimStyles: styles,
       textStyles, header: hdr, headerCodes, units, linetypes, tableHandles,
       raw: {
         entities: raw.entities, paper: raw.paper,

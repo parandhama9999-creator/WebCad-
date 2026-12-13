@@ -1114,6 +1114,32 @@ const Ent = (() => {
     for (const [n, b] of Object.entries(blocks)) out.blocks[ren[n] || n] = { ...b, ents: (b.ents || []).map(fix) };
     return out;
   }
+  /* The attributes of one block reference, in block coordinates. An attribute keeps its own place,
+   * size and visibility when the reference carries them (e.attribGeo, set by a DXF/DWG import where
+   * AutoCAD moved it); otherwise it sits where its ATTDEF is. Attributes without an ATTDEF are kept too. */
+  function attribItems(e, def) {
+    const out = [], seen = new Set(), geo = e.attribGeo || {};
+    const val = (tag, d) => (e.attribs && e.attribs[tag] != null ? String(e.attribs[tag]) : (d || ''));
+    for (const a of (def && def.ents) || []) {
+      if (a.type !== 'attdef' || seen.has(a.tag)) continue;
+      seen.add(a.tag);
+      const g = geo[a.tag];
+      out.push({ tag: a.tag, value: val(a.tag, a.def), attdef: a, inv: g ? !!g.inv : !!a.invisible,
+        x: g ? g.x : a.x, y: g ? g.y : a.y, h: g ? g.h : a.h, rot: g ? g.rot || 0 : a.rot || 0, align: (g ? g.align : a.align) || 'left',
+        style: g && g.style ? g.style : a.style, wf: g && g.wf != null ? g.wf : a.wf, layer: g && g.layer ? g.layer : a.layer, color: g && g.color != null ? g.color : a.color });
+    }
+    for (const [tag, g] of Object.entries(geo)) {
+      if (seen.has(tag) || !g) continue;
+      seen.add(tag);
+      out.push({ tag, value: val(tag, ''), attdef: null, inv: !!g.inv, x: g.x, y: g.y, h: g.h, rot: g.rot || 0, align: g.align || 'left', style: g.style, wf: g.wf, layer: g.layer, color: g.color });
+    }
+    return out;
+  }
+  function attribText(a) {
+    const t = { type: 'text', x: a.x, y: a.y, h: a.h, rot: a.rot || 0, text: a.value, align: a.align || 'left', style: a.style, layer: a.layer, color: a.color };
+    if (a.wf != null) t.wf = a.wf;
+    return t;
+  }
   function children(e) {
     const blocks = blockSource();
     const def = blocks[e.name];
@@ -1124,22 +1150,32 @@ const Ent = (() => {
     const m0 = insertMatrix(e, def.base || P(0, 0));
     const kids = [];
     try {
+      const atts = attribItems(e, def), byTag = new Map(atts.map((a) => [a.tag, a]));
       for (const Mi of (e.arr ? arrMatrices(e.arr) : [null])) {
       const m = Mi ? mmul(m0, Mi) : m0;
-      for (const k0 of (def.dyn ? dynEnts(def, e.dynv) : def.ents)) {
-        let k = k0;
-        if (k.type === 'attdef') {
-          if (k.invisible) continue;
-          const val = e.attribs && e.attribs[k.tag] != null ? e.attribs[k.tag] : (k.def || '');
-          k = { type: 'text', x: k.x, y: k.y, h: k.h, rot: k.rot || 0, text: val, align: k.align || 'left', style: k.style, layer: k.layer, color: k.color };
-          if (!val) continue;
-        }
+      const put = (k) => {
         const t = transform(k, m);
         if (!t.layer || t.layer === '0') t.layer = e.layer;
         if ((t.color == null || t.color === 0) && e.color != null) t.color = e.color;
         if (t.color === 0) delete t.color;
         kids.push(t);
+      };
+      const done = new Set();
+      for (const k0 of (def.dyn ? dynEnts(def, e.dynv) : def.ents)) {
+        let k = k0;
+        if (k.type === 'attdef') {
+          const a = byTag.get(k.tag);
+          if (!a || done.has(k.tag)) continue;
+          done.add(k.tag);
+          if (a.inv || !a.value) continue;
+          // own placement from the file, else the (possibly dynamic-block adjusted) ATTDEF
+          k = e.attribGeo && e.attribGeo[k.tag] ? attribText(a) : attribText({ ...a, x: k0.x, y: k0.y, h: k0.h, rot: k0.rot || 0, align: k0.align || 'left', style: k0.style, wf: k0.wf, layer: k0.layer, color: k0.color });
+        }
+        put(k);
       }
+      for (const a of atts) if (!a.attdef && !a.inv && a.value) put(attribText(a));   // attributes the block no longer defines
+      // objects kept verbatim from DXF/DWG inside the block (tables, wipeouts, multileaders ...) are drawn too
+      if (def.raw && def.raw.length && typeof window !== 'undefined' && window.DxfProxy) for (const k of window.DxfProxy.ents(def.raw, { blocks })) put(k);
       }
     } finally { depth--; }
     kidCache.set(e, { blocks, kids });
@@ -1586,10 +1622,20 @@ const Ent = (() => {
           const u = G.norm(G.sub(P(e.ox, e.oy), P(e.x1, e.y1)));
           if (G.len(u) > 0.5) { add(G.add(P(e.x1, e.y1), G.mul(u, e.r)), 'node'); if (e.kind === 'dia') add(G.sub(P(e.x1, e.y1), G.mul(u, e.r)), 'node'); }
         }
-        else if (e.kind === 'ang') { add(P(e.vx, e.vy), 'node'); add(P(e.ox, e.oy), 'node'); }
+        else if (e.kind === 'ang') {
+          add(P(e.vx, e.vy), 'node'); add(P(e.ox, e.oy), 'node');
+          const ag = angGeom(e), am = ag.s + G.arcSpan(ag.s, ag.en) / 2;
+          add(P(ag.v.x + Math.cos(ag.s) * ag.r, ag.v.y + Math.sin(ag.s) * ag.r), 'end');
+          add(P(ag.v.x + Math.cos(ag.en) * ag.r, ag.v.y + Math.sin(ag.en) * ag.r), 'end');
+          add(P(ag.v.x + Math.cos(am) * ag.r, ag.v.y + Math.sin(am) * ag.r), 'mid');
+        }
         else if (e.kind === 'ord') { add(P(e.x1, e.y1), 'node'); add(P(e.ox, e.oy), 'node'); }
         else if (e.kind === 'arcl') { add(P(e.cx, e.cy), 'node'); add(P(e.ox, e.oy), 'node'); }
-        else { add(P(e.x1, e.y1), 'node'); add(P(e.x2, e.y2), 'node'); }
+        else {
+          add(P(e.x1, e.y1), 'node'); add(P(e.x2, e.y2), 'node');
+          const dg = dimGeom(e);   // dimension line: both ends and the midpoint
+          add(dg.d1, 'end'); add(dg.d2, 'end'); add(G.mid(dg.d1, dg.d2), 'mid');
+        }
         break;
       case 'ellipse':
         add(P(e.cx, e.cy), 'cen');
@@ -1680,7 +1726,7 @@ const Ent = (() => {
   /* ================= Grips ================= */
   function grips(e) {
     const g = [];
-    const tr = (gx, gy, fn) => g.push({ x: gx, y: gy, move: fn });
+    const tr = (gx, gy, fn, shape) => g.push(shape ? { x: gx, y: gy, move: fn, shape } : { x: gx, y: gy, move: fn });
     const mover = (gx, gy) => tr(gx, gy, (t, p) => { const m = transform(t, G.mTranslate(p.x - gx, p.y - gy)); Object.assign(t, m); });
     switch (e.type) {
       case 'line': {
@@ -1716,7 +1762,7 @@ const Ent = (() => {
         tr(e.cx, e.cy, (t, p) => { t.cx = p.x; t.cy = p.y; });
         for (let i = 0; i < 4; i++) {
           const q = G.polar(P(e.cx, e.cy), i * Math.PI / 2, e.r);
-          tr(q.x, q.y, (t, p) => { t.r = Math.max(1e-6, G.dist(P(t.cx, t.cy), p)); });
+          tr(q.x, q.y, (t, p) => { t.r = Math.max(1e-6, G.dist(P(t.cx, t.cy), p)); }, 'diamond');   // quadrant grips are drawn as rhombi, the centre as a square
         }
         break;
       case 'arc': {
@@ -1764,14 +1810,26 @@ const Ent = (() => {
           tr(e.x1, e.y1, (t, p) => { t.x1 = p.x; t.y1 = p.y; });
           tr(e.ox, e.oy, (t, p) => { t.ox = p.x; t.oy = p.y; });
         } else if (e.kind === 'ang') {
-          tr(e.ox, e.oy, (t, p) => { t.ox = p.x; t.oy = p.y; });
+          const ag = angGeom(e), am = ag.s + G.arcSpan(ag.s, ag.en) / 2;
+          const onArc = (a) => P(ag.v.x + Math.cos(a) * ag.r, ag.v.y + Math.sin(a) * ag.r);
+          const mid = onArc(am), a1 = onArc(ag.s), a2 = onArc(ag.en);
+          tr(mid.x, mid.y, (t, p) => { t.ox = p.x; t.oy = p.y; });                              // arc midpoint (text): moves the dimension arc
           tr(e.x1, e.y1, (t, p) => { if (G.dist(p, P(e.vx, e.vy)) > 1e-9) { t.x1 = p.x; t.y1 = p.y; } });   // first line point
           tr(e.x2, e.y2, (t, p) => { if (G.dist(p, P(e.vx, e.vy)) > 1e-9) { t.x2 = p.x; t.y2 = p.y; } });   // second line point
           tr(e.vx, e.vy, (t, p) => { const dx = p.x - e.vx, dy = p.y - e.vy; Object.assign(t, { vx: e.vx + dx, vy: e.vy + dy, x1: e.x1 + dx, y1: e.y1 + dy, x2: e.x2 + dx, y2: e.y2 + dy, ox: e.ox + dx, oy: e.oy + dy }); });
+          // arc ends: change the arc radius only (the measured angle stays the same side)
+          const radius = (t, p) => { const r = G.dist(p, ag.v); if (r > 1e-9) { t.ox = ag.v.x + Math.cos(am) * r; t.oy = ag.v.y + Math.sin(am) * r; } };
+          tr(a1.x, a1.y, radius); tr(a2.x, a2.y, radius);
         } else {
+          // linear / aligned: the two definition points, then the dimension line at its midpoint (text)
+          // and at both ends (arrow tips); each of these three drags the dimension line through the point
+          const dg = dimGeom(e), m = G.mid(dg.d1, dg.d2);
+          const line = (t, p) => { t.ox = p.x; t.oy = p.y; };
           tr(e.x1, e.y1, (t, p) => { t.x1 = p.x; t.y1 = p.y; });
           tr(e.x2, e.y2, (t, p) => { t.x2 = p.x; t.y2 = p.y; });
-          tr(e.ox, e.oy, (t, p) => { t.ox = p.x; t.oy = p.y; });
+          tr(m.x, m.y, line);
+          tr(dg.d1.x, dg.d1.y, line);
+          tr(dg.d2.x, dg.d2.y, line);
         }
         break;
     }
@@ -2030,7 +2088,7 @@ const Ent = (() => {
     clone, fmt, measure, prims, tess, tessAll, textRect, bbox, hitDist, insideRect, crossesRect, snaps, grips,
     transform, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
     geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, arrLevelPlanes, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
-    bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, dimLabel, dimTolerance, arrowShape, insertMatrix, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
+    bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, dimLabel, dimTolerance, arrowShape, insertMatrix, invAff, attribItems, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
     hasPlane, planeTo3D, planeFrom3D, displayPrims, viewPrims,
     setStyleSource(fn) { styleSource = fn; },
     get precision() { return precision; }, set precision(v) { precision = v; },

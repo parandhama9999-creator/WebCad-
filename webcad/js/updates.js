@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
 /* WebCAD — Updates (v1.2.34): gap-fill commands implemented from scratch.
  *
- * Drawing: 3DPOLY, SOLID (2D filled quad), TRACE (2D filled quad)
+ * Drawing: 3DPOLY, SOLID (2D filled quad), TRACE2D (2D filled quad; TRACE is the Trace review overlay)
  * Modify:   SETBYLAYER, MLEDIT (multiline), 3DSCALE (uniform/non-uniform Z)
  * Data:     DATAEXTRACTION, ATTEXT, ATTOUT, BREAKLINE (Express-style break), FLATTEN (z=0)
  * Standards: LAYERTRANSLATOR (map names), STDCHECK (rules report)
@@ -56,7 +56,7 @@
     api.log(`${label} created.`);
   }
   function* SOLIDCMD(api) { yield* solidQuad(api, 'solid2d', 'SOLID (2D filled quad)'); }
-  function* TRACECMD(api) { yield* solidQuad(api, 'trace2d', 'TRACE (2D)'); }
+  function* TRACECMD(api) { yield* solidQuad(api, 'trace2d', 'TRACE2D'); }
 
   /* ================= Modify ================= */
 
@@ -474,7 +474,8 @@
   Object.assign(Commands.defs, {
     POLY3D: [POLY3D, '3D polyline through 3D points (x,y,z)'],
     SOLID: [SOLIDCMD, 'Filled quadrilateral SOLID (2D)'],
-    TRACE: [TRACECMD, 'Filled quadrilateral TRACE (2D)'],
+    // TRACE is the Trace review overlay (acad2027.js, Start tab button); the filled quad has its own name
+    TRACE2D: [TRACECMD, 'Filled quadrilateral trace (2D)'],
     SETBYLAYER: [SETBYLAYER, 'Set selected objects to BYLAYER color/linetype/lineweight'],
     MLEDIT: [MLEDIT, 'Edit a multiline: join/cut/delete/close/open'],
     SCALE3D: [SCALE3D, 'Scale objects in 3D (uniform or Z-only)'],

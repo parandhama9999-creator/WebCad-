@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.2.35
+
+Tester feedback round: command line, grips, and drawings from older AutoCAD releases.
+
+- **Command line minimises itself when idle.** After about two seconds with nothing typed and no command running, the command bar shrinks to a small **Command** button in the bottom-left corner, and the mouse goes through to the drawing underneath. Typing any key, starting a command, F2, or clicking the button brings it back, and the letter you typed is kept. Turn it off with `CMDAUTOHIDE` or in Drafting Settings → *Auto-minimise command line when idle*.
+- **Dimension grips at both ends and the middle.** Linear and aligned dimensions now have grips at both ends of the dimension line and at its midpoint, as well as the two definition points. Angular dimensions have grips at both ends of the arc and its middle. Dragging an end grip moves the dimension line but keeps the measured value. END and MID object snaps work on these points.
+- **Circle quadrant grips are rhombus (diamond) shaped.** The centre grip stays square, in 2D and in the 3D grip overlay.
+- **Older AutoCAD drawings (R12 through 2018, DXF and DWG) open without losing content:**
+  - Block references to blocks defined later in the file (nested title blocks, R12 `*U` blocks, tables) were dropped. They are kept now. The R12 sample file had 16 of them.
+  - R12 `$MODEL_SPACE` / `$PAPER_SPACE` blocks are recognised as model/paper space, not as ordinary blocks.
+  - **Title block attributes** keep the position, height, angle, alignment and visibility AutoCAD gave each one. Before, they were redrawn at the block definition's default places. Attributes the block does not define are still shown. They move, rotate and scale with the reference, and `ATTSYNC`/`BATTMAN` sync puts them back on the definition, as in AutoCAD.
+  - **Every layout keeps its own tab, name and sheet.** All paper space used to be merged into one Layout1, where title blocks overlapped. Viewports of the layouts that were not current when the file was saved are read too.
+  - Saving to DXF/DWG writes every layout that is in use (`*Paper_Space0…` blocks with their LAYOUT objects). A drawing that uses only its first layout is written exactly as before. Checked with ezdxf's auditor (0 errors) and a DWG 2000/2004/2010/2013 round trip.
+  - Tables, multileaders, wipeouts, multilines, tolerances and classic **LEADER**s that are kept verbatim are now drawn in paper space, inside blocks, and through layout viewports, as well as in model space. They are also plotted.
+  - Unresolved external references are reported when the file opens, with the xref name and path, and the path is written back on save.
+- **`TRACE` opens the Trace review overlay again** (also the Start tab's *Trace Review* button). v1.2.34 had reused the name for the 2D filled-quad command, which broke the overlay and the CI browser test. That command is now `TRACE2D`. Help index: 289 commands.
+- New tests: `tests/legacy-import.test.js` (46 checks), `tests/browser/legacy-open.test.js`, `tests/browser/cmd-mini.test.js`; `tests/browser/dimgrips.test.js` extended.
+
 ## v1.2.34
 
 All-areas update — every gap area from the feature audit touched in one pass:

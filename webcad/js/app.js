@@ -121,7 +121,7 @@
   const DEFAULT_OSNAP = { end: true, mid: true, cen: true, gcen: false, quad: true, int: true, node: true, ins: true, per: true, tan: true, nea: false };
   const S = {
     grid: true, snap: false, ortho: false, osnap: true, polar: false, lwt: false, dyn: true,
-    ucsIcon: true, viewCube: true, navBar: true, cmdLine: true,
+    ucsIcon: true, viewCube: true, navBar: true, cmdLine: true, cmdAutoHide: true,
     gridSize: 10, snapSize: 10, precision: 2, polarInc: 45, crossSize: 5, ltScale: 1,
     osnapModes: { ...DEFAULT_OSNAP },
     textHeight: 2.5, dimHeight: 2.5, offsetDist: 10, filletRadius: 0, chamferDist: 5, polySides: 6, lastRadius: undefined,
@@ -237,6 +237,24 @@
     clearTimeout(fadeTimer);
     fadeTimer = setTimeout(() => histEl.classList.add('faded'), 9000);
   }
+  /* Auto-minimised command line (S.cmdAutoHide, on by default): while no command is running and
+     nothing is typed, the bar shrinks to a small "Command" button so it does not cover the drawing.
+     Typing, a running command, F2 history, a click on the button or the mouse over it brings the
+     full bar back. Messages still show above the button for a few seconds. */
+  const cmdMini = { timer: null, hover: false };
+  function cmdLineBusy() {
+    const inp = document.getElementById('cmd'), ac = document.getElementById('acList');
+    return !!cmd || !!(inp && inp.value) || histEl.classList.contains('expanded') || !!(ac && ac.style.display === 'block');
+  }
+  function syncCmdMini(now) {
+    const wrap = document.getElementById('cmdWrap');
+    if (!wrap) return;
+    clearTimeout(cmdMini.timer);
+    if (!S.cmdAutoHide || cmdLineBusy()) { wrap.classList.remove('mini'); return; }
+    if (wrap.classList.contains('mini') || cmdMini.hover) return;   // hovering keeps an open bar open, but does not pop a minimised one up
+    const shrink = () => { if (S.cmdAutoHide && !cmdLineBusy() && !cmdMini.hover) wrap.classList.add('mini'); };
+    if (now) shrink(); else cmdMini.timer = setTimeout(shrink, 1800);
+  }
   function promptText() {
     if (!cmd || !cmd.req) return 'Command';
     const r = cmd.req;
@@ -265,6 +283,7 @@
   }
   function updatePrompt() {
     const el = $('#prompt');
+    syncCmdMini();
     if (!cmd || !cmd.req) { el.innerHTML = ''; $('#cmd').placeholder = 'Type a command'; return; }
     const r = cmd.req;
     el.innerHTML = `<span class="pname">${esc(cmd.name)}</span> ${promptHtml(r)}:`;
@@ -556,6 +575,7 @@
     SELECTALL: [selectAll, 'Selects all objects'], AI_SELALL: [selectAll, 'Selects all objects'],
     UCSICON: [() => toggle('ucsIcon'), 'Shows/hides the UCS icon'], NAVVCUBE: [() => toggle('viewCube'), 'Shows/hides the view cube'],
     NAVBAR: [() => toggle('navBar'), 'Shows/hides the navigation bar'], COMMANDLINE: [() => toggle('cmdLine'), 'Shows/hides the command line'],
+    CMDAUTOHIDE: [() => { S.cmdAutoHide = !S.cmdAutoHide; log(`<Auto-minimise command line ${S.cmdAutoHide ? 'on' : 'off'}>`, 'muted'); autosave(); syncCmdMini(); }, 'Turns auto-minimising of the idle command line on or off'],
     CLEANSCREEN: [() => $('#app').classList.toggle('clean'), 'Clean screen'],
     IMAGEATTACH: [() => imageAttach(), 'Attach a raster image (PNG, JPG…)'], IAT: [() => imageAttach(), 'Attach an image'],
     XATTACH: [() => xAttach(), 'Attach another drawing (DXF/JSON) as a reference'], XA: [() => xAttach(), 'Attach a drawing'],
@@ -1335,14 +1355,41 @@
   }
 
   /* read-only graphics for objects kept verbatim from DXF/DWG (MLINE, 3DFACE, MULTILEADER, TABLE ...) */
-  function drawProxies() {
-    const raw = doc.dxfRaw && doc.dxfRaw.entities;
-    if (!raw || !raw.length || !window.DxfProxy) return;
-    for (const e of DxfProxy.ents(raw, doc)) {
+  /* the verbatim paper-space records of one layout (by the block record that owned them in the file) */
+  const layoutRawCache = new WeakMap();
+  function layoutRaw(L) {
+    const all = doc.dxfRaw && doc.dxfRaw.paper;
+    if (!L || !all || !all.length) return null;
+    const hit = layoutRawCache.get(L);
+    if (hit && hit.all === all && hit.n === all.length) return hit.list;
+    const first = (doc.layouts || [])[0] === L;
+    let list = all.filter((r) => (L.dxfRec ? String(r.owner || '').toUpperCase() === L.dxfRec || (!r.owner && first) : first));
+    if (L.dxfShift && (L.dxfShift.x || L.dxfShift.y)) {   // the sheet was moved onto the paper when it was opened
+      const m = G.mTranslate(L.dxfShift.x, L.dxfShift.y), src = list;
+      list = { shifted: src, m };
+    }
+    layoutRawCache.set(L, { all, n: all.length, list });
+    return list;
+  }
+  const shiftedCache = new WeakMap();
+  /* display objects for verbatim records: model space by default, or a layout's list from layoutRaw() */
+  function proxyEnts(raw) {
+    if (raw === undefined) raw = doc.dxfRaw && doc.dxfRaw.entities;
+    if (!raw || !window.DxfProxy) return [];
+    if (raw.shifted) {
+      const src = DxfProxy.ents(raw.shifted, doc), hit = shiftedCache.get(raw);
+      const out = hit && hit.src === src ? hit.out : src.map((e) => Ent.transform(e, raw.m));
+      shiftedCache.set(raw, { src, out });
+      return out;
+    }
+    return raw.length ? DxfProxy.ents(raw, doc) : [];
+  }
+  function drawProxies(raw, onPaper) {
+    for (const e of proxyEnts(raw)) {
       if (layerOf(e.layer).visible === false) continue;
       let col = colorOf(e);
-      if (exportMode) { if (col === '#ffffff') col = '#000000'; else if (col === '#ffff00') col = '#a89200'; }
-      drawEntity(e, col, { noLw: true });
+      if (exportMode || onPaper) { if (col === '#ffffff') col = '#000000'; else if (col === '#ffff00') col = '#a89200'; }
+      drawEntity(e, col, { noLw: true, forceDark: !!onPaper });
     }
   }
   function drawList(list, onPaper, current) {
@@ -1481,12 +1528,14 @@
         MAP = vpMap(Lm, vp);
         Ent.setAnnoFactor(vp.k > 0 ? 1 / vp.k : 1);   // annotative objects follow each viewport's scale
         drawImages(doc.entities);
+        drawProxies(undefined, true);
         drawList(doc.entities, true, space.mode === 'mspace' && space.vid === vp.id);
         ctx.restore();
         MAP = Lm;
       }
       Ent.setAnnoFactor(1);
       drawImages(L.ents);
+      drawProxies(layoutRaw(L), true);
       drawList(L.ents, true, space.mode === 'paper');
       for (const vp of L.ents) {
         if (vp.type !== 'vport' || !isVisible(vp)) continue;
@@ -1513,8 +1562,14 @@
           const s = w2s(g);
           const hot = hoverGrip && G.dist(hoverGrip, g) < 1e-9;
           ctx.fillStyle = hot ? '#ff3b3b' : '#1f6fff';
-          ctx.fillRect(s.x - 4.5, s.y - 4.5, 9, 9);
-          ctx.strokeStyle = '#e8eef8'; ctx.lineWidth = 1; ctx.strokeRect(s.x - 4.5, s.y - 4.5, 9, 9);
+          ctx.strokeStyle = '#e8eef8'; ctx.lineWidth = 1;
+          if (g.shape === 'diamond') {   // circle quadrants
+            ctx.beginPath(); ctx.moveTo(s.x, s.y - 6); ctx.lineTo(s.x + 6, s.y); ctx.lineTo(s.x, s.y + 6); ctx.lineTo(s.x - 6, s.y); ctx.closePath();
+            ctx.fill(); ctx.stroke();
+          } else {
+            ctx.fillRect(s.x - 4.5, s.y - 4.5, 9, 9);
+            ctx.strokeRect(s.x - 4.5, s.y - 4.5, 9, 9);
+          }
         }
       }
     }
@@ -1977,7 +2032,7 @@
     if (ev.key === 'ArrowUp' && !cmd && recentCmds.length && !cmdInput.value) { ev.preventDefault(); cmdInput.value = recentCmds[0]; }
     if (ev.key === 'Tab' && acItems.length) { ev.preventDefault(); cmdInput.value = acItems[Math.max(0, acIdx)].name; hideAC(); }
   });
-  cmdInput.addEventListener('input', () => { updateAC(); updateTooltip(); if (!S.cmdLine) { S.cmdLine = true; syncStatus(); } });
+  cmdInput.addEventListener('input', () => { updateAC(); updateTooltip(); if (!S.cmdLine) { S.cmdLine = true; syncStatus(); } syncCmdMini(); });
 
   document.addEventListener('keydown', (ev) => {
     const t = ev.target;
@@ -1985,7 +2040,7 @@
     const fkeys = { F3: 'osnap', F7: 'grid', F8: 'ortho', F9: 'snap', F10: 'polar', F11: 'otrack', F12: 'dyn' };
     if (fkeys[ev.key]) { ev.preventDefault(); toggle(fkeys[ev.key]); return; }
     if (ev.key === 'F1') { ev.preventDefault(); showHelp(); return; }
-    if (ev.key === 'F2') { ev.preventDefault(); histEl.classList.toggle('expanded'); histEl.classList.remove('faded'); histEl.scrollTop = histEl.scrollHeight; return; }
+    if (ev.key === 'F2') { ev.preventDefault(); histEl.classList.toggle('expanded'); histEl.classList.remove('faded'); histEl.scrollTop = histEl.scrollHeight; syncCmdMini(); return; }
     if (ev.key === 'F5') { ev.preventDefault(); render(); log('Display refreshed.', 'muted'); return; }
     if (ev.key === 'Escape') {
       ev.preventDefault();
@@ -2014,14 +2069,14 @@
       return;
     }
     if (ev.key === 'Delete' && !cmd && selection.size && !cmdInput.value) { ev.preventDefault(); startCommand('ERASE'); return; }
-    if (t !== cmdInput && ev.key.length === 1 && !ev.altKey) cmdInput.focus({ preventScroll: true });
+    if (t !== cmdInput && ev.key.length === 1 && !ev.altKey) { $('#cmdWrap').classList.remove('mini'); cmdInput.focus({ preventScroll: true }); }
     if (t !== cmdInput && (ev.key === 'Enter' || ev.key === ' ') && t.tagName !== 'BUTTON') { ev.preventDefault(); submit(cmdInput.value); }
   });
 
   /* ================================ Palettes ================================ */
   function togglePalette(sel, show) {
     const el = $(sel);
-    if (sel === '#cmdHistory') { el.classList.add('expanded'); el.classList.remove('faded'); return; }
+    if (sel === '#cmdHistory') { el.classList.add('expanded'); el.classList.remove('faded'); syncCmdMini(); return; }
     const vis = show !== undefined ? show : el.hidden;
     el.hidden = !vis;
     if (vis) { el.style.zIndex = nextZ(); if (sel === '#palLayers') refreshLayers(); if (sel === '#palProps') updateProps(); if (sel === '#dlgSettings') loadSettingsDialog(); }
@@ -2851,6 +2906,7 @@
     $('#viewcube').hidden = !S.viewCube;
     $('#navbar').hidden = !S.navBar;
     $('#cmdWrap').classList.toggle('hidden', !S.cmdLine);
+    syncCmdMini();
     $('#unitsLabel').textContent = `Decimal ${(0).toFixed(S.precision)}`;
     ['#rbTextH', '#rbDimH', '#rbLtScale'].forEach((id) => { const el = $(id); if (el && document.activeElement !== el) el.value = S[{ '#rbTextH': 'textHeight', '#rbDimH': 'dimHeight', '#rbLtScale': 'ltScale' }[id]]; });
   }
@@ -3866,8 +3922,8 @@
   $('#htSelect').onclick = () => { if (cmd && cmd.name === 'HATCH' && cmd.req && cmd.req.options) { log('Select', 'muted'); step({ option: 'Select' }); } };
 
   /* the drawing's paper-space objects (title block, notes, viewports) as Layout1, on the smallest sheet that holds them */
-  function paperLayout(paper, nd) {
-    const L = { ...newLayout('Layout1'), init: true, ents: paper.map((e) => ({ ...e, id: nd.nextId++ })) };
+  function paperLayout(paper, nd, name) {
+    const L = { ...newLayout(name || 'Layout1'), init: true, ents: paper.map((e) => ({ ...e, id: nd.nextId++ })) };
     let b = null;
     for (const e of L.ents) {
       const r = e.type === 'vport' ? { x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2 } : Ent.bbox(e, nd.blocks);
@@ -3881,13 +3937,16 @@
       L.paper = (sizes.find(([, s]) => fits(s)) || sizes[sizes.length - 1])[0];
       L.orient = h > w ? 'portrait' : 'landscape';
       // sheets drawn away from the origin are moved onto the paper
-      if (!atOrigin) L.ents = L.ents.map((e) => (e.type === 'vport' ? { ...e, x1: e.x1 - b.x1, x2: e.x2 - b.x1, y1: e.y1 - b.y1, y2: e.y2 - b.y1 } : Ent.transform(e, G.mTranslate(-b.x1, -b.y1))));
+      if (!atOrigin) {
+        L.ents = L.ents.map((e) => (e.type === 'vport' ? { ...e, x1: e.x1 - b.x1, x2: e.x2 - b.x1, y1: e.y1 - b.y1, y2: e.y2 - b.y1 } : Ent.transform(e, G.mTranslate(-b.x1, -b.y1))));
+        L.dxfShift = { x: -b.x1, y: -b.y1 };   // objects kept verbatim from the file are drawn with the same shift
+      }
     }
     return L;
   }
   function loadText(name, text, shownName, path) {
     try {
-      let nd;
+      let nd, xrefNote = null;
       if (/\.dxf$/i.test(name)) {
         const res = IO.fromDXF(text);
         nd = { layers: res.layers, entities: [], blocks: res.blocks || {}, currentLayer: '0', nextId: 1 };
@@ -3900,7 +3959,18 @@
         nd.dxfMeta = { header: res.header || {}, headerCodes: res.headerCodes || {}, tableHandles: res.tableHandles || {}, linetypes: res.linetypes || {} };
         if (res.raw) nd.dxfRaw = res.raw;
         for (const e of res.entities) nd.entities.push({ ...e, id: nd.nextId++ });
-        if (res.paper && res.paper.length) nd.layouts = [paperLayout(res.paper, nd), newLayout('Layout2')];
+        if ((res.paper && res.paper.length) || (res.raw && res.raw.paper && res.raw.paper.length)) {
+          // every AutoCAD layout keeps its own tab, name and sheet (they were merged into one before)
+          const pls = (res.paperLayouts || []).filter((L, k, a) => L.name && a.findIndex((x) => x.name === L.name) === k);
+          nd.layouts = pls.length > 1 || (pls.length === 1 && pls[0].ents.length === res.paper.length)
+            ? pls.map((L) => { const o = L.ents.length ? paperLayout(L.ents, nd, L.name) : newLayout(L.name); if (L.rec) o.dxfRec = L.rec; return o; })
+            : [paperLayout(res.paper, nd), newLayout('Layout2')];
+          if (nd.layouts.length < 2) nd.layouts.push(newLayout(nd.layouts.some((L) => L.name === 'Layout2') ? 'Layout3' : 'Layout2'));
+        }
+        if (res.xrefs && res.xrefs.length) {
+          const list = res.xrefs.map((x) => `${x.name}${x.path ? ` (${x.path})` : ''}`).join(', ');
+          xrefNote = `This drawing references ${res.xrefs.length} external drawing(s) that are not inside the file: ${list}. Use XATTACH to attach them, or bind them in AutoCAD (XREF > Bind) before exporting.`;
+        }
       } else if (/\.dwg$/i.test(name)) {
         log('DWG files open in the WebCAD desktop app, or convert them to DXF with the free ODA File Converter first.', 'err');
         return;
@@ -3921,6 +3991,7 @@
         Acad2027.logActivity('Opened File', shownName || name);
       }
       log(`Opened ${shownName || name}: ${doc.entities.length} objects, ${doc.layers.length} layers, ${Object.keys(doc.blocks).length} blocks.`);
+      if (xrefNote) log(xrefNote, 'err');
     } catch (err) {
       console.error(err); log('Could not open file: ' + err.message, 'err');
     }
@@ -4100,7 +4171,7 @@
   /* ViewCube & nav bar */
   $('#viewcube').addEventListener('click', (ev) => { if (ev.target.closest('.vc-face, .vc-home')) zoomExtents(); });
   $$('.ltab[disabled]').forEach((b) => { b.title = 'Paper space layouts are not available in WebCAD'; });
-  $('#cmdHistToggle').onclick = () => { histEl.classList.toggle('expanded'); histEl.classList.remove('faded'); histEl.scrollTop = histEl.scrollHeight; };
+  $('#cmdHistToggle').onclick = () => { histEl.classList.toggle('expanded'); histEl.classList.remove('faded'); histEl.scrollTop = histEl.scrollHeight; syncCmdMini(); };
   $('#cmdBar').addEventListener('click', (ev) => {
     if (ev.target.closest('button, #prompt a')) return;
     cmdInput.focus();
@@ -4118,7 +4189,10 @@
     clearTimeout(fadeTimer);
     fadeTimer = setTimeout(() => { if (!histEl.classList.contains('expanded')) histEl.classList.add('faded'); }, 9000);
   });
-  cv.addEventListener('pointerdown', () => histEl.classList.remove('expanded'));
+  cv.addEventListener('pointerdown', () => { histEl.classList.remove('expanded'); syncCmdMini(); });
+  $('#cmdWrap').addEventListener('mouseenter', () => { cmdMini.hover = true; syncCmdMini(); });
+  $('#cmdWrap').addEventListener('mouseleave', () => { cmdMini.hover = false; syncCmdMini(); });
+  $('#cmdMini').onclick = () => { $('#cmdWrap').classList.remove('mini'); cmdInput.focus(); syncCmdMini(); };
   $('#cmdRecent').onclick = (ev) => {
     ev.stopPropagation();
     const items = recentCmds.length ? recentCmds.map((c) => ({ label: c, icon: 'cmdline', fn: () => startCommand(c) })) : [{ label: 'No recent commands', disabled: true, fn: () => {} }];
@@ -4378,7 +4452,7 @@
   /* ---- plotting layouts ---- */
   function layoutItems(L) {
     const items = [];
-    const model = plotItems(doc.entities);
+    const px = proxyEnts(), model = plotItems(px.length ? [...px, ...doc.entities] : doc.entities);
     for (const vp of L.ents) {
       if (vp.type !== 'vport' || !isVisible(vp)) continue;
       const k = vp.k, w = vp.x2 - vp.x1, h = vp.y2 - vp.y1;
@@ -4386,14 +4460,14 @@
         area: { x1: vp.cx - w / 2 / k, y1: vp.cy - h / 2 / k, x2: vp.cx + w / 2 / k, y2: vp.cy + h / 2 / k } };
       for (const it of model) items.push({ ...it, vp: map, af: k > 0 ? 1 / k : 1 });
     }
-    for (const it of plotItems(L.ents.filter((e) => e.type !== 'vport' || !e.noPlotFrame))) items.push({ ...it, af: 1 });
+    for (const it of plotItems([...proxyEnts(layoutRaw(L)), ...L.ents.filter((e) => e.type !== 'vport' || !e.noPlotFrame)])) items.push({ ...it, af: 1 });
     return items;
   }
   function layoutGeom(L, o) {
     const [pw, ph] = paperSize(L);
     return { area: { x1: 0, y1: 0, x2: pw, y2: ph }, k: 1, ox: 0, oy: 0, pw, ph, clip: { x1: 5, y1: 5, x2: pw - 5, y2: ph - 5 }, mono: o.mono, gray: o.gray, plotLw: o.plotLw, ltScale: S.ltScale, ctb: window.AcadPlus5 ? AcadPlus5.resolvePlotStyle(o.ctb) : null };
   }
-  const currentPlotItems = () => (space.mode === 'model' ? plotItems(doc.entities) : layoutItems(curLayout()));
+  const currentPlotItems = () => { if (space.mode !== 'model') return layoutItems(curLayout()); const px = proxyEnts(); return plotItems(px.length ? [...px, ...doc.entities] : doc.entities); };
   /* ================= Sheet Set Manager: the layouts as numbered sheets of one set ================= */
   const sheetSet = () => (doc.sheetSet = doc.sheetSet || { name: fileName || 'Sheet Set', company: '', drawnBy: '', prefix: 'S-' });
   const sheetNo = (L, i) => L.sheetNo || `${sheetSet().prefix || ''}${String(i + 1).padStart(2, '0')}`;

@@ -2076,6 +2076,14 @@
     "options": []
   },
   {
+    "name": "TRACE2D",
+    "aliases": [],
+    "description": "Filled quadrilateral trace (2D)",
+    "options": [
+      "2D"
+    ]
+  },
+  {
     "name": "TRACECLOSE",
     "aliases": [
       "TRCLOSE"

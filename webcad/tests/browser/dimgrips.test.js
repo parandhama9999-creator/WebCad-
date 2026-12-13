@@ -73,8 +73,35 @@ const near = (a, b, t = 1e-6) => Math.abs(a - b) < t;
     const g = Ent.grips(e), t = JSON.parse(JSON.stringify(e)); g[2].move(t, { x: 0, y: 20 });
     return { n: g.length, t };
   });
-  check('angular dimension has 4 grips', ag.n === 4, String(ag.n));
+  check('angular dimension has 6 grips (arc middle, both line points, vertex, both arc ends)', ag.n === 6, String(ag.n));
   check('angular line-point grip changes only that point', ag.t.x2 === 0 && ag.t.y2 === 20 && ag.t.x1 === 10);
+  const agEnds = await page.evaluate(() => {
+    const e = { type: 'dim', kind: 'ang', vx: 0, vy: 0, x1: 10, y1: 0, x2: 0, y2: 10, ox: 7, oy: 7 };
+    const g = Ent.grips(e), r = Math.hypot(7, 7), t = JSON.parse(JSON.stringify(e)); g[4].move(t, { x: 20, y: 0 });
+    return { mid: [g[0].x, g[0].y], e1: [g[4].x, g[4].y], e2: [g[5].x, g[5].y], r, t, val: Ent.dimValue(t) };
+  });
+  check('angular: grips at both arc ends and at the arc middle',
+    near(agEnds.e1[0], agEnds.r) && near(agEnds.e1[1], 0) && near(agEnds.e2[0], 0) && near(agEnds.e2[1], agEnds.r) && near(agEnds.mid[0], 7) && near(agEnds.mid[1], 7), JSON.stringify(agEnds));
+  check('angular: dragging an arc-end grip changes the arc radius, not the angle', near(Math.hypot(agEnds.t.ox, agEnds.t.oy), 20) && near(agEnds.val, 90), JSON.stringify(agEnds.t));
+
+  // linear / aligned: grips at both ends of the dimension line and at its middle (plus the two definition points)
+  const ld = await page.evaluate(() => {
+    const e = { type: 'dim', x1: 0, y1: 0, x2: 40, y2: 0, ox: 37, oy: -12, rot: 0 };
+    const g = Ent.grips(e), t = JSON.parse(JSON.stringify(e)); g[3].move(t, { x: 2, y: -20 });
+    const sn = Ent.snaps(e).map((s) => [s.x, s.y, s.k]);
+    return { n: g.length, pts: g.map((q) => [q.x, q.y]), t, val: Ent.dimValue(t), sn };
+  });
+  check('linear dimension has 5 grips', ld.n === 5, String(ld.n));
+  check('linear: grips at both dimension-line ends and at its midpoint', JSON.stringify(ld.pts.slice(2)) === JSON.stringify([[20, -12], [0, -12], [40, -12]]), JSON.stringify(ld.pts));
+  check('linear: dragging a dimension-line end moves the dimension line, the value stays', near(ld.t.oy, -20) && near(ld.val, 40) && ld.t.x1 === 0 && ld.t.x2 === 40, JSON.stringify(ld.t));
+  const has = (x, y, k) => ld.sn.some((q) => near(q[0], x) && near(q[1], y) && q[2] === k);
+  check('linear: object snap to both dimension-line ends (END) and its midpoint (MID)', has(0, -12, 'end') && has(40, -12, 'end') && has(20, -12, 'mid'), JSON.stringify(ld.sn));
+  const al2 = await page.evaluate(() => { const g = Ent.grips({ type: 'dim', x1: 0, y1: 0, x2: 30, y2: 40, ox: -8, oy: 6 }); return g.slice(2).map((q) => [+q.x.toFixed(6), +q.y.toFixed(6)]); });
+  check('aligned: grips at both ends and the middle of the slanted dimension line', JSON.stringify(al2) === JSON.stringify([[7, 26], [-8, 6], [22, 46]]), JSON.stringify(al2));
+
+  // circle: quadrant grips are rhombi, the centre grip stays a square
+  const cq = await page.evaluate(() => Ent.grips({ type: 'circle', cx: 0, cy: 0, r: 5 }).map((q) => q.shape || 'square'));
+  check('circle: centre grip square, the four quadrant grips rhombus-shaped', JSON.stringify(cq) === JSON.stringify(['square', 'diamond', 'diamond', 'diamond', 'diamond']), JSON.stringify(cq));
   // arc length: end grips slide along the arc
   const al = await page.evaluate(() => {
     const e = { type: 'dim', kind: 'arcl', cx: 0, cy: 0, r: 10, a1: 0, a2: Math.PI / 2, ox: 9, oy: 9 };

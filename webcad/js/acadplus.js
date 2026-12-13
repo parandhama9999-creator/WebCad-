@@ -848,7 +848,7 @@
       for (const e of api.allEntities().filter((x) => x.type === 'insert' && x.name === hit)) {
         const t = Ent.clone(e), old = t.attribs || {}, nu = {};
         for (const a of defs) nu[a.tag] = old[a.tag] != null ? old[a.tag] : (a.def || '');
-        t.attribs = nu; api.replace(e.id, t);
+        t.attribs = nu; delete t.attribGeo; api.replace(e.id, t);   // synchronised attributes go back to the definition's places
       }
       d.blocks = { ...d.blocks, [hit]: def };
       W().refreshAll && W().refreshAll();
@@ -915,7 +915,7 @@
     for (const e of api.allEntities().filter((x) => x.type === 'insert' && x.name === hit)) {
       const t = Ent.clone(e), old = t.attribs || {}, nu = {};
       for (const a of defs) nu[a.tag] = old[a.tag] != null ? old[a.tag] : (a.def || '');
-      t.attribs = nu; api.replace(e.id, t); n++;
+      t.attribs = nu; delete t.attribGeo; api.replace(e.id, t); n++;
     }
     api.log(`ATTSYNC: ${n} reference(s) of "${hit}" updated.`);
   }

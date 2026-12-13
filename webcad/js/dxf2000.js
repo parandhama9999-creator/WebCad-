@@ -70,6 +70,10 @@
       return o;
     };
 
+    const paperMM = (L) => {   // a layout's sheet size in its orientation
+      const [a, b] = (IO.PAPERS && IO.PAPERS[L && L.paper]) || [420, 297];
+      return L && L.orient === 'portrait' ? [Math.min(a, b), Math.max(a, b)] : [Math.max(a, b), Math.min(a, b)];
+    };
     /* ---------- handles for tables / records ---------- */
     const h = {
       vportT: H(), ltypeT: H(), layerT: H(), styleT: H(), viewT: H(), ucsT: H(), appidT: H(), dimT: H(), brT: H(),
@@ -86,11 +90,12 @@
     const blocks = [];          // { name, rec, blk, end, base, flags, body: [] }
     const userBlocks = {};
     for (const [name, def] of Object.entries(doc.blocks || {})) {
-      userBlocks[name] = { name, rec: handleTable('blockRec', name), blk: handleTable('block', name), end: H(), base: def.base, flags: def.flags != null ? def.flags : (name.startsWith('*') ? 1 : 0), ents: def.ents, raw: def.raw, body: null };
+      userBlocks[name] = { name, rec: handleTable('blockRec', name), blk: handleTable('block', name), end: H(), base: def.base, flags: def.flags != null ? def.flags : (name.startsWith('*') ? 1 : 0), ents: def.ents, raw: def.raw, body: null, xrefPath: def.xrefPath || '' };
       blocks.push(userBlocks[name]);
     }
     let dimCount = 0;
     let ancCount = 0;
+    let inactiveLayout = false;   // set while the objects of a layout other than the first are written
     const COMPLEX = new Set(['leader', 'table', 'gdtol', 'datum', 'wipeout', 'region', 'solid', 'helix', 'image']);
 
     function emit(buf, e, owner, ps) {
@@ -295,7 +300,7 @@
         }
         case 'insert': {
           const def = (doc.blocks || {})[e.name];
-          const atts = def ? def.ents.filter((k) => k.type === 'attdef') : [];
+          const atts = def ? Ent.attribItems(e, def) : [];
           const insH = takeHandle(e._dxfHandle);
           W(0, 'INSERT'); W(5, insH); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, e.layer || '0');
           if (e.color != null) W(62, e.color);
@@ -312,9 +317,13 @@
             m[4] = e.x - (m[0] * base.x + m[2] * base.y); m[5] = e.y - (m[1] * base.x + m[3] * base.y);
             for (const a of atts) {
               const p = G.ap(m, { x: a.x, y: a.y });
+              const rot = Math.atan2(m[1] * Math.cos(a.rot || 0) + m[3] * Math.sin(a.rot || 0), m[0] * Math.cos(a.rot || 0) + m[2] * Math.sin(a.rot || 0));
+              const al = a.align === 'center' ? 1 : a.align === 'right' ? 2 : 0;
               W(0, 'ATTRIB'); W(5, H()); W(330, insH); W(100, 'AcDbEntity'); W(8, a.layer === '0' || !a.layer ? (e.layer || '0') : a.layer);
-              W(100, 'AcDbText'); P3(10, p); W(40, num(a.h * Math.abs(sy))); W(1, txt(e.attribs && e.attribs[a.tag] != null ? e.attribs[a.tag] : (a.def || ''))); W(50, deg((a.rot || 0) + (e.rot || 0))); W(7, a.style && styles[a.style] ? a.style : 'Standard');
-              W(100, 'AcDbAttribute'); W(2, a.tag); W(70, a.invisible ? 1 : 0);
+              if (a.color != null) W(62, a.color);
+              W(100, 'AcDbText'); P3(10, p); W(40, num(a.h * Math.abs(sy))); W(1, txt(a.value)); W(50, deg(rot)); if (a.wf != null) W(41, num(a.wf)); W(7, a.style && styles[a.style] ? a.style : 'Standard');
+              if (al) { W(72, al); P3(11, p); }
+              W(100, 'AcDbAttribute'); W(2, a.tag); W(70, a.inv ? 1 : 0);
             }
             W(0, 'SEQEND'); W(5, H()); W(330, insH); W(100, 'AcDbEntity'); W(8, e.layer || '0');
           }
@@ -358,7 +367,8 @@
           head('VIEWPORT', 'AcDbViewport');
           W(10, num((e.x1 + e.x2) / 2)); W(20, num((e.y1 + e.y2) / 2)); W(30, 0);
           W(40, num(e.x2 - e.x1)); W(41, num(e.y2 - e.y1));
-          W(68, 1); W(69, 2); W(12, num(e.cx || 0)); W(22, num(e.cy || 0));
+          if (inactiveLayout) { W(68, 0); W(69, 0); } else { W(68, 1); W(69, 2); }
+          W(12, num(e.cx || 0)); W(22, num(e.cy || 0));
           W(13, 0); W(23, 0); W(14, 10); W(24, 10); W(15, 10); W(25, 10);
           W(16, 0); W(26, 0); W(36, 1); W(17, 0); W(27, 0); W(37, 0);
           W(42, 50); W(43, 0); W(44, 0); W(45, num((e.y2 - e.y1) / (e.k || 1))); W(50, 0); W(51, 0); W(72, 100); W(90, 0);
@@ -419,7 +429,35 @@
     const psBody = [];
     const psLayout = (doc.layouts || [])[0];
     if (psLayout) for (const e of psLayout.ents || []) emit(psBody, e, h.psRec, true);
-    for (const rec of raw.paper || []) emitRaw(psBody, rec, h.psRec, ownerMap, true);
+    /* Drawings with more than one layout in use keep every layout: layouts after the first are written
+       as *Paper_Space0, *Paper_Space1 ... blocks with their own LAYOUT objects (names, tab order, paper). */
+    const allLayouts = doc.layouts || [];
+    const multiLayout = allLayouts.length > 1 && allLayouts.slice(1).some((L) => (L.ents || []).length || L.dxfRec);
+    const extraLayouts = multiLayout ? allLayouts.slice(1).map((L, k) => ({ L, name: `*Paper_Space${k}`, rec: H(), blk: H(), end: H(), lay: H(), body: [] })) : [];
+    if (multiLayout) { h.layModel = H(); h.layFirst = H(); h.layoutDict = H(); }
+    if (psLayout && psLayout.dxfRec) ownerMap[String(psLayout.dxfRec).toUpperCase()] = h.psRec;
+    for (const x of extraLayouts) if (x.L.dxfRec) ownerMap[String(x.L.dxfRec).toUpperCase()] = x.rec;
+    const sheetVp = (buf, L, owner) => {   // the layout's own sheet viewport, written first as AutoCAD does
+      const [pw, ph] = paperMM(L);
+      buf.push('0', 'VIEWPORT', '5', H(), '330', owner, '100', 'AcDbEntity', '67', '1', '8', '0', '100', 'AcDbViewport',
+        '10', String(num(pw / 2)), '20', String(num(ph / 2)), '30', '0', '40', String(num(pw)), '41', String(num(ph)), '68', '0', '69', '0',
+        '12', String(num(pw / 2)), '22', String(num(ph / 2)), '13', '0', '23', '0', '14', '10', '24', '10', '15', '10', '25', '10',
+        '16', '0', '26', '0', '36', '1', '17', '0', '27', '0', '37', '0', '42', '50', '43', '0', '44', '0', '45', String(num(ph)), '50', '0', '51', '0', '72', '100', '90', '32768');
+    };
+    for (const x of extraLayouts) {
+      inactiveLayout = true;
+      try {
+        sheetVp(x.body, x.L, x.rec);
+        for (const e of x.L.ents || []) emit(x.body, e, x.rec, true);
+      } finally { inactiveLayout = false; }
+    }
+    const isSheet = (rec) => rec.type === 'VIEWPORT' && (rec.sheet || String(((rec.groups || []).find((p) => +p[0] === 69) || [])[1] || '').trim() === '1');
+    for (const rec of raw.paper || []) {
+      if (multiLayout && isSheet(rec)) continue;   // every layout gets its own sheet viewport written above
+      const own = String(rec.owner || '').toUpperCase();
+      const x = own && extraLayouts.find((t) => t.L.dxfRec && String(t.L.dxfRec).toUpperCase() === own);
+      if (x) emitRaw(x.body, rec, x.rec, ownerMap, true); else emitRaw(psBody, rec, h.psRec, ownerMap, true);
+    }
     const buildBody = (b) => {
       if (b.body) return;
       b.body = [];
@@ -540,24 +578,26 @@
       for (const [c, v] of d._codes || []) w(c, v);
     }
     w(0, 'ENDTAB');
-    table('BLOCK_RECORD', h.brT, blocks.length + 2, () => {
-      rec('BLOCK_RECORD', h.msRec, h.brT, 'AcDbBlockTableRecord', '*Model_Space', 0);
-      rec('BLOCK_RECORD', h.psRec, h.brT, 'AcDbBlockTableRecord', '*Paper_Space', 0);
+    table('BLOCK_RECORD', h.brT, blocks.length + 2 + extraLayouts.length, () => {
+      rec('BLOCK_RECORD', h.msRec, h.brT, 'AcDbBlockTableRecord', '*Model_Space', 0); if (multiLayout) w(340, h.layModel);
+      rec('BLOCK_RECORD', h.psRec, h.brT, 'AcDbBlockTableRecord', '*Paper_Space', 0); if (multiLayout) w(340, h.layFirst);
+      for (const x of extraLayouts) { rec('BLOCK_RECORD', x.rec, h.brT, 'AcDbBlockTableRecord', x.name, 0); w(340, x.lay); }
       for (const b of blocks) rec('BLOCK_RECORD', b.rec, h.brT, 'AcDbBlockTableRecord', b.name, 0);
     });
     w(0, 'ENDSEC');
 
     /* ---------- BLOCKS ---------- */
     w(0, 'SECTION'); w(2, 'BLOCKS');
-    const blockOut = (name, rech, bh, eh, base, flags, body, ps) => {
+    const blockOut = (name, rech, bh, eh, base, flags, body, ps, xrefPath) => {
       w(0, 'BLOCK'); w(5, bh); w(330, rech); w(100, 'AcDbEntity'); if (ps) w(67, 1); w(8, '0'); w(100, 'AcDbBlockBegin');
-      w(2, name); w(70, flags); w(10, num(base.x)); w(20, num(base.y)); w(30, 0); w(3, name); w(1, '');
+      w(2, name); w(70, flags); w(10, num(base.x)); w(20, num(base.y)); w(30, 0); w(3, name); w(1, xrefPath || '');
       for (const x of body) out.push(x);
       w(0, 'ENDBLK'); w(5, eh); w(330, rech); w(100, 'AcDbEntity'); if (ps) w(67, 1); w(8, '0'); w(100, 'AcDbBlockEnd');
     };
     blockOut('*Model_Space', h.msRec, h.msBlk, h.msEnd, { x: 0, y: 0 }, 0, []);
     blockOut('*Paper_Space', h.psRec, h.psBlk, h.psEnd, { x: 0, y: 0 }, 0, [], true);
-    for (const b of blocks) blockOut(b.name, b.rec, b.blk, b.end, b.base || { x: 0, y: 0 }, b.flags, b.body);
+    for (const x of extraLayouts) blockOut(x.name, x.rec, x.blk, x.end, { x: 0, y: 0 }, 0, x.body, true);
+    for (const b of blocks) blockOut(b.name, b.rec, b.blk, b.end, b.base || { x: 0, y: 0 }, b.flags, b.body, false, (b.flags & 4) ? b.xrefPath : '');
     w(0, 'ENDSEC');
 
     /* ---------- ENTITIES ---------- */
@@ -589,10 +629,29 @@
       }
     }
     if (!seenEntries.has('ACAD_GROUP')) rootEntries.push(['ACAD_GROUP', h.groupDict]);
+    if (multiLayout && !seenEntries.has('ACAD_LAYOUT')) rootEntries.push(['ACAD_LAYOUT', h.layoutDict]);
     w(0, 'DICTIONARY'); w(5, h.rootDict); w(330, 0); w(100, 'AcDbDictionary'); w(281, 1);
     for (const [nm, hh] of rootEntries) { w(3, nm); w(350, hh); }
     if (!seenEntries.has('ACAD_GROUP')) {
       w(0, 'DICTIONARY'); w(5, h.groupDict); w(330, h.rootDict); w(100, 'AcDbDictionary'); w(281, 1);
+    }
+    if (multiLayout && !seenEntries.has('ACAD_LAYOUT')) {
+      const lays = [{ name: 'Model', hh: h.layModel, rec: h.msRec, L: null, tab: 0 }, { name: (psLayout && psLayout.name) || 'Layout1', hh: h.layFirst, rec: h.psRec, L: psLayout, tab: 1 },
+        ...extraLayouts.map((x, k) => ({ name: x.L.name || `Layout${k + 2}`, hh: x.lay, rec: x.rec, L: x.L, tab: k + 2 }))];
+      const seenNames = new Set();
+      for (const l of lays) { let n = String(l.name).replace(/[<>\/":;?*|=`]/g, '_') || 'Layout'; while (seenNames.has(n.toUpperCase())) n += '_'; seenNames.add(n.toUpperCase()); l.name = n; }
+      w(0, 'DICTIONARY'); w(5, h.layoutDict); w(330, h.rootDict); w(100, 'AcDbDictionary'); w(281, 1);
+      for (const l of lays) { w(3, l.name); w(350, l.hh); }
+      for (const l of lays) {
+        const [pw, ph] = l.L ? paperMM(l.L) : [420, 297];
+        w(0, 'LAYOUT'); w(5, l.hh); w(330, h.layoutDict);
+        w(100, 'AcDbPlotSettings'); w(1, ''); w(4, l.L ? String(l.L.paper || 'ISO A3').replace(/\s+/g, '_') : 'ISO_A3'); w(6, '');
+        w(40, 7.5); w(41, 20); w(42, 7.5); w(43, 20); w(44, num(pw)); w(45, num(ph)); w(46, 0); w(47, 0); w(48, 0); w(49, 0);
+        w(140, 0); w(141, 0); w(142, 1); w(143, 1); w(70, l.L ? 0 : 1024); w(72, 1); w(73, 0); w(74, 5); w(7, ''); w(75, 16); w(76, 0); w(77, 2); w(78, 300); w(147, 1); w(148, 0); w(149, 0);
+        w(100, 'AcDbLayout'); w(1, l.name); w(70, 1); w(71, l.tab); w(10, 0); w(20, 0); w(11, num(pw)); w(21, num(ph)); w(12, 0); w(22, 0); w(32, 0);
+        w(14, 1e20); w(24, 1e20); w(34, 1e20); w(15, -1e20); w(25, -1e20); w(35, -1e20); w(146, 0); w(13, 0); w(23, 0); w(33, 0);
+        w(16, 1); w(26, 0); w(36, 0); w(17, 0); w(27, 1); w(37, 0); w(76, 1); w(330, l.rec);
+      }
     }
     if (rawRoot) { const rh = grp(rawRoot, 5); if (rh) ownerMap[String(rh).toUpperCase()] = h.rootDict; }
     for (const rec of rawObjs) if (rec !== rawRoot) emitRaw(out, rec, null, ownerMap);
