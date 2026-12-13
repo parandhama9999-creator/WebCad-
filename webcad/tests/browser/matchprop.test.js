@@ -69,7 +69,7 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   await run('MATCHPROP', 'S'); await page.waitForSelector('.mp-box');
   check('Settings dialog lists 9 properties', (await page.$$('.mp-box input')).length === 9);
   await page.uncheck('.mp-box input[data-k="layer"]'); await page.click('.mp-box .btn.primary');
-  await pickAt(5, 0); await pickAt(55, 50); await run('');
+  await pickAt(5, 0); await pickAt(53, 50); await run('');   // (53,50) is on circle 3; (55,50) would tie with circle 4
   const c3b = await get(3);
   check('with Layer off only the other properties are copied', c3b.layer === '0' && c3b.color === 5 && c3b.lt === 'HIDDEN', JSON.stringify(c3b));
   check('settings are remembered', await page.evaluate(() => window.WebCAD.S.matchProp.layer === false));

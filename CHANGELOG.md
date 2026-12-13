@@ -2,8 +2,9 @@
 
 ## v1.2.35
 
-Tester feedback round: command line, grips, and drawings from older AutoCAD releases.
+Tester feedback round: menu bar, command line, grips, and drawings from older AutoCAD releases.
 
+- **Classic menu bar** above the ribbon: File, Edit, View, Insert, Format, Tools, Draw, Dimension, Modify, Parametric, Window, Help. Every entry runs a WebCAD command and shows its keyboard shortcut. Sub-menus cover 3D Views, Visual Styles, Inquiry, Layer Tools, Modeling, 3D Operations, Solid Editing and Constraints. Once a menu is open, moving along the bar switches menus; Esc or a click elsewhere closes it. The **Window** menu has Close, Close All, Next/Previous Drawing and the list of open drawings (the current one ticked). `MENUBAR` or Drafting Settings → *Show menu bar* turns it off or on, and the choice is remembered.
 - **Command line minimises itself when idle.** After about two seconds with nothing typed and no command running, the command bar shrinks to a small **Command** button in the bottom-left corner, and the mouse goes through to the drawing underneath. Typing any key, starting a command, F2, or clicking the button brings it back, and the letter you typed is kept. Turn it off with `CMDAUTOHIDE` or in Drafting Settings → *Auto-minimise command line when idle*.
 - **Dimension grips at both ends and the middle.** Linear and aligned dimensions now have grips at both ends of the dimension line and at its midpoint, as well as the two definition points. Angular dimensions have grips at both ends of the arc and its middle. Dragging an end grip moves the dimension line but keeps the measured value. END and MID object snaps work on these points.
 - **Circle quadrant grips are rhombus (diamond) shaped.** The centre grip stays square, in 2D and in the 3D grip overlay.
@@ -16,7 +17,7 @@ Tester feedback round: command line, grips, and drawings from older AutoCAD rele
   - Tables, multileaders, wipeouts, multilines, tolerances and classic **LEADER**s that are kept verbatim are now drawn in paper space, inside blocks, and through layout viewports, as well as in model space. They are also plotted.
   - Unresolved external references are reported when the file opens, with the xref name and path, and the path is written back on save.
 - **`TRACE` opens the Trace review overlay again** (also the Start tab's *Trace Review* button). v1.2.34 had reused the name for the 2D filled-quad command, which broke the overlay and the CI browser test. That command is now `TRACE2D`. Help index: 289 commands.
-- New tests: `tests/legacy-import.test.js` (46 checks), `tests/browser/legacy-open.test.js`, `tests/browser/cmd-mini.test.js`; `tests/browser/dimgrips.test.js` extended.
+- New tests: `tests/legacy-import.test.js` (46 checks), `tests/browser/legacy-open.test.js`, `tests/browser/cmd-mini.test.js`, `tests/browser/menubar.test.js`; `tests/browser/dimgrips.test.js` extended.
 
 ## v1.2.34
 

@@ -121,7 +121,7 @@
   const DEFAULT_OSNAP = { end: true, mid: true, cen: true, gcen: false, quad: true, int: true, node: true, ins: true, per: true, tan: true, nea: false };
   const S = {
     grid: true, snap: false, ortho: false, osnap: true, polar: false, lwt: false, dyn: true,
-    ucsIcon: true, viewCube: true, navBar: true, cmdLine: true, cmdAutoHide: true,
+    ucsIcon: true, viewCube: true, navBar: true, cmdLine: true, cmdAutoHide: true, menuBar: true,
     gridSize: 10, snapSize: 10, precision: 2, polarInc: 45, crossSize: 5, ltScale: 1,
     osnapModes: { ...DEFAULT_OSNAP },
     textHeight: 2.5, dimHeight: 2.5, offsetDist: 10, filletRadius: 0, chamferDist: 5, polySides: 6, lastRadius: undefined,
@@ -575,6 +575,7 @@
     SELECTALL: [selectAll, 'Selects all objects'], AI_SELALL: [selectAll, 'Selects all objects'],
     UCSICON: [() => toggle('ucsIcon'), 'Shows/hides the UCS icon'], NAVVCUBE: [() => toggle('viewCube'), 'Shows/hides the view cube'],
     NAVBAR: [() => toggle('navBar'), 'Shows/hides the navigation bar'], COMMANDLINE: [() => toggle('cmdLine'), 'Shows/hides the command line'],
+    MENUBAR: [() => { setMenuBar(!S.menuBar); log(`<Menu bar ${S.menuBar ? 'on' : 'off'}>`, 'muted'); }, 'Shows or hides the drop-down menu bar above the ribbon'],
     CMDAUTOHIDE: [() => { S.cmdAutoHide = !S.cmdAutoHide; log(`<Auto-minimise command line ${S.cmdAutoHide ? 'on' : 'off'}>`, 'muted'); autosave(); syncCmdMini(); }, 'Turns auto-minimising of the idle command line on or off'],
     CLEANSCREEN: [() => $('#app').classList.toggle('clean'), 'Clean screen'],
     IMAGEATTACH: [() => imageAttach(), 'Attach a raster image (PNG, JPG…)'], IAT: [() => imageAttach(), 'Attach an image'],
@@ -1842,7 +1843,7 @@
       if (it === '-') return '<div class="msep"></div>';
       const p = path ? `${path}.${i}` : String(i);
       const subHtml = it.sub ? `<span class="sub-arr">▸</span><div class="popmenu msubmenu">${renderItems(it.sub, p)}</div>` : '';
-      return `<div class="mitem ${it.disabled ? 'disabled' : ''} ${it.sub ? 'has-sub' : ''}" data-p="${p}">${it.icon ? UI.svg(it.icon) : '<span class="ico"></span>'}<span>${fmtMenuLabel(it.label, it.u)}</span>${it.key ? `<kbd>${it.key}</kbd>` : ''}${subHtml}</div>`;
+      return `<div class="mitem ${it.disabled ? 'disabled' : ''} ${it.sub ? 'has-sub' : ''}" data-p="${p}">${it.icon ? UI.svg(it.icon) : `<span class="ico${it.checked ? ' mcheck' : ''}">${it.checked ? '✓' : ''}</span>`}<span>${fmtMenuLabel(it.label, it.u)}</span>${it.key ? `<kbd>${it.key}</kbd>` : ''}${subHtml}</div>`;
     }).join('');
     el.innerHTML = renderItems(items, '');
     el.style.display = 'block';
@@ -1877,8 +1878,130 @@
       $('#cmd').focus({ preventScroll: true });
     };
   }
-  function hideMenus() { $$('.popmenu').forEach((m) => { m.style.display = 'none'; }); $('#appMenu').classList.remove('open'); }
-  document.addEventListener('pointerdown', (ev) => { if (ev.target !== canvas && !ev.target.closest('.popmenu, .rb-arrow, .rp-more, #appBtn, #appMenu, .layer-dd, #aciPicker, #cmdRecent')) hideMenus(); });
+  function hideMenus() { $$('.popmenu').forEach((m) => { m.style.display = 'none'; }); $('#appMenu').classList.remove('open'); $$('#menuBar .mb-item.open').forEach((b) => b.classList.remove('open')); }
+
+  /* ================================ Menu bar ================================
+     Classic drop-down menus above the ribbon (MENUBAR turns them on/off). Every entry runs a WebCAD
+     command; entries whose command is not available in this build are left out. */
+  const cmdExists = (c) => { const n = String(c).split(':')[0].toUpperCase(), full = Commands.aliases[n] || n; return !!(IMMEDIATE[n] || IMMEDIATE[full] || Commands.defs[full]); };
+  async function closeAllTabs() {
+    for (let guard = 0; guard < 500; guard++) {
+      if (tabs.length === 1 && isBlankTab()) return;
+      const i = tabs.length - 1, t = tabs[i];
+      await closeTab(i);
+      if (tabs.includes(t)) return;   // the user kept this drawing open (Cancel)
+    }
+  }
+  const MENUS = (() => {
+    const c = (label, cmd, key) => ({ label, cmd, key });
+    const sub = (label, items) => ({ label, items });
+    return [
+      ['File', [c('New', 'NEW', 'Ctrl+N'), c('Open...', 'OPEN', 'Ctrl+O'), { label: 'Close', key: 'Ctrl+W', fn: () => closeTab(activeTab) }, { label: 'Close All', fn: () => closeAllTabs() }, '-',
+        c('Save', 'SAVE', 'Ctrl+S'), c('Save As...', 'SAVEAS', 'Ctrl+Shift+S'), c('Save as DWG...', 'SAVEDWG'),
+        sub('Export', [c('DXF (2000)', 'DXFOUT'), c('DXF R12', 'DXFOUTR12'), c('PDF', 'EXPORTPDF'), c('STEP', 'STEPOUT'), c('IGES', 'IGESOUT'), c('STL', 'STLOUT'), c('OBJ', 'OBJOUT'), c('SVG', 'SVG'), c('PNG', 'PNG')]),
+        sub('Import', [c('Import File...', 'IMPORT'), c('PDF Import', 'PDFIMPORT'), c('STEP', 'STEPIN')]), '-',
+        c('Page Setup Manager...', 'PAGESETUP'), c('Plot...', 'PLOT', 'Ctrl+P'), c('Publish...', 'PUBLISH'), c('Sheet Set Manager', 'SHEETSET'), '-',
+        sub('Drawing Utilities', [c('Audit', 'AUDIT'), c('Recover...', 'RECOVER'), c('Purge...', 'PURGE'), c('Overkill', 'OVERKILL'), c('Units / Limits', 'LIMITS')])]],
+      ['Edit', [c('Undo', 'UNDO', 'Ctrl+Z'), c('Redo', 'REDO', 'Ctrl+Y'), '-', c('Cut', 'CUTCLIP', 'Ctrl+X'), c('Copy', 'COPYCLIP', 'Ctrl+C'), c('Copy with Base Point', 'COPYBASE'), '-',
+        c('Paste', 'PASTECLIP', 'Ctrl+V'), c('Paste as Block', 'PASTEBLOCK'), c('Paste to Original Coordinates', 'PASTEORIG'), '-',
+        c('Erase', 'ERASE'), c('Select All', 'SELECTALL', 'Ctrl+A'), c('Quick Select...', 'QSELECT'), c('Select Similar', 'SELECTSIMILAR'), '-', c('Find and Replace...', 'FIND')]],
+      ['View', [c('Zoom', 'ZOOM'), c('Zoom Extents', 'ZE'), c('Pan', 'PAN'), c('Previous View', 'VIEWBACK'), '-', c('Orbit', '3DORBIT'), c('Named Views...', 'VIEW'),
+        sub('3D Views', [c('Top', 'VIEWTOP'), c('Bottom', 'VIEWBOTTOM'), c('Left', 'VIEWLEFT'), c('Right', 'VIEWRIGHT'), c('Front', 'VIEWFRONT'), c('Back', 'VIEWBACK'), '-',
+          c('SW Isometric', 'VIEWSWISO'), c('SE Isometric', 'VIEWSEISO'), c('NE Isometric', 'VIEWNEISO'), c('NW Isometric', 'VIEWNWISO'), '-', c('Plan View', 'PLAN')]),
+        sub('Visual Styles', [c('2D Wireframe', 'VS_2D'), c('Wireframe', 'VS_WIREFRAME'), c('Hidden', 'VS_HIDDEN'), c('Realistic', 'VS_REALISTIC'), c('Conceptual', 'VS_CONCEPTUAL'),
+          c('Shaded', 'VS_SHADED'), c('Shaded with Edges', 'VS_SHADEDEDGES'), c('Shades of Gray', 'VS_GRAY'), c('X-Ray', 'VS_XRAY')]),
+        c('Perspective', 'PERSPECTIVE'), c('Render', 'RENDER'), '-',
+        sub('Display', [c('UCS Icon', 'UCSICON'), c('Navigation Bar', 'NAVBAR'), c('Auto-minimise Command Line', 'CMDAUTOHIDE'), { label: 'Menu Bar', checked: true, fn: () => setMenuBar(false) }]),
+        c('Clean Screen', 'CLEANSCREEN', 'Ctrl+0')]],
+      ['Insert', [c('Block...', 'INSERT'), c('Drawing as Block...', 'INSERTFILE'), c('External Reference...', 'XATTACH'), c('Raster Image...', 'IMAGEATTACH'), c('PDF Underlay...', 'PDFUNDERLAY'), '-',
+        c('Layout', 'LAYOUT'), c('Title Block', 'TITLEBLOCK'), c('Table...', 'TABLE'), c('Field...', 'FIELD'), '-', c('Fasteners Library', 'FASTLIB')]],
+      ['Format', [c('Layer...', 'LAYER'), c('Layer States Manager...', 'LAYERSTATE'), sub('Layer Tools', [c('Make Object\'s Layer Current', 'LAYMCUR'), c('Layer Match', 'LAYMCH'), c('Layer Isolate', 'LAYISO'), c('Layer Unisolate', 'LAYUNISO'),
+          c('Layer Off', 'LAYOFF'), c('Turn All Layers On', 'LAYON'), c('Layer Freeze', 'LAYFRZ'), c('Thaw All Layers', 'LAYTHW'), c('Layer Lock', 'LAYLCK'), c('Layer Unlock', 'LAYULK'), c('Layer Merge', 'LAYMRG'), c('Layer Delete', 'LAYDEL')]), '-',
+        c('Color...', 'COLOR'), c('Linetype...', 'LINETYPE'), c('Lineweight...', 'LWEIGHT'), c('Linetype Scale', 'LTSCALE'), c('Scale List...', 'SCALELISTEDIT'), '-',
+        c('Text Style...', 'STYLE'), c('Dimension Style...', 'DIMSTYLE'), c('Table Style...', 'TABLESTYLE'), c('Multileader Style...', 'MLEADERSTYLE'), c('Plot Style...', 'PLOTSTYLE'), c('Point Style...', 'PTYPE'), '-',
+        c('Drawing Limits', 'LIMITS'), c('Rename...', 'RENAME')]],
+      ['Tools', [c('Quick Select...', 'QSELECT'), c('Draw Order', 'DRAWORDER'), sub('Inquiry', [c('Distance', 'DIST'), c('Radius / Angle / Area', 'MEASUREGEOM'), c('Area', 'AREA'), c('Mass Properties', 'MASSPROP'),
+          c('List', 'LIST'), c('ID Point', 'ID'), c('Time', 'TIME'), c('Status', 'STATUS'), c('Quick Measure', 'QUICKMEASURE')]), '-',
+        c('Load Application...', 'APPLOAD'), c('Run Script...', 'SCRIPT'), c('Visual LISP Editor', 'VLISP'), c('Plugins...', 'PLUGINS'), c('Action Recorder', 'ACTRECORD'), '-',
+        c('Data Extraction...', 'DATAEXTRACTION'), c('Count', 'COUNTLIST'), c('Compare Drawings', 'DWGCOMPARE'), c('Check Standards', 'STDCHECK'), c('Layer Translator', 'LAYERTRANSLATOR'), c('QuickCalc', 'QUICKCALC'), '-',
+        c('AI Assistant', 'ASSISTANT'), '-', c('Drafting Settings...', 'DSETTINGS'), c('System Variables...', 'SYSVDLG'), c('Options...', 'OPTIONS')]],
+      ['Draw', [c('Line', 'LINE'), c('Ray', 'RAY'), c('Construction Line', 'XLINE'), c('Multiline', 'MLINE'), '-', c('Polyline', 'PLINE'), c('3D Polyline', 'POLY3D'), c('Polygon', 'POLYGON'), c('Rectangle', 'RECTANG'), c('Helix', 'HELIX'), '-',
+        c('Arc', 'ARC'), c('Circle', 'CIRCLE'), c('Donut', 'DONUT'), c('Spline', 'SPLINE'), c('Ellipse', 'ELLIPSE'), '-',
+        sub('Block', [c('Make...', 'BLOCK'), c('Write Block...', 'WBLOCK'), c('Define Attributes...', 'ATTDEF'), c('Base', 'BASE')]), c('Table...', 'TABLE'),
+        sub('Point', [c('Single Point', 'POINT'), c('Divide', 'DIVIDE'), c('Measure', 'MEASURE')]), '-',
+        c('Hatch...', 'HATCH'), c('Gradient...', 'GRADIENT'), c('Boundary...', 'BOUNDARY'), c('Region', 'REGION'), c('Wipeout', 'WIPEOUT'), c('Revision Cloud', 'REVCLOUD'), '-',
+        sub('Text', [c('Multiline Text...', 'MTEXT'), c('Single Line Text', 'TEXT')]),
+        sub('Modeling', [c('Box', 'BOX'), c('Cylinder', 'CYLINDER'), c('Cone', 'CONE'), c('Sphere', 'SPHERE'), c('Pyramid', 'PYRAMID'), c('Wedge', 'WEDGE'), c('Torus', 'TORUS'), '-',
+          c('Extrude', 'EXTRUDE'), c('Revolve', 'REVOLVE'), c('Sweep', 'SWEEP'), c('Loft', 'LOFT'), c('Presspull', 'PRESSPULL'), '-', c('Section Plane', 'SECTIONPLANE'), c('Flatshot', 'FLATSHOT')])]],
+      ['Dimension', [c('Quick Dimension', 'QDIM'), c('Smart Dimension', 'DIM'), '-', c('Linear', 'DIMLINEAR'), c('Aligned', 'DIMALIGNED'), c('Arc Length', 'DIMARC'), c('Ordinate', 'DIMORDINATE'),
+        c('Radius', 'DIMRADIUS'), c('Jogged', 'DIMJOGGED'), c('Diameter', 'DIMDIAMETER'), c('Angular', 'DIMANGULAR'), '-', c('Baseline', 'DIMBASELINE'), c('Continue', 'DIMCONTINUE'),
+        c('Dimension Space', 'DIMSPACE'), c('Dimension Break', 'DIMBREAK'), c('Multileader', 'MLEADER'), '-', c('Tolerance...', 'TOLERANCE'), c('Center Mark', 'CENTERMARK'), c('Centerline', 'CENTERLINE'),
+        c('Inspection', 'DIMINSPECT'), c('Oblique / Edit', 'DIMEDIT'), c('Align Text', 'DIMTEDIT'), '-', c('Dimension Style...', 'DIMSTYLE')]],
+      ['Modify', [c('Properties', 'PROPERTIES', 'Ctrl+1'), c('Match Properties', 'MATCHPROP'), c('Change to ByLayer', 'SETBYLAYER'), '-',
+        sub('Object', [c('Polyline', 'PEDIT'), c('Spline', 'SPLINEDIT'), c('Hatch...', 'HATCHEDIT'), c('Text', 'TEXTEDIT'), c('Attribute...', 'EATTEDIT'), c('Block Attribute Manager...', 'BATTMAN'), c('Multiline', 'MLEDIT'), c('Array', 'ARRAYEDIT')]),
+        c('Block Editor', 'BEDIT'), c('Edit Reference In-Place', 'REFEDIT'), '-',
+        c('Erase', 'ERASE'), c('Copy', 'COPY'), c('Mirror', 'MIRROR'), c('Offset', 'OFFSET'), sub('Array', [c('Rectangular Array', 'ARRAYRECT'), c('Path Array', 'ARRAYPATH'), c('Polar Array', 'ARRAYPOLAR')]), '-',
+        c('Move', 'MOVE'), c('Rotate', 'ROTATE'), c('Scale', 'SCALE'), c('Stretch', 'STRETCH'), c('Lengthen', 'LENGTHEN'), '-',
+        c('Trim', 'TRIM'), c('Extend', 'EXTEND'), c('Break at Point', 'BREAKATPOINT'), c('Break', 'BREAK'), c('Join', 'JOIN'), c('Chamfer', 'CHAMFER'), c('Fillet', 'FILLET'), c('Blend Curves', 'BLEND'), '-',
+        sub('3D Operations', [c('3D Move', '3DMOVE'), c('3D Rotate', '3DROTATE'), c('Align', 'ALIGN'), c('3D Mirror', 'MIRROR3D'), c('3D Array', '3DARRAY'), c('3D Scale', 'SCALE3D'), '-',
+          c('Slice', 'SLICE'), c('Thicken', 'THICKEN'), c('Interference Checking', 'INTERFERE'), c('Convert to Solid', 'CONVTOSOLID'), c('Convert to Surface', 'CONVTOSURFACE')]),
+        sub('Solid Editing', [c('Union', 'UNION'), c('Subtract', 'SUBTRACT'), c('Intersect', 'INTERSECT'), '-', c('Shell', 'SHELL'), c('Fillet Edges', 'FILLETEDGE'), c('Chamfer Edges', 'CHAMFEREDGE'), c('Solid Edit', 'SOLIDEDIT')]),
+        c('Explode', 'EXPLODE')]],
+      ['Parametric', [c('AutoConstrain', 'AUTOCONSTRAIN'), sub('Geometric Constraints', [c('Coincident', 'GCCOINCIDENT'), c('Collinear', 'GCCOLLINEAR'), c('Concentric', 'GCCONCENTRIC'), c('Fix', 'GCFIX'),
+          c('Parallel', 'GCPARALLEL'), c('Perpendicular', 'GCPERPENDICULAR'), c('Horizontal', 'GCHORIZONTAL'), c('Vertical', 'GCVERTICAL'), c('Tangent', 'GCTANGENT'), c('Symmetric', 'GCSYMMETRIC'), c('Equal', 'GCEQUAL')]),
+        c('Constraint Bars', 'CONSTRAINTBAR'), '-',
+        sub('Dimensional Constraints', [c('Linear', 'DCLINEAR'), c('Horizontal', 'DCHORIZONTAL'), c('Vertical', 'DCVERTICAL'), c('Aligned', 'DCALIGNED'), c('Radius', 'DCRADIUS'), c('Diameter', 'DCDIAMETER'), c('Angular', 'DCANGULAR')]),
+        c('Dynamic Dimensions', 'DCDISPLAY'), '-', c('Delete Constraints', 'DELCONSTRAINT'), c('Parameters Manager', 'PARAMETERS')]],
+      ['Window', null],   // built when opened: the open drawings
+      ['Help', [c('Help (command list)', 'HELP', 'F1'), c('Assistant', 'ASSISTANT'), c('Activity Insights', 'ACTIVITYINSIGHTS'), c('Start Tab', 'START'), '-', c('About WebCAD', 'ABOUT')]],
+    ];
+  })();
+  function windowMenu() {
+    stashTab();
+    const list = tabs.map((t, i) => ({ label: `${i + 1} ${t.fileName || 'Drawing'}`, checked: i === activeTab, fn: () => { if (window.Acad2027) Acad2027.closeStartTab(); switchTab(i); } }));
+    return [{ label: 'Close', key: 'Ctrl+W', fn: () => closeTab(activeTab) }, { label: 'Close All', fn: () => closeAllTabs() }, '-',
+      { label: 'Next Drawing', key: 'Ctrl+Tab', disabled: tabs.length < 2, fn: () => switchTab((activeTab + 1) % tabs.length) },
+      { label: 'Previous Drawing', key: 'Ctrl+Shift+Tab', disabled: tabs.length < 2, fn: () => switchTab((activeTab + tabs.length - 1) % tabs.length) }, '-', ...list];
+  }
+  function menuItems(list) {
+    const out = [];
+    for (const it of list) {
+      if (it === '-') { if (out.length && out[out.length - 1] !== '-') out.push('-'); continue; }
+      if (it.items) { const s2 = menuItems(it.items); if (s2.length) out.push({ label: it.label, sub: s2 }); continue; }
+      if (it.cmd && !cmdExists(it.cmd)) continue;
+      out.push({ label: it.label, key: it.key, checked: it.checked, disabled: it.disabled, fn: it.fn || (() => runUiCmd(it.cmd)) });
+    }
+    while (out.length && out[out.length - 1] === '-') out.pop();
+    return out;
+  }
+  const menuBarEl = $('#menuBar'), menuDrop = $('#menuDrop');
+  function openMenuBar(btn) {
+    const k = +btn.dataset.m, [, list] = MENUS[k];
+    hideMenus();
+    btn.classList.add('open');
+    const r = btn.getBoundingClientRect();
+    showMenu(menuDrop, menuItems(list || windowMenu()), r.left, r.bottom);
+  }
+  if (menuBarEl && menuDrop) {
+    menuBarEl.innerHTML = MENUS.map(([name], k) => `<button class="mb-item" data-m="${k}" type="button">${esc(name)}</button>`).join('');
+    menuBarEl.addEventListener('pointerdown', (ev) => {
+      const b = ev.target.closest('.mb-item'); if (!b) return;
+      ev.preventDefault();
+      if (b.classList.contains('open')) hideMenus(); else openMenuBar(b);
+    });
+    menuBarEl.addEventListener('mouseover', (ev) => {   // while a menu is open, moving along the bar switches menus
+      const b = ev.target.closest('.mb-item');
+      if (b && !b.classList.contains('open') && menuBarEl.querySelector('.mb-item.open')) openMenuBar(b);
+    });
+    document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && menuBarEl.querySelector('.mb-item.open')) { hideMenus(); ev.stopPropagation(); } }, true);
+  }
+  function setMenuBar(on) {
+    S.menuBar = !!on;
+    if (menuBarEl) menuBarEl.hidden = !S.menuBar;
+    hideMenus();
+    autosave();
+  }
+  document.addEventListener('pointerdown', (ev) => { if (ev.target !== canvas && !ev.target.closest('.popmenu, .rb-arrow, .rp-more, #appBtn, #appMenu, .layer-dd, #aciPicker, #cmdRecent, #menuBar')) hideMenus(); });
 
   function showContextMenu(x, y) {
     const run = (c) => () => startCommand(c);
@@ -2885,6 +3008,7 @@
     if (S.ortho && S.polar) S.polar = false;
     $('#dlgSettings').hidden = true;
     applyUiTheme();
+    if (menuBarEl) menuBarEl.hidden = S.menuBar === false;
     autosave(); syncStatus(); refreshAll(); cmdInput.focus();
   };
   $('#dsCancel').onclick = () => { $('#dlgSettings').hidden = true; cmdInput.focus(); };
@@ -4819,6 +4943,7 @@
     if (s) { Object.assign(S, s); S.osnapModes = { ...DEFAULT_OSNAP, ...(s.osnapModes || {}) }; }
   } catch (e) { /* ignore */ }
   applyUiTheme();
+  if (menuBarEl) menuBarEl.hidden = S.menuBar === false;
   Ent.precision = S.precision;
   let restored = false;
   try {
