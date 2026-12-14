@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Cadora Assistant — Drawing Checker: fixed rules in code, no LLM.
  * Pure over plain entity objects ({type, layer, ...geometry, id}) so it runs in node tests.
  * Issues: {rule, message, entityId, bbox} — bbox lets the panel zoom to the entity. */

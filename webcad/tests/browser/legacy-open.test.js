@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Opening drawings from older AutoCAD releases in the real app: the title block (nested blocks and
  * attributes) shows up, every layout keeps its own tab and name, kept objects (tables, leaders) are drawn
  * in model and paper space, unresolved external references are reported, and nothing throws.

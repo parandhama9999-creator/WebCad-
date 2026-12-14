@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Cadora — AI Assistant and Markup Import / Markup Assist, for any AI provider (see ai_providers.js).
  * Anthropic Claude uses native tool calls; other providers use a JSON plan ({reply, description, commands}).
  * Drawing changes always wait for the user's approval. */

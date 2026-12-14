@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Licence tests: trial clock (14 days, monotonic), key parsing, Ed25519 sign/verify round-trip
  * using a throwaway vendor keypair generated in-memory (never the real vendor key).
  * Run with: node webcad/tests/licence.test.js */

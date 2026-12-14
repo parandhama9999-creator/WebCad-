@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* T2D parity cases: every case is built by the JS engine and by the Rust engine and the
  * outputs are compared (see run.js). Cases must stay inside the Rust engine limits
  * (holes <= 64, polygon sides 3..64, <= 5000 entities) so both engines agree.

@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Cadora Assistant — Text-to-Script guard.
  * The LLM may only output cad.* scripts using the existing Automation API (makeCad in automation.js).
  * validateScript strips strings/comments, then rejects anything outside that API:

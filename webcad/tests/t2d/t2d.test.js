@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* WebCAD — Text-to-Drawing DSL tests: 30 cases, offline, no API key.
  * Run: node webcad/tests/t2d/t2d.test.js */
 'use strict';

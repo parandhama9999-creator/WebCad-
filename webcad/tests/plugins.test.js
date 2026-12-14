@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Plugin system checks: manifest parsing, install/load/unload, command registration.
  * Loads plugins.js under Node with inert stubs (no DOM panel needed for core paths).
  * Run: node webcad/tests/plugins.test.js */

@@ -8,7 +8,7 @@
 
 ## Parties
 
-**Licensor / Supplier:** Parandhama (or [Your Legal Company Name])
+**Licensor / Supplier:** Parandama, trading as Parandama Systems
 [Street Address, City, State/Country]
 [Email] · [Phone] · [Tax / GST / VAT ID]
 

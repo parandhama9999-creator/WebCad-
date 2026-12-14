@@ -26,10 +26,10 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "dmg", "deb", "rpm"],
-    "publisher": "Parandhama",
+    "publisher": "Parandama Systems",
     "category": "DeveloperTool",
     "license": "LicenseRef-Proprietary",
-    "copyright": "Copyright (C) 2024-2026 Parandhama. All Rights Reserved.",
+    "copyright": "Copyright (C) 2024-2026 Parandama (trading as Parandama Systems). All Rights Reserved.",
     "shortDescription": "Owner-only WebCAD licence key generator — never distribute to customers",
     "icon": [
       "icons/32x32.png",

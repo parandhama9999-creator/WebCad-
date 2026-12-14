@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Real-browser test of the Block Editor and saving: SAVE / Ctrl+S save the block (not a file),
  * the Save / Close buttons, *U dynamic-block copies, right-click "Block Editor", closing tabs with
  * unsaved block changes, the autosave copy, and "save everything before quitting".

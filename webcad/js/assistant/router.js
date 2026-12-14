@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Cadora Assistant — message router. Order for every message:
  *   a) local intents (zero tokens): checker, BOM, selection filters, known errors, T2D fast path
  *   b) local docs lookup over the generated help index (zero tokens when confident)

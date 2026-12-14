@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 //! Line parser: DSL text -> commands. Mirrors `parseLine`/`parse` in the JS engine.
 
 use crate::ast::{BoolMode, Command, HSub, Kv, PSub};

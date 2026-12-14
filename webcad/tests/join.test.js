@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* WebCAD — JOIN command and PLINE arc/close regression tests.
  * JOIN must merge mixed line/arc chains into closed polylines with bulges,
  * use a 1e-6 mm endpoint tolerance, collapse collinear lines, and report a

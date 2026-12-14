@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Cadora",
-  "version": "1.2.45",
+  "version": "1.2.46",
   "identifier": "app.webcad.desktop",
   "build": {
     "frontendDist": "../dist-web"
@@ -32,11 +32,11 @@
       "deb",
       "rpm"
     ],
-    "publisher": "Parandhama",
+    "publisher": "Parandama Systems",
     "category": "DeveloperTool",
     "license": "LicenseRef-Proprietary",
     "licenseFile": "../../LICENSE",
-    "copyright": "Copyright (C) 2024-2026 Parandhama. All Rights Reserved.",
+    "copyright": "Copyright (C) 2024-2026 Parandama (trading as Parandama Systems). All Rights Reserved.",
     "resources": {
       "../../LICENSE": "licenses/LICENSE",
       "../../NOTICE": "licenses/NOTICE",

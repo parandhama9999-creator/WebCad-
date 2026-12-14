@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 //! CLI used by the JS/Rust parity test: reads DSL from stdin, prints the build JSON.
 
 use std::io::Read;

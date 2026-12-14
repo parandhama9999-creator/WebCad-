@@ -88,7 +88,7 @@ The desktop backend lives in `webcad-desktop/src-tauri/`. See
 
 ## Licence
 
-Cadora is proprietary commercial software, Copyright (C) 2024–2026 Parandhama. All Rights Reserved.
+Cadora is proprietary commercial software, Copyright (C) 2024–2026 Parandama (trading as Parandama Systems). All Rights Reserved.
 Use, copying and deployment require a valid commercial licence under `LICENSE` and any signed customer
 agreement (see `docs/AGREEMENT.md`).
 

@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* DWG codec text-encoding regression tests.
  * Non-ASCII must be escaped only inside group 1/3 text values, by Unicode code point,
  * so names such as a "Ø25" layer stay intact and astral characters are not split into

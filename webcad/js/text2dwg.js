@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Cadora — Text to Drawing: describe a drawing in words, any AI provider generates it as JSON,
  * Cadora validates it, previews it under the cursor and inserts it. Follow-up messages refine it. */
 'use strict';

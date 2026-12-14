@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Cadora — Precise Text-to-Drawing: validate the AI geometry JSON, auto-asking for fixes. */
 'use strict';
 

@@ -1,4 +1,4 @@
-# Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+# Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 # Authenticode-signs one file for the Tauri build (bundle.windows.signCommand runs this for
 # Cadora.exe and for every installer). The provider is chosen by WEBCAD_SIGN_PROVIDER:
 #   trusted  - Microsoft Azure Trusted Signing   (AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET,

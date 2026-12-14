@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* WebCAD — T2D engine parity: JS reference vs Rust crate.
  * Runs every case through webcad/js/t2d-dsl.js and through the Rust CLI
  * (webcad-desktop/t2d, binary t2d-cli) and compares the outputs:

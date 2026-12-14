@@ -134,3 +134,28 @@ LibreDWG code.
    installer; they are already wired into `webcad-desktop/src-tauri/tauri.conf.json`.
 3. When updating a vendored library, re-check its in-file notices and update this
    document.
+
+## Update — 2026-12-14 (v1.2.45, Cadora)
+
+- **Owner and trade name.** The copyright owner and Licensor is **Parandama**, trading as
+  **Parandama Systems**. The earlier spelling "Parandhama" was corrected in `LICENSE`,
+  `NOTICE`, `README.md`, `THIRD_PARTY_LICENSES.md`, `docs/AGREEMENT.md`,
+  `docs/INVOICE-TEMPLATE.md`, `webcad/vendor/occ/LGPL-COMPLIANCE.md`, the About box, the
+  installer copyright/publisher fields and every source-file header. The GitHub account name
+  and the contact e-mail address are unchanged.
+- **Product name.** `LICENSE` and `NOTICE` now say Cadora (they still said WebCAD after the
+  v1.2.45 rename). `window.WebCAD`, `.wcad.json` and the `WEBCAD` DXF XDATA name stay for
+  compatibility; they are internal identifiers, not the product name.
+- **Trademarks.** `NOTICE` and `THIRD_PARTY_LICENSES.md` state that Cadora and Parandama
+  Systems are trademarks of Parandama (unregistered; no ® is used).
+- **Logo.** The v1.2.45 logo (drafting arc "C" with crosshair and grip squares) is original
+  artwork drawn as SVG paths for this project; no third-party artwork or font is embedded.
+- **Remote branches.** The stale `fix-selection-highlighting` branch with the old LibreDWG
+  files is gone from GitHub; only `main` and `fix/dwg-dimension-double-click` remain, and
+  neither contains LibreDWG files.
+- **Third-party components.** No new bundled library since v1.2.36.
+
+Open items for the owner before selling (not code changes): the repository is public, so the
+full source and installers are freely downloadable; check and register the Cadora and
+Parandama Systems names (India classes 9 and 42); publish a privacy policy (licence data,
+AI assistant); code-sign the installers; GST registration as applicable.

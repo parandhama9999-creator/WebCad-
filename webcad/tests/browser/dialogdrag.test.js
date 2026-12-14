@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Dialog dragging browser test: a dialog moves by its title bar to every edge of the window
  * (over the ribbon too), its title bar stays reachable, double-click centres it, a palette opened
  * later comes to the front, in-app dialogs (askbox) move as well.

@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Cadora — entity model: primitives, hit-testing, snaps, grips, transforms */
 'use strict';
 
@@ -607,10 +607,12 @@ const Ent = (() => {
     const ms = mleaderStyleOf(e);
     if (ms) return styledLeaderPrims(e, ms);
     const out = [], pts = e.pts, h = e.h || 3.5;
-    for (let i = 0; i < pts.length - 1; i++) out.push({ k: 'seg', a: pts[i], b: pts[i + 1] });
-    if (pts.length >= 2) {
-      const d = G.norm(G.sub(pts[1], pts[0]));
-      out.push(arrowTri(pts[0], d, Math.min(h, G.dist(pts[0], pts[1]) / 2)));
+    for (const path of [pts, ...(e.branches || [])]) {
+      for (let i = 0; i < path.length - 1; i++) out.push({ k: 'seg', a: path[i], b: path[i + 1] });
+      if (path.length < 2) continue;
+      const d = G.norm(G.sub(path[1], path[0])), lim = G.dist(path[0], path[1]) / 2;
+      if (e.arrow || e.asz != null) out.push(...arrowShape(path[0], d, Math.min(e.asz != null ? e.asz : h, lim), e.arrow || 'closed'));
+      else out.push(arrowTri(path[0], d, Math.min(h, lim)));
     }
     if (e.text) {
       const last = pts[pts.length - 1], prev = pts[pts.length - 2] || P(last.x - 1, last.y);
@@ -625,8 +627,10 @@ const Ent = (() => {
 
   function styledLeaderPrims(e, ms) {
     const out = [], pts = e.pts, h = e.h || ms.h || 2.5, asz = ms.asz != null ? ms.asz : h;
-    for (let i = 0; i < pts.length - 1; i++) out.push({ k: 'seg', a: pts[i], b: pts[i + 1] });
-    if (pts.length >= 2) out.push(...arrowShape(pts[0], G.norm(G.sub(pts[1], pts[0])), Math.min(asz, G.dist(pts[0], pts[1]) / 2), ms.arrow || 'closed'));
+    for (const path of [pts, ...(e.branches || [])]) {
+      for (let i = 0; i < path.length - 1; i++) out.push({ k: 'seg', a: path[i], b: path[i + 1] });
+      if (path.length >= 2) out.push(...arrowShape(path[0], G.norm(G.sub(path[1], path[0])), Math.min(asz, G.dist(path[0], path[1]) / 2), ms.arrow || 'closed'));
+    }
     if (e.text) {
       const last = pts[pts.length - 1], prev = pts[pts.length - 2] || P(last.x - 1, last.y);
       const sx = last.x >= prev.x ? 1 : -1, ld = ms.ld != null ? ms.ld : (e.landingDist != null ? e.landingDist : h);
@@ -1654,7 +1658,7 @@ const Ent = (() => {
         break;
       }
       case 'text': case 'mtext': add(P(e.x, e.y), 'ins'); break;
-      case 'leader': e.pts.forEach((p) => add(p, 'end')); break;
+      case 'leader': e.pts.forEach((p) => add(p, 'end')); (e.branches || []).forEach((b) => b.forEach((p) => add(p, 'end'))); break;
       case 'dim':
         if (e.kind === 'rad' || e.kind === 'dia') {
           add(P(e.x1, e.y1), 'node'); add(P(e.ox, e.oy), 'node');
@@ -1895,6 +1899,9 @@ const Ent = (() => {
         break;
       case 'pline': case 'leader': case 'spline':
         t.pts = e.pts.map((p) => G.ap(m, p));
+        if (e.branches) t.branches = e.branches.map((b) => b.map((p) => G.ap(m, p)));
+        if (e.asz) t.asz = e.asz * s;
+        if (e.landingDist) t.landingDist = e.landingDist * s;
         if (e.h) t.h = e.h * s;
         if (mirrored && e.bulges) t.bulges = e.bulges.map((b) => -(b || 0));
         break;
@@ -1995,7 +2002,8 @@ const Ent = (() => {
     const mv = (o, kx, ky) => { if (inR(o[kx], o[ky])) { o[kx] += dx; o[ky] += dy; } };
     switch (e.type) {
       case 'line': mv(t, 'x1', 'y1'); mv(t, 'x2', 'y2'); break;
-      case 'pline': case 'leader': case 'spline': t.pts = e.pts.map((p) => (inR(p.x, p.y) ? P(p.x + dx, p.y + dy) : P(p.x, p.y))); break;
+      case 'pline': case 'leader': case 'spline': t.pts = e.pts.map((p) => (inR(p.x, p.y) ? P(p.x + dx, p.y + dy) : P(p.x, p.y)));
+        if (e.branches) t.branches = e.branches.map((b) => b.map((p) => (inR(p.x, p.y) ? P(p.x + dx, p.y + dy) : P(p.x, p.y)))); break;
       case 'poly3d': t.pts = e.pts.map((p) => (inR(p.x, p.y) ? { x: p.x + dx, y: p.y + dy, z: p.z || 0 } : { ...p })); break;
       case 'trace2d': case 'solid2d': case 'mline': t.pts = e.pts.map((p) => (inR(p.x, p.y) ? P(p.x + dx, p.y + dy) : P(p.x, p.y))); break;
       case 'attdef': case 'table': case 'image': case 'point': case 'xline': case 'ray': mv(t, 'x', 'y'); break;

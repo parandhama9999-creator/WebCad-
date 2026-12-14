@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Close-document prompt regressions. app.js needs a browser DOM, so this test inspects
  * the source for the required AutoCAD-style Yes / No / Cancel contract.
  * Run with: node webcad/tests/close-prompt.test.js */

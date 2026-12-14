@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* ARRAY browser test: ARRAY asks the type; each type makes a default array at once and then edits it
  * with options, the Array Creation panel and grips; Associative off gives separate copies; ARRAYEDIT
  * edits an existing array; U steps back one change at a time.

@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Cadora Assistant — natural-language selection filters.
  * "select circles under 10 mm on HOLES layer" -> {types:['circle'], maxSize:10, layer:'HOLES'}
  * The LLM fallback emits one line in the same grammar: SELECT type=circle maxSize=10 layer=HOLES

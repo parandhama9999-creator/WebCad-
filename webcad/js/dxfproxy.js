@@ -1,5 +1,6 @@
 /* Cadora — display-only graphics for DXF/DWG objects Cadora keeps verbatim but cannot edit
-   (MLINE, 3DFACE, WIPEOUT, LEADER, MULTILEADER, ACAD_TABLE, TOLERANCE, POLYFACE meshes ...).
+   (MLINE, 3DFACE, WIPEOUT, block-content MULTILEADER, ACAD_TABLE, TOLERANCE, POLYFACE meshes ...).
+   LEADER and text MULTILEADER are opened as editable leaders (toLeader).
    The records themselves stay untouched in doc.dxfRaw so a save writes them back unchanged;
    this module only turns them into simple lines / text / block references for drawing. */
 const DxfProxy = (() => {
@@ -145,6 +146,64 @@ const DxfProxy = (() => {
     });
   }
 
+  /* LEADER / MULTILEADER as an editable Cadora leader: { pts, branches?, text?, h, asz, arrow, landingDist? }.
+     pts start at the arrowhead. Returns null for what a leader cannot hold (block or tolerance
+     content), which then stays a display-only record. */
+  function toLeader(type, g, doc) {
+    if (type === 'LEADER') {
+      const pts = [];
+      for (let k = 0; k < g.length; k++) if (g[k][0] === 10) pts.push(pt(num(g[k][1]), k + 1 < g.length && g[k + 1][0] === 20 ? num(g[k + 1][1]) : 0));
+      if (pts.length < 2) return null;
+      const ds = doc && doc.dimStyles ? (doc.dimStyles[first(g, 3, 'Standard')] || doc.dimStyles.Standard) : null;
+      let asz = ds ? (+ds.asz || 2.5) * (+ds.scale || 1) : 2.5;
+      for (let k = 0; k < g.length - 1; k++) if (g[k][0] === 1070 && String(g[k][1]) === '41' && g[k + 1][0] === 1040) asz = num(g[k + 1][1]) * (ds ? +ds.scale || 1 : 1);
+      const none = (parseInt(first(g, 71, '1'), 10) || 0) === 0;
+      return { pts, h: asz, asz, arrow: none ? 'none' : 'closed' };
+    }
+    const ct = parseInt(first(g, 172, '2'), 10);
+    if (ct === 1 || ct === 3) return null;
+    const groups = [];   // one per LEADER{: { lp, dog, dogLen, lines: [[pts]] }
+    let depth = [], cur = null, line = null, txt = null, th = 0, asz = 0;
+    for (let k = 0; k < g.length; k++) {
+      const [c, v] = g[k];
+      if (c === 302 && String(v) === 'LEADER{') { depth.push('L'); cur = { lp: null, dog: null, dogLen: 0, lines: [] }; groups.push(cur); continue; }
+      if (c === 304 && String(v) === 'LEADER_LINE{') { depth.push('LL'); line = []; continue; }
+      if (c === 300 && String(v) === 'CONTEXT_DATA{') { depth.push('C'); continue; }
+      if (c === 305 || c === 303 || c === 301) {
+        const d = depth.pop();
+        if (d === 'LL' && line && cur) { cur.lines.push(line); line = null; }
+        continue;
+      }
+      const top = depth[depth.length - 1];
+      const y = k + 1 < g.length ? num(g[k + 1][1]) : 0;
+      if (top === 'LL' && c === 10) line.push(pt(num(v), y));
+      else if (top === 'L' && c === 10) cur.lp = pt(num(v), y);
+      else if (top === 'L' && c === 11) cur.dog = pt(num(v), y);
+      else if (top === 'L' && c === 40) cur.dogLen = num(v);
+      else if (top === 'C' && c === 304) txt = String(v);
+      else if (top === 'C' && c === 41) th = num(v);
+      else if (top === 'C' && c === 140) asz = num(v);
+    }
+    const paths = [];
+    groups.forEach((gr, gi) => {
+      for (const ln of gr.lines) {
+        const p = gr.lp ? [...ln, gr.lp] : ln.slice();
+        if (gi > 0 && gr.lp && gr.dog && gr.dogLen > 0) p.push(pt(gr.lp.x + gr.dog.x * gr.dogLen, gr.lp.y + gr.dog.y * gr.dogLen));
+        if (p.length >= 2) paths.push(p);
+      }
+    });
+    if (!paths.length) return null;
+    const h = th > 0 ? th : 2.5;
+    const o = { pts: paths[0], h, asz: asz > 0 ? asz : h, arrow: 'closed' };
+    if (paths.length > 1) o.branches = paths.slice(1);
+    const g0 = groups[0];
+    o.landingDist = g0 && g0.dog && g0.dogLen > 0 ? g0.dogLen : 0;
+    if (txt) o.text = txt;
+    return o;
+  }
+  /* what decides whether an imported leader was changed (an unchanged one is saved back verbatim) */
+  const leaderSig = (e) => JSON.stringify([e.pts, e.branches || null, e.text || '', e.h, e.layer, e.color, e.trueColor, e.lt, e.lw, e.arrow, e.asz, e.landingDist, e.mlstyle, e.w, e.ltScale]);
+
   /* fake Cadora entities for drawing the given raw records; cached per raw list */
   const cache = new WeakMap();
   function ents(list, doc) {
@@ -173,7 +232,7 @@ const DxfProxy = (() => {
   }
   /* which raw types have display graphics (for the import report) */
   const SHOWN = new Set(['3DFACE', 'WIPEOUT', 'MLINE', 'MULTILEADER', 'MLEADER', 'ACAD_TABLE', 'TOLERANCE', 'LEADER']);
-  return { ents, SHOWN, _plain: plain };
+  return { ents, SHOWN, toLeader, leaderSig, _plain: plain };
 })();
 if (typeof window !== 'undefined') window.DxfProxy = DxfProxy;
 if (typeof module !== 'undefined') module.exports = DxfProxy;

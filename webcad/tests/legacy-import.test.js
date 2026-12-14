@@ -4,7 +4,8 @@
    - attributes keep their own place, size, angle, alignment and visibility (and those with no ATTDEF)
    - each paper-space layout keeps its own name, tab and objects; viewports of inactive layouts
    - unresolved external references are reported
-   - LEADER and other kept records get display graphics, also inside blocks
+   - LEADER opens as an editable leader and is saved back verbatim while unchanged
+   - other kept records get display graphics, also inside blocks
    - all of the above survive a DXF 2000 and an R12 save */
 'use strict';
 
@@ -90,11 +91,12 @@ ok(dv && near(dv.x1, 50) && near(dv.y1, 60) && near(dv.x2, 150) && near(dv.y2, 1
 ok(m.paper.length === sheet.ents.length + det.ents.length, 'the combined paper list still has everything');
 ok(m.xrefs.length === 1 && m.xrefs[0].name === 'SITE' && m.xrefs[0].path === 'C:\\Projects\\site.dwg' && m.blocks.SITE.xref === true, 'an external reference is reported with its path');
 ok(m.raw.paper.some((x) => x.type === 'ACAD_TABLE' && String(x.owner).toUpperCase() === '50'), 'a table in an inactive layout is kept with its layout owner');
-ok(m.raw.entities.some((x) => x.type === 'LEADER'), 'LEADER is kept verbatim for saving');
+const ld = m.entities.find((e) => e.type === 'leader');
+ok(ld && ld.pts.length === 3 && near(ld.pts[1].x, 20) && ld.arrow === 'closed' && ld._src && !m.raw.entities.some((x) => x.type === 'LEADER'), 'LEADER opens as an editable leader with its path and arrowhead');
 {
-  const px = DxfProxy.ents(m.raw.entities, { blocks: m.blocks, dimStyles: { Standard: { asz: 2.5, scale: 1 } } });
-  const pl = px.find((e) => e.type === 'pline');
-  ok(pl && pl.pts.length === 3 && near(pl.pts[1].x, 20) && px.some((e) => e.type === 'hatch'), 'LEADER is drawn: its path and a filled arrowhead');
+  const pr = Ent.prims(ld);
+  ok(pr.filter((q) => q.k === 'seg').length >= 2 && pr.length > 2, 'the leader draws its path and arrowhead');
+  ok(Ent.hitDist(ld, { x: 25, y: 10 }, 1) < 1, 'the leader can be picked on its line');
   Ent.setBlockSource(() => m.blocks);
   const fr = sheet.ents.find((e) => e.type === 'insert' && e.name === 'FRAME');
   const kids = Ent.children(fr);
@@ -111,7 +113,7 @@ ok(m.raw.entities.some((x) => x.type === 'LEADER'), 'LEADER is kept verbatim for
   const text = IO.toDXF2000(doc);
   if (process.env.LEGACY_DXF_OUT) fs.writeFileSync(process.env.LEGACY_DXF_OUT, text);
   const back = IO.fromDXF(text);
-  ok(back.entities.some((e) => e.type === 'line') && back.raw.entities.some((x) => x.type === 'LEADER'), 'save keeps model space and the LEADER record');
+  ok(back.entities.some((e) => e.type === 'line') && /\n\s*0\r?\nLEADER\r?\n/.test(text) && back.entities.some((e) => e.type === 'leader' && e.pts.length === 3), 'save keeps model space and writes the unchanged LEADER back as a LEADER');
   ok(back.blocks.FRAME && back.blocks.FRAME.raw && back.blocks.FRAME.raw.some((x) => x.type === 'ACAD_TABLE'), 'save keeps the table record inside its block');
   ok(back.paperLayouts.map((L) => L.name).join('|') === 'Detail|A1 Sheet', 'save keeps both layouts with their names and order');
   const bd = back.paperLayouts[0], bs = back.paperLayouts[1];

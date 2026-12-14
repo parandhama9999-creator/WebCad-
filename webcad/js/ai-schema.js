@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Cadora — Precise Text-to-Drawing: the geometry JSON schema, constants and validator core.
  * The AI must output ONLY JSON that conforms to this schema; Cadora validates it, executes it
  * (via the cad.* API) and verifies it. No expressions, no strings in numeric fields. */

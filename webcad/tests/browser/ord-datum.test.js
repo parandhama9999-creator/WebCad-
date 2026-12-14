@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Ordinate datum: DIMORDINATE measures from the world origin, from a point set with its Datum
  * option or DIMDATUM (saved in the drawing, undoable), or from the UCS origin.
  * Run with: node webcad/tests/browser/ord-datum.test.js */

@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Cadora — file I/O: DXF (R12 ASCII) import/export, vector PDF & SVG plotting */
 'use strict';
 
@@ -495,6 +495,18 @@ const IO = (() => {
           };
           const wf = getN(g, 41, null);
           if (wf != null && Math.abs(wf - ((textStyles[style] && textStyles[style].width) || 1)) > 1e-9) out.wf = wf;
+          return out;
+        }
+        case 'LEADER': case 'MULTILEADER': case 'MLEADER': {
+          // an editable leader; the record is kept so an unchanged leader is saved back exactly as it was
+          const DP = typeof DxfProxy !== 'undefined' ? DxfProxy : (typeof window !== 'undefined' && window.DxfProxy);
+          if (!DP || !DP.toLeader) return null;
+          const L = DP.toLeader(type, g, { dimStyles });
+          if (!L) return null;
+          const out = { ...base(g), type: 'leader', ...L };
+          if (L.text) out.text = decodeEsc(cleanMText(L.text));
+          out._src = { type, groups: g, owner: get(g, 330) };
+          out._srcSig = DP.leaderSig(out);
           return out;
         }
         case 'MTEXT': {

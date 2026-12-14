@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 //! WebCAD Key Generator — OWNER ONLY. Never distribute this app to customers.
 //!
 //! Signing happens in Rust, in process, using the vendor private key the owner

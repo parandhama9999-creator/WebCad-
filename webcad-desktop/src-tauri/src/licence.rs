@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 //! Cadora licence verification — Rust authoritative backend (desktop build).
 //!
 //! The frontend (webcad/js/licence.js) is UI ONLY. Every decision that matters

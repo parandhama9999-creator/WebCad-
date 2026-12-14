@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 //! Cadora desktop: the Cadora interface in a native window, with native file dialogs,
 //! DWG open/save (the built-in acad-ts codec is primary; LibreDWG or the ODA File Converter
 //! can be used as an optional external converter), recent files and file associations.

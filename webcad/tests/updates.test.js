@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Updates (v1.2.34) checks: new entity types, commands, data/standards helpers.
  * Loads geometry/entities/io/updates under Node with browser stubs.
  * Run: node webcad/tests/updates.test.js */

@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* MATCHPROP browser test: click and window targets are matched at once (no Enter needed),
  * text / dimension / hatch properties follow only between objects of the same kind,
  * Settings switches properties off, locked layers are skipped, one U undoes the command.

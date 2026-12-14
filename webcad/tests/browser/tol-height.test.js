@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Tolerance text height browser test: deviation (limits) tolerances are drawn stacked, upper over
  * lower, at DIMTFAC x the dimension text height (default 0.7); symmetric ± tolerances are smaller
  * too; a factor of 1 keeps full height; the plain label (reports) is unchanged.

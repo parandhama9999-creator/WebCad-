@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Cadora — AutoCAD 2027 Experience: Start Tab, Quick Measure, Smart DIM, Selection Cycling,
  * Multifunction Hover Grip Menu, COUNT Palette, Activity Insights, Trace Overlay & Cursor Badges. */
 'use strict';

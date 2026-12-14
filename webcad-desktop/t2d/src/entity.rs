@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 //! Drawing entities and profile descriptors, serialized exactly like the JS engine.
 
 use serde::{Deserialize, Serialize};
