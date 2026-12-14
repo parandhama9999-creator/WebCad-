@@ -5,6 +5,13 @@
 'use strict';
 
 (() => {
+  // text values (codes 1, 3, 1000) use DXF caret notation: ^I tab, ^J line feed, "^ " literal caret
+  const dxfVal = (c, v) => {
+    const s = String(v), n = +c;
+    if (n !== 1 && n !== 3 && n !== 1000) return s;
+    return s.replace(/\^/g, '^ ').replace(/[\x00-\x1f]/g, (ch) => '^' + String.fromCharCode(ch.charCodeAt(0) + 64));
+  };
+
   function toDXF2000(doc) {
     if (doc.refEdit || doc.entities.some((e) => e._refedit || e._refHidden)) doc = { ...doc, entities: doc.entities.filter((e) => !e._refedit).map((e) => { if (!e._refHidden) return e; const t = { ...e }; delete t._refHidden; delete t.visible; return t; }) };   // saved as before REFEDIT
     if (Ent.flattenArr) doc = Ent.flattenArr(doc);
@@ -12,7 +19,7 @@
     if (Ent.bakeAnno) doc = Ent.bakeAnno(doc, doc.annoScale || 1);   // annotative sizes written at the current annotation scale
     if (Ent.safeBlockNames) doc = Ent.safeBlockNames(doc);
     const out = [];
-    const w = (c, v) => { out.push(String(c)); out.push(String(v)); };
+    const w = (c, v) => { out.push(String(c)); out.push(dxfVal(c, v)); };
     const num = (v) => { const n = +v; if (!isFinite(n) || Math.abs(n) < 1e-12) return 0; return +n.toFixed(10); };
     const deg = (r) => num(G.deg(G.normAng(r)));
     const meta = doc.dxfMeta || {};
@@ -99,7 +106,7 @@
     const COMPLEX = new Set(['leader', 'table', 'gdtol', 'datum', 'wipeout', 'region', 'solid', 'helix', 'image']);
 
     function emit(buf, e, owner, ps) {
-      const W = (c, v) => { buf.push(String(c)); buf.push(String(v)); };
+      const W = (c, v) => { buf.push(String(c)); buf.push(dxfVal(c, v)); };
       let xdDone = false;
       const xd = (payload) => {
         if (!payload) return false;
@@ -418,7 +425,7 @@
           else if (remap && remap[up]) vv = remap[up];
         }
         if (String(c) === '67' && vv.trim() === '1') paperDone = true;
-        buf.push(String(c), vv);
+        buf.push(String(c), dxfVal(c, vv));
         if (!paperDone && String(c) === '100' && vv === 'AcDbEntity') { buf.push('67', '1'); paperDone = true; }
       }
       if (!paperDone) buf.push('67', '1');

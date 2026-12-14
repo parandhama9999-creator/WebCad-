@@ -175,6 +175,9 @@ jobs:
       - name: Run real-browser tolerance height test
         run: node webcad/tests/browser/tol-height.test.js
 
+      - name: Run real-browser text tabs test
+        run: node webcad/tests/browser/text-tabs.test.js
+
       - name: Upload UI Depth & 3D quality screenshots
         if: always()
         uses: actions/upload-artifact@v4

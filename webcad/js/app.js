@@ -3761,6 +3761,13 @@
   edTa.addEventListener('keydown', (ev) => {
     ev.stopPropagation();
     if (ev.key === 'Escape') { ev.preventDefault(); closeTextEditor(false); }
+    else if (ev.key === 'Tab' && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {   // a tab character, as in AutoCAD's text editor
+      ev.preventDefault();
+      const a = edTa.selectionStart, b = edTa.selectionEnd;
+      edTa.value = edTa.value.slice(0, a) + '\t' + edTa.value.slice(b);
+      edTa.selectionStart = edTa.selectionEnd = a + 1;
+      edTa.dispatchEvent(new Event('input'));
+    }
     else if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); closeTextEditor(true); }
   });
   $('#mtOk').onclick = () => closeTextEditor(true);
@@ -3837,7 +3844,11 @@
       t.datums = lines.slice(1).join(' ').split(/\s+/).filter(Boolean).slice(0, 3).map((x) => x.toUpperCase());
     }
     else if (t.type === 'datum') t.letter = (clean.trim().split(/\s+/)[0] || 'A').toUpperCase().slice(0, 3);
-    else t.text = clean.replace(/\s+$/, '');
+    else {
+      // the editor shows plain text: keep the paragraph indent / tab-stop code (\pxi-3,l3,t3;) of numbered notes
+      const pcode = t.type === 'mtext' && /\\p[^;\\]*[ilt][^;\\]*;/.exec(t.text || '');
+      t.text = (pcode ? pcode[0] : '') + clean.replace(/\s+$/, '');
+    }
   }
   const editTextOf = (e) => {
     if (!e || !isEditable(e)) return false;
@@ -5054,7 +5065,7 @@
     isImmediate: (n) => Object.prototype.hasOwnProperty.call(IMMEDIATE, n),
     get busy() { return !!cmd; }, get prompt() { return cmd && cmd.req ? promptText() : ''; },
     viewRect: () => api.viewRect(), extents: () => extents(), colorOf, layerOf, newLayer,
-    _int: {
+    _int: { editorSpecFor, applyTextEdit,
       feedPoint, step, req: () => cmd && cmd.req, cmd: () => cmd,
       startGrip: (g) => { if (g) runGen('GRIP', Commands.GRIP(api, g.id, g.index), { silent: true, plane: g.plane !== undefined ? g.plane : null }); },
       refreshSelectionUI, render, groupMembers, editEntityAt, closeTextEditor, showSnapOverrideMenu,

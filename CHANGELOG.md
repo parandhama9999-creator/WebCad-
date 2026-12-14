@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.39
+
+- **No more raw `^I` in imported notes.** DXF files (and DWG files, which are converted through DXF) store a Tab character in text as `^I`, a line feed as `^J` and a literal caret as `^ `. WebCAD now decodes these when opening a drawing, so numbered NOTES read `1.  MATERIAL: …` and not `1.^IMATERIAL: …`, both on screen and in the text editor. Saving to DXF writes them back the same way, so AutoCAD reads the file unchanged. Tolerance stacks written by AutoCAD as `\S+0.1^ -0.2;` are read correctly too.
+- **MTEXT tabs and paragraph indents line up like AutoCAD.** A Tab moves the text to the next tab stop. The paragraph code AutoCAD uses for numbered lists (`\pxi-3,l3,t3;`: hanging indent and tab stops, in text heights) is applied. Numbers sit at the margin and the note text lines up at the tab stop. After the last stop, tabs fall every 4 text heights.
+- In the text editor the **Tab** key types a tab (it used to leave the editor). Editing a numbered note keeps its indent and tab-stop code.
+- Tests: `tests/browser/text-tabs.test.js`.
+
 ## v1.2.38
 
 Saving and block editing.

@@ -8,6 +8,12 @@ const IO = (() => {
   /* ======================================================================
      DXF export (AutoCAD R12 ASCII — readable by every CAD program)
      ====================================================================== */
+  /* DXF caret notation for control characters in strings: ^I = tab, ^J = line feed, ^M = CR,
+     "^ " = a literal caret (AutoCAD also writes tolerance stacks as \S+0.1^ -0.2;). */
+  const TEXT_CODES = new Set([1, 3, 1000]);
+  const dxfUncaret = (s) => String(s).replace(/\^([ @-_])/g, (m, c) => (c === ' ' ? '^' : String.fromCharCode(c.charCodeAt(0) - 64)));
+  const dxfCaret = (s) => String(s).replace(/\^/g, '^ ').replace(/[\x00-\x1f]/g, (c) => '^' + String.fromCharCode(c.charCodeAt(0) + 64));
+
   function toDXF(doc) {
     if (doc.refEdit || doc.entities.some((e) => e._refedit || e._refHidden)) doc = { ...doc, entities: doc.entities.filter((e) => !e._refedit).map((e) => { if (!e._refHidden) return e; const t = { ...e }; delete t._refHidden; delete t.visible; return t; }) };   // saved as before REFEDIT
     if (Ent.flattenArr) doc = Ent.flattenArr(doc);
@@ -15,7 +21,7 @@ const IO = (() => {
     if (Ent.bakeAnno) doc = Ent.bakeAnno(doc, doc.annoScale || 1);
     if (Ent.safeBlockNames) doc = Ent.safeBlockNames(doc);
     const out = [];
-    const w = (code, val) => { out.push(String(code)); out.push(String(val)); };
+    const w = (code, val) => { out.push(String(code)); out.push(TEXT_CODES.has(code) ? dxfCaret(val) : String(val)); };
     const num = (v) => (Math.abs(v) < 1e-12 ? 0 : +(+v).toFixed(8));
     const deg = (r) => num(G.deg(G.normAng(r)));
     const safeTxt = (s) => String(s).replace(/[\r\n]+/g, ' ');
@@ -207,7 +213,10 @@ const IO = (() => {
     const dimEditable = opts.dimBlocks !== true;
     const lines = text.split(/\r?\n/);
     const pairs = [];
-    for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([parseInt(lines[i].trim(), 10), lines[i + 1].trim()]);
+    for (let i = 0; i + 1 < lines.length; i += 2) {
+      const code = parseInt(lines[i].trim(), 10), v = lines[i + 1].trim();
+      pairs.push([code, TEXT_CODES.has(code) && v.includes('^') ? dxfUncaret(v) : v]);
+    }
 
     const layers = new Map();
     const blocks = {};
@@ -1126,5 +1135,5 @@ const IO = (() => {
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
 
-  return { toDXF, fromDXF, plotOps, toPDF, toPDFPages, toSVG, download, PAPERS, helvWidth, bulgePts };
+  return { toDXF, fromDXF, dxfCaret, dxfUncaret, plotOps, toPDF, toPDFPages, toSVG, download, PAPERS, helvWidth, bulgePts };
 })();

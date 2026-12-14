@@ -429,8 +429,17 @@ const Ent = (() => {
     const lines = [];
     for (const para of paras) {
       const pAlign = (para.find((r) => r.paraAlign) || {}).paraAlign || align;
-      let line = { segs: [], width: 0, align: pAlign };
-      const pushLine = () => { lines.push(line); line = { segs: [], width: 0, align: pAlign }; };
+      // \p indents / tab stops (in text heights): first line starts at l + i, wrapped lines at l
+      const fmt = (para.find((r) => r.paraFmt) || {}).paraFmt;
+      const left = fmt ? fmt.l * h : 0, first = fmt ? Math.max(0, (fmt.l + fmt.i) * h) : 0;
+      const stops = fmt ? fmt.tabs.map((t) => t * h) : [];
+      const tabStep = 4 * h;   // default tab stops after the explicit ones
+      const nextTab = (x) => {
+        const s = stops.find((t) => t > x + 1e-9);
+        return s != null ? s : (Math.floor((x + 1e-9) / tabStep) + 1) * tabStep;
+      };
+      let line = { segs: [], width: first, align: pAlign, lead: first };
+      const pushLine = () => { lines.push(line); line = { segs: [], width: left, align: pAlign, lead: left, wrapped: true }; };
       for (const run of para) {
         const rh = runH(run), fn = runFont(run), bd = runBold(run), it = runItalic(run), wf = runWf(run);
         if (run.stack) {
@@ -438,18 +447,19 @@ const Ent = (() => {
           const nw = measure(run.stack.num, ch, fn, wf, bd, it);
           const dw = measure(run.stack.den, ch, fn, wf, bd, it);
           const sw = Math.max(nw, dw, ch * 0.25) + ch * 0.22;
-          if (maxW && line.width > 0 && line.width + sw > maxW) pushLine();
+          if (maxW && line.width > line.lead && line.width + sw > maxW) pushLine();
           line.segs.push({ kind: 'stack', x: line.width, w: sw, run, rh, ch, nw, dw, bd, it });
           line.width += sw;
           continue;
         }
-        const parts = String(run.text).split(/([ \t]+)/);
+        const parts = String(run.text).split(/(\t| +)/);
         for (const part of parts) {
           if (!part) continue;
+          if (part === '\t') { line.width = nextTab(line.width); line.tabbed = true; continue; }
           const pw = measure(part, rh, fn, wf, bd, it);
-          const blank = /^[ \t]+$/.test(part);
-          if (maxW && line.width > 0 && line.width + pw > maxW && !blank) pushLine();
-          if (!line.segs.length && blank) continue;
+          const blank = /^ +$/.test(part);
+          if (maxW && line.width > line.lead && line.width + pw > maxW && !blank) pushLine();
+          if (!line.segs.length && blank && !line.tabbed) continue;
           line.segs.push({ kind: 'text', x: line.width, w: pw, text: part, run, rh, fn, wf, bd, it });
           line.width += pw;
         }

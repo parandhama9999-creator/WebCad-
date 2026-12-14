@@ -403,7 +403,7 @@ button.rp-title.rp-more:hover { background: #3b4453; color: #fff; }
 .ht-btns { grid-column: 1 / -1; display: flex; gap: 6px; justify-content: flex-end; }
 .ht-tip { grid-column: 1 / -1; }
 #mtEditor { position: absolute; z-index: 40; background: rgba(255,255,255,.97); border: 1px solid #1f6fd1; box-shadow: 0 6px 18px rgba(0,0,0,.45); }
-#mtEditor textarea { display: block; min-height: 44px; min-width: 140px; max-width: 70vw; resize: both; border: none; outline: none; padding: 4px 6px; font-family: Arial, Helvetica, sans-serif; color: #111; background: transparent; }
+#mtEditor textarea { display: block; min-height: 44px; min-width: 140px; max-width: 70vw; resize: both; border: none; outline: none; padding: 4px 6px; font-family: Arial, Helvetica, sans-serif; color: #111; background: transparent; tab-size: 4; }
 .mt-fmt { display: flex; gap: 4px; align-items: center; padding: 3px 6px; background: #e9edf2; border-bottom: 1px solid #c3cad5; }
 .mt-fmt[hidden] { display: none; }
 .mt-fmt .muted { color: #5b6574; margin-right: 4px; }

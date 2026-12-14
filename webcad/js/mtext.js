@@ -16,7 +16,7 @@
 
   const newState = () => ({
     font: null, bold: false, italic: false, height: null, relHeight: null,
-    colorIndex: null, color: null, width: 1, align: null, paraAlign: null,
+    colorIndex: null, color: null, width: 1, align: null, paraAlign: null, paraFmt: null,
     underline: false, overline: false, strike: false,
   });
 
@@ -24,8 +24,27 @@
     return run.font === st.font && !!run.bold === !!st.bold && !!run.italic === !!st.italic &&
       run.height === st.height && run.relHeight === st.relHeight &&
       run.colorIndex === st.colorIndex && run.color === st.color &&
-      run.width === st.width && run.align === st.align && run.paraAlign === st.paraAlign &&
+      run.width === st.width && run.align === st.align && run.paraAlign === st.paraAlign && run.paraFmt === st.paraFmt &&
       run.underline === st.underline && run.overline === st.overline && run.strike === st.strike;
+  }
+
+  /* \p paragraph format: i (first-line indent, relative to l), l (left indent), t (tab stops).
+     Returns null when the code sets none of them (e.g. only alignment q). */
+  function paraFormat(v) {
+    const fmt = { i: 0, l: 0, tabs: [] };
+    let any = false, key = '';
+    for (const raw of String(v).replace(/^x/i, '').split(',')) {
+      const item = raw.trim();
+      const m = /^([a-z])\s*(.*)$/i.exec(item);
+      if (m) { key = m[1].toLowerCase(); }
+      const val = parseFloat(m ? m[2] : item);
+      if (!isFinite(val)) continue;
+      if (key === 'i') { fmt.i = val; any = true; }
+      else if (key === 'l') { fmt.l = val; any = true; }
+      else if (key === 't') { fmt.tabs.push(val); any = true; }
+    }
+    fmt.tabs.sort((a, b) => a - b);
+    return any ? fmt : null;
   }
 
   function makeRun(text, st, stack) {
@@ -33,7 +52,7 @@
       text: text || '',
       font: st.font, bold: !!st.bold, italic: !!st.italic, height: st.height, relHeight: st.relHeight,
       colorIndex: st.colorIndex, color: st.color,
-      width: st.width, align: st.align, paraAlign: st.paraAlign,
+      width: st.width, align: st.align, paraAlign: st.paraAlign, paraFmt: st.paraFmt,
       underline: st.underline, overline: st.overline, strike: st.strike,
       stack: stack || null,
     };
@@ -173,6 +192,9 @@
               const q = m[1].toLowerCase();
               st.paraAlign = q === 'c' ? 'center' : q === 'r' ? 'right' : 'left';
             }
+            // indents and tab stops, in text heights: \pxi-3,l3,t3,6; (i = first line, relative to l)
+            const fmt = paraFormat(v);
+            if (fmt) st.paraFmt = fmt;
           }
           // T (tracking), Q (obliquing) are accepted and stripped.
           i = end + 1;
