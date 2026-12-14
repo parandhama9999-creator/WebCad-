@@ -65,7 +65,8 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   check('the *U block is saved', (await tabs()) === 1 && (await count('*U7')) === 2);
 
   await ev(() => { window.WebCAD.selection.clear(); window.WebCAD.selection.add(2); });
-  p = await at(15, 10);
+  p = await at(15, -10);   // an empty spot well inside the drawing area
+  check('the right-click lands on the drawing', await ev(([x, y]) => document.elementFromPoint(x, y).id === 'cv', [p.x, p.y]));
   await page.mouse.click(p.x, p.y, { button: 'right' }); await page.waitForTimeout(150);
   check('right-click on a reference offers Block Editor', /Block Editor/.test(await ev(() => document.querySelector('#ctxMenu').textContent)));
   await page.keyboard.press('Escape');
