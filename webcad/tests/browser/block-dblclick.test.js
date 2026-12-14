@@ -86,6 +86,39 @@ const sq = (s) => [[0, 0, s, 0], [s, 0, s, s], [s, s, 0, s], [0, s, 0, 0]].map((
   check('the button opens the block in the Block Editor', (await t.editing()) === 'TB' && (await t.ev(() => document.querySelector('#dlgAttr').hidden)));
   await t.page.close();
 
+  /* 6. a title block inside a border block: edit the inner block from the outer one's Block Editor */
+  t = await open({
+    layers: [{ name: '0', color: 7 }],
+    entities: [{ id: 1, type: 'insert', layer: '0', name: 'BORDER', x: 0, y: 0, sx: 1, sy: 1, rot: 0 }],
+    blocks: {
+      BORDER: { base: { x: 0, y: 0 }, ents: [...sq(100), { type: 'insert', layer: '0', name: 'TB_INNER', x: 60, y: 0, sx: 1, sy: 1, rot: 0 }] },
+      TB_INNER: { base: { x: 0, y: 0 }, ents: [{ type: 'line', layer: '0', x1: 0, y1: 0, x2: 40, y2: 0 }, { type: 'line', layer: '0', x1: 40, y1: 0, x2: 40, y2: 20 }, { type: 'line', layer: '0', x1: 40, y1: 20, x2: 0, y2: 20 }, { type: 'line', layer: '0', x1: 0, y1: 20, x2: 0, y2: 0 }] },
+    },
+    currentLayer: '0', nextId: 2,
+  });
+  await t.dbl(50, 100);
+  check('nested: the border block opens', (await t.editing()) === 'BORDER');
+  await t.dbl(80, 20);
+  check('nested: double-click on the title block inside it opens that block', (await t.editing()) === 'TB_INNER' && (await t.tabs()) === 3, String(await t.editing()));
+  await t.ev(() => { window.WebCAD.submit('LINE'); window.WebCAD._int.step({ x: 5, y: 5 }); window.WebCAD._int.step({ x: 35, y: 15 }); window.WebCAD.cancelCommand(); });
+  await t.page.click('#blockEditBar [data-cmd="BSAVE"]'); await t.page.waitForTimeout(150);
+  await t.page.click('#blockEditBar [data-cmd="BCLOSE"]'); await t.page.waitForTimeout(300);
+  check('nested: back in the border block, which shows the change', (await t.editing()) === 'BORDER' && (await t.ev(() => window.WebCAD.doc.blocks.TB_INNER.ents.length)) === 5);
+  await t.page.click('#blockEditBar [data-cmd="BSAVE"]'); await t.page.waitForTimeout(150);
+  await t.page.click('#blockEditBar [data-cmd="BCLOSE"]'); await t.page.waitForTimeout(300);
+  check('nested: the drawing gets the changed title block', (await t.editing()) === null && (await t.ev(() => window.WebCAD.doc.blocks.TB_INNER.ents.length)) === 5,
+    String(await t.ev(() => window.WebCAD.doc.blocks.TB_INNER.ents.length)));
+  check('nested: the reference draws the change', (await t.ev(() => Ent.prims(window.WebCAD.doc.entities[0]).length)) >= 9);
+  await t.page.close();
+
+  /* 7. a dimension's Text override shows the default (measured) text */
+  t = await open({ layers: [{ name: '0', color: 7 }], entities: [{ id: 1, type: 'dim', kind: 'linear', layer: '0', x1: 0, y1: 0, x2: 29.82, y2: 0, ox: 15, oy: 10, rot: 0, prefix: '%%c', tolMode: 'symmetric', tolUpper: 0 }], blocks: {}, currentLayer: '0', nextId: 2 });
+  await t.ev(() => { window.WebCAD.selection.clear(); window.WebCAD.selection.add(1); window.WebCAD._int.refreshSelectionUI && window.WebCAD._int.refreshSelectionUI(); window.WebCAD.submit('PROPERTIES'); });
+  await t.page.waitForTimeout(300);
+  const ph = await t.ev(() => { const l = [...document.querySelectorAll('#props label')].find((x) => x.textContent === 'Text override'); const i = l && l.parentElement.querySelector('input'); return i ? i.placeholder : null; });
+  check('Text override shows the measured text when there is no override', ph != null && /^Ø29\.82/.test(ph), String(ph));
+  await t.page.close();
+
   check('no page errors', !errors.length, errors.join(' | '));
   await b.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');

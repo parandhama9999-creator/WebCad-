@@ -2365,7 +2365,7 @@
           { k: 'tstyle', label: 'Text style', kind: 'enum', opts: textStyleOpts, get: (e) => e.tstyle || dimBase(e).tstyle || 'Standard', set: (t, v) => { t.tstyle = v; } },
           { k: 'tad', label: 'Text pos vert', kind: 'enum', opts: TAD_OPTS, get: (e) => e.tad || dimBase(e).tad || 'above', set: (t, v) => { t.tad = v; } },
           { k: 'h', label: 'Text height', kind: 'num', get: (e) => (e.h != null ? e.h : dimBase(e).txt), set: (t, v) => { if (v <= 0) return false; t.h = v; } },
-          strF('text', 'Text override'),
+          { ...strF('text', 'Text override'), ph: (e) => Ent.ctrlCodes(Ent.dimLabel({ ...e, text: '' })).replace(/\\[A-Za-z][^;\\]*;|[{}]/g, ''), tip: 'Empty: the measured value (shown in grey) is used. Type <> for the measured value inside your own text.' },
           { k: 'prefix', label: 'Text prefix', kind: 'str', get: (e) => (e.prefix != null ? e.prefix : (dimBase(e).prefix || '')), set: (t, v) => { t.prefix = v; } },
           { k: 'suffix', label: 'Text suffix', kind: 'str', get: (e) => (e.suffix != null ? e.suffix : (dimBase(e).suffix || '')), set: (t, v) => { t.suffix = v; } },
         ],
@@ -2734,7 +2734,9 @@
             } else if (f.kind === 'mstr') {
               body += row(f.label, `<textarea data-fid="${fid}" rows="2" class="${varies ? 'varies' : ''}" placeholder="${varies ? '*VARIES*' : ''}">${varies ? '' : esc(cur)}</textarea>`);
             } else if (f.kind === 'str') {
-              body += row(f.label, `<input type="text" data-fid="${fid}" class="${varies ? 'varies' : ''}" placeholder="${varies ? '*VARIES*' : ''}" value="${varies ? '' : esc(cur)}">`);
+              let ph = varies ? '*VARIES*' : '';
+              if (!varies && f.ph && ents.length === 1) { try { ph = String(f.ph(ents[0]) || ''); } catch (err) { ph = ''; } }
+              body += row(f.label, `<input type="text" data-fid="${fid}" class="${varies ? 'varies' : ''}" placeholder="${esc(ph)}"${f.tip ? ` title="${esc(f.tip)}"` : ''} value="${varies ? '' : esc(cur)}">`);
             } else {
               const valStr = varies ? '' : String(+(+cur).toFixed(6));
               body += row(f.label, `<input type="number" step="any" data-fid="${fid}" class="${varies ? 'varies' : ''}" placeholder="${varies ? '*VARIES*' : ''}" value="${valStr}">`);
@@ -3266,7 +3268,11 @@
       while (pt.undo.length > UNDO_MAX_ENTRIES || b > UNDO_MAX_CHARS) { const old = pt.undo.shift(); if (old == null) break; b -= old.length; }
     }
     pdoc.blocks = { ...pdoc.blocks };
-    for (const [n, d] of Object.entries(doc.blocks)) if (n !== be.name && !pdoc.blocks[n]) pdoc.blocks[n] = JSON.parse(JSON.stringify(d));
+    /* new blocks, and blocks changed in a Block Editor opened from this one (a title block inside a
+       border block), go to the parent too; otherwise the parent keeps its old copy of the nested block */
+    const changed = be.changed || {};
+    for (const [n, d] of Object.entries(doc.blocks)) if (n !== be.name && (!pdoc.blocks[n] || changed[n])) pdoc.blocks[n] = JSON.parse(JSON.stringify(d));
+    if (pt.blockEdit) pt.blockEdit.changed = { ...(pt.blockEdit.changed || {}), ...changed, [be.name]: true };
     pdoc.blocks[be.name] = { ...(pdoc.blocks[be.name] || {}), base: { ...be.base }, ents: ents2 };
     const idx = new Map(doc.entities.map((e, i) => [e.id, i]));
     const dyn = be.dyn && be.dyn.params && be.dyn.params.length ? dynIds(be.dyn, (id) => (idx.has(id) ? idx.get(id) : null)) : null;

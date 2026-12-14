@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.41
+
+- **Editing a block inside another block now reaches the drawing.** A title block placed inside a border block could be opened from the border's Block Editor, changed and saved, and the border's editor showed the change. Saving the border block then kept its old copy of the title block, so the drawing still showed the old text. Blocks changed in a nested Block Editor are now saved with the outer block.
+- **Dimension Properties: Text override shows the default text.** When a dimension has no override, the field shows the measured text in grey (for example `Ø29.82 ±0.00`), with the prefix, the suffix and the tolerance. Leave it empty to keep the measured value, or type `<>` to use the measured value inside your own text.
+- Tests: `tests/browser/block-dblclick.test.js` covers both.
+
 ## v1.2.40
 
 Block editing.
