@@ -295,7 +295,13 @@
   });
 
   /* ================================ Document mutation ================================ */
-  const serialize = () => JSON.stringify(doc);
+  /* Every undo snapshot, autosave and change check serialises the drawing, so associated dimensions
+     (DIMREASSOC) are brought up to date here, after a change is complete. */
+  const serialize = () => {
+    const U = window.WebCADUpdates;
+    if (U && U.syncDimAssoc) { U.syncDimAssoc(doc.entities); for (const L of doc.layouts || []) U.syncDimAssoc(L.ents); }
+    return JSON.stringify(doc);
+  };
   function setModified(v) {
     modified = v;
     if (typeof tabs !== 'undefined' && tabs[activeTab]) tabs[activeTab].modified = v;
@@ -3473,6 +3479,10 @@
     const m = String(o.scale).match(/^([\d.]+):([\d.]+)$/);
     return m ? +m[1] / +m[2] : 1;
   }
+  /* PLOTSTAMP: drawing name, sheet, paper and date; empty when the stamp is off */
+  function plotStamp(o, sheet, paper) {
+    return o.stamp ? `${fileName}  |  ${sheet}  |  ${paper}  |  ${new Date().toISOString().slice(0, 10)}` : '';
+  }
   function plotGeom(o) {
     if (space.mode !== 'model') return layoutGeom(curLayout(), o);
     let [pw, ph] = IO.PAPERS[o.paper] || IO.PAPERS['ISO A4'];
@@ -3485,7 +3495,7 @@
     const aw = Math.max(area.x2 - area.x1, 1e-9), ah = Math.max(area.y2 - area.y1, 1e-9);
     const k = o.fit ? Math.min((pw - 2 * margin) / aw, (ph - 2 * margin) / ah) : scaleValue(o);
     const ox = o.center ? (pw - aw * k) / 2 : margin, oy = o.center ? (ph - ah * k) / 2 : margin;
-    return { area, k, ox, oy, pw, ph, clip: { x1: margin, y1: margin, x2: pw - margin, y2: ph - margin }, mono: o.mono, plotLw: o.plotLw, ltScale: S.ltScale, ctb: window.AcadPlus5 ? AcadPlus5.resolvePlotStyle(o.ctb) : null };
+    return { area, k, ox, oy, pw, ph, clip: { x1: margin, y1: margin, x2: pw - margin, y2: ph - margin }, mono: o.mono, plotLw: o.plotLw, ltScale: S.ltScale, ctb: window.AcadPlus5 ? AcadPlus5.resolvePlotStyle(o.ctb) : null, stamp: plotStamp(o, 'Model', o.paper) };
   }
   function exportSVG() {
     const e = extents();
@@ -4589,7 +4599,7 @@
   }
   function layoutGeom(L, o) {
     const [pw, ph] = paperSize(L);
-    return { area: { x1: 0, y1: 0, x2: pw, y2: ph }, k: 1, ox: 0, oy: 0, pw, ph, clip: { x1: 5, y1: 5, x2: pw - 5, y2: ph - 5 }, mono: o.mono, gray: o.gray, plotLw: o.plotLw, ltScale: S.ltScale, ctb: window.AcadPlus5 ? AcadPlus5.resolvePlotStyle(o.ctb) : null };
+    return { area: { x1: 0, y1: 0, x2: pw, y2: ph }, k: 1, ox: 0, oy: 0, pw, ph, clip: { x1: 5, y1: 5, x2: pw - 5, y2: ph - 5 }, mono: o.mono, gray: o.gray, plotLw: o.plotLw, ltScale: S.ltScale, ctb: window.AcadPlus5 ? AcadPlus5.resolvePlotStyle(o.ctb) : null, stamp: plotStamp(o, L.name, L.paper) };
   }
   const currentPlotItems = () => { if (space.mode !== 'model') return layoutItems(curLayout()); const px = proxyEnts(); return plotItems(px.length ? [...px, ...doc.entities] : doc.entities); };
   /* ================= Sheet Set Manager: the layouts as numbered sheets of one set ================= */
@@ -4985,6 +4995,7 @@
     openRecovered: (name, json) => { try { const j = JSON.parse(json); openInNewTab(j, name + ' (recovered)', null, true); } catch (e) { log('Could not recover ' + name + ': ' + e.message, 'err'); } },
     newDrawing, switchTab, closeTab, get tabCount() { return tabs.length; },
     api, recordChange, refreshAll, runGen, cancelCommand, togglePalette,
+    isImmediate: (n) => Object.prototype.hasOwnProperty.call(IMMEDIATE, n),
     get busy() { return !!cmd; }, get prompt() { return cmd && cmd.req ? promptText() : ''; },
     viewRect: () => api.viewRect(), extents: () => extents(), colorOf, layerOf, newLayer,
     _int: {

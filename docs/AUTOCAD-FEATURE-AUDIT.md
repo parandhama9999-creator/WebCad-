@@ -245,3 +245,28 @@ The fastener and tool library (`FASTLIB`) is also a WebCAD-specific extra.
   The only image assets are WebCAD's application and bundle icons under `webcad-desktop/`.
 - Third-party code is already attributed: acad-ts (MIT), OpenCascade (LGPL-2.1) via replicad
   (MIT), pdf.js, three.js and the rest are listed in the licence files at the repository root.
+
+
+---
+
+## Status update (v1.2.37)
+
+Several items listed above were already implemented in `webcad/js/updates.js` (v1.2.34) and were not
+reflected in the original audit.
+
+**Already present before v1.2.37:** `3DPOLY`, `SOLID`, `TRACE2D`, `SETBYLAYER`, `MLEDIT`, `SCALE3D`,
+`DATAEXTRACTION`, `ATTEXT`, `ATTOUT`, `BREAKLINE`, `FLATTEN`, `LAYERTRANSLATOR`, `STDCHECK`,
+`SYSVDLG`, `PDFUNDERLAY`, `OBJOUT`, `BPARAMETER2`, VL/ActiveX shims. Their depth compared with
+AutoCAD was not re-audited.
+
+**Added in v1.2.37:** `DIMREASSOC` (linear and aligned dimensions, line and polyline ends), `ATTIN`,
+`BINDXREF`, `MOCORO`, `MPEDIT`, `EXOFFSET`, `VPSYNC`, `ALIASEDIT`, `PLOTSTAMP`, `3DSCALE` alias.
+
+**Still not implemented:**
+- Needs a new file format or parser: DWF/DWFx output, DGN, SAT/ACIS, 3DS/FBX, point clouds.
+- Needs a backend or service: cloud storage, shared views, real-time collaboration, cloud rendering,
+  geolocation.
+- Large UI or content systems: CUI editor, Tool Palettes, DesignCenter, vertical toolsets.
+- Geometry kernel work: surface trimming, deeper CV editing, 3D constraints.
+- Other: OLE, spell check, animation, walk/fly, render presets, `XRELOAD` (attached xrefs are
+  stored inside the drawing, so there is no file to reload from), `TFRAMES`, `QLATTACH`.

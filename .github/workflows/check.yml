@@ -123,6 +123,10 @@ jobs:
       - name: Run Text-to-Drawing accept execute tests
         run: node webcad/tests/ai-execute.test.js
 
+      - name: Run updates command tests (3DPOLY, DIMREASSOC, ATTIN, BINDXREF, Express tools)
+        run: |
+          for t in updates dimreassoc attin-bindxref express-tools; do node webcad/tests/$t.test.js || exit 1; done
+
       - name: Run headless Text-to-Drawing accept smoke
         run: node webcad/tests/t2d-browser-smoke.js
 
@@ -157,6 +161,9 @@ jobs:
 
       - name: Run real-browser menu bar test
         run: node webcad/tests/browser/menubar.test.js
+
+      - name: Run real-browser updates command test (DIMREASSOC, MOCORO, MPEDIT, ALIASEDIT, plot stamp, ATTIN)
+        run: node webcad/tests/browser/updates-cmds.test.js
 
       - name: Run real-browser tolerance height test
         run: node webcad/tests/browser/tol-height.test.js

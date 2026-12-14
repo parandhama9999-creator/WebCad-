@@ -69,6 +69,12 @@
     "options": []
   },
   {
+    "name": "ALIASEDIT",
+    "aliases": [],
+    "description": "Add, remove and list your own command aliases",
+    "options": []
+  },
+  {
     "name": "ALIGN",
     "aliases": [
       "AL"
@@ -172,6 +178,12 @@
     "options": []
   },
   {
+    "name": "ATTIN",
+    "aliases": [],
+    "description": "Import block attribute values from an ATTEXT CSV file",
+    "options": []
+  },
+  {
     "name": "ATTOUT",
     "aliases": [],
     "description": "Write block attributes to a text file",
@@ -234,6 +246,12 @@
       "BE"
     ],
     "description": "Opens a block definition in the Block Editor",
+    "options": []
+  },
+  {
+    "name": "BINDXREF",
+    "aliases": [],
+    "description": "Bind external references into the drawing as ordinary blocks",
     "options": []
   },
   {
@@ -729,6 +747,12 @@
     "options": []
   },
   {
+    "name": "DIMREASSOC",
+    "aliases": [],
+    "description": "Re-associate a linear/aligned dimension with the objects it measures",
+    "options": []
+  },
+  {
     "name": "DIMSPACE",
     "aliases": [],
     "description": "Equal spacing of parallel dimensions",
@@ -820,6 +844,12 @@
       "E"
     ],
     "description": "Erase objects",
+    "options": []
+  },
+  {
+    "name": "EXOFFSET",
+    "aliases": [],
+    "description": "Offset objects onto the source or current layer",
     "options": []
   },
   {
@@ -1377,11 +1407,23 @@
     "options": []
   },
   {
+    "name": "MOCORO",
+    "aliases": [],
+    "description": "Move, copy, rotate and scale in one command",
+    "options": []
+  },
+  {
     "name": "MOVE",
     "aliases": [
       "M"
     ],
     "description": "Move objects",
+    "options": []
+  },
+  {
+    "name": "MPEDIT",
+    "aliases": [],
+    "description": "Edit several lines, arcs and polylines at once",
     "options": []
   },
   {
@@ -1530,6 +1572,12 @@
       "PL"
     ],
     "description": "Draw a polyline",
+    "options": []
+  },
+  {
+    "name": "PLOTSTAMP",
+    "aliases": [],
+    "description": "Print drawing name, date and sheet on plots",
     "options": []
   },
   {
@@ -1757,7 +1805,9 @@
   },
   {
     "name": "SCALE3D",
-    "aliases": [],
+    "aliases": [
+      "3DSCALE"
+    ],
     "description": "Scale objects in 3D (uniform or Z-only)",
     "options": [
       "uniform or Z-only"
@@ -2181,6 +2231,12 @@
       "VLIDE"
     ],
     "description": "Evaluates a LISP expression",
+    "options": []
+  },
+  {
+    "name": "VPSYNC",
+    "aliases": [],
+    "description": "Align layout viewports with a master viewport",
     "options": []
   },
   {

@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.37
+
+- **DIMREASSOC**: a linear or aligned dimension can be associated with the ends of a line or polyline. It follows them when they change, and keeps its offset. Moving or grip-editing the dimension on its own removes the association. Radial, diameter, angular and ordinate dimensions are not supported. The association is kept in `.wcad.json` drawings; DXF/DWG export has not been checked to keep it.
+- **ATTIN** reads the CSV written by ATTEXT and sets the attribute values. Block references are matched by block name, layer and order.
+- **BINDXREF** turns external references into ordinary blocks.
+- **MOCORO** (move, copy, rotate, scale), **MPEDIT** (convert lines and arcs to polylines, close, open), **EXOFFSET** (offset onto the source or current layer), **VPSYNC** (align layout viewports with a master viewport).
+- **ALIASEDIT** adds your own command aliases. Built-in command names cannot be replaced.
+- **PLOTSTAMP** prints the drawing name, sheet, paper and date at the bottom left of plots and PDFs.
+- **3DSCALE** is accepted as a name for SCALE3D.
+- Tests: `tests/dimreassoc.test.js`, `tests/attin-bindxref.test.js`, `tests/express-tools.test.js`, `tests/browser/updates-cmds.test.js`; `tests/updates.test.js` now runs in CI.
+
 ## v1.2.36
 
 - **Tolerance text is smaller than the dimension value**, as in AutoCAD. Deviation tolerances (`+0.02/-0.00`) are drawn stacked, upper value over lower value, at the tolerance height factor (DIMTFAC) times the dimension text height. Symmetric `±` tolerances use the same smaller height. The built-in styles (Standard, ISO-25, Annotative, Architectural) now use a factor of 0.7. A stacked tolerance is centred on the dimension value, and the text is lifted so the stack clears the dimension line. The factor can be changed in Dimension Style (*Tolerance height factor*) or per dimension in Properties (*Tol height factor*). Drawings saved earlier keep the factor stored in their dimension styles (1.0 means full height). DIMINSPECT and LIST still show the plain one-line value.

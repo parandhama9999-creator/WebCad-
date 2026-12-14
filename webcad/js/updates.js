@@ -470,8 +470,350 @@
     api.log(`${t} parameter ${name} added. BSAVE to apply.`);
   }
 
+  /* ================= DIMREASSOC ================= */
+
+  /* Endpoint i of a line (0 = start, 1 = end) or of an open/closed polyline (0 = first, 1 = last). */
+  function endpointOf(e, i) {
+    if (!e) return null;
+    if (e.type === 'line') return i === 0 ? P(e.x1, e.y1) : P(e.x2, e.y2);
+    if (e.type === 'pline' && e.pts && e.pts.length) { const q = e.pts[i === 0 ? 0 : e.pts.length - 1]; return P(q.x, q.y); }
+    return null;
+  }
+  /* Index of the endpoint of `e` nearest to point `p`. */
+  function nearestEndIndex(e, p) {
+    const a = endpointOf(e, 0), b = endpointOf(e, 1);
+    if (!a || !b) return null;
+    return G.dist(a, p) <= G.dist(b, p) ? 0 : 1;
+  }
+
+  /* Keeps associated linear/aligned dimensions on their source endpoints. It runs once after a
+   * change is complete and is idempotent. Each association remembers the endpoint it last saw (`at`):
+   *  - the source endpoint moved: the dimension origin follows it;
+   *  - only the dimension origin moved (grip edit, move/copy of the dimension alone): that
+   *    association is dropped, as in AutoCAD.
+   * A missing source (erased, or not in this space) leaves the dimension alone.
+   * Returns the ids of the dimensions whose geometry it moved. */
+  function syncDimAssoc(list) {
+    if (!list.some((d) => d.type === 'dim' && d.assoc)) return [];
+    const byId = new Map(list.map((e) => [e.id, e]));
+    const near = (p, q) => Math.abs(p.x - q.x) < 1e-6 && Math.abs(p.y - q.y) < 1e-6;
+    const moved = [];
+    list.forEach((d, j) => {
+      if (d.type !== 'dim' || !d.assoc) return;
+      const next = { ...d }, assoc = {};
+      let followed = false, edited = false;
+      for (const [k, xk, yk] of [['p1', 'x1', 'y1'], ['p2', 'x2', 'y2']]) {
+        const ref = d.assoc[k];
+        if (!ref) continue;
+        const q = endpointOf(byId.get(ref.id), ref.i);
+        if (!q) { assoc[k] = ref; continue; }
+        const anchor = P(d[xk], d[yk]);
+        if (!near(anchor, q)) {
+          if (ref.at && near(ref.at, q)) { edited = true; continue; }
+          next[xk] = q.x; next[yk] = q.y; followed = true;
+        }
+        if (!ref.at || !near(ref.at, q)) edited = true;
+        assoc[k] = { id: ref.id, i: ref.i, at: q };
+      }
+      if (!followed && !edited) return;
+      if (followed) {
+        /* the dimension line keeps its offset from the midpoint of the two origins */
+        next.ox = (d.ox || 0) + (next.x1 + next.x2 - d.x1 - d.x2) / 2;
+        next.oy = (d.oy || 0) + (next.y1 + next.y2 - d.y1 - d.y2) / 2;
+        moved.push(d.id);
+      }
+      if (assoc.p1 || assoc.p2) next.assoc = assoc; else delete next.assoc;
+      list[j] = next;
+    });
+    return moved;
+  }
+
+  function* DIMREASSOC(api) {
+    const r = yield req('entity', 'Select a linear or aligned dimension to re-associate');
+    if (!r || !r.id) return;
+    const d = api.get(r.id);
+    if (!d || d.type !== 'dim' || d.kind) { api.log('DIMREASSOC works on linear and aligned dimensions.'); return; }
+    const next = { ...d, assoc: { ...(d.assoc || {}) } };
+    const origins = [['p1', 'first', d.x1, d.y1], ['p2', 'second', d.x2, d.y2]];
+    for (const [key, label] of origins) {
+      const o = yield req('entity', `Select object for the ${label} extension line origin`);
+      if (!o || !o.id) continue;
+      const tgt = api.get(o.id);
+      if (!tgt || tgt.id === d.id) continue;
+      const i = nearestEndIndex(tgt, P(key === 'p1' ? d.x1 : d.x2, key === 'p1' ? d.y1 : d.y2));
+      if (i == null) { api.log(`The ${label} origin needs a line or polyline.`); continue; }
+      next.assoc[key] = { id: tgt.id, i };
+    }
+    if (!next.assoc.p1 && !next.assoc.p2) { api.log('No dimension origin was associated.'); return; }
+    api.replace(d.id, next);
+    api.log('Dimension re-associated: it follows its referenced endpoints when they move.');
+  }
+
+  /* ================= Attribute import and xref binding ================= */
+
+  /* Minimal RFC 4180 CSV parser: quoted fields, "" escapes, CRLF or LF line ends. */
+  function parseCsv(text) {
+    const rows = []; let row = [], cell = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) {
+        if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c;
+      } else if (c === '"') q = true;
+      else if (c === ',') { row.push(cell); cell = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && text[i + 1] === '\n') i++;
+        row.push(cell); rows.push(row); row = []; cell = '';
+      } else cell += c;
+    }
+    if (cell.length || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter((r) => !(r.length === 1 && r[0] === ''));
+  }
+
+  /* ATTEXT writes one row per attribute: Block,Layer,Tag,Value. Rows of one block reference come
+   * out in order and a tag never repeats inside one reference, so a repeated tag starts the next. */
+  function groupAttRows(rows) {
+    const refs = []; const seen = new Set(); let cur = null;
+    for (const r of rows) {
+      if (r.length < 4 || (r[0] === 'Block' && r[2] === 'Tag')) continue;
+      const [block, layer, tag, value] = r;
+      if (!cur || cur.block !== block || cur.layer !== layer || seen.has(tag)) {
+        cur = { block, layer, attribs: {} }; refs.push(cur); seen.clear();
+      }
+      seen.add(tag); cur.attribs[tag] = value;
+    }
+    return refs;
+  }
+
+  function* waitForPromise(promise) {
+    let done = false, val, err;
+    promise.then((v) => { done = true; val = v; W()._int.step('__ready'); }, (e) => { done = true; err = e; W()._int.step('__ready'); });
+    while (!done) yield req('keyword', 'Working…', { options: [] });
+    if (err) throw err;
+    return val;
+  }
+  function pickCsv() {
+    return new Promise((resolve) => {
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = '.csv,text/csv'; inp.style.display = 'none';
+      inp.addEventListener('change', () => { const fl = inp.files[0]; inp.remove(); resolve(fl || null); });
+      inp.addEventListener('cancel', () => { inp.remove(); resolve(null); });
+      document.body.appendChild(inp); inp.click();
+    });
+  }
+
+  function* ATTIN(api) {
+    const file = yield* waitForPromise(pickCsv());
+    if (!file) return;
+    const text = yield* waitForPromise(file.text());
+    const refs = groupAttRows(parseCsv(text));
+    if (!refs.length) { api.log('ATTIN: the file has no attribute rows (expected the ATTEXT CSV layout).'); return; }
+    const queues = new Map();
+    for (const r of refs) {
+      const k = r.block + '\u0000' + r.layer;
+      if (!queues.has(k)) queues.set(k, []);
+      queues.get(k).push(r);
+    }
+    let updated = 0;
+    for (const e of api.allEntities().filter((x) => x.type === 'insert')) {
+      const q = queues.get((e.name || '') + '\u0000' + (e.layer || '0'));
+      if (!q || !q.length) continue;
+      const ref = q.shift();
+      api.replace(e.id, { ...e, attribs: { ...(e.attribs || {}), ...ref.attribs } });
+      updated++;
+    }
+    const left = [...queues.values()].reduce((n, q) => n + q.length, 0);
+    api.log(`ATTIN: ${updated} block reference(s) updated from ${refs.length} record(s).${left ? ` ${left} record(s) had no matching block reference.` : ''}`);
+  }
+
+  function* BINDXREF(api) {
+    const blocks = api.blocks();
+    const names = Object.keys(blocks).filter((n) => blocks[n] && blocks[n].xref);
+    if (!names.length) { api.log('No external references in this drawing.'); return; }
+    api.log(`External references: ${names.join(', ')}`);
+    const r = yield req('string', 'Xref name to bind (* = all)', { default: '*' });
+    if (typeof r !== 'string' || !r.trim()) return;
+    const want = r.trim().toUpperCase();
+    const hit = names.filter((n) => want === '*' || n.toUpperCase() === want);
+    if (!hit.length) { api.log(`No xref named ${r.trim()}.`); return; }
+    for (const n of hit) { delete blocks[n].xref; delete blocks[n].xrefPath; }
+    api.markDirty();
+    api.log(`Bound ${hit.length} xref(s): ${hit.join(', ')}. They are now ordinary blocks.`);
+  }
+
+  /* ================= Express-style tools ================= */
+
+  function* MOCORO(api) {
+    const ids = yield* Commands.selectObjects(api, 'Select objects');
+    if (!ids || !ids.length) return;
+    let base = yield req('point', 'Specify base point'); if (!isPt(base)) return;
+    const apply = (m) => ids.forEach((id) => api.replace(id, Ent.transform(api.get(id), m)));
+    for (;;) {
+      const k = yield req('keyword', 'Enter an option [Move/Copy/Rotate/Scale/Base/eXit] <eXit>', { options: ['Move', 'Copy', 'Rotate', 'Scale', 'Base', 'eXit'] });
+      const o = opt(k);
+      if (!o || o === 'eXit') return;
+      if (o === 'Rotate') {
+        const a = yield req('angle', 'Specify rotation angle', { base });
+        if (typeof a === 'number') apply(G.mRotate(base, G.rad(a)));
+        continue;
+      }
+      if (o === 'Scale') {
+        const v = yield req('distance', 'Specify scale factor', { base });
+        if (typeof v === 'number' && v > 0) apply(G.mScale(base, v));
+        continue;
+      }
+      const p = yield req('point', o === 'Base' ? 'Specify new base point' : 'Specify second point', { base });
+      if (!isPt(p)) continue;
+      if (o === 'Base') { base = p; continue; }
+      const m = G.mTranslate(p.x - base.x, p.y - base.y);
+      if (o === 'Move') { apply(m); base = p; continue; }
+      for (const id of ids) { const t = Ent.transform(api.get(id), m); delete t.id; api.add(t); }
+    }
+  }
+
+  /* A line or arc as a one-segment polyline with the same properties (arc: bulges[0] = tan(sweep/4)). */
+  function toPolyline(e) {
+    if (e.type === 'pline') return Ent.clone(e);
+    const t = Ent.clone(e);
+    if (e.type === 'line') {
+      for (const k of ['x1', 'y1', 'x2', 'y2']) delete t[k];
+      return { ...t, type: 'pline', closed: false, pts: [P(e.x1, e.y1), P(e.x2, e.y2)] };
+    }
+    if (e.type === 'arc') {
+      for (const k of ['cx', 'cy', 'r', 'a1', 'a2']) delete t[k];
+      const c = P(e.cx, e.cy);
+      return { ...t, type: 'pline', closed: false, pts: [G.polar(c, e.a1, e.r), G.polar(c, e.a2, e.r)], bulges: [Math.tan(G.arcSpan(e.a1, e.a2) / 4), 0] };
+    }
+    return null;
+  }
+
+  function* MPEDIT(api) {
+    const ids = yield* Commands.selectObjects(api, 'Select lines, arcs and polylines');
+    if (!ids || !ids.length) return;
+    const usable = ids.filter((id) => ['line', 'arc', 'pline'].includes(api.get(id).type));
+    if (!usable.length) { api.log('MPEDIT works on lines, arcs and polylines.'); return; }
+    const k = yield req('keyword', 'Enter an option [Pline/Close/Open]', { options: ['Pline', 'Close', 'Open'] });
+    const o = opt(k); if (!o) return;
+    let n = 0;
+    for (const id of usable) {
+      const t = toPolyline(api.get(id));
+      if (o === 'Close') { if (t.pts.length < 3 && !(t.bulges || []).some(Boolean)) continue; t.closed = true; }
+      if (o === 'Open') t.closed = false;
+      api.replace(id, t); n++;
+    }
+    api.log(`MPEDIT: ${n} object(s) updated.`);
+  }
+
+  function* EXOFFSET(api) {
+    const d = yield req('distance', `Specify offset distance <${f(api.S.offsetDist)}>`, { default: api.S.offsetDist });
+    if (typeof d !== 'number' || d <= 0) return;
+    api.S.offsetDist = d;
+    const k = yield req('keyword', 'Put offset objects on layer [Source/Current] <Current>', { options: ['Source', 'Current'], default: { option: 'Current' } });
+    const toCurrent = (opt(k) || 'Current') === 'Current';
+    for (;;) {
+      api.preview = null;
+      const r = yield req('entity', 'Select object to offset or <exit>');
+      if (!r || !r.id) return;
+      const e = api.get(r.id);
+      if (!['line', 'circle', 'arc', 'pline'].includes(e.type)) { api.log('Cannot offset that object.'); continue; }
+      api.preview = (c) => { const t = Ent.offset(e, d, c); return t ? [t] : []; };
+      const side = yield req('point', 'Specify point on side to offset');
+      api.preview = null;
+      if (!isPt(side)) return;
+      const t = Ent.offset(e, d, side);
+      if (!t) { api.log('Offset not possible.'); continue; }
+      if (toCurrent) t.layer = api.currentLayer();
+      api.add(t);
+    }
+  }
+
+  /* ================= Layout viewports ================= */
+
+  /* Scale and view centre that show the same model space as `master`, lined up across the sheet. */
+  function alignedView(master, other) {
+    const mx = (master.x1 + master.x2) / 2, my = (master.y1 + master.y2) / 2;
+    const ox = (other.x1 + other.x2) / 2, oy = (other.y1 + other.y2) / 2;
+    return { k: master.k, cx: master.cx + (ox - mx) / master.k, cy: master.cy + (oy - my) / master.k };
+  }
+
+  function* VPSYNC(api) {
+    const r = yield req('entity', 'Select the master viewport');
+    if (!r || !r.id) return;
+    const master = api.get(r.id);
+    if (!master || master.type !== 'vport') { api.log('VPSYNC needs a layout viewport (switch to a layout tab first).'); return; }
+    const ids = yield* Commands.selectObjects(api, 'Select viewports to align with the master');
+    if (!ids) return;
+    let n = 0, locked = 0;
+    for (const id of ids) {
+      const v = api.get(id);
+      if (!v || v.type !== 'vport' || v.id === master.id) continue;
+      if (v.locked) { locked++; continue; }
+      api.replace(id, { ...v, ...alignedView(master, v) }); n++;
+    }
+    api.log(`VPSYNC: ${n} viewport(s) aligned.${locked ? ` ${locked} locked viewport(s) skipped.` : ''}`);
+  }
+
+  /* ================= Customisation and plotting ================= */
+
+  const ALIAS_STORE = 'webcad.userAliases';
+  function readUserAliases() {
+    try { const v = JSON.parse(localStorage.getItem(ALIAS_STORE) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; }
+  }
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  /* Why an alias cannot be added, or '' when it can. Built-in names are never overridden. */
+  function aliasProblem(alias, command, user) {
+    if (!/^[A-Z0-9_-]{1,12}$/.test(alias)) return 'An alias is 1 to 12 letters, digits, - or _.';
+    if (has(Commands.defs, alias) || (has(Commands.aliases, alias) && !has(user, alias))) return `${alias} is already a command or a built-in alias.`;
+    if (W() && W().isImmediate && W().isImmediate(alias)) return `${alias} is already a command.`;
+    if (!has(Commands.defs, command)) return `Unknown command ${command || '(none)'}.`;
+    return '';
+  }
+  function* ALIASEDIT(api) {
+    const k = yield req('keyword', 'Command aliases [Add/Remove/List] <List>', { options: ['Add', 'Remove', 'List'], default: { option: 'List' } });
+    const o = opt(k) || 'List';
+    const user = readUserAliases();
+    if (o === 'List') {
+      const list = Object.entries(user);
+      api.log(list.length ? list.map(([a, c]) => `  ${a} = ${c}`).join('\n') : 'No user aliases defined.', 'mono');
+      return;
+    }
+    const a = yield req('string', 'Alias');
+    if (typeof a !== 'string' || !a.trim()) return;
+    const alias = a.trim().toUpperCase();
+    if (o === 'Remove') {
+      if (!has(user, alias)) { api.log(`${alias} is not a user alias.`); return; }
+      delete user[alias]; delete Commands.aliases[alias];
+    } else {
+      const c = yield req('string', 'Command it starts');
+      if (typeof c !== 'string') return;
+      const command = c.trim().toUpperCase();
+      const problem = aliasProblem(alias, command, user);
+      if (problem) { api.log(problem); return; }
+      user[alias] = command; Commands.aliases[alias] = command;
+    }
+    try { localStorage.setItem(ALIAS_STORE, JSON.stringify(user)); } catch (e) { api.log('The alias works now but could not be saved.'); return; }
+    api.log(o === 'Remove' ? `Alias ${alias} removed.` : `Alias ${alias} added.`);
+  }
+
+  function* PLOTSTAMP(api) {
+    const on = !!(api.S.plot && api.S.plot.stamp);
+    const k = yield req('keyword', `Plot stamp [ON/OFF] <${on ? 'ON' : 'OFF'}>`, { options: ['ON', 'OFF'] });
+    if (!opt(k)) return;
+    api.S.plot.stamp = opt(k) === 'ON';
+    api.markDirty();
+    api.log(`Plot stamp is ${opt(k)}: drawing name, date and sheet are printed at the bottom left.`);
+  }
+
   /* Register everything. */
   Object.assign(Commands.defs, {
+    MOCORO: [MOCORO, 'Move, copy, rotate and scale in one command'],
+    MPEDIT: [MPEDIT, 'Edit several lines, arcs and polylines at once'],
+    EXOFFSET: [EXOFFSET, 'Offset objects onto the source or current layer'],
+    VPSYNC: [VPSYNC, 'Align layout viewports with a master viewport'],
+    ALIASEDIT: [ALIASEDIT, 'Add, remove and list your own command aliases'],
+    PLOTSTAMP: [PLOTSTAMP, 'Print drawing name, date and sheet on plots'],
+    ATTIN: [ATTIN, 'Import block attribute values from an ATTEXT CSV file'],
+    BINDXREF: [BINDXREF, 'Bind external references into the drawing as ordinary blocks'],
+    DIMREASSOC: [DIMREASSOC, 'Re-associate a linear/aligned dimension with the objects it measures'],
     POLY3D: [POLY3D, '3D polyline through 3D points (x,y,z)'],
     SOLID: [SOLIDCMD, 'Filled quadrilateral SOLID (2D)'],
     // TRACE is the Trace review overlay (acad2027.js, Start tab button); the filled quad has its own name
@@ -493,7 +835,12 @@
   });
   Object.assign(Commands.aliases, {
     '3DP': 'POLY3D',
+    '3DSCALE': 'SCALE3D',
   });
 
-  window.WebCADUpdates = { scaleEntityZ };
+  /* saved user aliases; a name that has since become built in is left alone */
+  const saved = readUserAliases();
+  for (const [a, c] of Object.entries(saved)) if (!has(Commands.aliases, a) && !has(Commands.defs, a) && has(Commands.defs, c)) Commands.aliases[a] = c;
+
+  window.WebCADUpdates = { scaleEntityZ, syncDimAssoc, parseCsv, groupAttRows, toPolyline, alignedView, aliasProblem };
 })();

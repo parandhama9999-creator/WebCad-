@@ -974,6 +974,7 @@ const IO = (() => {
       if (stroke.d.length) ops.push(stroke);
     }
     if (Ent.setAnnoFactor) Ent.setAnnoFactor(af0);
+    if (geom.stamp) ops.push({ kind: 'text', p: P(5, 1.5), size: 2.5, s: geom.stamp, color: '#000000', rot: 0, align: 'left' });
     return ops;
   }
 
