@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD — Precise Text-to-Drawing: AI prompts for the structured geometry pipeline. */
+/* Cadora — Precise Text-to-Drawing: AI prompts for the structured geometry pipeline. */
 'use strict';
 
 (() => {
@@ -26,7 +26,7 @@ const SCHEMA_JSON = `{
 }`;
 
 /* The active Text-to-Drawing path uses the same compact DSL prompt as js/t2d-dsl.js. */
-const SYSTEM_PROMPT = `You output WebCAD DSL only. One feature per line, short keys, no prose, no markdown. Never compute coordinates; state dimensions only. If a critical dimension is missing, output only Q "<question>".
+const SYSTEM_PROMPT = `You output Cadora DSL only. One feature per line, short keys, no prose, no markdown. Never compute coordinates; state dimensions only. If a critical dimension is missing, output only Q "<question>".
 U mm|m|in
 P line x1= y1= x2= y2=
 P rect w= h= [at=x,y] [r=]

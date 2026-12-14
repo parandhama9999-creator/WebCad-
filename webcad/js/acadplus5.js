@@ -1,4 +1,4 @@
-/* WebCAD — CV (NURBS) surfaces: NURBSSURF, CONVTONURBS, CVEDIT, CVREBUILD, CVSHOW/CVHIDE;
+/* Cadora — CV (NURBS) surfaces: NURBSSURF, CONVTONURBS, CVEDIT, CVREBUILD, CVSHOW/CVHIDE;
  * mesh editing: MESHEXTRUDE, MESHCREASE/MESHUNCREASE, MESHMERGE, MESHCOLLAPSE;
  * REFEDIT/REFCLOSE (edit a block reference in place), DWGCOMPARE (compare two open drawings) and
  * PLOTSTYLE (colour-dependent plot style tables used by PLOT and PUBLISH). */

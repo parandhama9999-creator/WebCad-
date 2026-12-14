@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD Assistant — local docs lookup over the generated help index.
+/* Cadora Assistant — local docs lookup over the generated help index.
  * The index (help-index.json / .js) is generated from the real command registry by
  * gen-help-index.js — never hand-written. Search returns the top 3 only. */
 'use strict';

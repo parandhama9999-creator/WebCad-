@@ -1,10 +1,10 @@
 # Third-party licences and notices
 
-WebCAD itself is proprietary commercial software Copyright (C) 2024-2026 Parandhama,
+Cadora itself is proprietary commercial software Copyright (C) 2024-2026 Parandhama,
 licensed under `LICENSE` (Commercial EULA). See `LICENSE` and `NOTICE`.
 
 This file lists the third-party open-source components that are included in, linked into
-or used to build WebCAD. Their licences allow commercial distribution of WebCAD provided
+or used to build Cadora. Their licences allow commercial distribution of Cadora provided
 the copyright notices and licence texts below and in `webcad/vendor/` are preserved.
 The standalone Open CASCADE WebAssembly binary (`webcad/vendor/occ/replicad_single.wasm`,
 LGPL-2.1 with the OCCT exception) is kept as a separate, replaceable file. See the OCCT
@@ -104,12 +104,12 @@ release. A commercial OCCT licence from Open CASCADE is the alternative if those
 obligations cannot be met.
 
 **Written offer and relinking (LGPL-2.1 section 6).** For at least three (3) years from
-the date a copy of WebCAD is distributed, Parandhama offers any recipient a complete
+the date a copy of Cadora is distributed, Parandhama offers any recipient a complete
 machine-readable copy of the corresponding source code for the OCCT component and its build
 scripts, including any modifications, for a charge no more than the cost of physically
 performing the source distribution. Contact `parandhama9999@gmail.com`. The separate `.wasm` file is loaded
 at run time by `webcad/js/kernel.js` through `locateFile`, so it can be replaced with a
-compatible build without recompiling WebCAD. Exact versions, hashes, upstream source links
+compatible build without recompiling Cadora. Exact versions, hashes, upstream source links
 and the full offer are in `webcad/vendor/occ/LGPL-COMPLIANCE.md`.
 
 ### replicad
@@ -235,16 +235,16 @@ by [`.github/workflows/licences.yml`](.github/workflows/licences.yml) and writte
 Actions tab. The direct dependencies are listed in the summary table above. No crate source
 is vendored; dependencies are fetched at build time from the lockfile.
 
-## External tools, not distributed with WebCAD
+## External tools, not distributed with Cadora
 
-WebCAD does not bundle or distribute either of the following DWG converters. Each is
-obtained and licensed by the user directly, and WebCAD only detects and invokes a
+Cadora does not bundle or distribute either of the following DWG converters. Each is
+obtained and licensed by the user directly, and Cadora only detects and invokes a
 converter that the user has installed.
 
 ### LibreDWG (dwg2dxf / dxf2dwg)
 
 LibreDWG is free software under the GNU General Public License, version 3 or later.
-It is **not** included with WebCAD. Users who want DWG support must install it
+It is **not** included with Cadora. Users who want DWG support must install it
 separately:
 
 - Linux: install the `libredwg-tools` package
@@ -254,8 +254,8 @@ separately:
 ### ODA File Converter
 
 The ODA File Converter is proprietary software available from the Open Design Alliance.
-It is **not** distributed with WebCAD, is not a build dependency and must not be bundled
-in WebCAD installers or release archives. Users who choose to install it do so
+It is **not** distributed with Cadora, is not a build dependency and must not be bundled
+in Cadora installers or release archives. Users who choose to install it do so
 separately and must accept the Open Design Alliance's terms themselves.
 
 - Download: https://www.opendesign.com/guestfiles/oda_file_converter
@@ -266,12 +266,12 @@ AutoCAD, DWG and Autodesk are trademarks or registered trademarks of Autodesk, I
 Hi-Lok, Heli-Coil, Keensert, Huck, Torx, Phillips, Pozidriv, Nyloc, Belleville and Seeger
 are trademarks or trade names of their respective owners. ISO and DIN are the names of their
 respective standards bodies; ISO, DIN, ASME, SAE, NAS and MS standards are referenced only
-for technical identification and are not reproduced or sublicensed. WebCAD is an independent
+for technical identification and are not reproduced or sublicensed. Cadora is an independent
 project, not affiliated with, sponsored by or endorsed by Autodesk, Inc., any standards body
 or any referenced third-party brand.
 
 ## No warranty
 
-WebCAD and the third-party components are provided “AS IS”, without warranty of any kind.
+Cadora and the third-party components are provided “AS IS”, without warranty of any kind.
 Verify all dimensions, geometry and exported files independently before using them for
 construction, manufacturing, engineering, medical, safety-critical or regulatory purposes.

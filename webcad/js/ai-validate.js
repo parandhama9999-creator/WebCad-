@@ -1,11 +1,11 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD — Precise Text-to-Drawing: validate the AI geometry JSON, auto-asking for fixes. */
+/* Cadora — Precise Text-to-Drawing: validate the AI geometry JSON, auto-asking for fixes. */
 'use strict';
 
 (() => {
 const MAX_RETRIES = 2;
 
-const VALIDATOR_SYSTEM = `You are a precise CAD drafter inside WebCAD. You receive a drawing request and output ONLY a JSON object conforming to the WebCAD precise geometry schema (units, layers, entities, dimensions, expected, assumptions, questions).
+const VALIDATOR_SYSTEM = `You are a precise CAD drafter inside Cadora. You receive a drawing request and output ONLY a JSON object conforming to the Cadora precise geometry schema (units, layers, entities, dimensions, expected, assumptions, questions).
 
 Rules:
 - Output ONLY the JSON object. No commands, no prose.
@@ -77,7 +77,7 @@ async function repairDSL(previousDSL, mismatches, opts) {
   const D = (typeof WebCADT2DDSL !== 'undefined' && WebCADT2DDSL) || globalThis.WebCADT2DDSL;
   if (!D) return { ok: false, stage: 'module', errors: ['The DSL module is not loaded.'], raw: '' };
   const list = (mismatches || []).map((m) => `- ${m}`).join('\n');
-  const prompt = `Fix this WebCAD DSL. One line per mismatch follows, then the previous DSL. Return the corrected DSL only.\nMismatches:\n${list}\nPrevious DSL:\n${previousDSL}`;
+  const prompt = `Fix this Cadora DSL. One line per mismatch follows, then the previous DSL. Return the corrected DSL only.\nMismatches:\n${list}\nPrevious DSL:\n${previousDSL}`;
   let raw = '';
   try {
     raw = await completeDSL([{ role: 'user', text: prompt }], o);

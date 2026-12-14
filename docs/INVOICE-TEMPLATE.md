@@ -1,4 +1,4 @@
-# WebCAD Commercial Invoice (template)
+# Cadora Commercial Invoice (template)
 
 > **Template only.** Replace bracketed fields, add your company tax/GST/VAT details, and
 > follow the invoicing rules of your jurisdiction. Keep a copy for your records.
@@ -34,7 +34,7 @@ Parandhama / [Your Legal Company Name]
 
 | Description | Quantity | Unit price | Amount |
 | --- | ---: | ---: | ---: |
-| WebCAD Desktop Commercial License ([Perpetual/Annual], [Version]) | [seats] | [currency] [0.00] | [currency] [0.00] |
+| Cadora Desktop Commercial License ([Perpetual/Annual], [Version]) | [seats] | [currency] [0.00] | [currency] [0.00] |
 | Aerospace Fasteners & Cold-Forming Tooling Table Setup | 1 | [currency] [0.00] | [currency] [0.00] |
 | Installation, DWG/DXF/STEP Workflow Config & Training ([hours] hrs) | [hours] | [currency] [0.00] | [currency] [0.00] |
 | Annual Support & Maintenance ([start] to [end]) | 1 | [currency] [0.00] | [currency] [0.00] |
@@ -55,15 +55,15 @@ Parandhama / [Your Legal Company Name]
 
 ## Commercial & Legal Notes
 
-- **License:** WebCAD is commercial software licensed (not sold) to the Customer for the
+- **License:** Cadora is commercial software licensed (not sold) to the Customer for the
   seat/site scope above under `LICENSE` (Commercial EULA) and Agreement `[AGREEMENT-YYYY-NNN]`.
 - **External DWG converters:** Neither the Open Design Alliance (ODA) File Converter nor
-  LibreDWG is distributed or sublicensed with WebCAD. If Customer chooses to use external DWG
+  LibreDWG is distributed or sublicensed with Cadora. If Customer chooses to use external DWG
   conversion, Customer obtains and licenses those tools independently.
 - **Engineering verification:** Standard fastener profiles (`MS`, `NAS`, `AN`, `ISO`, `DIN`)
   and calculations are drafting aids; verify all production tolerances independently prior to
   aerospace/manufacturing use.
-- **Third-party notices:** Open-source components incorporated in WebCAD remain governed by
+- **Third-party notices:** Open-source components incorporated in Cadora remain governed by
   the notices in `THIRD_PARTY_LICENSES.md`.
 
 **Thank you for your business.**

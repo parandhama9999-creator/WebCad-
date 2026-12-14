@@ -1,4 +1,4 @@
-/* WebCAD — display-only graphics for DXF/DWG objects WebCAD keeps verbatim but cannot edit
+/* Cadora — display-only graphics for DXF/DWG objects Cadora keeps verbatim but cannot edit
    (MLINE, 3DFACE, WIPEOUT, LEADER, MULTILEADER, ACAD_TABLE, TOLERANCE, POLYFACE meshes ...).
    The records themselves stay untouched in doc.dxfRaw so a save writes them back unchanged;
    this module only turns them into simple lines / text / block references for drawing. */
@@ -145,7 +145,7 @@ const DxfProxy = (() => {
     });
   }
 
-  /* fake WebCAD entities for drawing the given raw records; cached per raw list */
+  /* fake Cadora entities for drawing the given raw records; cached per raw list */
   const cache = new WeakMap();
   function ents(list, doc) {
     if (!Array.isArray(list) || !list.length) return [];

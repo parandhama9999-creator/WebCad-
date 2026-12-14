@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD — entity model: primitives, hit-testing, snaps, grips, transforms */
+/* Cadora — entity model: primitives, hit-testing, snaps, grips, transforms */
 'use strict';
 
 /* AutoCAD Color Index subset */
@@ -1138,7 +1138,7 @@ const Ent = (() => {
     }
   }
   /* anonymous blocks for DXF/DWG: names starting with '*' must be AutoCAD anonymous types (*U, *D, *X, *T, *E);
-   * others (e.g. WebCAD's *A arrays) are renamed *U<n>; references are updated */
+   * others (e.g. Cadora's *A arrays) are renamed *U<n>; references are updated */
   function safeBlockNames(doc) {
     const blocks = doc.blocks || {}, names = Object.keys(blocks), used = new Set(names.map((n) => n.toUpperCase())), ren = {};
     let k = 1;

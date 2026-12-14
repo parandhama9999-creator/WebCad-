@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD licence UI (browser + desktop).
+/* Cadora licence UI (browser + desktop).
  *
  * Desktop (authoritative): when the Tauri bridge is present, ALL decisions
  * (signature verification, trial clock, expiry) are made in Rust
@@ -187,10 +187,10 @@ const WebCADLicence = (() => {
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const REASON_TEXT = {
     empty: 'Paste your licence key to activate.',
-    format: 'That does not look like a WebCAD licence key (it should start with WCAD1.).',
+    format: 'That does not look like a Cadora licence key (it should start with WCAD1.).',
     decode: 'That licence key could not be read. Copy the whole key again.',
     payload: 'That licence key is incomplete. Copy the whole key again.',
-    signature: 'This licence key is not valid for WebCAD (signature check failed).',
+    signature: 'This licence key is not valid for Cadora (signature check failed).',
     'crypto-unavailable': 'Licence checking is unavailable in this browser (HTTPS is required).',
     'no-vendor-key': 'Licence verification is not configured in this build.',
     expired: 'This licence key has expired.',
@@ -295,7 +295,7 @@ const WebCADLicence = (() => {
     root = document.createElement('div');
     root.id = 'licenceGate';
     root.className = 'about-wrap';
-    root.innerHTML = '<div class="about-box" role="dialog" aria-modal="true"><div class="about-head"><div class="about-title">Activate WebCAD</div></div>' +
+    root.innerHTML = '<div class="about-box" role="dialog" aria-modal="true"><div class="about-head"><div class="about-title">Activate Cadora</div></div>' +
       '<div class="about-body"><p data-lic-lead></p><p data-lic-price class="about-muted"></p>' +
       '<input data-lic-key type="text" spellcheck="false" autocomplete="off" placeholder="WCAD1.…" style="width:100%">' +
       '<p data-lic-msg class="about-warn" role="status"></p></div>' +
@@ -305,10 +305,10 @@ const WebCADLicence = (() => {
     return root;
   }
   const LEAD_TEXT = {
-    trial: 'You are using the 14-day free trial. Paste the licence key given to you by the software author to activate WebCAD.',
-    expired: 'Your 14-day free trial has ended. Paste the licence key given to you by the software author to keep using WebCAD.',
-    invalid: 'The saved licence key could not be verified. Paste a valid licence key from the software author to keep using WebCAD.',
-    licensed: 'WebCAD is activated. To change the licence, paste the new key from the software author.',
+    trial: 'You are using the 14-day free trial. Paste the licence key given to you by the software author to activate Cadora.',
+    expired: 'Your 14-day free trial has ended. Paste the licence key given to you by the software author to keep using Cadora.',
+    invalid: 'The saved licence key could not be verified. Paste a valid licence key from the software author to keep using Cadora.',
+    licensed: 'Cadora is activated. To change the licence, paste the new key from the software author.',
   };
   const show = (root) => {
     root.hidden = false;

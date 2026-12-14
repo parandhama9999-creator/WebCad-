@@ -1,4 +1,4 @@
-# WebCAD — 2D drafting in the browser
+# Cadora — 2D drafting in the browser
 
 A lightweight, AutoCAD-style 2D CAD program written in plain HTML/CSS/JavaScript.
 There's nothing to install and no build step, and it needs no internet connection.
@@ -7,7 +7,7 @@ There's nothing to install and no build step, and it needs no internet connectio
 
 ## Interface
 
-WebCAD's screen follows AutoCAD's layout, so AutoCAD users will know where everything is:
+Cadora's screen follows AutoCAD's layout, so AutoCAD users will know where everything is:
 
 - **Title bar:** application menu (W button), Quick Access toolbar (New, Open, Save, Save As, Plot, Undo, Redo), document title and a command search box.
 - **Ribbon:** the tabs are **Home, Insert, Annotate, View, Manage, Output**.
@@ -61,13 +61,13 @@ WebCAD's screen follows AutoCAD's layout, so AutoCAD users will know where every
 The **Rust/Tauri desktop app** in [`../webcad-desktop`](../webcad-desktop/README.md) opens and saves **DWG**
 directly with its built-in `acad-ts` (MIT) DWG ↔ DXF engine. An externally installed **ODA File Converter** or
 **LibreDWG** can optionally be configured via `DWGSETUP` for legacy or encrypted files; neither is distributed
-with WebCAD. DXF export now writes **AutoCAD 2000 DXF** with real dimensions, multiline text, hatches, polylines
+with Cadora. DXF export now writes **AutoCAD 2000 DXF** with real dimensions, multiline text, hatches, polylines
 and block attributes. The old R12 format is still available as `DXFOUTR12`.
 
 ### Working with DWG files in the browser
-WebCAD reads and writes **DXF**. The desktop app also reads and writes **DWG** through its built-in `acad-ts`
+Cadora reads and writes **DXF**. The desktop app also reads and writes **DWG** through its built-in `acad-ts`
 engine. For legacy or encrypted DWG files, an externally installed **ODA File Converter** or **LibreDWG** can
-optionally be used; each is obtained and licensed separately by the user and is not bundled with WebCAD.
+optionally be used; each is obtained and licensed separately by the user and is not bundled with Cadora.
 
 ## Features
 
@@ -168,7 +168,7 @@ To add a command, write a generator in `commands.js` and register it in `defs` (
 
 ## Limitations
 
-WebCAD is a 2D drafting tool. It has no 3D, block attributes or dynamic blocks, splines, or associative hatches and dimensions (they don't follow later edits to their geometry). It has no paper-space layouts or table objects, and it can't edit blocks in place (redefine a block with `BLOCK` and the same name). DWG files need the free converter described above. The Layout tabs are shown for familiarity but are disabled: paper space isn't implemented. WebCAD uses its own name and logo and isn't affiliated with Autodesk.
+Cadora is a 2D drafting tool. It has no 3D, block attributes or dynamic blocks, splines, or associative hatches and dimensions (they don't follow later edits to their geometry). It has no paper-space layouts or table objects, and it can't edit blocks in place (redefine a block with `BLOCK` and the same name). DWG files need the free converter described above. The Layout tabs are shown for familiarity but are disabled: paper space isn't implemented. Cadora uses its own name and logo and isn't affiliated with Autodesk.
 DXF import reads LINE, CIRCLE, ARC, LWPOLYLINE, POLYLINE, ELLIPSE, TEXT, MTEXT and POINT.
 It skips other entity types, and it draws polyline bulges as straight segments.
 Dimensions, leaders and multiline text are exported to DXF as plain lines, arrows and text, and hatches as lines or solid fills, because the R12 DXF format has no entities for them.

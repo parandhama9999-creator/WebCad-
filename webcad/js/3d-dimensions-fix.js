@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD 3D dimensions & annotation text overlay.
+/* Cadora 3D dimensions & annotation text overlay.
  * Renders crisp projected 3D text labels for dimensions, leaders, text, mtext,
  * and anonymous *D... AutoCAD dimension blocks whenever View3D is active. */
 'use strict';

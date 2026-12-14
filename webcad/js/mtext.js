@@ -1,4 +1,4 @@
-/* WebCAD - MTEXT formatting parser.
+/* Cadora - MTEXT formatting parser.
  *
  * Parses the inline codes used by AutoCAD MTEXT (and by dimension text
  * overrides, leaders and attribute values) into paragraphs of styled runs.

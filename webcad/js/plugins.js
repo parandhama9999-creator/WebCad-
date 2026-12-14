@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD — Plugin Manager.
+/* Cadora — Plugin Manager.
  *
  * A plugin is a folder (or .zip) containing:
  *   plugin.json   { id, name, version, author, description, main: "plugin.js" | "plugin.lsp",
@@ -11,7 +11,7 @@
  *   api.registerCommand(name, description, fn)  fn(api,preset) generator or plain function
  *   api.command(name)                           run a builtin/other command
  *   api.cad                                     the Automation `cad` API
- *   api.log(...)/api.doc/api.selection/api.api  the live WebCAD API + drawing
+ *   api.log(...)/api.doc/api.selection/api.api  the live Cadora API + drawing
  *
  * Install: Plugin Manager → Install… (pick a folder via its plugin.json,
  *          a single .js/.lsp file, or a .zip containing plugin.json).
@@ -422,7 +422,7 @@
   /* ----------------------------- commands ----------------------------- */
   restore();
   REG().defs.PLUGINS = [function* () { setTimeout(openManager, 0); }, 'Open the Plugin Manager (install / enable / load plugins)'];
-  REG().defs.PLUGINLOAD = [function* () { setTimeout(pickInstall, 0); }, 'Install a WebCAD plugin (.zip pack, folder with plugin.json, .js or .lsp)'];
+  REG().defs.PLUGINLOAD = [function* () { setTimeout(pickInstall, 0); }, 'Install a Cadora plugin (.zip pack, folder with plugin.json, .js or .lsp)'];
   for (const name of ['PLUGINS', 'PLUGINLOAD', 'PLUGINUNLOAD']) commandOwners.set(name, '__webcad__');
   REG().defs.PLUGINUNLOAD = [function* (apiObj) {
     const name = yield { type: 'string', prompt: 'Plugin name or command to unload' };

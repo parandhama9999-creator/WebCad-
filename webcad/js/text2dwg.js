@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD — Text to Drawing: describe a drawing in words, any AI provider generates it as JSON,
- * WebCAD validates it, previews it under the cursor and inserts it. Follow-up messages refine it. */
+/* Cadora — Text to Drawing: describe a drawing in words, any AI provider generates it as JSON,
+ * Cadora validates it, previews it under the cursor and inserts it. Follow-up messages refine it. */
 'use strict';
 
 (() => {
@@ -15,7 +15,7 @@
   const verifierPanelHTML = (v) => EX().verifierPanelHTML(v);
 
   /* QUICK MODE (may be inaccurate): legacy AI -> JSON -> convert -> insert pipeline. The default Generate path now uses the precise pipeline. */
-  const SYSTEM = `You are a precise CAD drafter. Turn the user's description into a 2D technical drawing for WebCAD.
+  const SYSTEM = `You are a precise CAD drafter. Turn the user's description into a 2D technical drawing for Cadora.
 
 Reply with ONE JSON object and nothing else, in this format:
 {
@@ -47,7 +47,7 @@ Rules:
 - At most 3000 entities. If something is ambiguous, ask a short question instead of guessing; explain interpretation choices in "notes".
 - When asked to change a previous drawing, return the COMPLETE updated drawing, not just the changes.`;
 
-  /* ---------- validation: JSON from the model -> WebCAD entities ---------- */
+  /* ---------- validation: JSON from the model -> Cadora entities ---------- */
   const num = (v) => (typeof v === 'number' && isFinite(v) ? v : (typeof v === 'string' && v.trim() !== '' && isFinite(+v) ? +v : null));
   const pts = (arr) => (Array.isArray(arr) ? arr.map((q) => (Array.isArray(q) ? P(num(q[0]), num(q[1])) : q && typeof q === 'object' ? P(num(q.x), num(q.y)) : null)).filter((q) => q && q.x != null && q.y != null) : []);
   const layerName = (s) => (String(s || '0').replace(/[<>/\\":;?*|=`,]/g, '_').trim().slice(0, 60) || '0');

@@ -1,4 +1,4 @@
-/* WebCAD — built-in DWG <-> DXF converter (via acad-ts, MIT). */
+/* Cadora — built-in DWG <-> DXF converter (via acad-ts, MIT). */
 'use strict';
 
 const DWG = (() => {

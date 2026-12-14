@@ -1,4 +1,4 @@
-/* WebCAD — 3D viewport (three.js): named views, visual styles, ViewCube, orbit/pan/zoom, 3D picking and snapping.
+/* Cadora — 3D viewport (three.js): named views, visual styles, ViewCube, orbit/pan/zoom, 3D picking and snapping.
  * The 2D canvas stays in charge in the Top view with the "2D Wireframe" style (AutoCAD's plan view);
  * any other view or visual style switches to this WebGL viewport. Commands keep running through the normal
  * command engine: clicks here are turned into 3D points / selections and fed to it. */

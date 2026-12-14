@@ -1,4 +1,4 @@
-/* WebCAD — desktop bridge. Active only inside the Rust/Tauri desktop app (window.__TAURI__ present). */
+/* Cadora — desktop bridge. Active only inside the Rust/Tauri desktop app (window.__TAURI__ present). */
 'use strict';
 
 (() => {
@@ -20,7 +20,7 @@
   async function setTitle() {
     try {
       const w = T.window && T.window.getCurrentWindow ? T.window.getCurrentWindow() : null;
-      if (w) await w.setTitle(`WebCAD — ${W().path || W().fileName}`);
+      if (w) await w.setTitle(`Cadora — ${W().path || W().fileName}`);
     } catch (e) { /* permission missing */ }
   }
 
@@ -117,13 +117,13 @@
   }
   setInterval(backupAll, 60000);
 
-  // Drag & drop files onto the window, and files opened while WebCAD is already running.
+  // Drag & drop files onto the window, and files opened while Cadora is already running.
   if (T.event && T.event.listen) {
-    // Window closed with "save": save everything, then quit. A cancelled or failed save keeps WebCAD open.
+    // Window closed with "save": save everything, then quit. A cancelled or failed save keeps Cadora open.
     T.event.listen('webcad://quit-save-all', async () => {
       try {
         if (await W().saveAll()) await invoke('quit_app');
-        else say('WebCAD stays open: not every drawing was saved.', 'err');
+        else say('Cadora stays open: not every drawing was saved.', 'err');
       } catch (e) { say('Save failed: ' + e, 'err'); }
     });
     T.event.listen('webcad://open-file', (ev) => { if (ev.payload) window.WebCADDesktop.open(ev.payload); });
@@ -138,7 +138,7 @@
     // Crash recovery: drawings backed up by a session that did not close normally.
     try {
       const list = await invoke('recover_list');
-      if (list.length && await window.WebCADDesktop.ask(`WebCAD did not close normally last time.\n\nRecover ${list.length} unsaved drawing(s)?\n\n${list.map((r) => '• ' + r.name).join('\n')}`, 'Recover')) {
+      if (list.length && await window.WebCADDesktop.ask(`Cadora did not close normally last time.\n\nRecover ${list.length} unsaved drawing(s)?\n\n${list.map((r) => '• ' + r.name).join('\n')}`, 'Recover')) {
         for (const r of list) W().openRecovered(r.name, await invoke('recover_read', { path: r.path }));
         say(`Recovered ${list.length} drawing(s). Save them to keep the changes.`, 'echo');
       }

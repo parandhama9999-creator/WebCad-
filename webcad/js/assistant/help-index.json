@@ -98,7 +98,7 @@
     "aliases": [
       "AP"
     ],
-    "description": "Loads LISP (.lsp) files; the Startup Suite loads them every time WebCAD starts",
+    "description": "Loads LISP (.lsp) files; the Startup Suite loads them every time Cadora starts",
     "options": [
       ".lsp"
     ]
@@ -1593,7 +1593,7 @@
   {
     "name": "PLUGINLOAD",
     "aliases": [],
-    "description": "Install a WebCAD plugin (.zip pack, folder with plugin.json, .js or .lsp)",
+    "description": "Install a Cadora plugin (.zip pack, folder with plugin.json, .js or .lsp)",
     "options": [
       ".zip pack",
       "folder with plugin.json",

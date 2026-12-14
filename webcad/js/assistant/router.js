@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD Assistant — message router. Order for every message:
+/* Cadora Assistant — message router. Order for every message:
  *   a) local intents (zero tokens): checker, BOM, selection filters, known errors, T2D fast path
  *   b) local docs lookup over the generated help index (zero tokens when confident)
  *   c) LLM only if a and b fail — with the smallest possible prompt for that sub-task.
@@ -29,14 +29,14 @@
   const SCRIPT_RE = /\b(script|automation|macro|program|automate)\b/i;
   const SHAPE_RE = /\b(circle|rect|line|plate|flange|polygon|slot|hole|arc|ellipse|room|bracket|shaft|gasket|square|triangle|profile|fillet|chamfer|extrude|revolve)\b/i;
 
-  const GENERAL_SYSTEM = 'You are the WebCAD Assistant in a 2D CAD program. Answer briefly and concretely. Drawing units are mm. If asked to change the drawing and no script was requested, say what command/procedure does it instead of inventing results. Never claim to have changed the drawing.';
-  const SCRIPT_SYSTEM = `You write short WebCAD automation JavaScript using ONLY this API (cad.*):
+  const GENERAL_SYSTEM = 'You are the Cadora Assistant in a 2D CAD program. Answer briefly and concretely. Drawing units are mm. If asked to change the drawing and no script was requested, say what command/procedure does it instead of inventing results. Never claim to have changed the drawing.';
+  const SCRIPT_SYSTEM = `You write short Cadora automation JavaScript using ONLY this API (cad.*):
 ${Script ? Script.CAD_METHODS.join(', ') : 'line, circle, arc, rect, pline, polygon, text, mtext, dim, hatch, insert, add, part, part3d, box, cylinder, sphere, extrude, revolve, boolean, view, layer, entities, count, erase, move, copy, rotate, scale, set, select, cmd, script, zoom, log, rad, deg'}
 Output ONLY JavaScript code, no markdown fences, no explanation. Use cad.layer(name,color) first when placing objects. Keep it under 30 lines. Points are plain numbers (mm).
 Closed profiles with rounded ends (slot, stadium, rounded rect, cap) must be ONE cad.pline(points, true, bulges) call - never separate cad.line/cad.arc calls for one profile. bulge = tan(includedAngle / 4): a semicircle has bulge 1, positive when the arc turns left (counter-clockwise) from its start point. If you use cad.cmd, type PLINE, the points, "A" before arc segments, "L" to return to line segments and "C" at the end to close.`;
-  const SELECT_SYSTEM = 'You translate a selection request into ONE WebCAD filter line and nothing else. Grammar: SELECT type=circle,line minSize= maxSize= layer= color= text= . Types: circle line arc text mtext pline insert dim hatch ellipse spline solid. Sizes are mm (circle size = diameter). Omit keys you do not know.';
-  const ERROR_SYSTEM = 'A WebCAD command failed. Reply with ONE short line: the likely cause and the fix. No preamble.';
-  const HELP_SYSTEM = 'You answer WebCAD help questions briefly, using only the command entries provided. If the entries do not cover the question, say so in one line.';
+  const SELECT_SYSTEM = 'You translate a selection request into ONE Cadora filter line and nothing else. Grammar: SELECT type=circle,line minSize= maxSize= layer= color= text= . Types: circle line arc text mtext pline insert dim hatch ellipse spline solid. Sizes are mm (circle size = diameter). Omit keys you do not know.';
+  const ERROR_SYSTEM = 'A Cadora command failed. Reply with ONE short line: the likely cause and the fix. No preamble.';
+  const HELP_SYSTEM = 'You answer Cadora help questions briefly, using only the command entries provided. If the entries do not cover the question, say so in one line.';
 
   function createRouter(deps) {
     const d = deps || {};

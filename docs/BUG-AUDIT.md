@@ -1,13 +1,13 @@
-# Bug audit — WebCAD 1.2.27
+# Bug audit — Cadora 1.2.27
 
 **Date:** 2026-12-08
 **Repository:** `parandhama9999-creator/WebCad-`
 **Commit audited:** `d0f052b` (`webcad-v1.2.27`, `main`)
-**Scope:** correctness, robustness, data safety, performance and build health of WebCAD's own
+**Scope:** correctness, robustness, data safety, performance and build health of Cadora's own
 source. This is a defect audit, not a feature comparison (that is `AUTOCAD-FEATURE-AUDIT.md`).
 
 > **Original work only.** No Autodesk/AutoCAD code, icons, logos, fonts or assets were used or
-> consulted. Every finding below was derived from WebCAD's own repository.
+> consulted. Every finding below was derived from Cadora's own repository.
 
 ## How this was checked
 
@@ -39,7 +39,7 @@ findings are source- and module-level. No interactive UI session was used.
 |---|---|---|---|
 | B1 | P1 | Storage | Autosave fails silently when `localStorage` is full; no unload warning |
 | B2 | P1 | Save/export | `DXFOUT` marks a modified drawing as saved, bypassing the close prompt |
-| B3 | P1 | CI / docs | Help-index drift breaks `WebCAD checks`; generator cannot see `Object.assign` registrations |
+| B3 | P1 | CI / docs | Help-index drift breaks `Cadora checks`; generator cannot see `Object.assign` registrations |
 | B4 | P2 | Undo | 200 full-document snapshots, no byte budget → memory blow-up on large drawings |
 | B5 | P2 | Performance | Every edit serializes the whole document 3× and writes it synchronously |
 | B6 | P2 | Commands | `DDIM` alias points at `DIMSTYLE`, which is not in `Commands.defs` → "Unknown command" |
@@ -140,7 +140,7 @@ GitHub Actions run `48103129490` (commit `d0f052b`) failed on exactly this step;
 check step passed. This also means the Assistant's local docs index is missing the three array
 commands, so documentation answers for them regress.
 
-**Impact:** `main` is permanently red (`WebCAD checks` fails on every push until fixed); assistant
+**Impact:** `main` is permanently red (`Cadora checks` fails on every push until fixed); assistant
 documentation silently loses `ARRAY`/`ARRAYPATH`/`ARRAYPOLAR`.
 
 **Suggested fix:** teach `extractDirectRegistrations` to parse
@@ -388,7 +388,7 @@ The following were checked and produced no defects, so they are not listed above
 ## Build and release status (context)
 
 - `webcad-v1.2.27` tag is pushed; the source is identical to v1.2.26 apart from version/docs.
-- **`WebCAD checks`** run `48103129490` failed on the help-index step (B3). All other steps,
+- **`Cadora checks`** run `48103129490` failed on the help-index step (B3). All other steps,
   including `cargo check`, JS syntax and all 18 Node suites, passed.
 - **Release** run `48103156470`: Linux and Windows builds succeeded; the macOS job sat queued and
   was cancelled after ~15 minutes with no steps run, so the release job (which needs all builds)

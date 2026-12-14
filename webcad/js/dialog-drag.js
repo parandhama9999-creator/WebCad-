@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD — move any dialog or palette by its title bar, anywhere in the window (over the ribbon,
+/* Cadora — move any dialog or palette by its title bar, anywhere in the window (over the ribbon,
  * the command line, to every edge). The title bar always stays reachable: at least 120 px of the
  * dialog stays inside the window sideways and the title bar never leaves the top or bottom.
  * Double-click a title bar to put the dialog back in the middle. Works for dialogs created later

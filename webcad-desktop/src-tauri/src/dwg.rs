@@ -1,12 +1,12 @@
 //! DWG support through external converters.
 //!
-//! WebCAD works with DXF internally. To open or save DWG files the desktop app drives one of
+//! Cadora works with DXF internally. To open or save DWG files the desktop app drives one of
 //! two free converters, whichever is installed:
 //!
 //! * **LibreDWG** (GPL, open source, NOT bundled): `dwg2dxf` / `dxf2dwg` command-line tools.
 //! * **ODA File Converter** (free download from the Open Design Alliance).
 //!
-//! Running the converters as separate programs keeps WebCAD's own licence independent of them.
+//! Running the converters as separate programs keeps Cadora's own licence independent of them.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

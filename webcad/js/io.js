@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD — file I/O: DXF (R12 ASCII) import/export, vector PDF & SVG plotting */
+/* Cadora — file I/O: DXF (R12 ASCII) import/export, vector PDF & SVG plotting */
 'use strict';
 
 const IO = (() => {
@@ -272,7 +272,7 @@ const IO = (() => {
       const map = { arial: 'Arial', arialn: 'Arial Narrow', times: 'Times New Roman', cour: 'Courier New', verdana: 'Verdana', georgia: 'Georgia', tahoma: 'Tahoma' };
       return map[n] || (file ? String(file).replace(/^.*[\\/]/, '').replace(/\.(ttf|otf|shx|ttc)$/i, '') : 'Arial');
     };
-    /* WebCAD private XDATA: 1001 WEBCAD + JSON split over 1000 chunks (chunks are kept in order). */
+    /* Cadora private XDATA: 1001 WEBCAD + JSON split over 1000 chunks (chunks are kept in order). */
     const sidecar = (g) => {
       const i0 = g.findIndex((p) => p[0] === 1001 && p[1] === 'WEBCAD');
       if (i0 < 0) return null;
@@ -348,7 +348,7 @@ const IO = (() => {
       }
       return dimOverrides.get(key);
     };
-    /* DIMENSION -> editable WebCAD dimension; null when the type is not supported or the geometry does not give the stored measurement */
+    /* DIMENSION -> editable Cadora dimension; null when the type is not supported or the geometry does not give the stored measurement */
     function parseDim(g) {
       const t70 = parseInt(get(g, 70, '0'), 10) || 0, kindN = t70 & 7;
       const pt = (c) => P(getN(g, c), getN(g, c + 10));
@@ -794,7 +794,7 @@ const IO = (() => {
       if (side && side.skip) continue;
       if (side) { e = applySidecar(e, g); if (side.ps) onPaper = true; }
       if (!e) {
-        // Objects WebCAD cannot draw are kept verbatim so a save never loses them.
+        // Objects Cadora cannot draw are kept verbatim so a save never loses them.
         const r0 = { type, groups: g, owner: get(g, 330) };
         if (sheetVp) r0.sheet = true;
         if (section === 'BLOCKS' && curBlock) curBlock.raw.push(r0);
@@ -862,7 +862,7 @@ const IO = (() => {
     for (const [n, b] of Object.entries(blocks)) if (!n.startsWith('*')) b.ents.forEach(mark);
     const keep = {};
     for (const [n, b] of Object.entries(blocks)) {
-      const anon = /^\*D\d*$/i.test(n) || /^\*W\d+$/i.test(n);   // orphaned dimension / WebCAD placeholder blocks
+      const anon = /^\*D\d*$/i.test(n) || /^\*W\d+$/i.test(n);   // orphaned dimension / Cadora placeholder blocks
       if (!anon || used.has(n)) keep[n] = b;
     }
     const styles = {};
@@ -1042,7 +1042,7 @@ const IO = (() => {
     return c.join('\n');
   }
   /* pages: [{ items, geom }]  -> one PDF with a page per sheet */
-  function toPDFPages(pages, title = 'WebCAD drawing') {
+  function toPDFPages(pages, title = 'Cadora drawing') {
     const MM = 72 / 25.4;
     const objs = [];            // strings or {bin}
     const add = (o) => { objs.push(o); return objs.length; };

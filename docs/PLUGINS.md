@@ -1,14 +1,14 @@
-# WebCAD Plugins
+# Cadora Plugins
 
 > **Original work only.** No Autodesk/AutoCAD code, DLLs, or assets.
-> Plugins are trusted code that runs inside WebCAD (same trust level as `.lsp` scripts).
+> Plugins are trusted code that runs inside Cadora (same trust level as `.lsp` scripts).
 > Only install plugins you trust.
 >
-> Plugins load only while WebCAD is licensed or in its 14-day trial. When the trial has ended and no valid licence key is active, no plugin code runs.
+> Plugins load only while Cadora is licensed or in its 14-day trial. When the trial has ended and no valid licence key is active, no plugin code runs.
 
 ## Installing a plugin
 
-1. In WebCAD type **`PLUGINS`** (or ribbon: **AI & Automation → Plugins**).
+1. In Cadora type **`PLUGINS`** (or ribbon: **AI & Automation → Plugins**).
 2. Press **Install…** and pick one of:
    - a **folder** containing `plugin.json` + `plugin.js` (pick all files together),
    - a **single `.js` or `.lsp` file**,

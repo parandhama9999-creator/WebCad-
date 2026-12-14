@@ -1,4 +1,4 @@
-/* WebCAD — Fastener & Tool Library.
+/* Cadora — Fastener & Tool Library.
  * Parametric generators for standard fasteners (from editable size tables), cold-heading / extrusion tooling
  * and an upset-stage planner. Placed from a form (FASTLIB), in batches, or from scripts: cad.part(type, params, x, y).
  * All sizes in mm. Table values are typical values from the listed standards; check them against your own

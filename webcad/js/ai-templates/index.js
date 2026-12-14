@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD — Precise Text-to-Drawing: template library hook.
+/* Cadora — Precise Text-to-Drawing: template library hook.
  * A template is {name, keywords, paramsSchema, build(params) -> schema JSON}.
  * The AI is first asked whether the request matches a template; if yes it only fills params
  * and the template builds the exact geometry in code. */

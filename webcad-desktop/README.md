@@ -1,10 +1,10 @@
-# WebCAD Desktop (Rust + Tauri)
+# Cadora Desktop (Rust + Tauri)
 
-**This is the main WebCAD product:** a commercial, AutoCAD-style 2D/3D CAD and fastener-tooling desktop application for Windows, macOS and Linux.
+**This is the main Cadora product:** a commercial, AutoCAD-style 2D/3D CAD and fastener-tooling desktop application for Windows, macOS and Linux.
 
-## WebCAD Desktop Overview
+## Cadora Desktop Overview
 
-| | WebCAD Desktop | AutoCAD |
+| | Cadora Desktop | AutoCAD |
 |---|---|---|
 | Licensing | **Commercial licence (per-seat / site)** | Subscription |
 | Installer size | **Small footprint** | Several GB |
@@ -17,29 +17,29 @@
 | 3D | **3D solids** (mesh-based): primitives, extrude, revolve, sweep, helix, booleans, slice, views, visual styles, ViewCube, orbit, flatshot, mass properties, STL | Full ACIS solids, surfaces, meshes, rendering, fillet/shell edits |
 | Dynamic blocks, LISP, cloud | **Not available** | Yes |
 
-WebCAD is a fast commercial alternative for 2D/3D CAD drafting and fastener engineering. Verify critical production and aerospace geometries against governing specifications.
+Cadora is a fast commercial alternative for 2D/3D CAD drafting and fastener engineering. Verify critical production and aerospace geometries against governing specifications.
 
-WebCAD Desktop runs the full WebCAD interface from [`../webcad`](../webcad) in a native window.
+Cadora Desktop runs the full Cadora interface from [`../webcad`](../webcad) in a native window.
 A small Rust backend adds the things a browser can't do:
 
 | Feature | How |
 |---|---|
 | **Native Open / Save dialogs** | `Ctrl+O`, `Ctrl+S` and Save As save directly to disk, with no browser downloads |
 | **Open DWG** | Built-in `acad-ts` (MIT) converts DWG directly in-app (with optional external converter fallback if configured) |
-| **Save DWG** (`SAVEDWG`, Output tab → *Save DWG*) | WebCAD converts AutoCAD 2000 DXF directly to DWG bytes in-app (`AC1015`–`AC1032`, AutoCAD 2000–2018+) |
+| **Save DWG** (`SAVEDWG`, Output tab → *Save DWG*) | Cadora converts AutoCAD 2000 DXF directly to DWG bytes in-app (`AC1015`–`AC1032`, AutoCAD 2000–2018+) |
 | **Save back to the same format** | After opening a `.dwg` or `.dxf`, `Ctrl+S` saves to that file in its own format |
 | **Recent documents** | Shown in the application menu |
-| **File associations** | Double-click `.dxf` / `.dwg` files to open them in WebCAD (set up by the installers) |
+| **File associations** | Double-click `.dxf` / `.dwg` files to open them in Cadora (set up by the installers) |
 | **Drag & drop** | Drop a `.dwg`, `.dxf` or `.json` onto the window |
 | **PDF / PNG / SVG export** | Saved through native Save dialogs |
 | **Several drawings open at once** | File tabs. Each has its own undo history, view and layouts. Ctrl+N new, Ctrl+Tab switch, Ctrl+W or middle-click close. Opening a file adds a tab (an empty Drawing tab is reused) |
-| **Crash recovery** | Every unsaved drawing is backed up to disk each minute. After a crash or power cut, WebCAD offers to recover them on the next start |
+| **Crash recovery** | Every unsaved drawing is backed up to disk each minute. After a crash or power cut, Cadora offers to recover them on the next start |
 | **Unsaved-changes warning** | Closing the window or a tab with unsaved work asks first (native dialogs) |
 | **Large drawings** | Objects are drawn in batches by colour/linetype/lineweight and their geometry is cached between frames (about 30% faster redraws measured with 100,000–300,000 objects) |
 
 ## 3D modeling (ribbon tab "3D Modeling")
 
-The plan view (Top + *2D Wireframe*) is the normal 2D drafting canvas. Pick any other view or visual style and WebCAD switches to its 3D viewport. The commands are the same either way.
+The plan view (Top + *2D Wireframe*) is the normal 2D drafting canvas. Pick any other view or visual style and Cadora switches to its 3D viewport. The commands are the same either way.
 
 | Area | Commands / features |
 |---|---|
@@ -54,7 +54,7 @@ The plan view (Top + *2D Wireframe*) is the normal 2D drafting canvas. Pick any 
 | **Output** | `FLATSHOT` (2D drawing of the current view as a block, visible and hidden lines on their own layers), `MASSPROP` (volume, mass with `DENSITY`, area, bounding box, centroid, moments and products of inertia, radii of gyration), `STLOUT` (binary STL for 3D printing). DXF export writes solids as 3DFACEs |
 | **Library in 3D** | Tick **3D solid** in the Fastener & Tool library: every part (bolts, screws, nuts, washers, rivets, Hi-Lok type pins, lockbolts, blind rivets, wheel bolts, U-bolts, pins, circlips, coil inserts, dies, punches, upset stages…) is placed as a solid in the same position as its 2D drawing. Scripts: `cad.part3d('hexBolt', {size: 'M12', L: 50}, x, y)`, plus `cad.box`, `cad.cylinder`, `cad.sphere`, `cad.extrude`, `cad.revolve`, `cad.boolean`, `cad.view` |
 
-**How the 3D compares with AutoCAD.** WebCAD solids are accurate triangle meshes (64 facets per circle by default), not ACIS solids. Volumes, booleans and mass properties are exact for flat-faced shapes and within faceting error for curved ones. Missing: edge fillets and chamfers on solids (`FILLETEDGE`), shell/press-pull face editing, surfaces, `LOFT`, solid history, rendering with materials and lights, and DWG/STEP export of true solids. Threads on library parts are cosmetic, as in most CAD libraries.
+**How the 3D compares with AutoCAD.** Cadora solids are accurate triangle meshes (64 facets per circle by default), not ACIS solids. Volumes, booleans and mass properties are exact for flat-faced shapes and within faceting error for curved ones. Missing: edge fillets and chamfers on solids (`FILLETEDGE`), shell/press-pull face editing, surfaces, `LOFT`, solid history, rendering with materials and lights, and DWG/STEP export of true solids. Threads on library parts are cosmetic, as in most CAD libraries.
 
 ## Fastener & Tool Library (ribbon tab "Fasteners & Tools", `FASTLIB`)
 
@@ -88,11 +88,11 @@ Aerospace pins, lockbolts and structural blind rivets are generic, representativ
 
 | Feature | What it does |
 |---|---|
-| **Text to Drawing** (`TEXT2DWG`, `T2D`) | Describe a drawing in plain words ("flange Ø150, bore Ø60, six Ø11 holes on a Ø120 pitch circle, with dimensions" or "2-bedroom apartment plan 10 × 8 m"). The AI returns the drawing as data; WebCAD checks every object, shows it under the cursor and you click to place it (*Scale*, *Rotate*, *Origin* options). Type a change ("make the holes Ø14") to refine it; *Regenerate* asks again. Layers, colours, dimensions, text and hatches are included. |
+| **Text to Drawing** (`TEXT2DWG`, `T2D`) | Describe a drawing in plain words ("flange Ø150, bore Ø60, six Ø11 holes on a Ø120 pitch circle, with dimensions" or "2-bedroom apartment plan 10 × 8 m"). The AI returns the drawing as data; Cadora checks every object, shows it under the cursor and you click to place it (*Scale*, *Rotate*, *Origin* options). Type a change ("make the holes Ø14") to refine it; *Regenerate* asks again. Layers, colours, dimensions, text and hatches are included. |
 | **AI Assistant** (`AI`) | Chat with the AI: ask it to draw, modify ("put all circles on a new layer HOLES") or explain how to do something. It reads the drawing (layers, objects, selection) and proposes command-line input; **nothing changes until you click Run**. |
 | **Markup Import + Markup Assist** (`MARKUPIMPORT`) | Place a scanned or photographed marked-up print (PNG/JPG) over the drawing on layer MARKUP. Claude reads the hand-written notes, clouds, dimension changes and deletions and adds them as revision clouds and notes in the right places. For a PDF, export the page as an image first. |
 | **Revision clouds** (`REVCLOUD`) | Rectangular, or around a closed object; set the arc length with the *Arc* option |
-| **Smart Blocks: Search & Convert** (`BCONVERT`) | Select some geometry; WebCAD finds every other copy, **including rotated copies**, and turns them all into references of one block. Select a block reference instead to convert loose geometry that matches it. |
+| **Smart Blocks: Search & Convert** (`BCONVERT`) | Select some geometry; Cadora finds every other copy, **including rotated copies**, and turns them all into references of one block. Select a block reference instead to convert loose geometry that matches it. |
 | **Smart Blocks: Replace** (`BREPLACE`) | Suggests the most similar blocks (name, size, contents) and replaces the selected references, or all of them, keeping position, rotation, scale and matching attributes |
 | **Smart Blocks: Placement** (`INSERT`) | While inserting, blocks snap and rotate to align with nearby lines (walls), and learn from how you placed the same block before. Use *Free* to switch it off. |
 | **Count** (`COUNT`) | Counts the references of each block and selects them |
@@ -112,24 +112,24 @@ Aerospace pins, lockbolts and structural blind rivets are generic, representativ
 | **Ollama / LM Studio (local, free)** | e.g. `qwen2.5-coder:14b` | Runs on your own computer, no key, nothing leaves the machine |
 | Custom | — | Any OpenAI-compatible `/chat/completions` server (your company's gateway, vLLM, LocalAI…) |
 
-You can type any model name the provider offers. Each provider's API key is stored in WebCAD's settings file in your user folder (or read from `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` etc.); the page itself never sees the keys. Requests only go to the providers above, to localhost, or to a Custom server you saved. Usage is billed by the provider to your account. Markup Assist needs a model that reads images (Claude, GPT-5, Gemini, `llama3.2-vision` in Ollama…). Larger models draw more accurately; small local models work for simple parts.
+You can type any model name the provider offers. Each provider's API key is stored in Cadora's settings file in your user folder (or read from `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` etc.); the page itself never sees the keys. Requests only go to the providers above, to localhost, or to a Custom server you saved. Usage is billed by the provider to your account. Markup Assist needs a model that reads images (Claude, GPT-5, Gemini, `llama3.2-vision` in Ollama…). Larger models draw more accurately; small local models work for simple parts.
 
 ## DWG support
 
-WebCAD reads and writes DWG out of the box through its built-in `acad-ts` (MIT) engine. No
+Cadora reads and writes DWG out of the box through its built-in `acad-ts` (MIT) engine. No
 extra software is required.
 
 Optional external converters can be installed by the user:
 
-- **ODA File Converter**: download it from opendesign.com (free, registration required). WebCAD looks in
+- **ODA File Converter**: download it from opendesign.com (free, registration required). Cadora looks in
   `C:\Program Files\ODA\…`, `/Applications/ODAFileConverter.app`, `/usr/bin` and your `PATH`.
 - **LibreDWG**: `dwg2dxf` and `dxf2dwg` on your `PATH` (GPL; DWG writing in LibreDWG is still marked experimental).
 
 If a converter is somewhere else, run **`DWGSETUP`** and pick the `ODAFileConverter` or
 `dwg2dxf` program. The command line reports which converter is active when the app starts.
 
-Neither converter is bundled or distributed with WebCAD. Each runs as a separate program, so
-WebCAD's own proprietary licence is unaffected by GPL or ODA terms.
+Neither converter is bundled or distributed with Cadora. Each runs as a separate program, so
+Cadora's own proprietary licence is unaffected by GPL or ODA terms.
 
 ## Building
 

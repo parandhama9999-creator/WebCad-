@@ -1,4 +1,4 @@
-/* WebCAD — XLINE/RAY, WIPEOUT, GRADIENT, REGION (+ region booleans), MLINE, UCS, SECTIONPLANE, PDFIMPORT,
+/* Cadora — XLINE/RAY, WIPEOUT, GRADIENT, REGION (+ region booleans), MLINE, UCS, SECTIONPLANE, PDFIMPORT,
  * and dynamic blocks (BPARAMETER in the Block Editor, DYNPROPS / grips on references). */
 'use strict';
 
@@ -404,7 +404,7 @@
   const mul6 = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
   const ap6 = (m, x, y) => P(m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]);
   const toHex = (a) => (typeof a[0] === 'string' ? a[0] : '#' + Array.from(a).slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join(''));
-  /* vector geometry and text of one PDF page as WebCAD entities (units: mm, y up, origin at the page's lower left) */
+  /* vector geometry and text of one PDF page as Cadora entities (units: mm, y up, origin at the page's lower left) */
   async function pdfPageEnts(page, lib, k, opts = {}) {
     const O = lib.OPS, ops = await page.getOperatorList();
     const out = [];

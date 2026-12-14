@@ -1,7 +1,7 @@
 # Copyright and licence audit
 
 Date: 2026-12-13
-Scope: the WebCAD repository at `main` (v1.2.36), its git history, tags, GitHub
+Scope: the Cadora repository at `main` (v1.2.36), its git history, tags, GitHub
 releases and the third-party files bundled into the desktop build.
 
 This is an engineering provenance review, not legal advice. It records what was
@@ -45,14 +45,14 @@ identified.
 
 `webcad/js/entities.js` defines hatch patterns (ANSI31, ANSI32, …) and simple
 linetypes (DASHED, HIDDEN, CENTER, …). These are functional, industry-standard
-angle/spacing definitions (ANSI/ISO conventions), expressed in WebCAD's own data
+angle/spacing definitions (ANSI/ISO conventions), expressed in Cadora's own data
 format. They are not a copy of Autodesk's `acad.pat` or `acad.lin` files, which
 are not present in the repository.
 
 ### Help index
 
 `webcad/js/assistant/help-index.json` contains 288 short command descriptions
-generated from WebCAD's command registry. They are concise, original summaries,
+generated from Cadora's command registry. They are concise, original summaries,
 not extracts from Autodesk documentation.
 
 ### Third-party components

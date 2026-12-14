@@ -3,16 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WebCAD</title>
+<title>Cadora</title>
+<link rel="icon" type="image/svg+xml" href="img/cadora-logo.svg">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
+<div id="splash" aria-hidden="true"><div class="splash-box"><svg viewBox="0 0 64 64" class="splash-logo" aria-hidden="true"><defs><linearGradient id="cdBgS" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b4fd8"/><stop offset="1" stop-color="#0e9fb0"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="14" fill="url(#cdBgS)"/><path d="M30 14.5h4M30 49.5h4M14.5 30v4" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.4"/><path d="M44.02 19.98A17 17 0 1 0 44.02 44.02" fill="none" stroke="#ffffff" stroke-width="7"/><path d="M32 25.5v13M25.5 32h13" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/><circle cx="32" cy="32" r="2.2" fill="none" stroke="#ffffff" stroke-width="1.4"/><rect x="40.5" y="16.5" width="7" height="7" rx="1" fill="#ffb020" stroke="#7a4a00" stroke-width=".8"/><rect x="40.5" y="40.5" width="7" height="7" rx="1" fill="#ffb020" stroke="#7a4a00" stroke-width=".8"/></svg><div class="splash-name">Cadora</div><div class="splash-by">by Parandama Systems</div><div class="splash-tag">Precision CAD for engineering and manufacturing</div><div class="splash-bar"><i></i></div></div></div>
+<script>(function(){var t0=Date.now();function done(){var s=document.getElementById('splash');if(!s)return;setTimeout(function(){s.classList.add('gone');setTimeout(function(){s.remove();},450);},Math.max(0,1500-(Date.now()-t0)));}if(document.readyState==='complete')done();else window.addEventListener('load',done);})();</script>
 <div id="app">
 
   <!-- ============ Title bar: application menu, quick access toolbar, title, search ============ -->
   <header id="titlebar">
     <button id="appBtn" title="Application Menu">
-      <svg viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="4" fill="#1f6fd1"/><path d="M5 7l3 10 4-8 4 8 3-10" fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      <svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="cdBgA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b4fd8"/><stop offset="1" stop-color="#0e9fb0"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="14" fill="url(#cdBgA)"/><path d="M30 14.5h4M30 49.5h4M14.5 30v4" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.4"/><path d="M44.02 19.98A17 17 0 1 0 44.02 44.02" fill="none" stroke="#ffffff" stroke-width="7"/><path d="M32 25.5v13M25.5 32h13" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/><circle cx="32" cy="32" r="2.2" fill="none" stroke="#ffffff" stroke-width="1.4"/><rect x="40.5" y="16.5" width="7" height="7" rx="1" fill="#ffb020" stroke="#7a4a00" stroke-width=".8"/><rect x="40.5" y="40.5" width="7" height="7" rx="1" fill="#ffb020" stroke="#7a4a00" stroke-width=".8"/></svg>
       <svg class="caret" viewBox="0 0 20 20"><path d="M5 8l5 5 5-5"/></svg>
     </button>
     <div id="qat">
@@ -55,7 +58,7 @@
       <div class="am-item" data-cmd="PLOT"><svg class="ico big" viewBox="0 0 20 20"><path d="M5 7V2.5h10V7"/><rect x="2" y="7" width="16" height="7" rx="1"/><path class="a" d="M5 12h10v5.5H5z"/></svg><span>Print / Plot</span></div>
       <div class="am-item" data-cmd="MASSPROP"><svg class="ico big" viewBox="0 0 20 20"><path d="M6 7h8l2 10H4z"/><circle class="a" cx="10" cy="5" r="2"/></svg><span>Mass Properties</span></div>
       <div class="am-item" data-cmd="PURGE"><svg class="ico big" viewBox="0 0 20 20"><path d="M4 6h12M8 6V3.5h4V6M5.5 6l1 11h7l1-11"/><path class="a" d="M8.5 9.5l3 4M11.5 9.5l-3 4"/></svg><span>Drawing Utilities (Purge)</span></div>
-      <div class="am-item" data-cmd="ABOUT"><svg class="ico big" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><path class="a" d="M10 8.5v5"/><circle class="fa" cx="10" cy="5.8" r="1"/></svg><span>About WebCAD / Licences</span></div>
+      <div class="am-item" data-cmd="ABOUT"><svg class="ico big" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><path class="a" d="M10 8.5v5"/><circle class="fa" cx="10" cy="5.8" r="1"/></svg><span>About Cadora / Licences</span></div>
     </div>
     <div class="am-right">
       <div class="am-head">Recent Commands</div>
@@ -375,18 +378,20 @@
 <div id="aboutDlg" class="about-wrap" hidden>
   <div class="about-box" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
     <div class="about-head">
-      <div>
-        <div class="about-title" id="aboutTitle">WebCAD</div>
-        <div class="about-sub" id="aboutSub">Version 1.2.44 · Commercial Edition</div>
-      </div>
+      <div class="about-brand"><svg viewBox="0 0 64 64" class="about-logo" aria-hidden="true"><defs><linearGradient id="cdBgB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b4fd8"/><stop offset="1" stop-color="#0e9fb0"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="14" fill="url(#cdBgB)"/><path d="M30 14.5h4M30 49.5h4M14.5 30v4" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.4"/><path d="M44.02 19.98A17 17 0 1 0 44.02 44.02" fill="none" stroke="#ffffff" stroke-width="7"/><path d="M32 25.5v13M25.5 32h13" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/><circle cx="32" cy="32" r="2.2" fill="none" stroke="#ffffff" stroke-width="1.4"/><rect x="40.5" y="16.5" width="7" height="7" rx="1" fill="#ffb020" stroke="#7a4a00" stroke-width=".8"/><rect x="40.5" y="40.5" width="7" height="7" rx="1" fill="#ffb020" stroke="#7a4a00" stroke-width=".8"/></svg><div>
+        <div class="about-title" id="aboutTitle">Cadora</div>
+        <div class="about-by">by Parandama Systems</div>
+        <div class="about-tagline">Precision CAD for engineering and manufacturing</div>
+        <div class="about-sub" id="aboutSub">Version 1.2.45 · Commercial Edition</div>
+      </div></div>
       <button class="about-x" data-about-close aria-label="Close">&times;</button>
     </div>
     <div class="about-body">
-      <p>WebCAD is a commercial 2D/3D CAD program, compatible with DWG and DXF files, for desktop engineering and fastener design.<br>
+      <p>Cadora, by Parandama Systems, is a commercial 2D/3D CAD program, compatible with DWG and DXF files, for desktop engineering and fastener design.<br>
          Copyright (C) 2024–2026 Parandhama. All Rights Reserved.</p>
 
       <h3>Commercial Licence</h3>
-      <p>Licensed under the <b>WebCAD Commercial End-User License Agreement (EULA)</b>.
+      <p>Licensed under the <b>Cadora Commercial End-User License Agreement (EULA)</b>.
          See <code>LICENSE</code> for EULA terms, <code>NOTICE</code> for product notices, and
          <code>THIRD_PARTY_LICENSES.md</code> for third-party open-source attributions.
          Unauthorized copying, resale, or redistribution is prohibited.</p>
@@ -411,17 +416,17 @@
          hashes and relinking instructions are in <code>webcad/vendor/occ/LGPL-COMPLIANCE.md</code>.</p>
 
       <h3>External DWG converters</h3>
-      <p>Neither the <b>ODA File Converter</b> nor <b>LibreDWG</b> is bundled or distributed with WebCAD.
+      <p>Neither the <b>ODA File Converter</b> nor <b>LibreDWG</b> is bundled or distributed with Cadora.
          If configured via <code>DWGSETUP</code>, customers obtain and license those external tools directly from their providers.</p>
 
       <h3>Trademarks</h3>
       <p>AutoCAD, DWG and Autodesk are trademarks or registered trademarks of Autodesk, Inc.
          Hi-Lok, Heli-Coil, Keensert, Huck, Torx, Phillips, Pozidriv, Nyloc, Belleville and Seeger belong to their respective owners and are used solely for technical identification.
          ISO and DIN are the names of their respective standards bodies; ISO, DIN, ASME, SAE, NAS and MS standards are referenced only for technical identification and are not reproduced or sublicensed.
-         WebCAD is not affiliated with, sponsored by, or endorsed by Autodesk, Inc., any standards body or any fastener brand owner.</p>
+         Cadora is not affiliated with, sponsored by, or endorsed by Autodesk, Inc., any standards body or any fastener brand owner.</p>
 
       <h3>Aerospace &amp; engineering notice (No warranty)</h3>
-      <p class="about-warn">WebCAD and its fastener/tooling reference profiles (MS, NAS, AN, ISO, DIN) and upset calculations are provided “AS IS”, without warranty of any kind.
+      <p class="about-warn">Cadora and its fastener/tooling reference profiles (MS, NAS, AN, ISO, DIN) and upset calculations are provided “AS IS”, without warranty of any kind.
          Verify all dimensions, tolerances, materials, geometry and exported files independently against governing standards prior to aerospace, tooling, manufacturing, or regulatory use.</p>
     </div>
     <div class="about-foot"><button class="btn primary" data-about-close>Close</button></div>
@@ -432,12 +437,12 @@
   <div class="about-box" role="dialog" aria-modal="true" aria-labelledby="licTitle" style="width:min(520px,100%)">
     <div class="about-head">
       <div>
-        <div class="about-title" id="licTitle">Activate WebCAD</div>
-        <div class="about-sub">WebCAD Commercial Edition · 14-day free trial</div>
+        <div class="about-title" id="licTitle">Activate Cadora</div>
+        <div class="about-sub">Cadora Commercial Edition · 14-day free trial</div>
       </div>
     </div>
     <div class="about-body">
-      <p data-lic-lead>Your 14-day free trial has ended. Paste the licence key given to you by the software author to keep using WebCAD.</p>
+      <p data-lic-lead>Your 14-day free trial has ended. Paste the licence key given to you by the software author to keep using Cadora.</p>
       <p data-lic-price class="about-muted">14-day free trial.</p>
       <label style="display:block;margin:10px 0 4px">Licence key</label>
       <input data-lic-key type="text" spellcheck="false" autocomplete="off" placeholder="WCAD1.…"

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD — Precise Text-to-Drawing: verify executed REAL geometry against the expected drawing. */
+/* Cadora — Precise Text-to-Drawing: verify executed REAL geometry against the expected drawing. */
 'use strict';
 
 (() => {

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD — Automation: command scripts (.scr style), JavaScript with a `cad` API, and an action recorder. */
+/* Cadora — Automation: command scripts (.scr style), JavaScript with a `cad` API, and an action recorder. */
 'use strict';
 
 (() => {
@@ -197,7 +197,7 @@
     panel.querySelector('#autoRec').textContent = Auto.recording ? '■ Stop' : '● Record';
     panel.querySelector('#autoRec').classList.toggle('rec', Auto.recording);
     panel.querySelector('#autoHelp').textContent = js
-      ? 'JavaScript runs inside WebCAD with the cad API (see Example). The whole script is one Undo step.'
+      ? 'JavaScript runs inside Cadora with the cad API (see Example). The whole script is one Undo step.'
       : 'One input per line, exactly as typed at the command line. Empty line = Enter, ; = comment. Pick objects by typing a point on them; W x1,y1 x2,y2 / C … select by window / crossing.';
   }
   function openPanel(code, mode) {

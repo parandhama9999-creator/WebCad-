@@ -1,6 +1,6 @@
 # Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
 # Authenticode-signs one file for the Tauri build (bundle.windows.signCommand runs this for
-# WebCAD.exe and for every installer). The provider is chosen by WEBCAD_SIGN_PROVIDER:
+# Cadora.exe and for every installer). The provider is chosen by WEBCAD_SIGN_PROVIDER:
 #   trusted  - Microsoft Azure Trusted Signing   (AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET,
 #                                                 TRUSTED_SIGNING_ENDPOINT, TRUSTED_SIGNING_ACCOUNT, TRUSTED_SIGNING_PROFILE)
 #   esigner  - SSL.com eSigner cloud certificate  (ESIGNER_USERNAME, ESIGNER_PASSWORD, ESIGNER_TOTP_SECRET, ESIGNER_CREDENTIAL_ID)
@@ -22,7 +22,7 @@ function Find-SignTool {
 
 switch ($provider) {
   'trusted' {
-    & trusted-signing-cli -e $env:TRUSTED_SIGNING_ENDPOINT -a $env:TRUSTED_SIGNING_ACCOUNT -c $env:TRUSTED_SIGNING_PROFILE -d 'WebCAD' $File
+    & trusted-signing-cli -e $env:TRUSTED_SIGNING_ENDPOINT -a $env:TRUSTED_SIGNING_ACCOUNT -c $env:TRUSTED_SIGNING_PROFILE -d 'Cadora' $File
     if ($LASTEXITCODE -ne 0) { throw "Trusted Signing failed ($LASTEXITCODE)" }
   }
   'esigner' {
@@ -39,7 +39,7 @@ switch ($provider) {
   }
   'pfx' {
     $signtool = Find-SignTool
-    & $signtool sign /fd sha256 /td sha256 /tr $timestamp /f $env:WINDOWS_PFX_PATH /p $env:WINDOWS_PFX_PASSWORD /d 'WebCAD' $File
+    & $signtool sign /fd sha256 /td sha256 /tr $timestamp /f $env:WINDOWS_PFX_PATH /p $env:WINDOWS_PFX_PASSWORD /d 'Cadora' $File
     if ($LASTEXITCODE -ne 0) { throw "signtool failed ($LASTEXITCODE)" }
   }
   default { throw "Unknown WEBCAD_SIGN_PROVIDER '$provider' (use trusted, esigner or pfx)." }

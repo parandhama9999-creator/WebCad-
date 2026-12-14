@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD Assistant — the one AI panel. Every message goes through assistant/router.js:
+/* Cadora Assistant — the one AI panel. Every message goes through assistant/router.js:
  * local intents and docs first (zero tokens), LLM only as fallback.
  * Drawing changes are previewed, run as one undo step, and placed on the "AI" layer.
  * Uses existing APIs only: window.WebCAD api (allEntities/allLayers/setSelection/zoomWindow),
@@ -34,12 +34,12 @@
     panel.id = 'palAssistant';
     panel.className = 'palette';
     panel.hidden = true;
-    panel.innerHTML = `<div class="pal-head"><span>WebCAD Assistant</span><span><button class="pal-close ai-gear" title="AI provider, model, API key, Company mode">⚙</button><button class="pal-close" data-x title="Close">×</button></span></div>
+    panel.innerHTML = `<div class="pal-head"><span>Cadora Assistant</span><span><button class="pal-close ai-gear" title="AI provider, model, API key, Company mode">⚙</button><button class="pal-close" data-x title="Close">×</button></span></div>
       <div class="pal-body ai">
         <div class="ai-key" hidden>${window.AIProviders.settingsHTML()}</div>
         <div class="ai-quick small"><button class="btn" data-quick="checker">Check drawing</button> <button class="btn" data-quick="bom">BOM</button> <button class="btn" data-quick="select">Select…</button> <button class="btn" data-quick="help">Help…</button></div>
         <div id="asLog" class="ai-log"><div class="ai-msg sys">Ask in plain words — common requests are handled locally with no AI tokens:<br>• “select circles under 10 mm on HOLES layer”<br>• “check the drawing” · “give me a BOM” · “how do I fillet?”<br>• “draw a 200×120 plate with 4 holes” · “write a script to …”</div></div>
-        <div class="ai-input"><textarea id="asText" rows="2" placeholder="Ask the WebCAD Assistant… (Enter to send)"></textarea><button class="btn primary" id="asSend">Send</button></div>
+        <div class="ai-input"><textarea id="asText" rows="2" placeholder="Ask the Cadora Assistant… (Enter to send)"></textarea><button class="btn primary" id="asSend">Send</button></div>
         <div class="small muted"><span class="ai-model"></span> · <span class="ai-company" hidden><b>Company mode</b></span> <span class="ai-privacy" hidden>⚠ drawing data included in this request</span> · changes wait for your Accept · <a href="#" id="asClear">new chat</a></div>
       </div>`;
     document.getElementById('viewport').appendChild(panel);
@@ -272,7 +272,7 @@
     }
   }
 
-  Commands.defs.ASSISTANT = [function* () { setTimeout(openPanel, 0); }, 'WebCAD Assistant: ask, select, check, BOM and draw (local-first)'];
+  Commands.defs.ASSISTANT = [function* () { setTimeout(openPanel, 0); }, 'Cadora Assistant: ask, select, check, BOM and draw (local-first)'];
   Object.assign(Commands.aliases, { AICHAT: 'ASSISTANT', ASKWEB: 'ASSISTANT' });
 
   window.WebCADAssistantPanel = { openPanel, ask };

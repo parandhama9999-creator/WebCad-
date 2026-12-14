@@ -1,4 +1,4 @@
-# WebCAD — Install, Licence & Troubleshooting Guide (Step by Step)
+# Cadora — Install, Licence & Troubleshooting Guide (Step by Step)
 
 > **Original work only.** No Autodesk/AutoCAD code, logos or assets.
 > ఈ guide మూడు భాగాలు: **(A) మీరు — యాప్‌ని install చేయడం**, **(B) మీరు — licence key ఇవ్వడం**,
@@ -14,25 +14,25 @@ GitHub release `webcad-v1.2.27` నుంచి మీ OS కి సరిపో
 
 | OS | File |
 |---|---|
-| Windows (64-bit) | `WebCAD_1.2.27_x64-setup.exe` |
-| Linux (Debian/Ubuntu) | `WebCAD_1.2.27_amd64.deb` |
-| Linux (Fedora/RHEL) | `WebCAD-1.2.27-1.x86_64.rpm` |
-| macOS (Apple Silicon) | `WebCAD_1.2.27_aarch64.dmg` |
+| Windows (64-bit) | `Cadora_1.2.27_x64-setup.exe` |
+| Linux (Debian/Ubuntu) | `Cadora_1.2.27_amd64.deb` |
+| Linux (Fedora/RHEL) | `Cadora-1.2.27-1.x86_64.rpm` |
+| macOS (Apple Silicon) | `Cadora_1.2.27_aarch64.dmg` |
 
 ### A2. Install చేయడం
 
 - **Windows:** `.exe` ని double-click చేయండి → wizard లో Next → Install → Finish.
   (Windows “publisher unknown” హెచ్చరిక వస్తే → **More info → Run anyway**.)
-- **Linux (.deb):** `sudo dpkg -i WebCAD_1.2.27_amd64.deb` లేదా file manager లో double-click.
-- **Linux (.rpm):** `sudo rpm -i WebCAD-1.2.27-1.x86_64.rpm`
-- **macOS:** `.dmg` తెరిచి `WebCAD.app` ని **Applications** folder లోకి drag చేయండి.
+- **Linux (.deb):** `sudo dpkg -i Cadora_1.2.27_amd64.deb` లేదా file manager లో double-click.
+- **Linux (.rpm):** `sudo rpm -i Cadora-1.2.27-1.x86_64.rpm`
+- **macOS:** `.dmg` తెరిచి `Cadora.app` ని **Applications** folder లోకి drag చేయండి.
   (మొదటిసారి “damaged/unidentified developer” అంటే → **right-click → Open** ఒకసారి చేయండి.)
 
 ### A3. మొదటిసారి తెరవడం
 
-1. Start menu / Applications నుంచి **WebCAD** తెరవండి.
+1. Start menu / Applications నుంచి **Cadora** తెరవండి.
 2. మొదటి launch లోనే **14 రోజుల trial** మొదలవుతుంది. Command line లో ఇలా కనిపిస్తుంది:
-   `WebCAD trial: 14 day(s) remaining (expires YYYY-MM-DD).`
+   `Cadora trial: 14 day(s) remaining (expires YYYY-MM-DD).`
 3. Trial లో అన్ని features పని చేస్తాయి — key అవసరం లేదు.
 
 ### A4. Source నుంచి build చేయాల్సి వస్తే (developers కోసం)
@@ -96,7 +96,7 @@ Payment ఎలా తీసుకుంటారో అది మీ వ్య�
 
 ## C) Customer — Activate చేయడం
 
-1. యాప్ తెరవండి. Trial అయిపోయి ఉంటే **Activate WebCAD** dialog వస్తుంది.
+1. యాప్ తెరవండి. Trial అయిపోయి ఉంటే **Activate Cadora** dialog వస్తుంది.
 2. మీరు పంపిన **WCAD1.… key** మొత్తం copy చేసి, **Licence key** box లో paste చేయండి.
 3. **Activate** button నొక్కండి → “Licence activated” అని వస్తుంది.
 4. తర్వాత కూడా key మార్చాల్సి వస్తే: menu లో **ABOUT** → **Activate / change licence key…**.
@@ -105,7 +105,7 @@ Payment ఎలా తీసుకుంటారో అది మీ వ్య�
 
 ## D) Troubleshooting
 
-### D1. “signature check failed” / “not valid for WebCAD”
+### D1. “signature check failed” / “not valid for Cadora”
 
 → Key సరిగ్గా copy కాలేదు (మధ్యలో line break వచ్చి ఉంటుంది).
 **Fix:** మొత్తం `WCAD1.` నుంచి చివరి అక్షరం వరకు ఒకేసారి copy చేసి paste చేయండి. Spaces ఉన్నా

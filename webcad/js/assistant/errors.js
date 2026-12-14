@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD Assistant — error help: known command/import errors mapped to one-line fixes.
- * Patterns are the messages WebCAD actually logs (app.js command engine / file IO).
+/* Cadora Assistant — error help: known command/import errors mapped to one-line fixes.
+ * Patterns are the messages Cadora actually logs (app.js command engine / file IO).
  * Pure and local; the router sends only {command, error} to the LLM for unknown errors. */
 'use strict';
 

@@ -1,4 +1,4 @@
-# WebCAD లైసెన్స్ ఏర్పాటు (Licence Setup)
+# Cadora లైసెన్స్ ఏర్పాటు (Licence Setup)
 
 > **Original work only.** No Autodesk/AutoCAD code, logos or assets.
 >

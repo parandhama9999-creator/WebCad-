@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-//! WebCAD licence verification — Rust authoritative backend (desktop build).
+//! Cadora licence verification — Rust authoritative backend (desktop build).
 //!
 //! The frontend (webcad/js/licence.js) is UI ONLY. Every decision that matters
 //! — signature verification, trial clock, expiry — is made here in compiled Rust:
@@ -202,10 +202,10 @@ pub fn verify_key(raw: &str) -> Result<Payload, String> {
 pub fn reason_text(reason: &str) -> &'static str {
     match reason {
         "empty" => "Paste your licence key to activate.",
-        "format" => "That does not look like a WebCAD licence key (it should start with WCAD1.).",
+        "format" => "That does not look like a Cadora licence key (it should start with WCAD1.).",
         "decode" => "That licence key could not be read. Copy the whole key again.",
         "payload" => "That licence key is incomplete. Copy the whole key again.",
-        "signature" => "This licence key is not valid for WebCAD (signature check failed).",
+        "signature" => "This licence key is not valid for Cadora (signature check failed).",
         "expired" => "This licence key has expired.",
         "issued-in-future" => {
             "This licence key is dated in the future. Check the computer clock and try again."

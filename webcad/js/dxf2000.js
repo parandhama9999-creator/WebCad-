@@ -1,4 +1,4 @@
-/* WebCAD — DXF R2000 (AC1015) writer.
+/* Cadora — DXF R2000 (AC1015) writer.
  * Produces real LWPOLYLINE, MTEXT, HATCH, DIMENSION (with anonymous *D blocks), INSERT + ATTRIB,
  * ELLIPSE and named text / dimension styles, so drawings stay editable in AutoCAD and convert cleanly to DWG.
  */
@@ -200,9 +200,9 @@
         W(98, 0);
       }
 
-      /* Complex WebCAD objects: draw their geometry inside an anonymous block (so every CAD
-         shows the right picture) and attach the exact WebCAD object as private XDATA on the
-         INSERT. Re-opening in WebCAD restores the object and discards the placeholder block. */
+      /* Complex Cadora objects: draw their geometry inside an anonymous block (so every CAD
+         shows the right picture) and attach the exact Cadora object as private XDATA on the
+         INSERT. Re-opening in Cadora restores the object and discards the placeholder block. */
       const isComplex = COMPLEX.has(e.type) || (e.type === 'dim' && (e.kind === 'arcl' || e.breaks));
       if (isComplex) {
         const name = `*W${++ancCount}`;

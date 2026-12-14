@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD — zero-token Text-to-Drawing fast path.
+/* Cadora — zero-token Text-to-Drawing fast path.
  * Recognises the common shapes and patterns with regular expressions, emits the compact DSL and
  * builds it locally. No network call is made. Anything it cannot parse with confidence is left
  * untouched so the caller can fall through to the compact-DSL model path. */

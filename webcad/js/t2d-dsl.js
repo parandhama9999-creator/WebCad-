@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD — compact Text-to-Drawing DSL.
+/* Cadora — compact Text-to-Drawing DSL.
  * The model emits one short feature per line. This module parses, validates and builds every
  * coordinate deterministically. 2D entities use the existing cad.* API; 3D uses the OpenCascade
  * (replicad) kernel when it is loaded, with the existing CSG mesh path as a fallback.
@@ -13,7 +13,7 @@
   const DEG = Math.PI / 180;
 
   /* The only feature descriptions the model sees. Keep this near 250 tokens. */
-  const SYSTEM_PROMPT = `You output WebCAD DSL only. One feature per line, short keys, no prose, no markdown. Never compute coordinates; state dimensions only. If a critical dimension is missing, output only Q "<question>".
+  const SYSTEM_PROMPT = `You output Cadora DSL only. One feature per line, short keys, no prose, no markdown. Never compute coordinates; state dimensions only. If a critical dimension is missing, output only Q "<question>".
 U mm|m|in
 P line x1= y1= x2= y2=
 P rect w= h= [at=x,y] [r=]
@@ -1160,7 +1160,7 @@ T flange od=150 bore=60 n=6 d=11 pcd=120`;
     const w = (deps && deps.window) || ((typeof window !== 'undefined' && window.WebCAD) || globalThis.WebCAD) || globalThis;
     /* automation.js exposes WebCADAutomation on window (not on window.WebCAD); accept both */
     const Auto = (w && w.WebCADAutomation) || (typeof window !== 'undefined' && window.WebCADAutomation) || null;
-    if (!w || !Auto || !Auto.makeCad) throw new Error('WebCAD execution is not available');
+    if (!w || !Auto || !Auto.makeCad) throw new Error('Cadora execution is not available');
     const makeCad = Auto.makeCad;
     const aiExec = w.WebCADAIExecute || (typeof WebCADAIExecute !== 'undefined' ? WebCADAIExecute : null);
     const addViaCad = aiExec && aiExec.addViaCad;

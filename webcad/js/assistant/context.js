@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD Assistant — one compact line of drawing context.
+/* Cadora Assistant — one compact line of drawing context.
  * Sent to the model ONLY when the user's message refers to the drawing
  * ("this", "selected", "why didn't it work", ...). Pure formatter + a browser gatherer. */
 'use strict';
@@ -29,7 +29,7 @@
   function noteError(t) { lastErr = t ? String(t).slice(0, 200) : ''; }
   function lastError() { return lastErr; }
 
-  /* Browser gatherer — uses only existing WebCAD accessors:
+  /* Browser gatherer — uses only existing Cadora accessors:
    * window.WebCAD {doc, selection, busy, prompt}, api.allEntities(), api.currentLayer() via doc. */
   function gather() {
     let cmd = 'idle', units = 'mm', layer = '0', selCount = 0;

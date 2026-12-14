@@ -1,4 +1,4 @@
-/* WebCAD — icon set and ribbon builder */
+/* Cadora — icon set and ribbon builder */
 'use strict';
 
 const UI = (() => {
@@ -421,7 +421,7 @@ const UI = (() => {
         { t: 'L', label: 'Attach\nDrawing', split: [X('XATTACH', 'Attach Drawing', 'xref', 'Attaches another DXF/JSON drawing as a reference block.'), X('XCLIP', 'Clip Drawing / Block', 'xref', 'Clips a block or xref insert to a rectangular boundary.')] },
         { t: 'L', label: 'Attach\nImage', split: [X('IMAGEATTACH', 'Attach Image', 'image', 'Attaches a raster image (PNG, JPG…).'), X('IMAGECLIP', 'Clip Image', 'image', 'Clips a raster image to a rectangular boundary.')] },
       ] },
-      { name: 'Import', items: [L('OPEN', 'Import\nDXF', 'import', 'Opens a DXF or WebCAD drawing file.'), L('PDFIMPORT', 'PDF\nImport', 'pdfimp', 'Imports the lines, curves, fills and text of a PDF page as editable objects (layer PDF_Geometry).')] },
+      { name: 'Import', items: [L('OPEN', 'Import\nDXF', 'import', 'Opens a DXF or Cadora drawing file.'), L('PDFIMPORT', 'PDF\nImport', 'pdfimp', 'Imports the lines, curves, fills and text of a PDF page as editable objects (layer PDF_Geometry).')] },
       { name: 'Clipboard', items: [L('PASTECLIP', 'Paste', 'paste', 'Inserts objects from the clipboard.')] },
     ] },
     { tab: 'Annotate', panels: [
@@ -559,9 +559,9 @@ const UI = (() => {
       { name: 'AI', items: [L('TEXT2DWG', 'Text to\nDrawing', 'ai', 'Describe a drawing in words; AI (Claude, GPT, Gemini, Mistral, local Ollama…) draws it for you to place.'), L('AI', 'AI\nAssistant', 'ai', 'Chat with AI: ask it to draw, modify or explain. Drawing changes wait for your approval.'), L('AISETUP', 'AI\nModel', 'gear', 'Choose the AI provider and model and enter its API key.')] },
       { name: 'Markup', items: [L('MARKUPIMPORT', 'Markup\nImport', 'markup', 'Import a scanned/photographed marked-up print; AI reads the notes and clouds and places them on layer MARKUP.'), L('TRACE', 'Trace\nOverlay', 'markup', 'Opens a translucent paper Trace overlay to review and sketch notes without altering model layers.'), L('REVCLOUD', 'Revision\nCloud', 'revcloud', 'Draws a revision cloud (rectangle or around an object).')] },
       { name: 'Insights', items: [L('ACTIVITYINSIGHTS', 'Activity\nInsights', 'script', 'Timeline of drawing edits, saves, exports and commands.')] },
-      { name: 'Smart Blocks', items: [L('BCONVERT', 'Search &\nConvert', 'bconvert', 'Finds every copy of the selected geometry (also rotated) and converts them all to one block.'), L('BREPLACE', 'Smart\nReplace', 'breplace', 'Replaces block references with a similar block suggested by WebCAD.'), L('COUNT', 'Count', 'count', 'Counts block references and selects them.'), L('INSERT', 'Smart\nPlacement', 'blockins', 'INSERT aligns blocks to nearby lines and learns how you usually place each block.')] },
+      { name: 'Smart Blocks', items: [L('BCONVERT', 'Search &\nConvert', 'bconvert', 'Finds every copy of the selected geometry (also rotated) and converts them all to one block.'), L('BREPLACE', 'Smart\nReplace', 'breplace', 'Replaces block references with a similar block suggested by Cadora.'), L('COUNT', 'Count', 'count', 'Counts block references and selects them.'), L('INSERT', 'Smart\nPlacement', 'blockins', 'INSERT aligns blocks to nearby lines and learns how you usually place each block.')] },
       { name: 'Automation', items: [L('AUTOMATION', 'Automation\nEditor', 'script', 'Write and run command scripts or JavaScript (cad API).'), L('SCRIPT', 'Run\nScript', 'script', 'Runs a command script file (.scr).'), L('ACTRECORD', 'Record', 'record', 'Records what you type and click as a reusable script. Stop with ACTSTOP.'), L('ACTSTOP', 'Stop', 'record', 'Stops recording and opens the recorded script.')] },
-      { name: 'Plugins', items: [L('PLUGINS', 'Plugins', 'script', 'Install, enable, load and remove WebCAD plugins (folders, .js, .lsp or .zip packs).'), L('PLUGINLOAD', 'Install\nPlugin', 'script', 'Pick a plugin folder, .js/.lsp file or .zip pack to install.')] },
+      { name: 'Plugins', items: [L('PLUGINS', 'Plugins', 'script', 'Install, enable, load and remove Cadora plugins (folders, .js, .lsp or .zip packs).'), L('PLUGINLOAD', 'Install\nPlugin', 'script', 'Pick a plugin folder, .js/.lsp file or .zip pack to install.')] },
       { name: 'Updates', items: [L('STDCHECK', 'Std\nCheck', 'script', 'Check layers, styles and blocks against built-in CAD standards rules.'), L('DATAEXTRACTION', 'Data\nExtract', 'script', 'Extract object/block data to CSV.'), L('LAYERTRANSLATOR', 'Layer\nTranslate', 'script', 'Map layer names to a standard (Map/Check).')] },
     ] },
     { tab: 'Manage', panels: [

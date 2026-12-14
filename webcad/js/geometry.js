@@ -1,4 +1,4 @@
-/* WebCAD — 2D geometry helpers */
+/* Cadora — 2D geometry helpers */
 'use strict';
 
 const G = (() => {

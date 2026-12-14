@@ -1,4 +1,4 @@
-/* WebCAD — 3D solids for the Fastener & Tool library.
+/* Cadora — 3D solids for the Fastener & Tool library.
  * Each part is built in the same position as its 2D drawing: fasteners along the X axis (bearing face at x = 0,
  * head towards -X), tooling along the Y axis (base at y = 0). Insert from the library with "Insert as: 3D solid",
  * or from scripts: cad.part3d('hexBolt', { size: 'M12', L: 50 }, x, y). */

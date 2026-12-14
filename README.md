@@ -1,6 +1,6 @@
-# WebCAD
+# Cadora
 
-WebCAD is a commercial, AutoCAD-style 2D/3D CAD program. It runs as a native desktop app built
+Cadora is a commercial, AutoCAD-style 2D/3D CAD program. It runs as a native desktop app built
 with Rust and Tauri 2.
 
 - **Desktop version:** `webcad-desktop/` — native windows, file dialogs, recent files, crash
@@ -45,10 +45,10 @@ The ribbon and command line expose the same tools as the desktop version. Highli
 - Native `.wcad.json` drawings with autosave and crash recovery.
 - **DXF** import and export (AutoCAD 2000 DXF; R12 export is also available). DXF works
   with no extra software.
-- **DWG** open/save works **out of the box** via WebCAD's built-in `acad-ts` (MIT)
+- **DWG** open/save works **out of the box** via Cadora's built-in `acad-ts` (MIT)
   DWG ↔ DXF engine (AutoCAD 2000–2018+). An externally installed converter
   (**ODA File Converter** or **LibreDWG**) can optionally be configured via `DWGSETUP`
-  for legacy/encrypted DWGs, and is not distributed with WebCAD.
+  for legacy/encrypted DWGs, and is not distributed with Cadora.
 - **PDF** import (via pdf.js) and vector PDF export.
 - **STEP** import/export and STL output for 3D solids.
 - Attach raster images and other drawings as references.
@@ -88,30 +88,30 @@ The desktop backend lives in `webcad-desktop/src-tauri/`. See
 
 ## Licence
 
-WebCAD is proprietary commercial software, Copyright (C) 2024–2026 Parandhama. All Rights Reserved.
+Cadora is proprietary commercial software, Copyright (C) 2024–2026 Parandhama. All Rights Reserved.
 Use, copying and deployment require a valid commercial licence under `LICENSE` and any signed customer
 agreement (see `docs/AGREEMENT.md`).
 
-WebCAD is proprietary commercial software and is **not** licensed under the GNU GPL or any
+Cadora is proprietary commercial software and is **not** licensed under the GNU GPL or any
 other copyleft licence. Third-party components remain under their own licences as documented
 in `THIRD_PARTY_LICENSES.md` and `NOTICE`.
 
 Fastener and standards dimension-table provenance and copyright-risk flags are documented in
 `docs/FASTENER-DATA-SOURCES.md`.
 
-WebCAD is provided **WITHOUT ANY WARRANTY**; without even the implied warranty of MERCHANTABILITY or
+Cadora is provided **WITHOUT ANY WARRANTY**; without even the implied warranty of MERCHANTABILITY or
 FITNESS FOR A PARTICULAR PURPOSE. See `LICENSE` for the full text.
 
 Third-party open-source components and their licences are documented in `THIRD_PARTY_LICENSES.md`.
 The ODA File Converter is proprietary, is not bundled, and must be obtained separately from the
 Open Design Alliance under its own terms (including commercial licensing where required). LibreDWG
-(`dwg2dxf` / `dxf2dwg`) is also not distributed with WebCAD and must be installed separately by the user.
+(`dwg2dxf` / `dxf2dwg`) is also not distributed with Cadora and must be installed separately by the user.
 
 ### Trademarks
 
 AutoCAD, DWG and Autodesk are trademarks or registered trademarks of Autodesk, Inc.
 Hi-Lok, Heli-Coil, Keensert, Torx, Phillips and Pozidriv belong to their respective owners and are
-used solely for technical identification. WebCAD is an independent product, not affiliated with,
+used solely for technical identification. Cadora is an independent product, not affiliated with,
 sponsored by or endorsed by Autodesk, Inc. or any fastener brand owner.
 
 ### Aerospace & manufacturing safety notice

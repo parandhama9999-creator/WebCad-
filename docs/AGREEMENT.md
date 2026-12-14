@@ -1,4 +1,4 @@
-# WebCAD Commercial Software License & Services Agreement (template)
+# Cadora Commercial Software License & Services Agreement (template)
 
 > **Template only — not legal advice.** Replace every bracketed field and have a qualified
 > lawyer review the completed agreement before you sign or send it.
@@ -17,14 +17,14 @@
 [Contact Name and Email]
 
 ## 1. Software license grant & authorized scope
-Subject to payment of the fees in Section 2 and compliance with `LICENSE` (the WebCAD
+Subject to payment of the fees in Section 2 and compliance with `LICENSE` (the Cadora
 Commercial EULA), Licensor grants Customer a non-exclusive, non-transferable,
-non-sublicensable license to install and use **WebCAD** solely for Customer's internal
+non-sublicensable license to install and use **Cadora** solely for Customer's internal
 business, engineering, fastener/tooling drafting, and design operations:
 
 - **License Type:** [Perpetual / Annual Subscription — Fixed Seat / Floating / Site License]
 - **Licensed Seats / Workstations:** [Number of seats] at [Site / Plant Location(s)]
-- **Product Edition:** WebCAD Desktop (Version [1.1.18] and maintenance updates during active support)
+- **Product Edition:** Cadora Desktop (Version [1.1.18] and maintenance updates during active support)
 
 ## 2. Optional professional services & deliverables
 In addition to the software license above, Licensor will provide:
@@ -39,7 +39,7 @@ In addition to the software license above, Licensor will provide:
 
 | Item | Quantity | Unit price | Amount |
 | --- | ---: | ---: | ---: |
-| WebCAD Commercial Software License ([Perpetual/Annual]) | [qty] | [currency] [price] | [currency] [amount] |
+| Cadora Commercial Software License ([Perpetual/Annual]) | [qty] | [currency] [price] | [currency] [amount] |
 | Aerospace fastener & tooling library setup / custom tables | [qty] | [currency] [price] | [currency] [amount] |
 | Installation, training & support package | [qty] | [currency] [price] | [currency] [amount] |
 | **Subtotal** | | | **[currency] [amount]** |
@@ -50,15 +50,15 @@ Payment terms: [30] days from the invoice date. Late payments may accrue interes
 [rate]% per month or the maximum permitted by law, whichever is lower.
 
 ## 4. Restrictions & intellectual property
-- All copyright, trade secrets, source code, UI, and intellectual property in WebCAD remain
-  the exclusive property of Licensor. WebCAD is licensed, not sold.
+- All copyright, trade secrets, source code, UI, and intellectual property in Cadora remain
+  the exclusive property of Licensor. Cadora is licensed, not sold.
 - Customer shall not redistribute, resell, sublicense, rent, publish, decompile, or remove
-  proprietary/third-party notices from WebCAD.
+  proprietary/third-party notices from Cadora.
 - Drawings, `.wcad.json`, DXF, DWG, STEP, IGES, STL, PDF outputs, and Customer's proprietary
   dimension tables remain the exclusive property of Customer.
 
 ## 5. Third-party open-source & external converters
-- WebCAD incorporates third-party open-source libraries (Open CASCADE Technology via
+- Cadora incorporates third-party open-source libraries (Open CASCADE Technology via
   replicad under LGPL-2.1 with OCCT exception, acad-ts and three.js under MIT, pdf.js under
   Apache-2.0, Tauri and Rust crates under MIT/Apache-2.0) documented in `THIRD_PARTY_LICENSES.md`.
 - **External DWG converters (ODA File Converter / LibreDWG)** are **not** bundled or
@@ -67,7 +67,7 @@ Payment terms: [30] days from the invoice date. Late payments may accrue interes
   license terms directly.
 
 ## 6. Aerospace & manufacturing engineering verification (Disclaimer)
-WebCAD provides CAD drafting, 3D mesh/B-Rep solids, upset calculations, and representative
+Cadora provides CAD drafting, 3D mesh/B-Rep solids, upset calculations, and representative
 fastener/tooling reference profiles (`MS`, `NAS`, `AN`, `ISO`, `DIN`). **Customer must
 independently verify all geometry, dimensions, tolerances, materials, tool clearances, and
 exported CAD files against official governing specifications and Customer quality-control
@@ -76,7 +76,7 @@ manufacturing, or flight-hardware certification.**
 
 ## 7. Warranty disclaimer & limitation of liability
 Except for Licensor's express obligation to deliver the licensed software and perform
-contracted services with reasonable skill and care (notified within [30] days), **WebCAD
+contracted services with reasonable skill and care (notified within [30] days), **Cadora
 and all services are provided "AS IS" without implied warranties of merchantability, fitness
 for a particular purpose, or non-infringement.** To the maximum extent permitted by law,
 neither party is liable for indirect, incidental, special, or consequential damages or loss
@@ -92,7 +92,7 @@ exceed the total fees paid by Customer in the twelve (12) months preceding the c
 - **Governing law:** [Jurisdiction]; courts of [Place].
 - **Trademarks:** AutoCAD, DWG, and Autodesk are trademarks of Autodesk, Inc. Hi-Lok,
   Heli-Coil, Keensert, Torx, Phillips, and Pozidriv belong to their respective owners.
-  WebCAD is not affiliated with or endorsed by Autodesk, Inc. or any fastener brand owner.
+  Cadora is not affiliated with or endorsed by Autodesk, Inc. or any fastener brand owner.
 
 ## Signatures
 

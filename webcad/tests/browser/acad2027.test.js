@@ -93,7 +93,7 @@ const near = (a, b, t = 1e-3) => Math.abs(a - b) < t;
 
   /* Start tab */
   await sub('START'); await page.waitForTimeout(150);
-  check('START opens the Start tab', await ev(() => !document.getElementById('startOverlay').hidden && /WebCAD Start/.test(document.getElementById('startOverlay').innerText)));
+  check('START opens the Start tab', await ev(() => !document.getElementById('startOverlay').hidden && /Cadora\s+by Parandama Systems/.test(document.getElementById('startOverlay').innerText)));
   await page.click('#stBack'); await page.waitForTimeout(80);
   check('Return to Drawing closes it', await ev(() => document.getElementById('startOverlay').hidden));
 

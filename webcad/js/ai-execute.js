@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD — Precise Text-to-Drawing: execute validated geometry JSON through the cad.* API. */
+/* Cadora — Precise Text-to-Drawing: execute validated geometry JSON through the cad.* API. */
 'use strict';
 
 (() => {
@@ -75,7 +75,7 @@ function addDimension(cad, d, api) {
 function appRef(deps) {
   const d = deps || {};
   const w = (d.window) || ((typeof window !== 'undefined' && window.WebCAD) || globalThis.WebCAD) || globalThis;
-  if (!w) throw new Error('WebCADAIExecute: the WebCAD application object is not available');
+  if (!w) throw new Error('WebCADAIExecute: the Cadora application object is not available');
   return w;
 }
 function executeEntities(cad, entities, layers, dimensions, deps) {
@@ -99,7 +99,7 @@ function executeEntities(cad, entities, layers, dimensions, deps) {
 function executeDrawing(spec, deps) {
   const w = appRef(deps);
   const Auto = (w && w.WebCADAutomation) || (typeof window !== 'undefined' && window.WebCADAutomation) || null;
-  if (!Auto || !Auto.makeCad) throw new Error('WebCAD execution is not available');
+  if (!Auto || !Auto.makeCad) throw new Error('Cadora execution is not available');
   const { cad } = Auto.makeCad();
   return executeEntities(cad, (spec && spec.entities) || [], (spec && spec.layers) || [], (spec && spec.dimensions) || [], deps);
 }

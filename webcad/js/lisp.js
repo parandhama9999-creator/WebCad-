@@ -1,4 +1,4 @@
-/* WebCAD — LISP (compatible with the common AutoLISP® functions; AutoLISP is a trademark of Autodesk, Inc.): reader, evaluator and the common AutoLISP functions, (command …), get* input functions,
+/* Cadora — LISP (compatible with the common AutoLISP® functions; AutoLISP is a trademark of Autodesk, Inc.): reader, evaluator and the common AutoLISP functions, (command …), get* input functions,
  * entget/entmod/entmake, selection sets, getvar/setvar, C: commands, APPLOAD and the Startup Suite.
  * Evaluation is a generator so get* functions and (command …) can wait for the user like AutoCAD. */
 'use strict';
@@ -371,7 +371,7 @@ const Lisp = (() => {
   def('GETVAR', (n) => { const k = String(n).toUpperCase(); return SYSVARS[k] ? SYSVARS[k][0]() : (vars.has(k) ? vars.get(k) : nil); });
   def('SETVAR', (n, v) => { const k = String(n).toUpperCase(); if (SYSVARS[k]) SYSVARS[k][1](v); else vars.set(k, v); return v; });
 
-  /* ---------------- (command …): drive a WebCAD command with LISP values ---------------- */
+  /* ---------------- (command …): drive a Cadora command with LISP values ---------------- */
   function matchOpt(options, text) {
     if (!options || !options.length) return null;
     const U = String(text).toUpperCase();
@@ -527,7 +527,7 @@ const Lisp = (() => {
   }
   Object.assign(Commands.defs, {
     LISPEVAL: [LISPEVAL, 'Evaluates LISP typed at the command line (any input starting with "(")'],
-    APPLOAD: [APPLOAD, 'Loads LISP (.lsp) files; the Startup Suite loads them every time WebCAD starts'],
+    APPLOAD: [APPLOAD, 'Loads LISP (.lsp) files; the Startup Suite loads them every time Cadora starts'],
     VLISP: [VLISP, 'Evaluates a LISP expression'],
   });
   Object.assign(Commands.aliases, { AP: 'APPLOAD', VLIDE: 'VLISP' });

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD — application: view, rendering, input engine, AutoCAD-style UI */
+/* Cadora — application: view, rendering, input engine, AutoCAD-style UI */
 'use strict';
 
 (() => {
@@ -20,7 +20,7 @@
       box.setAttribute('aria-modal', 'true');
       const title = document.createElement('div');
       title.className = 'askbox-title';
-      title.textContent = 'WebCAD';
+      title.textContent = 'Cadora';
       const body = document.createElement('div');
       body.className = 'askbox-msg';
       body.textContent = String(msg);
@@ -66,7 +66,7 @@
     box.setAttribute('aria-modal', 'true');
     const title = document.createElement('div');
     title.className = 'askbox-title';
-    title.textContent = 'WebCAD';
+    title.textContent = 'Cadora';
     const body = document.createElement('div');
     body.className = 'askbox-msg';
     body.textContent = String(msg);
@@ -305,8 +305,8 @@
   function setModified(v) {
     modified = v;
     if (typeof tabs !== 'undefined' && tabs[activeTab]) tabs[activeTab].modified = v;
-    $('#docTitle').innerHTML = `<b>WebCAD</b> &nbsp; ${esc(fileName)}${modified ? ' *' : ''}`;
-    document.title = `${fileName}${modified ? '*' : ''} — WebCAD`;
+    $('#docTitle').innerHTML = `<b>Cadora</b> &nbsp; ${esc(fileName)}${modified ? ' *' : ''}`;
+    document.title = `${fileName}${modified ? '*' : ''} — Cadora`;
     if (typeof renderFileTabs === 'function') renderFileTabs();
     if (window.WebCADDesktop && typeof tabs !== 'undefined') window.WebCADDesktop.setDirty(tabs.some((t) => t.modified));
   }
@@ -572,7 +572,7 @@
     EXPORTPDF: [exportPDF, 'Saves a vector PDF using the current plot settings'], PDF: [exportPDF, 'Saves a vector PDF'],
     PLOT: [() => plot(), 'Plot / print the drawing to PDF or a printer'], PRINT: [() => plot(), 'Plot / print the drawing'],
     HELP: [showHelp, 'Lists commands'], '?': [showHelp, 'Lists commands'],
-    ABOUT: [showAbout, 'About WebCAD, licences and third-party notices'],
+    ABOUT: [showAbout, 'About Cadora, licences and third-party notices'],
     LAYER: [() => togglePalette('#palLayers', true), 'Layer Properties Manager'], LA: [() => togglePalette('#palLayers', true), 'Layer Properties Manager'],
     PROPERTIES: [() => togglePalette('#palProps'), 'Properties palette'], PR: [() => togglePalette('#palProps', true), 'Properties palette'], CH: [() => togglePalette('#palProps', true), 'Properties palette'],
     DSETTINGS: [() => togglePalette('#dlgSettings', true), 'Drafting Settings'], DS: [() => togglePalette('#dlgSettings', true), 'Drafting Settings'],
@@ -654,8 +654,8 @@
       if (licEl) {
         window.WebCADLicence.status().then((s) => {
           if (s.mode === 'licensed') licEl.textContent = `Licensed to ${s.name || '—'} · ${s.serial} · ${s.plan === 'lifetime' ? 'Lifetime licence' : 'Licence expires ' + (s.exp || '—')}`;
-          else if (s.mode === 'trial') licEl.textContent = `Trial: ${s.daysLeft} day(s) remaining (expires ${s.expiresOn}). Activate with a licence key to keep using WebCAD.`;
-          else if (s.mode === 'expired') licEl.textContent = `Trial expired on ${s.expiresOn}. Activate with a licence key to keep using WebCAD.`;
+          else if (s.mode === 'trial') licEl.textContent = `Trial: ${s.daysLeft} day(s) remaining (expires ${s.expiresOn}). Activate with a licence key to keep using Cadora.`;
+          else if (s.mode === 'expired') licEl.textContent = `Trial expired on ${s.expiresOn}. Activate with a licence key to keep using Cadora.`;
           else licEl.textContent = `Licence key problem: ${s.reasonText || s.reason}. Re-activate below.`;
         }).catch(() => {});
       }
@@ -1890,7 +1890,7 @@
   function hideMenus() { $$('.popmenu').forEach((m) => { m.style.display = 'none'; }); $('#appMenu').classList.remove('open'); $$('#menuBar .mb-item.open').forEach((b) => b.classList.remove('open')); }
 
   /* ================================ Menu bar ================================
-     Classic drop-down menus above the ribbon (MENUBAR turns them on/off). Every entry runs a WebCAD
+     Classic drop-down menus above the ribbon (MENUBAR turns them on/off). Every entry runs a Cadora
      command; entries whose command is not available in this build are left out. */
   const cmdExists = (c) => { const n = String(c).split(':')[0].toUpperCase(), full = Commands.aliases[n] || n; return !!(IMMEDIATE[n] || IMMEDIATE[full] || Commands.defs[full]); };
   async function closeAllTabs() {
@@ -1962,7 +1962,7 @@
         sub('Dimensional Constraints', [c('Linear', 'DCLINEAR'), c('Horizontal', 'DCHORIZONTAL'), c('Vertical', 'DCVERTICAL'), c('Aligned', 'DCALIGNED'), c('Radius', 'DCRADIUS'), c('Diameter', 'DCDIAMETER'), c('Angular', 'DCANGULAR')]),
         c('Dynamic Dimensions', 'DCDISPLAY'), '-', c('Delete Constraints', 'DELCONSTRAINT'), c('Parameters Manager', 'PARAMETERS')]],
       ['Window', null],   // built when opened: the open drawings
-      ['Help', [c('Help (command list)', 'HELP', 'F1'), c('Assistant', 'ASSISTANT'), c('Activity Insights', 'ACTIVITYINSIGHTS'), c('Start Tab', 'START'), '-', c('About WebCAD', 'ABOUT')]],
+      ['Help', [c('Help (command list)', 'HELP', 'F1'), c('Assistant', 'ASSISTANT'), c('Activity Insights', 'ACTIVITYINSIGHTS'), c('Start Tab', 'START'), '-', c('About Cadora', 'ABOUT')]],
     ];
   })();
   function windowMenu() {
@@ -3463,7 +3463,7 @@
     { id: 'dxf2004', label: 'DXF 2004 (*.dxf)', ext: 'dxf', ver: 'AC1018' },
     { id: 'dxf2000', label: 'DXF 2000 (*.dxf)', ext: 'dxf', ver: '2000' },
     { id: 'dxf12', label: 'DXF R12 (*.dxf)', ext: 'dxf', ver: 'R12' },
-    { id: 'wcad', label: 'WebCAD Drawing (*.wcad.json) — keeps constraints and exact 3D', ext: 'json' },
+    { id: 'wcad', label: 'Cadora Drawing (*.wcad.json) — keeps constraints and exact 3D', ext: 'json' },
   ];
   const typeFor = (tab) => SAVE_TYPES.find((t) => t.id === tab.saveFmt)
     || (tab.path && { dwg: SAVE_TYPES[0], dxf: SAVE_TYPES.find((t) => t.id === 'dxf2000'), json: SAVE_TYPES[SAVE_TYPES.length - 1] }[(tab.path.match(/\.([a-z]+)$/i) || [])[1]?.toLowerCase()]) || null;
@@ -3509,7 +3509,7 @@
       setModified(false); autosave(); renderFileTabs();
       log(`Saved ${shown} (${t.label.replace(/ \(\*.*$/, '')}).`);
       const extras = (doc.constraints && doc.constraints.length) || doc.entities.some((e) => e.type === 'solid' && e.brep);
-      if (t.ext !== 'json' && extras) log('Constraints and exact 3D geometry are kept only in the WebCAD format; save a .wcad.json copy too if you need them.', 'muted');
+      if (t.ext !== 'json' && extras) log('Constraints and exact 3D geometry are kept only in the Cadora format; save a .wcad.json copy too if you need them.', 'muted');
       return true;
     } catch (err) { console.error(err); log('Save failed: ' + (err.message || err), 'err'); return false; }
   }
@@ -4224,14 +4224,14 @@
         }
         if (res.xrefs && res.xrefs.length) {
           const list = res.xrefs.map((x) => `${x.name}${x.path ? ` (${x.path})` : ''}`).join(', ');
-          xrefNote = `This drawing references ${res.xrefs.length} external drawing(s) that are not inside the file: ${list}. Use XATTACH to attach them, or bind them in AutoCAD (XREF > Bind) before exporting.`;
+          xrefNote = `This drawing references ${res.xrefs.length} external drawing(s) that are not inside the file: ${list}. Use XATTACH to attach them, or bind them (XREF > Bind) in the program that made the drawing before exporting.`;
         }
       } else if (/\.dwg$/i.test(name)) {
-        log('DWG files open in the WebCAD desktop app, or convert them to DXF with the free ODA File Converter first.', 'err');
+        log('DWG files open in the Cadora desktop app, or convert them to DXF with the free ODA File Converter first.', 'err');
         return;
       } else {
         const j = JSON.parse(text);
-        if (!Array.isArray(j.entities) || !Array.isArray(j.layers)) throw new Error('Not a WebCAD drawing');
+        if (!Array.isArray(j.entities) || !Array.isArray(j.layers)) throw new Error('Not a Cadora drawing');
         let maxId = 0;   // a loop: spreading 100 000+ ids into Math.max overflows the call stack
         for (const e of j.entities) if ((e.id || 0) > maxId) maxId = e.id;
         for (const L of j.layouts || []) for (const e of L.ents || []) if ((e.id || 0) > maxId) maxId = e.id;
@@ -4425,7 +4425,7 @@
 
   /* ViewCube & nav bar */
   $('#viewcube').addEventListener('click', (ev) => { if (ev.target.closest('.vc-face, .vc-home')) zoomExtents(); });
-  $$('.ltab[disabled]').forEach((b) => { b.title = 'Paper space layouts are not available in WebCAD'; });
+  $$('.ltab[disabled]').forEach((b) => { b.title = 'Paper space layouts are not available in Cadora'; });
   $('#cmdHistToggle').onclick = () => { histEl.classList.toggle('expanded'); histEl.classList.remove('faded'); histEl.scrollTop = histEl.scrollHeight; syncCmdMini(); };
   $('#cmdBar').addEventListener('click', (ev) => {
     if (ev.target.closest('button, #prompt a')) return;
@@ -4526,7 +4526,7 @@
     inp.onchange = async () => {
       const f = inp.files[0]; if (!f) return;
       try {
-        if (/\.dwg$/i.test(f.name)) { log(`Reading ${f.name}…`, 'muted'); if (window.__TAURI__) { log('DWG open requires the desktop app file dialog. Use Open to select a DWG file.', 'err'); } else { log('DWG support requires the WebCAD desktop app.', 'err'); } }
+        if (/\.dwg$/i.test(f.name)) { log(`Reading ${f.name}…`, 'muted'); if (window.__TAURI__) { log('DWG open requires the desktop app file dialog. Use Open to select a DWG file.', 'err'); } else { log('DWG support requires the Cadora desktop app.', 'err'); } }
         else attachFrom(f, await f.text(), /\.dxf$/i.test(f.name));
       } catch (err) { log(`Could not read ${f.name}: ${err.message || err}`, 'err'); }
     };
@@ -4539,7 +4539,7 @@
         if (isDxf) src = IO.fromDXF(text, { dimBlocks: true });   // an attached drawing keeps AutoCAD's own dimension pictures
         else {
           const j = JSON.parse(text);
-          if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('Not a WebCAD drawing');
+          if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('Not a Cadora drawing');
           const bl = j.blocks && typeof j.blocks === 'object' && !Array.isArray(j.blocks) ? j.blocks : {};
           src = { entities: Array.isArray(j.entities) ? j.entities : [], blocks: bl, layers: Array.isArray(j.layers) ? j.layers : [] };
         }
@@ -4582,14 +4582,14 @@
       try {
         let src;
         if (/\.dwg$/i.test(f.name)) {
-          if (typeof DWG === 'undefined' || !DWG.toDXF) { log('DWG insert requires the built-in DWG converter (WebCAD desktop).', 'err'); return; }
+          if (typeof DWG === 'undefined' || !DWG.toDXF) { log('DWG insert requires the built-in DWG converter (Cadora desktop).', 'err'); return; }
           log(`Reading ${f.name}\u2026`, 'muted');
           src = IO.fromDXF(await DWG.toDXF(new Uint8Array(await f.arrayBuffer())));
         } else if (/\.dxf$/i.test(f.name)) {
           src = IO.fromDXF(await f.text());
         } else {
           const j = JSON.parse(await f.text());
-          if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('Not a WebCAD drawing');
+          if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('Not a Cadora drawing');
           const bl = j.blocks && typeof j.blocks === 'object' && !Array.isArray(j.blocks) ? j.blocks : {};
           src = { entities: Array.isArray(j.entities) ? j.entities : [], blocks: bl, layers: Array.isArray(j.layers) ? j.layers : [] };
         }
@@ -5022,13 +5022,13 @@
   function bootLicence() {
     if (!window.WebCADLicence) {
       // licence.js missing or broken: fail closed instead of running unlicensed.
-      log('The licence module is missing or damaged. Reinstall WebCAD.', 'err');
+      log('The licence module is missing or damaged. Reinstall Cadora.', 'err');
       try {
         const g = document.getElementById('licenceGate');
         if (g) {
           g.hidden = false; g.style.display = 'grid';
           const m = g.querySelector('[data-lic-msg]');
-          if (m) m.textContent = 'The licence module is missing or damaged. Reinstall WebCAD.';
+          if (m) m.textContent = 'The licence module is missing or damaged. Reinstall Cadora.';
         }
         for (const el of Array.from(document.body.children)) if (el !== g && el.tagName !== 'SCRIPT') el.inert = true;
       } catch (e) { /* no DOM */ }
@@ -5042,7 +5042,7 @@
     const blockedMode = (st) => !st || st.mode === 'expired' || st.mode === 'invalid';
     const report = (st) => {
       if (st.mode === 'licensed') log(`Licence: activated (${st.name ? st.name + ' · ' : ''}${st.serial})`, 'muted');
-      else if (st.mode === 'trial') log(`WebCAD trial: ${st.daysLeft} day(s) remaining (expires ${st.expiresOn}).`, 'muted');
+      else if (st.mode === 'trial') log(`Cadora trial: ${st.daysLeft} day(s) remaining (expires ${st.expiresOn}).`, 'muted');
     };
     // Watch from the start, so a gate hidden by hand during boot comes straight back too.
     watch();
@@ -5097,7 +5097,7 @@
   setModified(false);
   refreshAll(); updatePrompt();
   zoomExtents();
-  log('WebCAD ready. Type a command (e.g. LINE or L), or click a tool on the ribbon. F1 = command list.', 'echo');
+  log('Cadora ready. Type a command (e.g. LINE or L), or click a tool on the ribbon. F1 = command list.', 'echo');
   if (restored) log(`Restored your previous session (${doc.entities.length} objects).`, 'muted');
   cmdInput.focus();
 

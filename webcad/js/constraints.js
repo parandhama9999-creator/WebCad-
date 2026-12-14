@@ -1,4 +1,4 @@
-/* WebCAD — parametric constraints (AutoCAD GEOMCONSTRAINT / DIMCONSTRAINT / PARAMETERS).
+/* Cadora — parametric constraints (AutoCAD GEOMCONSTRAINT / DIMCONSTRAINT / PARAMETERS).
  * doc.constraints: [{ type, refs, ... }]   doc.params: [{ name, expr }]
  * A ref is { id, p } for a point (p: 's' start, 'e' end, 'm' mid, 'c' center, or a polyline vertex index),
  * { id, seg } for a straight segment, or { id } for the whole object. Lines, circles, arcs and polylines take part.

@@ -1,4 +1,4 @@
-/* WebCAD — 3D solid kernel (mesh based).
+/* Cadora — 3D solid kernel (mesh based).
  * Solids are closed triangle meshes { v: [x,y,z,...], t: [i,j,k,...] }.
  * Booleans use BSP-tree constructive solid geometry (iterative, so large meshes don't overflow the stack).
  * The BSP algorithm follows csg.js by Evan Wallace (MIT); see THIRD_PARTY_LICENSES.md.
@@ -609,7 +609,7 @@ const CSG3 = (() => {
   }
 
   /* ---------- STL ---------- */
-  function toSTL(meshes, name = 'WebCAD') {
+  function toSTL(meshes, name = 'Cadora') {
     let nt = 0; for (const m of meshes) nt += m.t.length / 3;
     const buf = new ArrayBuffer(84 + nt * 50), dv = new DataView(buf);
     const hdr = ('Binary STL from ' + name).slice(0, 79); for (let i = 0; i < hdr.length; i++) dv.setUint8(i, hdr.charCodeAt(i) & 127);

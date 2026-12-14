@@ -1,4 +1,4 @@
-/* WebCAD — 3D solids: the "solid" and "helix" entities and the AutoCAD 3D modeling commands.
+/* Cadora — 3D solids: the "solid" and "helix" entities and the AutoCAD 3D modeling commands.
  * BOX WEDGE CYLINDER CONE SPHERE TORUS PYRAMID  EXTRUDE REVOLVE SWEEP HELIX
  * UNION SUBTRACT INTERSECT SLICE  3DMOVE 3DROTATE MIRROR3D  MASSPROP STLOUT FLATSHOT
  * -VIEW / VSCURRENT / 3DORBIT / PLAN / PERSPECTIVE (with View3D).
@@ -740,7 +740,7 @@ const Solid3D = (() => {
     let ids = yield req('select', 'Select solids to export <all>');
     let es = ids && ids.length ? solidsOf(api, ids) : api.allEntities().filter((e) => e.type === 'solid');
     if (!es.length) { api.log('There are no solids to export.'); return; }
-    const data = CSG3.toSTL(es.map(world), W().fileName || 'WebCAD');
+    const data = CSG3.toSTL(es.map(world), W().fileName || 'Cadora');
     IO.download((W().fileName || 'drawing') + '.stl', new Blob([data], { type: 'model/stl' }), 'model/stl');
     api.log(`STL: ${es.length} solid(s), ${es.reduce((s, e) => s + world(e).t.length / 3, 0)} triangles.`);
   }

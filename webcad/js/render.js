@@ -1,4 +1,4 @@
-/* WebCAD — rendering: MATERIALS (assign physical materials to solids), LIGHT (point, spot, distant),
+/* Cadora — rendering: MATERIALS (assign physical materials to solids), LIGHT (point, spot, distant),
  * RENDERENVIRONMENT (background, ground shadows, exposure), RENDER (image of the current 3D view with soft
  * shadows, image-based lighting and anti-aliasing, saved as PNG) and CAMERA (named 3D views). */
 'use strict';

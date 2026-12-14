@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD Assistant — BOM: count block inserts (and fasteners) by name + attributes. No LLM.
+/* Cadora Assistant — BOM: count block inserts (and fasteners) by name + attributes. No LLM.
  * Pure over plain entities: inserts are {type:'insert', name, attribs:{...}}.
  * Fasteners are recognised by block name (SCREW-..., NUT-..., WASHER-...) or thread attributes. */
 'use strict';

@@ -1,4 +1,4 @@
-/* WebCAD — STEP AP214 and IGES export for mesh-based solids.
+/* Cadora — STEP AP214 and IGES export for mesh-based solids.
  * Coplanar adjacent triangles are merged into single faces for compact STEP output. */
 'use strict';
 
@@ -174,8 +174,8 @@ const StepExport = (() => {
     const header = [
       'ISO-10303-21;',
       'HEADER;',
-      `FILE_DESCRIPTION(('WebCAD STEP export'),'2;1');`,
-      `FILE_NAME('${(name || 'drawing').replace(/'/g, '')}.step','${now}',('WebCAD'),('WebCAD Project'),' ','WebCAD 1.0',' ');`,
+      `FILE_DESCRIPTION(('Cadora STEP export'),'2;1');`,
+      `FILE_NAME('${(name || 'drawing').replace(/'/g, '')}.step','${now}',('Cadora'),('Cadora Project'),' ','Cadora 1.0',' ');`,
       `FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));`,
       'ENDSEC;',
       'DATA;',
@@ -489,7 +489,7 @@ const StepExport = (() => {
     const exactBlob = window.Kernel && Kernel.ok() && solids.every((e) => Kernel.hasBrep(e))
       && Kernel.attempt('STEP export', () => Kernel.toSTEP(solids.map((e, i) => ({ shape: Kernel.shapeOf(e), name: `${e.kind || 'Solid'} ${i + 1}`, color: W.colorOf(e) }))));
     if (exactBlob) { IO.download(name, exactBlob, 'application/step'); api.log(`${solids.length} exact solid(s) exported to STEP.`); return; }
-    IO.download(name, toSTEP(solids, 'WebCAD'), 'application/step');
+    IO.download(name, toSTEP(solids, 'Cadora'), 'application/step');
     api.log(`${solids.length} solid(s) exported to STEP (faceted).`);
   }
 
@@ -498,7 +498,7 @@ const StepExport = (() => {
     let solids = ids && ids.length ? solidsOf(api, ids) : api.allEntities().filter((e) => e.type === 'solid');
     if (!solids.length) { api.log('No solids selected.'); return; }
     api.log(`Generating IGES for ${solids.length} solid(s)…`);
-    const text = toIGES(solids, 'WebCAD');
+    const text = toIGES(solids, 'Cadora');
     const W = window.WebCAD;
     IO.download((W && W.fileName || 'drawing') + '.igs', text, 'application/iges');
     api.log(`${solids.length} solid(s) exported to IGES.`);

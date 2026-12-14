@@ -1,4 +1,4 @@
-/* WebCAD — Fastener library, part 2: general screw / nut / washer builders and automotive & aerospace fasteners.
+/* Cadora — Fastener library, part 2: general screw / nut / washer builders and automotive & aerospace fasteners.
  * Registers its parts into FastLib (fastlib.js). Sizes in mm; inch parts are converted (1" = 25.4 mm).
  * Proportions marked "auto" follow common practice for each type; enter your standard's values to override them.
  * Thread table values are exact by definition (metric pitch, inch TPI). */

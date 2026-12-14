@@ -1,14 +1,14 @@
-# AutoCAD feature check — WebCAD 1.2.26
+# AutoCAD feature check — Cadora 1.2.26
 
 **Date:** 2026-12-08
 **Repository:** `parandhama9999-creator/WebCad-`
 **Commit:** `cc87fc0` (`webcad-v1.2.26`)
-**Scope:** feature coverage of WebCAD's own, original implementation compared with the feature
+**Scope:** feature coverage of Cadora's own, original implementation compared with the feature
 areas of AutoCAD (desktop, 2D drafting + 3D modelling). This is a functional gap analysis, not a
 claim of command-for-command equivalence.
 
 > **Original work only.** This audit adds no Autodesk/AutoCAD code, icons, logos, fonts, block
-> libraries or other assets. Every item below was checked against WebCAD's own source. The
+> libraries or other assets. Every item below was checked against Cadora's own source. The
 > recommendations are for implementing missing behaviour from scratch. Third-party components
 > already declared by the project (acad-ts DWG engine, OpenCascade/replicad, pdf.js, three.js,
 > etc.) are listed in `THIRD_PARTY_LICENSES.md`, `THIRD_PARTY_LICENSES_RUST.md` and `NOTICE`.
@@ -56,7 +56,7 @@ claim of command-for-command equivalence.
 | 20 | Cloud & collaboration | ❌ | No Autodesk Docs/Drive, shared views or real-time collaboration |
 | 21 | UI & content customisation | ◐ | Ribbon, palettes, workspaces; no CUI, Tool Palettes or DesignCenter |
 | 22 | Vertical toolsets | ❌ | No Architecture/Mechanical/Electrical/MEP/Plant/Map/Raster toolsets |
-| 23 | Help & AI assistance | ✅ | HELP, WebCAD Assistant, AI draw/markup (beyond AutoCAD) |
+| 23 | Help & AI assistance | ✅ | HELP, Cadora Assistant, AI draw/markup (beyond AutoCAD) |
 
 ## Area detail
 
@@ -191,9 +191,9 @@ marketplace.
 No Architecture, Mechanical, Electrical, MEP, Plant 3D, Map 3D or Raster Design toolsets.
 
 ### 23. Help & AI assistance — ✅ (beyond AutoCAD)
-`HELP`, the WebCAD Assistant and help index, AI Assistant (`AI`/`AIASSIST`), Text to Drawing
+`HELP`, the Cadora Assistant and help index, AI Assistant (`AI`/`AIASSIST`), Text to Drawing
 (`TEXT2DWG`) and Markup Assist (`MARKUPIMPORT`) with bring-your-own key or local Ollama/LM Studio.
-The fastener and tool library (`FASTLIB`) is also a WebCAD-specific extra.
+The fastener and tool library (`FASTLIB`) is also a Cadora-specific extra.
 
 ## Prioritised gaps
 
@@ -237,12 +237,12 @@ The fastener and tool library (`FASTLIB`) is also a WebCAD-specific extra.
 - The audit is **static**: it verifies that a command exists and how it is implemented, not that
   every edge case behaves identically to AutoCAD. Behaviour-level QA still needs the browser/
   desktop test suite and manual checks.
-- Command counts include WebCAD-specific commands (AI, Text to Drawing, FASTLIB) and exclude
+- Command counts include Cadora-specific commands (AI, Text to Drawing, FASTLIB) and exclude
   aliases and hatch-pattern names. AutoCAD's command count is not a meaningful denominator.
-- Autodesk, AutoCAD, DWG and related marks belong to Autodesk, Inc. WebCAD's use of "AutoCAD-style"
+- Autodesk, AutoCAD, DWG and related marks belong to Autodesk, Inc. Cadora's use of "AutoCAD-style"
   and file-format compatibility is descriptive; no Autodesk branding or code is included.
 - No Autodesk/AutoCAD logo, icon or binary asset was found by filename search or source review.
-  The only image assets are WebCAD's application and bundle icons under `webcad-desktop/`.
+  The only image assets are Cadora's application and bundle icons under `webcad-desktop/`.
 - Third-party code is already attributed: acad-ts (MIT), OpenCascade (LGPL-2.1) via replicad
   (MIT), pdf.js, three.js and the rest are listed in the licence files at the repository root.
 

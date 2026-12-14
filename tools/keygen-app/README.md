@@ -1,6 +1,6 @@
-# WebCAD Key Generator (owner only)
+# Cadora Key Generator (owner only)
 
-Small Tauri window app that signs WebCAD licence keys with **your** vendor
+Small Tauri window app that signs Cadora licence keys with **your** vendor
 Ed25519 private key. Signing happens in Rust (`ed25519-dalek`) on your machine;
 the private key is never embedded, stored, or sent anywhere by this app.
 
@@ -15,7 +15,7 @@ the private key is never embedded, stored, or sent anywhere by this app.
 2. Click the **Actions** tab → **Build Key Generator (owner only)** → **Run workflow**.
 3. Wait ~5 minutes, open the finished run, download your OS artifact
    (Windows `.exe` / Linux `.deb` · `.rpm` / macOS `.dmg`).
-4. Double-click the installer. After that, launch **“WebCAD Key Generator”**
+4. Double-click the installer. After that, launch **“Cadora Key Generator”**
    from your Start menu / Applications — no terminal ever needed.
 5. In the app: paste your private key (or Load key file…), fill customer details,
    press **Generate licence key**, then **Copy key** and send it to the customer.
@@ -47,7 +47,7 @@ npm run build
    (or Load key file → Browse) into the private-key box.
 2. Fill customer name / email / plan / seats → **Generate licence key**.
 3. **Copy key** and send it to the customer (email/WhatsApp). They paste it in
-   WebCAD → ABOUT → Activate / change licence key.
+   Cadora → ABOUT → Activate / change licence key.
 4. **Save record (.txt)** keeps an orders trail next to your downloads.
 5. **Show app public key** prints the SPKI public key to paste into
    `webcad/js/licence.js` (`PUBLIC_KEY_B64`) — only needed if you ever

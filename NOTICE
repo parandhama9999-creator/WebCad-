@@ -1,15 +1,15 @@
-WebCAD
+Cadora
 Copyright (C) 2024-2026 Parandhama. All Rights Reserved.
 
 PROPRIETARY COMMERCIAL SOFTWARE
-WebCAD is commercial software licensed under the WebCAD Commercial End-User
+Cadora is commercial software licensed under the Cadora Commercial End-User
 License Agreement (see LICENSE) and any applicable signed Customer Agreement.
 Unauthorized copying, redistribution, resale, or reverse engineering is prohibited.
-WebCAD itself is not licensed under the GPL or any other open-source licence; the
+Cadora itself is not licensed under the GPL or any other open-source licence; the
 open-source references below concern third-party components only.
 
 THIRD-PARTY OPEN-SOURCE SOFTWARE
-WebCAD includes third-party open-source components (Open CASCADE Technology via
+Cadora includes third-party open-source components (Open CASCADE Technology via
 replicad under LGPL-2.1 with the OCCT exception, acad-ts, pdf.js, three.js, the
 csg.js BSP algorithm, flatbush and opentype.js (both bundled inside replicad),
 Tauri and Rust crates). Their copyright notices and full licence texts are
@@ -25,7 +25,7 @@ the source distribution. Contact parandhama9999@gmail.com. Exact versions, hashe
 instructions and the full offer are in webcad/vendor/occ/LGPL-COMPLIANCE.md.
 
 EXTERNAL TOOLS (not distributed with WebCAD)
-LibreDWG (dwg2dxf / dxf2dwg, GPL-3.0-or-later) — NOT included with WebCAD.
+LibreDWG (dwg2dxf / dxf2dwg, GPL-3.0-or-later) — NOT included with Cadora.
 Customers who choose to install it do so independently:
 - Linux: libredwg-tools package
 - Windows/macOS: https://www.gnu.org/software/libredwg/
@@ -33,7 +33,7 @@ Customers who choose to install it do so independently:
 
 ODA FILE CONVERTER
 The ODA File Converter is proprietary software from the Open Design Alliance. It is
-NOT distributed or sublicensed with WebCAD. Customers who choose to use it must
+NOT distributed or sublicensed with Cadora. Customers who choose to use it must
 obtain and license it directly from the Open Design Alliance (including commercial
 membership/licensing if required by ODA terms).
 
@@ -43,12 +43,12 @@ Hi-Lok, Heli-Coil, Keensert, Huck, Torx, Phillips, Pozidriv, Nyloc, Belleville,
 Seeger and other third-party product names belong to their respective owners and are
 referenced solely for technical identification. ISO and DIN are the names of their
 respective standards bodies; ISO, DIN, ASME, SAE, NAS and MS standards are referenced
-only for technical identification and are not reproduced or sublicensed. WebCAD is
+only for technical identification and are not reproduced or sublicensed. Cadora is
 not affiliated with, sponsored by, or endorsed by Autodesk, Inc., any standards body
 or any referenced third-party brand.
 
 AEROSPACE & MANUFACTURING VERIFICATION / NO WARRANTY
-WebCAD is provided "AS IS", without warranty of any kind. Standard fastener profiles
+Cadora is provided "AS IS", without warranty of any kind. Standard fastener profiles
 (MS, NAS, AN, ISO, DIN) and upset/tooling calculations are reference drafting aids
 only. Verify all dimensions, tolerances, materials, geometry and exported files
 independently against official governing specifications before manufacturing,

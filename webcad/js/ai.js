@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD — AI Assistant and Markup Import / Markup Assist, for any AI provider (see ai_providers.js).
+/* Cadora — AI Assistant and Markup Import / Markup Assist, for any AI provider (see ai_providers.js).
  * Anthropic Claude uses native tool calls; other providers use a JSON plan ({reply, description, commands}).
  * Drawing changes always wait for the user's approval. */
 'use strict';
@@ -9,14 +9,14 @@
   const P = (x, y) => ({ x, y });
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-  const SYSTEM = `You are the AI assistant inside WebCAD, an AutoCAD-style 2D CAD program. Drawing units are millimetres unless the user says otherwise.
+  const SYSTEM = `You are the AI assistant inside Cadora, a professional 2D CAD program. Drawing units are millimetres unless the user says otherwise.
 
 You can:
 - answer questions about drafting and about how to do things in WebCAD;
 - inspect the current drawing with get_drawing_info (do this before editing or answering questions about the drawing);
-- change the drawing by proposing WebCAD command-line input with run_commands. The user sees the commands and approves them before they run.
+- change the drawing by proposing Cadora command-line input with run_commands. The user sees the commands and approves them before they run.
 
-WebCAD command language (one entry per input line, exactly as typed at the command line; an empty string "" is Enter):
+Cadora command language (one entry per input line, exactly as typed at the command line; an empty string "" is Enter):
 - Commands and aliases: LINE/L, PLINE/PL, RECTANG/REC, CIRCLE/C, ARC/A, POLYGON/POL, ELLIPSE/EL, SPLINE/SPL, HATCH/H, TEXT/DT (single line: point, height, angle, text), MTEXT/T (corner, opposite corner, then the text in one entry; use \\P for new lines), DIMLINEAR/DLI, DIMALIGNED/DAL, DIMRADIUS/DRA, DIMDIAMETER/DDI, DIMANGULAR/DAN, LEADER/LE, TABLE/TB, MOVE/M, COPY/CO, ROTATE/RO, SCALE/SC, MIRROR/MI, OFFSET/O, TRIM/TR, EXTEND/EX, FILLET/F, CHAMFER/CHA, ARRAY/AR, ARRAYPOLAR, ERASE/E, EXPLODE/X, BLOCK/B, INSERT/I, LAYERNEW (name, ACI colour number; creates the layer and makes it current), CLAYER (name; makes an existing layer current), REVCLOUD/RC, COUNT, BCONVERT (convert repeated geometry to blocks), XLINE/XL (point, through point; or H/V then point), RAY, MLINE/ML (S scale, J Top/Zero/Bottom, then points; for walls), WIPEOUT (points), GRADIENT (C colours, internal point), REGION, UCS (origin, X-axis point; W = world).
 - Point input: x,y absolute; @dx,dy relative; @dist<angle polar; a plain number is a distance toward the cursor (avoid it in scripts).
 - Prompts that ask to select objects or pick an object accept a point on the object ("x,y"), "W x1,y1 x2,y2" (window), "C x1,y1 x2,y2" (crossing) or "ALL"; finish a selection with "".
@@ -36,7 +36,7 @@ Keep proposals small and correct; explain briefly what they do. Never invent obj
     },
     {
       name: 'run_commands',
-      description: 'Proposes WebCAD command-line input to change the drawing. The user approves before it runs. Returns the command-line output and how the drawing changed.',
+      description: 'Proposes Cadora command-line input to change the drawing. The user approves before it runs. Returns the command-line output and how the drawing changed.',
       input_schema: {
         type: 'object',
         properties: {

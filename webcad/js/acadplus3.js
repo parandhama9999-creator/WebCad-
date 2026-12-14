@@ -1,4 +1,4 @@
-/* WebCAD — drawing views from 3D (VIEWBASE / VIEWPROJ / VIEWUPDATE), LAYERSTATE,
+/* Cadora — drawing views from 3D (VIEWBASE / VIEWPROJ / VIEWUPDATE), LAYERSTATE,
  * SPLINEDIT and HATCHEDIT. */
 'use strict';
 

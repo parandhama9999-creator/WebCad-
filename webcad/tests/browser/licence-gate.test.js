@@ -44,7 +44,7 @@ const FORGED = `WCAD1.${b64u(JSON.stringify({ v: 1, name: 'Forged', plan: 'lifet
   });
   check('licence module is on window (app.js can find it)', pub.onWindow);
   check('it is read-only and frozen (cannot be swapped or patched)', pub.readOnly && pub.frozen && !pub.swapped && !pub.patched, JSON.stringify(pub));
-  check('trial start is logged', /WebCAD trial: 14 day\(s\) remaining/.test(await history()));
+  check('trial start is logged', /Cadora trial: 14 day\(s\) remaining/.test(await history()));
   check('no gate during the trial', !(await gate()).visible);
   check('Plugin Manager commands are registered in the app', await page.evaluate(() => !!(Commands.defs.PLUGINS && Commands.defs.PLUGINLOAD && Commands.defs.PLUGINUNLOAD)));
   check('plugins load during the trial', (await installPlugin()) === true && await page.evaluate(() => !!Commands.defs.GATEPROBE));

@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-/* WebCAD — Updates (v1.2.34): gap-fill commands implemented from scratch.
+/* Cadora — Updates (v1.2.34): gap-fill commands implemented from scratch.
  *
  * Drawing: 3DPOLY, SOLID (2D filled quad), TRACE2D (2D filled quad; TRACE is the Trace review overlay)
  * Modify:   SETBYLAYER, MLEDIT (multiline), 3DSCALE (uniform/non-uniform Z)
@@ -408,7 +408,7 @@
     if (!faces.length) { api.log('OBJOUT: no mesh geometry found in the selection.'); return; }
     const verts = new Map();
     const keyOf = (p) => `${p.x},${p.y},${p.z || 0}`;
-    const lines = ['# WebCAD OBJ export', 'o WebCADSelection'];
+    const lines = ['# Cadora OBJ export', 'o WebCADSelection'];
     const idx = new Map();
     let vi = 1;
     for (const f of faces) {

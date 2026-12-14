@@ -1,4 +1,4 @@
-/* WebCAD — precise 3D kernel: OpenCascade (vendor/occ, LGPL-2.1) through replicad (MIT).
+/* Cadora — precise 3D kernel: OpenCascade (vendor/occ, LGPL-2.1) through replicad (MIT).
  * A solid made by the kernel keeps its exact boundary representation in `brep` (local coordinates, like `mesh`),
  * plus `mesh` and true model `edges` for display. Solids without `brep` (older drawings, STL) use the mesh kernel. */
 'use strict';

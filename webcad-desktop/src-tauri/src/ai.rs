@@ -12,7 +12,7 @@ pub const API_URL: &str = "https://api.anthropic.com/v1/messages";
 pub const API_VERSION: &str = "2026-10-21";
 /// Server-side refusal fallback (`"fallbacks": "default"` in the body).
 pub const BETA: &str = "server-side-fallback-2026-07-01";
-pub const USER_AGENT: &str = concat!("WebCAD/", env!("CARGO_PKG_VERSION"));
+pub const USER_AGENT: &str = concat!("Cadora/", env!("CARGO_PKG_VERSION"));
 
 /// Hosts the app may send AI requests to without the user adding them.
 pub const KNOWN_HOSTS: &[&str] = &[
@@ -84,7 +84,7 @@ pub fn provider_headers(provider: &str, key: &str) -> Vec<(&'static str, String)
         "gemini" => h.push(("x-goog-api-key", key.to_string())),
         "openrouter" => {
             h.push(("authorization", format!("Bearer {key}")));
-            h.push(("x-title", "WebCAD".to_string()));
+            h.push(("x-title", "Cadora".to_string()));
         }
         _ if !key.is_empty() => h.push(("authorization", format!("Bearer {key}"))),
         _ => {}
@@ -189,7 +189,7 @@ mod tests {
         assert!(!provider_headers("openai", "k").iter().any(|(k, _)| *k == "x-api-key"));
         let or = provider_headers("openrouter", "o1");
         assert!(or.contains(&("authorization", "Bearer o1".into())) && or.iter().any(|(k, _)| *k == "x-title"));
-        assert!(USER_AGENT.starts_with("WebCAD/"));
+        assert!(USER_AGENT.starts_with("Cadora/"));
     }
 
     #[test]

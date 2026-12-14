@@ -1,4 +1,4 @@
-/* WebCAD — AI providers: one interface over Anthropic, OpenAI-compatible APIs, Google Gemini and local models.
+/* Cadora — AI providers: one interface over Anthropic, OpenAI-compatible APIs, Google Gemini and local models.
  * complete({ system, messages, json }) -> text
  *   messages: [{ role: 'user' | 'assistant', text, images?: [base64 JPEG] }]
  * Desktop: requests go through Rust (ai_call), which adds the API key and only talks to known hosts / localhost.
@@ -262,7 +262,7 @@ const AIProviders = (() => {
       const host = hostOf(url);
       const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
       if (local) throw new Error(`Could not reach the local AI server at ${url} (${(e && e.message) || e}). Is Ollama / LM Studio running? A page served from a web server may also be blocked by the server's CORS setting; the desktop app has no such limit.`);
-      throw new Error(`Could not reach ${host} from the browser (${(e && e.message) || e}). Most AI providers block direct calls from a web page (CORS), so use the desktop app, or point WebCAD at a local server such as Ollama or LM Studio.`);
+      throw new Error(`Could not reach ${host} from the browser (${(e && e.message) || e}). Most AI providers block direct calls from a web page (CORS), so use the desktop app, or point Cadora at a local server such as Ollama or LM Studio.`);
     } finally {
       clearTimeout(timer);
     }

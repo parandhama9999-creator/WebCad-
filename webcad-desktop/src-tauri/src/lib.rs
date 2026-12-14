@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-//! WebCAD desktop: the WebCAD interface in a native window, with native file dialogs,
+//! Cadora desktop: the Cadora interface in a native window, with native file dialogs,
 //! DWG open/save (the built-in acad-ts codec is primary; LibreDWG or the ODA File Converter
 //! can be used as an optional external converter), recent files and file associations.
 
@@ -76,7 +76,7 @@ struct ConverterInfo {
     found: bool,
     description: String,
     can_write: bool,
-    /// True when the built-in WebCAD/acad-ts codec is active (no external program).
+    /// True when the built-in Cadora/acad-ts codec is active (no external program).
     builtin: bool,
 }
 
@@ -123,7 +123,7 @@ fn is_known_path(state: &State<'_, AppState>, path: &Path) -> bool {
     s.recent.iter().any(|r| path_key(Path::new(r)) == key)
 }
 
-/// A drawing the user handed to WebCAD through the operating system (drag and drop, "Open with")
+/// A drawing the user handed to Cadora through the operating system (drag and drop, "Open with")
 /// is as much their choice as one picked in a dialog.
 fn trust_dropped(app: &AppHandle, path: &Path) {
     if is_drawing_ext(path) {
@@ -143,7 +143,7 @@ fn ext_of(p: &Path) -> String {
     p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
-/// Only drawing formats WebCAD can read may be opened from a frontend-supplied path.
+/// Only drawing formats Cadora can read may be opened from a frontend-supplied path.
 fn is_drawing_ext(p: &Path) -> bool {
     matches!(ext_of(p).as_str(), "dwg" | "dxf" | "json")
 }
@@ -206,7 +206,7 @@ async fn open_drawing(app: AppHandle, state: State<'_, AppState>, path: Option<S
             .add_filter("Drawings", &["dwg", "dxf", "json"])
             .add_filter("AutoCAD DWG", &["dwg"])
             .add_filter("DXF", &["dxf"])
-            .add_filter("WebCAD drawing", &["json"])
+            .add_filter("Cadora drawing", &["json"])
             .blocking_pick_file()
         {
             Some(fp) => {
@@ -259,10 +259,10 @@ fn save_target(app: &AppHandle, state: &State<'_, AppState>, path: Option<String
     Ok(chosen)
 }
 
-/// Save text (WebCAD .json, .dxf, .svg). Shows the Save dialog unless `path` is given.
+/// Save text (Cadora .json, .dxf, .svg). Shows the Save dialog unless `path` is given.
 #[tauri::command]
 async fn save_text(app: AppHandle, state: State<'_, AppState>, path: Option<String>, suggested: String, ext: String, content: String) -> Result<Option<String>, String> {
-    let label = match ext.as_str() { "dxf" => "DXF", "svg" => "SVG image", "json" => "WebCAD drawing", _ => "File" };
+    let label = match ext.as_str() { "dxf" => "DXF", "svg" => "SVG image", "json" => "Cadora drawing", _ => "File" };
     let target = match save_target(&app, &state, path, &suggested, &ext, label)? { Some(p) => p, None => return Ok(None) };
     let written = if matches!(ext.as_str(), "dwg" | "dxf" | "json") {
         safe_write::write_drawing(&target, content.as_bytes())
@@ -311,11 +311,11 @@ fn quit_app(app: AppHandle) {
 fn converter_status(state: State<AppState>) -> ConverterInfo {
     match converter(&state) {
         Some(c) => ConverterInfo { found: true, description: c.describe(), can_write: c.can_write(), builtin: false },
-        None => ConverterInfo { found: true, description: "Built-in WebCAD DWG converter (AutoCAD 2000–2018+)".into(), can_write: true, builtin: true },
+        None => ConverterInfo { found: true, description: "Built-in Cadora DWG converter (AutoCAD 2000–2018+)".into(), can_write: true, builtin: true },
     }
 }
 
-/// Let the user point WebCAD at ODAFileConverter or dwg2dxf.
+/// Let the user point Cadora at ODAFileConverter or dwg2dxf.
 #[tauri::command]
 async fn choose_converter(app: AppHandle, state: State<'_, AppState>) -> Result<ConverterInfo, String> {
     if let Some(fp) = app.dialog().file().set_title("Select ODAFileConverter or dwg2dxf").blocking_pick_file() {
@@ -337,7 +337,7 @@ fn recent_files(state: State<AppState>) -> Vec<String> {
 async fn ask_user(app: AppHandle, message: String, ok_label: String) -> bool {
     app.dialog()
         .message(message)
-        .title("WebCAD")
+        .title("Cadora")
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(ok_label, "Cancel".into()))
         .blocking_show()
@@ -359,7 +359,7 @@ pub enum QuitAnswer { Yes, No, Cancel }
 pub fn quit_question() -> (&'static str, &'static str, &'static str, &'static str, &'static str) {
     (
         "Some drawings have unsaved changes.\n\nDo you want to save your changes?",
-        "WebCAD",
+        "Cadora",
         "Yes",
         "No",
         "Cancel",
@@ -414,7 +414,7 @@ fn migrate_keys_to_keyring(app: &AppHandle, s: &mut Settings) {
         match keyring_set(&provider, &key) {
             Ok(()) => {}
             Err(e) => {
-                eprintln!("WebCAD: keychain migration failed for {provider} ({e}); keeping the key in settings.json for now.");
+                eprintln!("Cadora: keychain migration failed for {provider} ({e}); keeping the key in settings.json for now.");
                 if provider == "anthropic" { s.ai_key = Some(key); } else { s.ai_keys.insert(provider, key); }
             }
         }
@@ -455,9 +455,9 @@ async fn ai_allow_host(app: AppHandle, state: State<'_, AppState>, url: String) 
 fn confirm_ai_host(app: &AppHandle, host: &str) -> bool {
     app.dialog()
         .message(format!(
-            "Allow WebCAD to send AI requests to {host}?\n\nYour Custom-server API key and the drawing data in each AI request will be sent to this server. Only allow servers you trust."
+            "Allow Cadora to send AI requests to {host}?\n\nYour Custom-server API key and the drawing data in each AI request will be sent to this server. Only allow servers you trust."
         ))
-        .title("WebCAD — AI server")
+        .title("Cadora — AI server")
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom("Allow".into(), "Cancel".into()))
         .blocking_show()
@@ -597,7 +597,7 @@ fn drawing_arg(args: impl IntoIterator<Item = String>, cwd: &Path) -> Option<Str
 pub fn run() {
     let startup = drawing_arg(std::env::args(), &std::env::current_dir().unwrap_or_default());
     let app = tauri::Builder::default()
-        // One WebCAD window: opening another file ("Open with", double-click) sends it to the running window
+        // One Cadora window: opening another file ("Open with", double-click) sends it to the running window
         // instead of starting a second copy that would mistake the first one's backups for a crash.
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             if let Some(f) = drawing_arg(args, Path::new(&cwd)) {
@@ -652,7 +652,7 @@ pub fn run() {
             licence_status, licence_verify_key, licence_activate, licence_remove_key
         ])
         .build(tauri::generate_context!())
-        .expect("error while building WebCAD");
+        .expect("error while building Cadora");
     app.run(|app, event| {
         // A normal exit removes this session's backups; after a crash they stay for recovery.
         if let RunEvent::Exit = event {

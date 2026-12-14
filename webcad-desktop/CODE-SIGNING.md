@@ -1,4 +1,4 @@
-# Code signing the WebCAD installers
+# Code signing the Cadora installers
 
 The build workflow (`.github/workflows/webcad-desktop.yml`) signs the installers **only when the
 signing secrets exist** in the repository (Settings → Secrets and variables → Actions → New
@@ -11,7 +11,7 @@ After signing, the workflow checks every signature and fails the build if one is
 
 ## Windows (Authenticode)
 
-Signed: `WebCAD.exe` and the `.exe` setup installer.
+Signed: `Cadora.exe` and the `.exe` setup installer.
 
 Since June 2023, certificate authorities must keep the private key of a code-signing certificate
 on hardware (a USB token or a cloud HSM), so you cannot get a plain `.pfx` file for a new
@@ -69,10 +69,10 @@ macOS/Linux `base64 -i cert.pfx | pbcopy` (or `base64 -w0 cert.pfx`).
 Microsoft no longer gives EV certificates an instant SmartScreen pass. With OV or EV, SmartScreen
 learns the reputation of your signed installers as people download them; the warning goes away
 over time and comes back less often for each new version signed with the same certificate. OV is
-enough for WebCAD.
+enough for Cadora.
 
 The certificate is issued in the **legal name** of your business or of you; that name is what
-Windows shows as the publisher. Use the same name you sell WebCAD under.
+Windows shows as the publisher. Use the same name you sell Cadora under.
 
 ---
 
@@ -107,9 +107,9 @@ each release if customers ask for verification.
 ## Checking a signed build
 
 * Windows: right-click the installer → Properties → Digital Signatures, or
-  `Get-AuthenticodeSignature .\WebCAD_x64-setup.exe` in PowerShell (Status must be `Valid`).
-* macOS: `codesign --verify --deep --strict --verbose=2 /Applications/WebCAD.app` and
-  `spctl -a -vvv /Applications/WebCAD.app` (shows `Notarized Developer ID` when notarized).
+  `Get-AuthenticodeSignature .\Cadora_x64-setup.exe` in PowerShell (Status must be `Valid`).
+* macOS: `codesign --verify --deep --strict --verbose=2 /Applications/Cadora.app` and
+  `spctl -a -vvv /Applications/Cadora.app` (shows `Notarized Developer ID` when notarized).
 
 The `TAURI_SIGNING_PRIVATE_KEY` secret is something else: it signs auto-update packages for the
-Tauri updater (not enabled in WebCAD today). It does not remove SmartScreen warnings.
+Tauri updater (not enabled in Cadora today). It does not remove SmartScreen warnings.

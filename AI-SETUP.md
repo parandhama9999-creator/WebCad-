@@ -1,6 +1,6 @@
 # Connecting the AI features
 
-WebCAD's AI Assistant (`AI`), Text to Drawing (`TEXT2DWG`) and Markup Assist
+Cadora's AI Assistant (`AI`), Text to Drawing (`TEXT2DWG`) and Markup Assist
 (`MARKUPIMPORT`) talk to an external model. They do **not** ship with a model or a key,
 so out of the box the panel answers *"AI is not connected"*. Pick one of the routes
 below.
@@ -16,7 +16,7 @@ below.
 
    Smaller models work but produce worse command plans. Vision models (for Markup
    Assist) are separate, e.g. `ollama pull llama3.2-vision`.
-2. In WebCAD run `AISETUP` (or open `AI` and press ⚙).
+2. In Cadora run `AISETUP` (or open `AI` and press ⚙).
 3. Provider: **Ollama (local, free)**. Model: the name you pulled
    (`qwen2.5-coder:7b`). Server address: `http://localhost:11434/v1/chat/completions`.
 4. Press **Test connection**, then **Save**.
@@ -41,7 +41,7 @@ Create a key, then paste it into `AI` → ⚙.
 | Mistral / Groq / DeepSeek / xAI | their consoles | All OpenAI-compatible. |
 | Custom | your own server | Any OpenAI-style `/chat/completions`; the address is remembered in AI settings. |
 
-Keys are stored per provider. In the **desktop app** they live in WebCAD's settings
+Keys are stored per provider. In the **desktop app** they live in Cadora's settings
 file (`%APPDATA%\com.webcad.desktop\settings.json` on Windows) and never reach the
 page; the environment variables `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
 `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `MISTRAL_API_KEY`, `GROQ_API_KEY`,
@@ -52,7 +52,7 @@ machine, not for a shared one.
 ## 3. Why the browser build often cannot connect
 
 Anthropic, OpenAI, Gemini and most vendors refuse `fetch` from a web page (CORS) so a
-key cannot be used from an arbitrary site. WebCAD sends the headers those APIs need
+key cannot be used from an arbitrary site. Cadora sends the headers those APIs need
 when the request is allowed, but expect `Failed to fetch` in a browser. Use the
 desktop build (`npm run dev` / `npm run build` in `webcad-desktop`) for hosted
 providers.
@@ -66,7 +66,7 @@ providers.
 | `The API key was rejected (401)` | Key is wrong, expired or revoked. |
 | `Billing problem (402)` / `Access denied (403)` | Add credit, or the account may not use that model/region. |
 | `Not found (404)` | The model name is wrong or has been retired by the provider (they do this regularly). Pick a suggested model in AI settings and press Save. |
-| `The provider rejected the request (400)` | Typed the display name instead of the API id (e.g. `Gemini 3.5 Flash Lite` instead of `gemini-3.5-flash-lite`). WebCAD now corrects this automatically; if it still fails, pick a suggested model. |
+| `The provider rejected the request (400)` | Typed the display name instead of the API id (e.g. `Gemini 3.5 Flash Lite` instead of `gemini-3.5-flash-lite`). Cadora now corrects this automatically; if it still fails, pick a suggested model. |
 | `Rate limited or out of credit (429)` | Wait, or check the provider's quota. |
 | `Could not reach the local AI server…` | Ollama / LM Studio is not running, or its CORS setting blocks the page. |
 | `The AI service did not answer within 120 s` | Network problem, or the model is too slow; try again. |

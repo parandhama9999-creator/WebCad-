@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.45
+
+- **New name: Cadora — by Parandama Systems** (formerly WebCAD). All visible text, window titles, the installer and the start-menu entry now say Cadora. The Windows installer is now `Cadora_<version>_x64-setup.exe`.
+- **New logo.** A drafting arc that forms a "C", with a crosshair at its centre and grip squares at its ends. Used for the app button, the About box, the Start page, the browser tab and all desktop icons. A logo-plus-name lockup is in `webcad/img/cadora-wordmark.svg`.
+- "by Parandama Systems" appears under the Cadora name in the About box and on the Start page.
+- **Startup splash screen.** While the app opens, it shows the Cadora logo with "by Parandama Systems" below it for about 1.5 seconds, then fades out. It never blocks clicks.
+- Kept for compatibility: the app identifier, licence keys, saved settings, `.wcad.json` files and the `window.WebCAD` scripting API are unchanged, so existing licences and drawings keep working.
+
 ## v1.2.44
 
 - **Text pos vert works on angular and arc-length dimensions.** *Centered* (DIMTAD 0) puts the text on the dimension arc and breaks the arc around it, as AutoCAD does. *Above* keeps the text clear of the arc. Before, angular dimensions ignored the setting.

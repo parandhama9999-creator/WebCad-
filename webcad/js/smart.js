@@ -1,4 +1,4 @@
-/* WebCAD — Smart Blocks: search & convert, smart replace, smart placement, COUNT, revision clouds.
+/* Cadora — Smart Blocks: search & convert, smart replace, smart placement, COUNT, revision clouds.
  * Registers its commands into Commands.defs (loaded before app.js). */
 'use strict';
 

@@ -1,4 +1,4 @@
-/* WebCAD — more AutoCAD commands: points, DIVIDE/MEASURE, DONUT, BOUNDARY, text tools, FIND, LIST, quick
+/* Cadora — more AutoCAD commands: points, DIVIDE/MEASURE, DONUT, BOUNDARY, text tools, FIND, LIST, quick
  * dimensions, GD&T TOLERANCE, layer tools, RENAME, WBLOCK, ATTSYNC, named VIEWs, 3DARRAY and utilities. */
 'use strict';
 
