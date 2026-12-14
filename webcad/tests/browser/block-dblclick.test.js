@@ -115,8 +115,17 @@ const sq = (s) => [[0, 0, s, 0], [s, 0, s, s], [s, s, 0, s], [0, s, 0, 0]].map((
   t = await open({ layers: [{ name: '0', color: 7 }], entities: [{ id: 1, type: 'dim', kind: 'linear', layer: '0', x1: 0, y1: 0, x2: 29.82, y2: 0, ox: 15, oy: 10, rot: 0, prefix: '%%c', tolMode: 'symmetric', tolUpper: 0 }], blocks: {}, currentLayer: '0', nextId: 2 });
   await t.ev(() => { window.WebCAD.selection.clear(); window.WebCAD.selection.add(1); window.WebCAD._int.refreshSelectionUI && window.WebCAD._int.refreshSelectionUI(); window.WebCAD.submit('PROPERTIES'); });
   await t.page.waitForTimeout(300);
-  const ph = await t.ev(() => { const l = [...document.querySelectorAll('#props label')].find((x) => x.textContent === 'Text override'); const i = l && l.parentElement.querySelector('input'); return i ? i.placeholder : null; });
-  check('Text override shows the measured text when there is no override', ph != null && /^Ø29\.82/.test(ph), String(ph));
+  const ovr = () => t.page.locator('#props label', { hasText: /^Text override$/ }).locator('xpath=..').locator('input');
+  check('Text override holds the measured text, ready to edit', (await ovr().inputValue()) === 'Ø29.82 ±0.00', await ovr().inputValue());
+  const dimText = () => t.ev(() => window.WebCAD.doc.entities[0].text || '');
+  await ovr().click(); await t.page.keyboard.press('Home'); await t.page.keyboard.type('2X '); await t.page.keyboard.press('Enter'); await t.page.waitForTimeout(200);
+  check('text typed around it keeps the measurement as <>', (await dimText()) === '2X <>', await dimText());
+  await ovr().fill('Ø29.80 ±0.05'); await t.page.keyboard.press('Enter'); await t.page.waitForTimeout(200);
+  check('a changed value becomes the override', (await dimText()) === 'Ø29.80 ±0.05', await dimText());
+  await ovr().fill(''); await t.page.keyboard.press('Enter'); await t.page.waitForTimeout(200);
+  check('clearing it goes back to the measured value', (await dimText()) === '' && (await ovr().inputValue()) === 'Ø29.82 ±0.00', `${await dimText()} | ${await ovr().inputValue()}`);
+  await ovr().click(); await t.page.keyboard.press('End'); await t.page.keyboard.press('Tab'); await t.page.waitForTimeout(200);
+  check('leaving the default text unchanged adds no override', (await dimText()) === '');
   await t.page.close();
 
   check('no page errors', !errors.length, errors.join(' | '));

@@ -2365,7 +2365,7 @@
           { k: 'tstyle', label: 'Text style', kind: 'enum', opts: textStyleOpts, get: (e) => e.tstyle || dimBase(e).tstyle || 'Standard', set: (t, v) => { t.tstyle = v; } },
           { k: 'tad', label: 'Text pos vert', kind: 'enum', opts: TAD_OPTS, get: (e) => e.tad || dimBase(e).tad || 'above', set: (t, v) => { t.tad = v; } },
           { k: 'h', label: 'Text height', kind: 'num', get: (e) => (e.h != null ? e.h : dimBase(e).txt), set: (t, v) => { if (v <= 0) return false; t.h = v; } },
-          { ...strF('text', 'Text override'), ph: (e) => Ent.ctrlCodes(Ent.dimLabel({ ...e, text: '' })).replace(/\\[A-Za-z][^;\\]*;|[{}]/g, ''), tip: 'Empty: the measured value (shown in grey) is used. Type <> for the measured value inside your own text.' },
+          { ...strF('text', 'Text override'), ph: (e) => Ent.ctrlCodes(Ent.dimLabel({ ...e, text: '' })).replace(/\\[A-Za-z][^;\\]*;|[{}]/g, ''), tip: 'The dimension text. Edit it to override; text around the measured value is kept with the measurement (shown as <>). Clear it to go back to the measured value.' },
           { k: 'prefix', label: 'Text prefix', kind: 'str', get: (e) => (e.prefix != null ? e.prefix : (dimBase(e).prefix || '')), set: (t, v) => { t.prefix = v; } },
           { k: 'suffix', label: 'Text suffix', kind: 'str', get: (e) => (e.suffix != null ? e.suffix : (dimBase(e).suffix || '')), set: (t, v) => { t.suffix = v; } },
         ],
@@ -2734,9 +2734,11 @@
             } else if (f.kind === 'mstr') {
               body += row(f.label, `<textarea data-fid="${fid}" rows="2" class="${varies ? 'varies' : ''}" placeholder="${varies ? '*VARIES*' : ''}">${varies ? '' : esc(cur)}</textarea>`);
             } else if (f.kind === 'str') {
-              let ph = varies ? '*VARIES*' : '';
-              if (!varies && f.ph && ents.length === 1) { try { ph = String(f.ph(ents[0]) || ''); } catch (err) { ph = ''; } }
-              body += row(f.label, `<input type="text" data-fid="${fid}" class="${varies ? 'varies' : ''}" placeholder="${esc(ph)}"${f.tip ? ` title="${esc(f.tip)}"` : ''} value="${varies ? '' : esc(cur)}">`);
+              /* a field with a default (dimension text): with no override, the field holds the default text itself, ready to edit */
+              let def = null;
+              if (!varies && f.ph && ents.length === 1) { try { def = String(f.ph(ents[0]) || ''); } catch (err) { def = null; } }
+              const shown = varies ? '' : (cur === '' && def != null ? def : cur);
+              body += row(f.label, `<input type="text" data-fid="${fid}" class="${varies ? 'varies' : ''}" placeholder="${varies ? '*VARIES*' : esc(def || '')}"${def != null ? ` data-def="${esc(def)}"` : ''}${f.tip ? ` title="${esc(f.tip)}"` : ''} value="${esc(shown)}">`);
             } else {
               const valStr = varies ? '' : String(+(+cur).toFixed(6));
               body += row(f.label, `<input type="number" step="any" data-fid="${fid}" class="${varies ? 'varies' : ''}" placeholder="${varies ? '*VARIES*' : ''}" value="${valStr}">`);
@@ -2798,8 +2800,16 @@
       el.querySelectorAll('[data-fid]').forEach((inp) => {
         const f = fieldMap.get(inp.dataset.fid);
         if (!f) return;
-        if (inp.tagName !== 'SELECT') inp.oninput = () => applyLive(f, inp.value, false);
-        inp.onchange = () => applyLive(f, inp.value, true);
+        /* default text left as it is = no override; text added around it keeps the measurement as <> */
+        const def = inp.dataset.def;
+        const val = () => {
+          const v = inp.value;
+          if (def == null) return v;
+          if (v === def || !v.trim()) return '';
+          return def && v.includes(def) ? v.replace(def, '<>') : v;
+        };
+        if (inp.tagName !== 'SELECT') inp.oninput = () => applyLive(f, val(), false);
+        inp.onchange = () => applyLive(f, val(), true);
         inp.onblur = () => {
           if (propLiveSnap) {
             if (serialize() !== propLiveSnap) { pushUndo(propLiveSnap); autosave(); }

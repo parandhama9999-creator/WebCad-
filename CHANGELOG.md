@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.42
+
+- **Dimension Properties: Text override holds the real dimension text** (for example `Ø50.00 ±0.00`), not a grey hint, so it can be edited directly.
+  - Leaving it unchanged adds no override, and the dimension keeps following its measurement.
+  - Text typed before or after it (`2X Ø50.00 ±0.00`) keeps the measurement, stored as `2X <>`.
+  - A changed value becomes the dimension text.
+  - Clearing the field goes back to the measured value.
+- Tests: `tests/browser/block-dblclick.test.js`.
+
 ## v1.2.41
 
 - **Editing a block inside another block now reaches the drawing.** A title block placed inside a border block could be opened from the border's Block Editor, changed and saved, and the border's editor showed the change. Saving the border block then kept its old copy of the title block, so the drawing still showed the old text. Blocks changed in a nested Block Editor are now saved with the outer block.
