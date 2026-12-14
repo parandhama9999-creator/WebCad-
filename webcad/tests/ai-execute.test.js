@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* WebCAD — Text-to-Drawing execute regression tests.
  * The Text to Drawing "Accept" path runs the validated spec through the real app context
  * (recordChange / api / WebCADAutomation / WebCADAIExecute). The app object must resolve to

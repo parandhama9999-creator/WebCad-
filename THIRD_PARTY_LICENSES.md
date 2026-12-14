@@ -1,6 +1,6 @@
 # Third-party licences and notices
 
-Cadora itself is proprietary commercial software Copyright (C) 2024-2026 Parandhama,
+Cadora itself is proprietary commercial software Copyright (C) 2024-2026 Parandama (trading as Parandama Systems),
 licensed under `LICENSE` (Commercial EULA). See `LICENSE` and `NOTICE`.
 
 This file lists the third-party open-source components that are included in, linked into
@@ -104,7 +104,7 @@ release. A commercial OCCT licence from Open CASCADE is the alternative if those
 obligations cannot be met.
 
 **Written offer and relinking (LGPL-2.1 section 6).** For at least three (3) years from
-the date a copy of Cadora is distributed, Parandhama offers any recipient a complete
+the date a copy of Cadora is distributed, Parandama offers any recipient a complete
 machine-readable copy of the corresponding source code for the OCCT component and its build
 scripts, including any modifications, for a charge no more than the cost of physically
 performing the source distribution. Contact `parandhama9999@gmail.com`. The separate `.wasm` file is loaded
@@ -262,6 +262,7 @@ separately and must accept the Open Design Alliance's terms themselves.
 
 ## Trademarks
 
+Cadora and Parandama Systems are trademarks of Parandama.
 AutoCAD, DWG and Autodesk are trademarks or registered trademarks of Autodesk, Inc.
 Hi-Lok, Heli-Coil, Keensert, Huck, Torx, Phillips, Pozidriv, Nyloc, Belleville and Seeger
 are trademarks or trade names of their respective owners. ISO and DIN are the names of their

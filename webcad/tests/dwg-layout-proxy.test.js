@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* DWG re-save + proxy graphics regression tests.
  * 1. A drawing opened from DXF/DWG carries its LAYOUT objects and ACAD_LAYOUT dictionary
  *    in doc.dxfRaw. Those point at block records that are rebuilt with new handles on

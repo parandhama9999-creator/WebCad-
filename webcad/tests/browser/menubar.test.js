@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* The classic menu bar above the ribbon: File … Help drop-downs run WebCAD commands, sub-menus open,
  * moving along the bar switches menus, Esc and outside clicks close them, the Window menu lists the open
  * drawings, and MENUBAR / Drafting Settings hide and show it.

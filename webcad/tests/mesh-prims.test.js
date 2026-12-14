@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Mesh primitives must stay closed for any FACETRES value: segment counts derived from it
  * (FACETRES/3, FACETRES/2) are often fractional, which used to crash TORUS.
  * Run with: node webcad/tests/mesh-prims.test.js */

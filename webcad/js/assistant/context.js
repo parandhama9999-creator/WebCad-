@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Cadora Assistant — one compact line of drawing context.
  * Sent to the model ONLY when the user's message refers to the drawing
  * ("this", "selected", "why didn't it work", ...). Pure formatter + a browser gatherer. */

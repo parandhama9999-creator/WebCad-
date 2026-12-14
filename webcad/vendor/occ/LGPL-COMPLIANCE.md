@@ -50,7 +50,7 @@ relinking path required by LGPL-2.1 section 6.
 ## 4. Written offer for corresponding source code
 
 **Written offer (LGPL-2.1 section 6).** For at least three (3) years from the date a copy of
-this product is distributed, Parandhama hereby offers to give any third party who receives
+this product is distributed, Parandama hereby offers to give any third party who receives
 that copy a complete machine-readable copy of the corresponding source code for the Open
 CASCADE Technology component and the build scripts used to produce `replicad_single.wasm`,
 including any modifications, on the same terms as the LGPL-2.1 licence, for a charge no more

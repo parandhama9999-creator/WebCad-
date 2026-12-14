@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 //! Geometry primitives and profile edits. Mirrors the geometry section of the JS engine.
 
 use std::f64::consts::PI;

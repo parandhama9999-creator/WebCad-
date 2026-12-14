@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Regression checks for the robustness fixes in the bug audit (B1, B2, B4, B5, B7-B13).
  * app.js needs a browser DOM, so these inspect the shipped source for the required contracts.
  * Run with: node webcad/tests/app-robustness.test.js */

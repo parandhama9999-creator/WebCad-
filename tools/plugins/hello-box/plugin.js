@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 // Example WebCAD plugin. Install: type PLUGINS -> Install... -> pick this folder's files
 // (plugin.json + plugin.js together), then type HELLOBOX at the command line.
 api.registerCommand('HELLOBOX', 'Example plugin: draw a box with 4 holes', function* () {

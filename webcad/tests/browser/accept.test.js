@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* WebCAD — real-browser Text-to-Drawing Accept test (Playwright + Chromium).
  * Opens index.html in a real browser, runs TEXT2DWG on "slot 100x20" through the
  * local fast path, clicks Accept, and checks the inserted entity:

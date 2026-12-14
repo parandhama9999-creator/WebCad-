@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 //! Parsed DSL commands.
 
 /// Ordered key/value map. Later duplicates overwrite the value in place, like a JS object.

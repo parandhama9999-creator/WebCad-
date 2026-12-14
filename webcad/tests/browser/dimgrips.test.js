@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Dimension grips browser test: radius / diameter dimensions have arrow, text and centre grips,
  * an arrow beyond the measured arc gets an extension arc, angular and arc length dimensions
  * have grips on their definition points, transforms keep the arc span.

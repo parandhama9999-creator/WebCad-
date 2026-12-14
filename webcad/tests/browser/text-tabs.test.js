@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Text tabs browser test: DXF caret notation (^I tab, ^J, "^ " caret) is decoded on import and
  * written back on export; MTEXT paragraph indents / tab stops (\pxi-3,l3,t3;) line up numbered
  * notes like AutoCAD; the text editor shows real tabs (no ^I) and keeps the indent code.

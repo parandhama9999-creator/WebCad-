@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Licence gate in the real page: the trial runs, an expired trial or a forged key locks the app,
  * nothing typed behind the gate reaches the command line, the gate comes back if hidden by hand,
  * and plugins only load while the copy is licensed or in its trial.

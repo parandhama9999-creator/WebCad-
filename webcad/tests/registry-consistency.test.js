@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Registry consistency: loads the real command modules under Node, checks every alias target,
  * and verifies the generated assistant help index covers the registry (B3, B6).
  * Run with: node webcad/tests/registry-consistency.test.js */

@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 //! WebCAD T2D DSL engine (pure Rust). See docs/t2d-dsl-spec.md.
 //!
 //! The JS engine in `webcad/js/t2d-dsl.js` remains the reference implementation and

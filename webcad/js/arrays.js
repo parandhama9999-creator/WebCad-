@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Cadora — ARRAY, ARRAYRECT, ARRAYPOLAR, ARRAYPATH and ARRAYEDIT, working the way CAD users expect:
  *  - ARRAY asks for the array type; each type makes a default array at once (rectangular 4 columns x
  *    3 rows, polar 6 items over 360°, path items along the whole path) so you see it straight away;

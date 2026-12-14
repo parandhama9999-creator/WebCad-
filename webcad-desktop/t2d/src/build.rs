@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 //! Build pipeline: commands -> features, entities, expected checks, assumptions.
 //! Mirrors `build()` and the template builders of the JS engine.
 

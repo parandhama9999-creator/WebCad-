@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Cadora licence UI (browser + desktop).
  *
  * Desktop (authoritative): when the Tauri bridge is present, ALL decisions

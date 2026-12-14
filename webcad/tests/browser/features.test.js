@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Parametric 3D (feature history) browser test: BOX / CYLINDER / SUBTRACT / FILLETEDGE /
  * UNION / CHAMFEREDGE / EXTRUDE / REVOLVE record their recipe; -FEATURES and the FEATURES
  * dialog change values and rebuild (one undo step). Run with: node webcad/tests/browser/features.test.js */

@@ -85,6 +85,9 @@ jobs:
       - name: Run older-AutoCAD import tests (nested blocks, attributes, layouts, xrefs)
         run: node webcad/tests/legacy-import.test.js
 
+      - name: Run imported leader / multileader tests (select, edit, save back)
+        run: node webcad/tests/leader-import.test.js
+
       - name: Run desktop path & converter guard tests
         run: node webcad/tests/desktop-guards.test.js
 

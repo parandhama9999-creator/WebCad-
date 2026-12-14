@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Real-browser test: one double-click on a block opens the Block Editor, and the changes reach the
  * drawing. Covers a block edge under the command history lines, block names with ':' or spaces, the
  * Block Editor view (no block edge under its buttons), the Block Editor button of the attribute

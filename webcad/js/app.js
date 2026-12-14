@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Cadora — application: view, rendering, input engine, AutoCAD-style UI */
 'use strict';
 
@@ -4199,6 +4199,41 @@
     }
     return L;
   }
+  /* Drawings saved by versions before 1.2.46 keep AutoCAD LEADER / MULTILEADER objects as display-only
+     records: open them as leaders that can be selected and edited (unchanged ones are still saved verbatim). */
+  function adoptRawLeaders(nd) {
+    const raw = nd.dxfRaw;
+    if (!raw || !window.DxfProxy || !DxfProxy.toLeader) return;
+    const dec = (s) => String(s).replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±').replace(/%%%/g, '%')
+      .replace(/\\U\+([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    const take = (list, put) => (!Array.isArray(list) ? list : list.filter((r) => {
+      if (!r || !['LEADER', 'MULTILEADER', 'MLEADER'].includes(r.type)) return true;
+      const g = r.groups || [];
+      let L = null;
+      try { L = DxfProxy.toLeader(r.type, g, nd); } catch (err) { L = null; }
+      if (!L) return true;
+      const f = (c) => { const p = g.find((q) => +q[0] === c); return p ? p[1] : undefined; };
+      const e = { type: 'leader', layer: String(f(8) != null ? f(8) : '0'), ...L };
+      const c = f(62); if (c != null && +c > 0 && +c < 256) e.color = +c;
+      const tc = f(420); if (tc != null && +tc > 0) e.trueColor = +tc;
+      if (L.text) e.text = dec(L.text);
+      const h = f(5); if (h) e._dxfHandle = String(h);
+      e._src = { type: r.type, groups: g, owner: r.owner };
+      e._srcSig = DxfProxy.leaderSig(e);
+      put(e);
+      return false;
+    }));
+    raw.entities = take(raw.entities, (e) => { e.id = nd.nextId++; nd.entities.push(e); });
+    const lays = nd.layouts || [];
+    if (lays.length) {
+      raw.paper = take(raw.paper, (e) => {
+        const own = String(e._src.owner || '').toUpperCase();
+        const L = lays.find((x) => x.dxfRec && String(x.dxfRec).toUpperCase() === own) || lays[0];
+        e.id = nd.nextId++; (L.ents = L.ents || []).push(e);
+      });
+    }
+    for (const def of Object.values(nd.blocks || {})) if (def && def.raw) def.raw = take(def.raw, (e) => { (def.ents = def.ents || []).push(e); });
+  }
   function loadText(name, text, shownName, path) {
     try {
       let nd, xrefNote = null;
@@ -4237,6 +4272,7 @@
         for (const L of j.layouts || []) for (const e of L.ents || []) if ((e.id || 0) > maxId) maxId = e.id;
         nd = { ...j, blocks: j.blocks || {}, currentLayer: j.currentLayer || '0', nextId: Math.max(j.nextId || 0, maxId + 1) };
         nd.app = undefined; nd.version = undefined;
+        adoptRawLeaders(nd);
       }
       if (cmd) cancelCommand();
       openInNewTab(nd, (shownName || name).replace(/\.(wcad\.json|json|dxf|dwg)$/i, ''), path || null, false);

@@ -1,10 +1,20 @@
 # Changelog
 
-## v1.2.46
+## v1.2.47
 
 - **Windows "Open with" now says Cadora.** The installer still registered the old name "WebCAD" for the "Open with" list of .dwg and .dxf files. It now registers "Cadora".
 - Windows Firewall rules are now named "Cadora". Install replaces the old "WebCAD" rules and uninstall removes both.
 - The program's Windows manifest description, the PDF "Producer" field, the SAVEAS help text and the owner-only key generator now say Cadora.
+
+## v1.2.46
+
+- **Leaders and multileaders in opened DWG/DXF drawings can be selected and edited.** They used to be display-only copies: a click did not select them and their text could not be changed. LEADER and text MULTILEADER objects now open as Cadora leaders with their leader lines (also several on one multileader), arrowhead, landing, text height and text. Select them with a click, edit the text with a double-click or in Properties, and move, copy, scale, stretch and undo them like any other object.
+  - A leader that was not changed is saved back exactly as it was read, so AutoCAD still sees the same MULTILEADER or LEADER.
+  - A changed leader is saved with its changes. AutoCAD then shows it as a block; Cadora reopens it as an editable leader.
+  - Drawings saved by earlier versions (`.wcad.json`) get the same treatment when they are opened, also for leaders in blocks and layouts.
+  - Multileaders whose content is a block (balloons) are still display-only.
+- **Owner and trade name.** Cadora is published by Parandama, trading as Parandama Systems. The licence agreement, notices, About box and installer now use this name, and the licence agreement title says Cadora. Existing licence keys keep working.
+- Tests: `tests/leader-import.test.js`.
 
 ## v1.2.45
 

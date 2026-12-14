@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Real-browser test of DIMREASSOC (follow, no double move, undo, detach), MOCORO, MPEDIT,
  * ALIASEDIT, PLOTSTAMP, BINDXREF and ATTIN.
  * Run with: node webcad/tests/browser/updates-cmds.test.js */

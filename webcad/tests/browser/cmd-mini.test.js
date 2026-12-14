@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* The command line minimises itself while idle (S.cmdAutoHide, on by default) and comes back for
  * typing, a running command, F2 history and the mouse; CMDAUTOHIDE / Drafting Settings turn it off.
  * Run with: node webcad/tests/browser/cmd-mini.test.js */

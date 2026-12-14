@@ -16,7 +16,7 @@
 
 **From (Licensor / Supplier)**
 
-Parandhama / [Your Legal Company Name]
+Parandama Systems (Proprietor: Parandama)
 [Street address]
 [City, postal code, country]
 [Email] · [Phone]

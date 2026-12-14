@@ -73,7 +73,7 @@
       return ({ 'Times New Roman': 'times.ttf', 'Courier New': 'cour.ttf', Verdana: 'verdana.ttf', Georgia: 'georgia.ttf', Tahoma: 'tahoma.ttf', 'Arial Narrow': 'arialn.ttf' }[f] || 'arial.ttf');
     };
     const cleanPayload = (e) => {
-      const o = { ...e }; delete o.id; delete o._dxfHandle; delete o._af;
+      const o = { ...e }; delete o.id; delete o._dxfHandle; delete o._af; delete o._src; delete o._srcSig;
       return o;
     };
 
@@ -106,6 +106,13 @@
     const COMPLEX = new Set(['leader', 'table', 'gdtol', 'datum', 'wipeout', 'region', 'solid', 'helix', 'image']);
 
     function emit(buf, e, owner, ps) {
+      // an imported LEADER / MULTILEADER that was not changed goes back exactly as it was read
+      const srcH = e.type === 'leader' && e._src ? String(((e._src.groups || []).find((p) => +p[0] === 5) || [])[1] || '').toUpperCase() : '';
+      if (srcH && !used.has(srcH) && e._srcSig && typeof DxfProxy !== 'undefined' && DxfProxy.leaderSig(e) === e._srcSig) {
+        used.add(srcH);   // its handle is taken: an exact copy of it is written as a new object with a new handle
+        emitRaw(buf, e._src, owner, ownerMap, !!ps);
+        return;
+      }
       const W = (c, v) => { buf.push(String(c)); buf.push(dxfVal(c, v)); };
       let xdDone = false;
       const xd = (payload) => {

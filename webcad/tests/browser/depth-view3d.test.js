@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* WebCAD — Playwright verification for UI Flat/Depth (dark + light) and 3D Standard/Enhanced quality. */
 'use strict';
 

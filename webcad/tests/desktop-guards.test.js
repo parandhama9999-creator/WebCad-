@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Desktop bridge guard regressions. The Rust code cannot run under node, so this test
  * inspects the command implementation for the required security and status contract.
  * Run with: node webcad/tests/desktop-guards.test.js */

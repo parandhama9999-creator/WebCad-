@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Cadora — Updates (v1.2.34): gap-fill commands implemented from scratch.
  *
  * Drawing: 3DPOLY, SOLID (2D filled quad), TRACE2D (2D filled quad; TRACE is the Trace review overlay)

@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* The productivity module (acad2027.js) is live: Smart DIM, Quick Measure, Count palette, Activity
  * Insights, Trace, Start tab, selection cycling and the hover grip menu — without taking over
  * standard names (SC stays SCALE, COUNT stays the command-line count) or the ViewCube Home button.

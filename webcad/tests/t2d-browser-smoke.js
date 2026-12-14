@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* WebCAD — headless Text-to-Drawing accept smoke.
  * Reproduces the Text to Drawing "Accept" flow end to end without a browser: local fast path
  * for "slot 100x20" -> built spec -> execute through the real app context (recordChange /

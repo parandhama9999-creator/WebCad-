@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Command line options are clickable links, also when the prompt text already lists them in
  * brackets (TOLERANCE, UCS); a long list wraps instead of being cut off.
  * Run with: node webcad/tests/browser/prompt-links.test.js */

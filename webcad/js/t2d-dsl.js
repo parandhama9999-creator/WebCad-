@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Cadora — compact Text-to-Drawing DSL.
  * The model emits one short feature per line. This module parses, validates and builds every
  * coordinate deterministically. 2D entities use the existing cad.* API; 3D uses the OpenCascade

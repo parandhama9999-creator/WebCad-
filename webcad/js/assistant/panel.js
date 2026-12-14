@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Cadora Assistant — the one AI panel. Every message goes through assistant/router.js:
  * local intents and docs first (zero tokens), LLM only as fallback.
  * Drawing changes are previewed, run as one undo step, and placed on the "AI" layer.

@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Undo goes back one step at a time: each LINE segment, each COPY, each object drawn is its own
  * undo step; U / Ctrl+Z inside LINE takes back only the last segment and LINE keeps going; REDO
  * brings steps back one at a time.

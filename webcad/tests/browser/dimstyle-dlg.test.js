@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Dimension Style Manager browser test: it opens on the style of the selected dimensions,
  * a change there changes those dimensions, it says how many dimensions use the style and which
  * have their own overrides (and can clear them), and it fits in a short window (buttons reachable).

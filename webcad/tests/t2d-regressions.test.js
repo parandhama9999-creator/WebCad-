@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Regression tests for the Text-to-Drawing fast path and DSL builder.
  * Every case below pins a verified parsing/geometry bug. Run with:
  *   node webcad/tests/t2d-regressions.test.js */
