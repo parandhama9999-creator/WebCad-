@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.43
+
+- **Double-clicking a dimension shows its real text** (for example `90.00 ±0.10`) in the text editor, instead of `<>`. The same rules as in Properties apply:
+  - Unchanged text keeps the dimension following its measurement.
+  - Text added around it (`2X 90.00 ±0.10 TYP`) keeps the measurement, stored as `2X <> TYP`.
+  - A changed value becomes the dimension text.
+- Properties and the editor show an existing override with the measurement written out (`2X Ø50.00 ±0.00`, not `2X <>`).
+- Tests: `tests/browser/block-dblclick.test.js`.
+
 ## v1.2.42
 
 - **Dimension Properties: Text override holds the real dimension text** (for example `Ø50.00 ±0.00`), not a grey hint, so it can be edited directly.

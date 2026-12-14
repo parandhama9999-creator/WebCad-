@@ -2321,6 +2321,16 @@
   });
   const roF = (label, fn) => ({ label, kind: 'ro', get: fn });
 
+  /* the text a dimension shows without an override (Ø50.00 ±0.00), as plain characters */
+  const dimDefaultText = (e) => Ent.ctrlCodes(Ent.dimLabel({ ...e, text: '' })).replace(/\\[A-Za-z][^;\\]*;|[{}]/g, '');
+  /* an override shown with the measurement written out; back again: unchanged = no override,
+     text around the measurement keeps it as <> */
+  const dimTextShown = (e) => { const d = dimDefaultText(e); return e.text ? Ent.ctrlCodes(e.text).replace('<>', d) : d; };
+  const dimTextStored = (e, v) => {
+    const d = dimDefaultText(e), t = String(v == null ? '' : v).trim();
+    if (!t || t === '<>' || t === d) return '';
+    return d && t.includes(d) ? t.replace(d, '<>') : t;
+  };
   function dimSections(ents) {
     const dmKinds = new Set(ents.map(dimKindKey));
     const singleKind = dmKinds.size === 1 ? [...dmKinds][0] : null;
@@ -2365,7 +2375,7 @@
           { k: 'tstyle', label: 'Text style', kind: 'enum', opts: textStyleOpts, get: (e) => e.tstyle || dimBase(e).tstyle || 'Standard', set: (t, v) => { t.tstyle = v; } },
           { k: 'tad', label: 'Text pos vert', kind: 'enum', opts: TAD_OPTS, get: (e) => e.tad || dimBase(e).tad || 'above', set: (t, v) => { t.tad = v; } },
           { k: 'h', label: 'Text height', kind: 'num', get: (e) => (e.h != null ? e.h : dimBase(e).txt), set: (t, v) => { if (v <= 0) return false; t.h = v; } },
-          { ...strF('text', 'Text override'), ph: (e) => Ent.ctrlCodes(Ent.dimLabel({ ...e, text: '' })).replace(/\\[A-Za-z][^;\\]*;|[{}]/g, ''), tip: 'The dimension text. Edit it to override; text around the measured value is kept with the measurement (shown as <>). Clear it to go back to the measured value.' },
+          { ...strF('text', 'Text override'), ph: dimDefaultText, shown: dimTextShown, tip: 'The dimension text. Edit it to override; text around the measured value is kept with the measurement (shown as <>). Clear it to go back to the measured value.' },
           { k: 'prefix', label: 'Text prefix', kind: 'str', get: (e) => (e.prefix != null ? e.prefix : (dimBase(e).prefix || '')), set: (t, v) => { t.prefix = v; } },
           { k: 'suffix', label: 'Text suffix', kind: 'str', get: (e) => (e.suffix != null ? e.suffix : (dimBase(e).suffix || '')), set: (t, v) => { t.suffix = v; } },
         ],
@@ -2737,7 +2747,8 @@
               /* a field with a default (dimension text): with no override, the field holds the default text itself, ready to edit */
               let def = null;
               if (!varies && f.ph && ents.length === 1) { try { def = String(f.ph(ents[0]) || ''); } catch (err) { def = null; } }
-              const shown = varies ? '' : (cur === '' && def != null ? def : cur);
+              let shown = varies ? '' : (cur === '' && def != null ? def : cur);
+              if (!varies && def != null && f.shown) { try { shown = f.shown(ents[0]); } catch (err) { /* keep */ } }
               body += row(f.label, `<input type="text" data-fid="${fid}" class="${varies ? 'varies' : ''}" placeholder="${varies ? '*VARIES*' : esc(def || '')}"${def != null ? ` data-def="${esc(def)}"` : ''}${f.tip ? ` title="${esc(f.tip)}"` : ''} value="${esc(shown)}">`);
             } else {
               const valStr = varies ? '' : String(+(+cur).toFixed(6));
@@ -2805,8 +2816,8 @@
         const val = () => {
           const v = inp.value;
           if (def == null) return v;
-          if (v === def || !v.trim()) return '';
-          return def && v.includes(def) ? v.replace(def, '<>') : v;
+          if (v.trim() === def || !v.trim()) return '';
+          return def && v.includes(def) ? v.replace(def, '<>').trim() : v;
         };
         if (inp.tagName !== 'SELECT') inp.oninput = () => applyLive(f, val(), false);
         inp.onchange = () => applyLive(f, val(), true);
@@ -3848,7 +3859,7 @@
       const tp = Ent.prims(e).find((pr) => pr.k === 'text');
       if (tp) { h = tp.h || h; at = P(tp.p.x, tp.p.y + h * 1.3); align = tp.align || 'center'; }
       else { at = P(e.ox, e.oy + h * 1.5); align = 'center'; }
-      rawValue = e.text || '<>';
+      return { at, w, h, align, allowAlign, styleMeta, value: dimTextShown(e) };
     } else if (e.type === 'gdtol') {
       const b = Ent.bbox(e);
       at = P((b.x1 + b.x2) / 2, b.y2 + h * 0.4); align = 'center';
@@ -3872,7 +3883,7 @@
       }
     }
     if (t.type === 'text') t.text = clean.replace(/\s*\n\s*/g, ' ');
-    else if (t.type === 'dim') t.text = clean.trim() === '<>' ? '' : clean.trim();
+    else if (t.type === 'dim') t.text = dimTextStored(t, clean);
     else if (t.type === 'gdtol') {
       const lines = clean.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
       let first = lines[0] || '';
