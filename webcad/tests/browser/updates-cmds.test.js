@@ -71,12 +71,12 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   check('a new alias starts its command', started === 'MOCORO', String(started));
 
   await run('PLOTSTAMP', { option: 'ON' });
-  const pdf = await page.evaluate(() => {
+  const pdf = await page.evaluate(async () => {
     let out = null; const real = IO.download;
     IO.download = (n, data) => { out = data; };
     window.WebCAD.cancelCommand(); window.WebCAD.submit('EXPORTPDF');
     IO.download = real;
-    return typeof out === 'string' ? out : new TextDecoder('latin1').decode(out);
+    return out ? new Blob([out]).text() : '';
   });
   check('plot stamp is written to the PDF', pdf.includes('cmds') && pdf.includes('Model'));
 
