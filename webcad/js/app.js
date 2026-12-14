@@ -393,7 +393,8 @@
     if (window.Cons && !Cons.afterEdit(doc, snap)) { restore(snap); return; }
     const next = serialize();   // serialize once and reuse it for the undo entry and the autosave copy
     if (next !== snap) {
-      pushUndo(snap); autosave(blockEdit() ? undefined : next);   // block editor contents are not the drawing
+      pushUndo(snap);
+      if (!blockEdit()) autosave(next);   // block editor contents are not the drawing
       if (window.Acad2027) Acad2027.logActivity('Edit', 'Modified objects/properties');
     }
     refreshAll();
