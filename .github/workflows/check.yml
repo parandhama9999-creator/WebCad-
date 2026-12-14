@@ -172,6 +172,9 @@ jobs:
       - name: Run real-browser Block Editor and save test
         run: node webcad/tests/browser/block-editor.test.js
 
+      - name: Run real-browser block double-click test
+        run: node webcad/tests/browser/block-dblclick.test.js
+
       - name: Run real-browser tolerance height test
         run: node webcad/tests/browser/tol-height.test.js
 

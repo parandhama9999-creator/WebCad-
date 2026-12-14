@@ -604,7 +604,8 @@
   function startCommand(text) {
     const raw = text.trim().toUpperCase();
     if (!raw) return;
-    const [name, preset] = raw.split(':');
+    const k = raw.indexOf(':');
+    const name = k < 0 ? raw : raw.slice(0, k), preset = k < 0 ? undefined : raw.slice(k + 1);
     if (IMMEDIATE[name]) {
       if (cmd) cancelCommand();
       log(`Command: ${name}`, 'echo');
@@ -1966,10 +1967,10 @@
   })();
   function windowMenu() {
     stashTab();
-    const list = tabs.map((t, i) => ({ label: `${i + 1} ${t.fileName || 'Drawing'}`, checked: i === activeTab, fn: () => { if (window.Acad2027) Acad2027.closeStartTab(); switchTab(i); } }));
+    const list = tabs.map((t, i) => ({ label: `${i + 1} ${t.fileName || 'Drawing'}`, checked: i === activeTab, fn: () => { if (window.Acad2027) Acad2027.closeStartTab(); userSwitchTab(i); } }));
     return [{ label: 'Close', key: 'Ctrl+W', fn: () => closeTab(activeTab) }, { label: 'Close All', fn: () => closeAllTabs() }, '-',
-      { label: 'Next Drawing', key: 'Ctrl+Tab', disabled: tabs.length < 2, fn: () => switchTab((activeTab + 1) % tabs.length) },
-      { label: 'Previous Drawing', key: 'Ctrl+Shift+Tab', disabled: tabs.length < 2, fn: () => switchTab((activeTab + tabs.length - 1) % tabs.length) }, '-', ...list];
+      { label: 'Next Drawing', key: 'Ctrl+Tab', disabled: tabs.length < 2, fn: () => userSwitchTab((activeTab + 1) % tabs.length) },
+      { label: 'Previous Drawing', key: 'Ctrl+Shift+Tab', disabled: tabs.length < 2, fn: () => userSwitchTab((activeTab + tabs.length - 1) % tabs.length) }, '-', ...list];
   }
   function menuItems(list) {
     const out = [];
@@ -2028,7 +2029,7 @@
       const editable = def && !def.xref && (!one.name.startsWith('*') || isUserAnon(one.name));
       items = [
         lastCmd ? { label: `Repeat ${lastCmd.split(':')[0]}`, fn: () => startCommand(lastCmd) } : null,
-        editable ? { label: 'Block Editor', icon: 'bedit', fn: () => startCommand('BEDIT:' + one.name) } : null,
+        editable ? { label: 'Block Editor', icon: 'bedit', fn: () => editBlock(one.name) } : null,
         editable ? { label: 'Edit Reference In-Place', icon: 'bedit', fn: run('REFEDIT') } : null,
         def && def.ents.some((k) => k.type === 'attdef') ? { label: 'Edit Attributes…', fn: () => editAttributes(one.id) } : null,
         { label: 'Cut', icon: 'cut', key: 'Ctrl+X', fn: run('CUTCLIP') }, { label: 'Copy', icon: 'copyclip', key: 'Ctrl+C', fn: run('COPYCLIP') },
@@ -2199,7 +2200,7 @@
         z: () => (ev.shiftKey ? redo() : undo()), y: redo, s: () => (ev.shiftKey ? saveAsDialog() : quickSave()), o: () => $('#fileInput').click(),
         n: newDrawing, p: plot, 1: () => togglePalette('#palProps'), 9: () => toggle('cmdLine'), 0: () => $('#app').classList.toggle('clean'),
         a: selectAll, c: () => startCommand('COPYCLIP'), x: () => startCommand('CUTCLIP'), v: () => startCommand('PASTECLIP'),
-        tab: () => switchTab((activeTab + (ev.shiftKey ? tabs.length - 1 : 1)) % tabs.length), w: () => closeTab(activeTab),
+        tab: () => userSwitchTab((activeTab + (ev.shiftKey ? tabs.length - 1 : 1)) % tabs.length), w: () => closeTab(activeTab),
         ...(ev.shiftKey ? {} : { r: () => { render(); log('Display refreshed.', 'muted'); } }),
       };
       if (map[k] && !(t === cmdInput && cmdInput.value && 'cxva'.includes(k))) { ev.preventDefault(); map[k](); }
@@ -3144,6 +3145,18 @@
   $('#viewport').appendChild(blockBar);
   function syncBlockBar() { blockBar.hidden = !blockEdit(); }
   function switchTab(i) { if (i === activeTab || !tabs[i]) return; stashTab(); showTab(i); }
+  /* switching tabs by hand: going from a changed Block Editor back to its drawing would show the old
+     block there, so ask first, as BCLOSE does (Yes saves the block and keeps the editor open) */
+  async function userSwitchTab(i) {
+    if (i === activeTab || !tabs[i]) return;
+    const be = blockEdit();
+    if (be && modified && tabs[i].id === be.parentId) {
+      const r = await askSave(`Save the changes to block "${be.name}" before going back to the drawing?`);
+      if (r === 'cancel') return;
+      if (r === 'yes' && !saveBlockEditor()) return;
+    }
+    switchTab(i);
+  }
   function isBlankTab() {
     const t = tabs[activeTab];
     return !modified && !t.path && !doc.entities.length && doc.layouts.every((L) => !L.ents.some((e) => e.type !== 'vport'));
@@ -3209,7 +3222,7 @@
     if (c) { closeTab(+c.dataset.close); return; }
     if (ev.target.closest('#fileTabNew')) { if (window.Acad2027) Acad2027.closeStartTab(); newDrawing(); return; }
     const t = ev.target.closest('.ftab[data-i]');
-    if (t) { if (window.Acad2027) Acad2027.closeStartTab(); switchTab(+t.dataset.i); }
+    if (t) { if (window.Acad2027) Acad2027.closeStartTab(); userSwitchTab(+t.dataset.i); }
   });
   document.addEventListener('auxclick', (ev) => { const t = ev.target.closest && ev.target.closest('#fileTabs .ftab'); if (t && ev.button === 1) closeTab(+t.dataset.i); });
   /* ================= Block editor (BEDIT / BSAVE / BCLOSE) ================= */
@@ -3225,6 +3238,9 @@
       blockEdit: { parentId: parent.id, name, base: { ...(def.base || P(0, 0)) }, dyn: dynIds(def.dyn, (i) => i + 1) } };
     tabs.push(t);
     showTab(tabs.length - 1);
+    /* the banner and the Save / Close buttons cover the top of the drawing area, the command line its
+       bottom: zoom out a little so no edge of the block is under them */
+    if (nd.entities.length) { zoomAt(W / 2, H / 2 + 20, 0.82); t.view = { ...view }; }
     log(`Editing block "${name}" (${def.ents.length} objects). Draw or modify objects, then BSAVE to update every reference, BCLOSE to finish. BASE moves the base point.`, 'echo');
   }
   /* dynamic-block parameters refer to block objects by index; in the Block Editor they use the editor's ids (index + 1) */
@@ -3276,8 +3292,13 @@
   }
   /* *U12 etc: the anonymous copies AutoCAD makes of edited dynamic blocks */
   const isUserAnon = (n) => /^\*U/i.test(n);
-  function* BEDIT(api, preset) {
-    let name = preset ? Object.keys(doc.blocks).find((n) => n.toUpperCase() === preset) : null;
+  /* a block name as typed: exact, then any letter case, then without surrounding spaces */
+  function findBlockName(s) {
+    const names = Object.keys(doc.blocks), u = String(s).toUpperCase(), t = u.trim();
+    return names.find((n) => n === s) || names.find((n) => n.toUpperCase() === u) || names.find((n) => n.toUpperCase().trim() === t) || null;
+  }
+  function* BEDIT(api, preset, exact) {
+    let name = exact != null && doc.blocks[exact] ? exact : preset ? findBlockName(preset) : null;
     if (!name) {
       const sel = [...selection].map(byId).find((e) => e && e.type === 'insert');
       const def = sel ? sel.name : '';
@@ -3290,12 +3311,18 @@
         if (!e || e.type !== 'insert') { log('That is not a block reference.'); return; }
         name = e.name;
       }
-      const hit = Object.keys(doc.blocks).find((n) => n.toUpperCase() === name.toUpperCase());
+      const hit = findBlockName(name);
       if (hit) name = hit;
       else if (!/^[^<>/\\":;?*|=`,]{1,255}$/.test(name)) { log('Invalid block name.'); return; }
     }
     if (name.startsWith('*') && !isUserAnon(name)) { log('Dimension, table and hatch blocks cannot be edited in the Block Editor.'); return; }
     setTimeout(() => openBlockEditor(name), 0);
+  }
+  /* open the Block Editor on this exact block name (double-click, right-click menu): the name is not
+     passed through the command line, where letter case, spaces and ':' would change it */
+  function editBlock(name) {
+    lastCmd = 'BEDIT';
+    runGen('BEDIT', BEDIT(api, null, name));
   }
   function* BASECMD() {
     const be = blockEdit();
@@ -3978,9 +4005,9 @@
     const e = byId(id);
     if (e.type === 'insert' && e.arr) { selection.clear(); selection.add(id); refreshSelectionUI(); startCommand('ARRAYEDIT'); return; }
     if (e.type === 'insert' && doc.blocks[e.name] && doc.blocks[e.name].ents.some((k) => k.type === 'attdef')) { editAttributes(id); return; }
-    if (e.type === 'insert' && doc.blocks[e.name] && !e.name.startsWith('*')) { startCommand('BEDIT:' + e.name); return; }
+    if (e.type === 'insert' && doc.blocks[e.name] && !e.name.startsWith('*')) { editBlock(e.name); return; }
     if (e.type === 'insert' && doc.blocks[e.name] && e.name.startsWith('*') && editAnonBlockText(e, wpt)) return;
-    if (e.type === 'insert' && doc.blocks[e.name] && isUserAnon(e.name)) { startCommand('BEDIT:' + e.name); return; }
+    if (e.type === 'insert' && doc.blocks[e.name] && isUserAnon(e.name)) { editBlock(e.name); return; }
     if (e.type === 'hatch') { openHatchEditor(id); return; }
     if (e.type === 'spline') { selection.clear(); selection.add(id); refreshSelectionUI(); startCommand('SPLINEDIT'); return; }
     if (e.type === 'table') {
@@ -4896,6 +4923,9 @@
       recordChange(() => { const t = Ent.clone(byId(id)); t.attribs = vals; replaceEntity(id, t); });
       $('#dlgAttr').hidden = true; cmdInput.focus();
     };
+    const bedit = def && !def.xref && (!e.name.startsWith('*') || isUserAnon(e.name));
+    $('#attBedit').hidden = !bedit;
+    $('#attBedit').onclick = () => { $('#dlgAttr').hidden = true; editBlock(e.name); };
     togglePalette('#dlgAttr', true);
     setTimeout(() => { const f = $('#attRows input'); if (f) f.focus(); }, 0);
     return true;
@@ -5045,7 +5075,7 @@
   cmdInput.focus();
 
   window.WebCAD = {
-    submit, get doc() { return doc; }, view, S, selection, tabsInfo: () => { stashTab(); return tabs.map((t, i) => ({ index: i, name: t.fileName, active: i === activeTab })); }, docOfTab: (i) => (i === activeTab ? doc : tabs[i] && tabs[i].doc), sheets: { open: () => openSheetSet(), newSheet: (t, n) => { const L = newSheet(t, n); updateTitleBlocks(); refreshLayoutTabs(); return L; }, updateTitleBlocks, sheetListTable }, workAnno, annoModel, ucsToW, wToUcs, blockEditInfo: () => blockEdit(), undo, redo, zoomExtents, startCommand, log, loadText, openDWGBytes,
+    submit, get doc() { return doc; }, view, S, selection, tabsInfo: () => { stashTab(); return tabs.map((t, i) => ({ index: i, name: t.fileName, active: i === activeTab })); }, docOfTab: (i) => (i === activeTab ? doc : tabs[i] && tabs[i].doc), sheets: { open: () => openSheetSet(), newSheet: (t, n) => { const L = newSheet(t, n); updateTitleBlocks(); refreshLayoutTabs(); return L; }, updateTitleBlocks, sheetListTable }, workAnno, annoModel, ucsToW, wToUcs, blockEditInfo: () => blockEdit(), editBlock, undo, redo, zoomExtents, startCommand, log, loadText, openDWGBytes,
     get fileName() { return fileName; },
     json: () => JSON.stringify({ app: 'WebCAD', version: 3, ...doc }, null, 1),
     dxf2000: () => IO.toDXF2000(doc),

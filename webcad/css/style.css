@@ -206,6 +206,11 @@ button.rp-title.rp-more:hover { background: #3b4453; color: #fff; }
   transition: opacity .45s; display: flex; flex-direction: column; justify-content: flex-end;
 }
 #cmdHistory.faded { opacity: 0; pointer-events: none; }
+/* the history lines over the drawing never take clicks (double-clicking an object near the bottom
+   edge would otherwise miss it); F2 or a click on the command line opens the history for scrolling */
+#cmdWrap { pointer-events: none; }
+#cmdWrap > * { pointer-events: auto; }
+#cmdWrap > #cmdHistory:not(.expanded) { pointer-events: none; }
 #cmdHistory.expanded { max-height: 260px; overflow-y: auto; display: block; background: rgba(36,42,51,.97); opacity: 1; pointer-events: auto; }
 #cmdHistory:empty { display: none; }
 #cmdHistory .echo { color: #fff; }

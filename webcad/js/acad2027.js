@@ -434,7 +434,7 @@ const Acad2027 = (() => {
       acts.push({ label: 'Rotate', fn: () => W().startCommand('ROTATE') });
     } else if (e.type === 'insert') {
       acts.push({ label: 'Rotate', fn: () => W().startCommand('ROTATE') });
-      if (e.name && !e.name.startsWith('*')) acts.push({ label: 'Edit Block', fn: () => W().startCommand('BEDIT:' + e.name) });
+      if (e.name && !e.name.startsWith('*')) acts.push({ label: 'Edit Block', fn: () => (W().editBlock ? W().editBlock(e.name) : W().startCommand('BEDIT:' + e.name)) });
     }
     return acts;
   }

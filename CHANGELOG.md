@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.40
+
+Block editing.
+
+- **One double-click on a block opens the Block Editor.** The command history lines, which show over the bottom of the drawing for a few seconds after each command, took the click. A title block, whose edges lie along the edges of the window after Zoom Extents, then needed a second double-click. The history lines no longer take clicks. F2, or a click on the command line, opens the history for scrolling and copying.
+- **The Block Editor opens with the whole block clear of its banner, its Save / Close buttons and the command line.** Before, the top edge of a block could sit under the buttons. A click meant for that edge then started *Save Block As*, and the change was saved under a new name instead of to the block.
+- **Going back to the drawing tab with unsaved block changes asks** to save the block first. *Yes* saves it, and every reference shows the change. *No* goes back without saving, and the Block Editor tab stays open.
+- Double-click and the right-click *Block Editor* open blocks whose names contain `:`, spaces at either end or lower-case letters. Typing `BEDIT:A:B` opens block `A:B`.
+- Double-clicking a block with attributes still opens the attribute editor, as in AutoCAD. The editor now has a **Block Editor…** button.
+- Tests: `tests/browser/block-dblclick.test.js`.
+
 ## v1.2.39
 
 - **No more raw `^I` in imported notes.** DXF files (and DWG files, which are converted through DXF) store a Tab character in text as `^I`, a line feed as `^J` and a literal caret as `^ `. WebCAD now decodes these when opening a drawing, so numbered NOTES read `1.  MATERIAL: …` and not `1.^IMATERIAL: …`, both on screen and in the text editor. Saving to DXF writes them back the same way, so AutoCAD reads the file unchanged. Tolerance stacks written by AutoCAD as `\S+0.1^ -0.2;` are read correctly too.
