@@ -277,7 +277,14 @@ const Ent = (() => {
         ends = [G.polar(v, e.a1, e.r), G.polar(v, e.a2, e.r)];
       }
       const span = G.arcSpan(s0, s1);
-      out.push({ k: 'arc', c: v, r: R, a1: s0, a2: s1 });
+      const m = s0 + span / 2;
+      const tr = readable(m - Math.PI / 2);
+      const up = P(-Math.sin(tr), Math.cos(tr));
+      /* Text pos vert = Centered (DIMTAD 0): the text sits on the arc, which is broken around it */
+      const centered = ds.tad === 'centered';
+      const gapA = centered ? (measure(plain, h, ds.font, ds.wf) / 2 + h * 0.4) / R : 0;
+      if (centered && span / 2 > gapA) out.push({ k: 'arc', c: v, r: R, a1: s0, a2: m - gapA }, { k: 'arc', c: v, r: R, a1: m + gapA, a2: s1 });
+      else out.push({ k: 'arc', c: v, r: R, a1: s0, a2: s1 });
       const ext = (ang) => {
         const d = P(Math.cos(ang), Math.sin(ang));
         let L = 0;
@@ -291,12 +298,13 @@ const Ent = (() => {
       const al = Math.min(ds.asz, R * span / 2.5);
       arrow(G.polar(v, s0, R), P(-Math.sin(s0), Math.cos(s0)), al);
       arrow(G.polar(v, s1, R), P(Math.sin(s1), -Math.cos(s1)), al);
-      const m = s0 + span / 2;
-      const tp = G.polar(v, m, R + h * 0.4);
-      const tr = readable(m - Math.PI / 2);
-      const up = P(-Math.sin(tr), Math.cos(tr));
-      const off = G.dot(up, P(Math.cos(m), Math.sin(m))) >= 0 ? 0 : h;
-      const tpos = G.add(tp, G.mul(up, -off));
+      let tpos;
+      if (centered) tpos = G.add(G.polar(v, m, R), G.mul(up, -h / 2));
+      else {
+        const tp = G.polar(v, m, R + h * 0.4);
+        const off = G.dot(up, P(Math.cos(m), Math.sin(m))) >= 0 ? 0 : h;
+        tpos = G.add(tp, G.mul(up, -off));
+      }
       txt(tpos, tr, label, 'center');
       if (e.kind === 'arcl') {      // arc-length symbol above the text
         const top = G.add(tpos, G.mul(up, h * 1.25));

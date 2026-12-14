@@ -137,6 +137,26 @@ const sq = (s) => [[0, 0, s, 0], [s, 0, s, s], [s, s, 0, s], [0, s, 0, 0]].map((
   check('editor: an override shows the measurement written out', (await t.ev(() => window.WebCAD._int.editorSpecFor(window.WebCAD.doc.entities[0]).value)) === '2X Ø29.82 ±0.00');
   await t.page.close();
 
+  /* 8. angular dimension: Text pos vert = Centered puts the text on the arc and breaks the arc */
+  {
+    const r = Math.PI / 180, P2 = (a) => ({ x: 50 * Math.cos(a * r), y: 50 + 50 * Math.sin(a * r) });
+    const p1 = P2(-110), p2 = P2(-70);
+    t = await open({ layers: [{ name: '0', color: 7 }], entities: [{ id: 1, type: 'dim', kind: 'ang', layer: '0', vx: 0, vy: 50, x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, ox: 0, oy: 10 }], blocks: {}, currentLayer: '0', nextId: 2 });
+    const shape = () => t.ev(() => { const ps = Ent.prims(window.WebCAD.doc.entities[0]); const tx = ps.find((q) => q.k === 'text'); return { arcs: ps.filter((q) => q.k === 'arc').length, ty: tx ? tx.p.y : null, h: tx ? tx.h : 0 }; });
+    const before = await shape();
+    await t.ev(() => { window.WebCAD.selection.clear(); window.WebCAD.selection.add(1); window.WebCAD.submit('PROPERTIES'); });
+    await t.page.waitForTimeout(300);
+    const sel = t.page.locator('#props label', { hasText: /^Text pos vert$/ }).locator('xpath=..').locator('select');
+    await sel.selectOption('centered'); await t.page.waitForTimeout(200);
+    const after = await shape();
+    check('angular: Centered is stored', (await t.ev(() => window.WebCAD.doc.entities[0].tad)) === 'centered');
+    check('angular: Centered breaks the arc around the text', before.arcs === 1 && after.arcs === 2, JSON.stringify([before, after]));
+    // the arc passes through the arc point (0, 10): centred text straddles it, Above keeps it clear
+    check('angular: Centered text sits on the arc', after.ty < 10 && after.ty + after.h > 10, JSON.stringify(after));
+    check('angular: Above text is clear of the arc', before.ty + before.h < 10 || before.ty > 10, JSON.stringify(before));
+    await t.page.close();
+  }
+
   check('no page errors', !errors.length, errors.join(' | '));
   await b.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');

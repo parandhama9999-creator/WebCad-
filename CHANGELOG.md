@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.44
+
+- **Text pos vert works on angular and arc-length dimensions.** *Centered* (DIMTAD 0) puts the text on the dimension arc and breaks the arc around it, as AutoCAD does. *Above* keeps the text clear of the arc. Before, angular dimensions ignored the setting.
+- Tests: `tests/browser/block-dblclick.test.js`.
+
 ## v1.2.43
 
 - **Double-clicking a dimension shows its real text** (for example `90.00 ±0.10`) in the text editor, instead of `<>`. The same rules as in Properties apply:
