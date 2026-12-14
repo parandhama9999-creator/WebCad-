@@ -393,7 +393,7 @@
     if (window.Cons && !Cons.afterEdit(doc, snap)) { restore(snap); return; }
     const next = serialize();   // serialize once and reuse it for the undo entry and the autosave copy
     if (next !== snap) {
-      pushUndo(snap); autosave(next);
+      pushUndo(snap); autosave(blockEdit() ? undefined : next);   // block editor contents are not the drawing
       if (window.Acad2027) Acad2027.logActivity('Edit', 'Modified objects/properties');
     }
     refreshAll();
@@ -3138,7 +3138,6 @@
     const b = document.createElement('button');
     b.className = 'btn' + (command === 'BCLOSE' ? ' primary' : '');
     b.textContent = label; b.dataset.cmd = command;
-    b.onclick = () => startCommand(command);
     blockBar.appendChild(b);
   }
   $('#viewport').appendChild(blockBar);

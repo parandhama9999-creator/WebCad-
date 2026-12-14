@@ -40,18 +40,21 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   const bar = () => page.locator('#blockEditBar').isVisible();
 
   check('button bar is hidden in a drawing', !(await bar()));
+  await drawLine(); await page.waitForTimeout(500);   // a change in the drawing, so it has a recovery copy
   let p = await at(3, 0);
   await page.mouse.dblclick(p.x, p.y); await page.waitForTimeout(200);
   check('double-click opens the Block Editor with its buttons', (await tabs()) === 2 && (await bar()));
 
   await drawLine(); await page.waitForTimeout(500);
-  check('the recovery copy keeps the drawing, not the block', await ev(() => { const s = localStorage.getItem('webcad.autosave.v1'); return !s || JSON.parse(s).entities.length === 3; }));
+  check('the recovery copy keeps the drawing, not the block', await ev(() => { const s = localStorage.getItem('webcad.autosave.v1'); const d = s && JSON.parse(s); return !!d && d.entities.length === 4 && d.entities.some((e) => e.type === 'insert'); }),
+    await ev(() => String(localStorage.getItem('webcad.autosave.v1')).slice(0, 200)));
   await page.keyboard.press('Control+s'); await page.waitForTimeout(200);
   check('Ctrl+S saves the block and asks for no file', (await count('PLATE')) === 2 && !(await askText()), await askText());
 
   await drawLine();
   await page.click('#blockEditBar [data-cmd="BCLOSE"]'); await page.waitForTimeout(200);
   check('Close Block Editor asks about unsaved changes', /block "PLATE"/.test(await askText()), await askText());
+  check('only one question is shown', (await page.locator('.askbox').count()) === 1, String(await page.locator('.askbox').count()));
   await page.locator('.askbox button', { hasText: /^\s*Yes/i }).click(); await page.waitForTimeout(200);
   check('Yes saves and closes', (await tabs()) === 1 && (await count('PLATE')) === 3 && !(await bar()));
   check('the edited block survives DXF export and re-import', (await ev(() => IO.fromDXF(IO.toDXF2000(window.WebCAD.doc)).blocks.PLATE.ents.length)) === 3);
