@@ -385,7 +385,24 @@
             W(100, 'AcDbAlignedDimension'); P3(13, g.p1); P3(14, g.p2);
             if (!aligned) { W(50, deg(e.rot)); W(100, 'AcDbRotatedDimension'); }
           }
-          xdOverlay(e, ['prefix', 'suffix', 'h', 'anno', 'ox', 'oy', 'r', 'kind']);
+          // tolerance / precision set on this dimension only: AutoCAD's per-object DSTYLE overrides
+          // (the same codes as the DIMSTYLE table), so AutoCAD and Cadora both show them after a save
+          {
+            const ov = [];
+            if (e.tolMode != null) { ov.push([71, 1070, e.tolMode ? 1 : 0], [72, 1070, e.tolMode === 'limits' ? 1 : 0]); }
+            if (e.tolUpper != null) ov.push([47, 1040, Math.abs(+e.tolUpper || 0)]);
+            if (e.tolLower != null) ov.push([48, 1040, Math.abs(+e.tolLower || 0)]);
+            if (e.tolFac != null) ov.push([146, 1040, +e.tolFac || 1]);
+            if (e.tolDec != null) ov.push([272, 1070, Math.round(+e.tolDec)]);
+            if (e.dec != null) ov.push([271, 1070, Math.round(+e.dec)]);
+            if (e.lfac != null) ov.push([144, 1040, +e.lfac || 1]);
+            if (ov.length) {
+              W(1001, 'ACAD'); W(1000, 'DSTYLE'); W(1002, '{');
+              for (const [c, k, v] of ov) { W(1070, c); W(k, k === 1070 ? v : num(v)); }
+              W(1002, '}');
+            }
+          }
+          xdOverlay(e, ['prefix', 'suffix', 'h', 'anno', 'ox', 'oy', 'r', 'kind', 'tolMode', 'tolUpper', 'tolLower', 'tolFac', 'tolDec', 'dec', 'lfac']);
           break;
         }
         case 'leader': case 'table': Ent.prims(e).forEach((pr) => primToEnts(pr, { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, style: e.style })); break;

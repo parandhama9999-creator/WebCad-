@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.49
+
+- **Changing a dimension's tolerance in Properties now shows on the drawing, also when its text was typed in AutoCAD.** A dimension whose text was typed as `11.91±0.25` kept showing `±0.25` after its tolerance was changed (for example to +1.25/-0.25). When the tolerance type or values change, that typed tolerance is removed and the measurement follows the dimension again, so the new tolerance shows. Other typed text (`2X … TYP`) is kept.
+- **A tolerance or precision set on one dimension is kept when saving to DXF/DWG.** Before, it was lost on reopening. It is now written as AutoCAD's per-dimension DSTYLE overrides, so both AutoCAD and Cadora show it after a save.
+- Tests: `tests/tolerance-import.test.js`, `tests/browser/tolerance-edit.test.js`.
+
 ## v1.2.48
 
 - **Geometric tolerances (feature control frames) in opened DWG/DXF drawings can be selected and edited.** Before, AutoCAD TOLERANCE objects (for example `H13` or `46-48HRC` next to a leader) were display-only copies: a click did not select them, and their text could not be changed. A "|" was also drawn in front of the text instead of the frame.

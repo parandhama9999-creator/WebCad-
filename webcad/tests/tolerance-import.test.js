@@ -99,4 +99,16 @@ const count = (t, type) => (t.match(new RegExp('\\n\\s*0\\r?\\n' + type + '\\r?\
   for (let k = 0; k < ls.length - 1; k += 2) if (ls[k] === '5') hs.push(ls[k + 1]);
   ok(new Set(hs).size === hs.length, 'every handle in the saved file is unique');
 }
+/* ---- a tolerance set on one dimension survives a DXF / DWG save ---- */
+{
+  const d0 = { id: 1, type: 'dim', kind: 'linear', layer: '0', x1: 0, y1: 0, x2: 11.91, y2: 0, ox: 6, oy: 6, rot: 0, dec: 2, tolMode: 'limits', tolUpper: 1.25, tolLower: 0.25 };
+  const txt = IO.toDXF2000({ layers: [{ name: '0', color: 7 }], entities: [d0], blocks: {}, nextId: 2, currentLayer: '0', layouts: [{ name: 'Layout1', ents: [] }] });
+  ok(/1000\r?\nDSTYLE/.test(txt), 'written as AutoCAD DSTYLE overrides on the DIMENSION');
+  const d1 = IO.fromDXF(txt).entities.find((e) => e.type === 'dim');
+  ok(d1.tolMode === 'limits' && d1.tolUpper === 1.25 && d1.tolLower === 0.25, 'Cadora reopens it with the same tolerance');
+  const L = txt.split(/\r?\n/), out = []; let skip = false;   // what AutoCAD keeps: without Cadora's own data
+  for (let k = 0; k < L.length; k += 2) { const c = L[k].trim(), v = (L[k + 1] || '').trim(); if (c === '1001') skip = v === 'WEBCAD'; else if (+c < 1000) skip = false; if (!skip) out.push(L[k], L[k + 1]); }
+  const b = IO.fromDXF(out.join('\n')), d2 = b.entities.find((e) => e.type === 'dim'), s = b.dimStyles[d2.dimstyle];
+  ok(s && s.tolMode === 'limits' && s.tolUpper === 1.25 && s.tolLower === 0.25, 'from the AutoCAD overrides alone the tolerance comes back too');
+}
 console.log(`tolerance-import: ${pass} checks passed`);

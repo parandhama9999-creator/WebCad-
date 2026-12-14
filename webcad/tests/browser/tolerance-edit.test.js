@@ -80,6 +80,28 @@ const DXF = [
   const props = await ev(() => document.getElementById('palProps') ? document.getElementById('palProps').innerText : '');
   check('Properties shows a Contents field for the frame', /Contents/.test(props));
 
+  /* a dimension whose text was typed in AutoCAD as "11.91±0.25": changing its tolerance in Properties shows the new tolerance */
+  await ev(() => { window.WebCAD.loadText('dimtol.json', JSON.stringify({ layers: [{ name: '0', color: 7 }], currentLayer: '0', nextId: 5, blocks: {},
+    entities: [{ id: 1, type: 'dim', kind: 'linear', layer: '0', x1: 0, y1: 0, x2: 11.91, y2: 0, ox: 6, oy: 6, rot: 0, dec: 2, text: '11.91%%p0.25' }] })); window.WebCAD.submit('ZE'); });
+  await page.waitForTimeout(400);
+  await ev(() => { const s = window.WebCAD.selection; s.clear(); s.add(1); window.WebCAD._int.refreshSelectionUI(); window.WebCAD.submit('PROPERTIES'); });
+  await page.waitForTimeout(300);
+  const setField = async (label, v) => { await ev(([l, val]) => {
+    const lab = [...document.querySelectorAll('#props label')].find((x) => x.textContent.trim() === l);
+    const inp = lab.parentElement.querySelector('select, input'); inp.value = val; inp.dispatchEvent(new Event('change'));
+  }, [label, v]); await page.waitForTimeout(250); };
+  const dimNow = () => ev(() => { const e = window.WebCAD.doc.entities.find((x) => x.id === 1); return { text: e.text || '', mode: e.tolMode, up: e.tolUpper, lo: e.tolLower, shown: Ent.prims(e).filter((q) => q.k === 'text' || q.k === 'rich').map((q) => q.s || JSON.stringify(q.runs || q.lines || '')).join(' ') }; });
+  await setField('Tolerance type', 'limits');
+  await setField('Upper tolerance', '1.25');
+  await setField('Lower tolerance', '0.25');
+  let dn = await dimNow();
+  check('the typed "±0.25" goes and the measurement is live again', dn.text === '' && dn.mode === 'limits' && dn.up === 1.25 && dn.lo === 0.25, JSON.stringify(dn));
+  check('the dimension now shows +1.25 / -0.25', /1\.25/.test(dn.shown) && /0\.25/.test(dn.shown) && !/±/.test(dn.shown), dn.shown);
+  await ev(() => { const e = window.WebCAD.doc.entities.find((x) => x.id === 1); e.text = '2X 11.91%%p0.25 TYP'; window.WebCAD._int.refreshSelectionUI(); });
+  await setField('Tolerance type', 'symmetric');
+  dn = await dimNow();
+  check('other typed text around it is kept', dn.text === '2X <> TYP', JSON.stringify(dn));
+
   await page.screenshot({ path: path.join(__dirname, 'screenshots', 'tolerance-edit.png') }).catch(() => {});
   check('no page errors', errs.length === 0, errs.join(' | '));
   await b.close();

@@ -2345,6 +2345,23 @@
     if (!t || t === '<>' || t === d) return '';
     return d && t.includes(d) ? t.replace(d, '<>') : t;
   };
+  /* A text override typed in AutoCAD as "11.91±0.25" (measurement and tolerance written out) hides the
+     dimension's own tolerance. When the tolerance is changed in Properties, that typed tolerance goes
+     and the measurement becomes live again (<>), so the new tolerance shows. Other text is kept. */
+  function dropTypedTolerance(t) {
+    if (!t || t.type !== 'dim' || !t.text) return;
+    const bare = Ent.ctrlCodes(Ent.dimLabel({ ...t, text: '', tolMode: '' })).replace(/\\[A-Za-z][^;\\]*;|[{}]/g, '');
+    const txt = Ent.ctrlCodes(String(t.text));
+    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const num = '\\d+(?:[.,]\\d+)?';
+    const tol = `(?:\\s*(?:\\{[^{}]*?)?(?:±\\s*${num}|\\+\\s*${num}\\s*/?\\s*-\\s*${num}|\\\\S[^;]*;)\\}?)?`;
+    let out = null;
+    const withMeas = new RegExp(`(?:<>|${esc(bare)})${tol}`);
+    if (bare && withMeas.test(txt)) out = txt.replace(withMeas, '<>');
+    if (out == null) return;
+    out = out.trim();
+    t.text = out === '<>' ? '' : out;
+  }
   function dimSections(ents) {
     const dmKinds = new Set(ents.map(dimKindKey));
     const singleKind = dmKinds.size === 1 ? [...dmKinds][0] : null;
@@ -2410,9 +2427,9 @@
       {
         sec: 'Tolerance',
         rows: [
-          { k: 'tolMode', label: 'Tolerance type', kind: 'enum', opts: [{ v: '', l: 'None' }, { v: 'symmetric', l: 'Symmetric (±)' }, { v: 'limits', l: 'Limits (+upper/-lower)' }, { v: 'basic', l: 'Basic (parenthesised)' }], get: (e) => (e.tolMode != null ? e.tolMode : (dimBase(e).tolMode || '')), set: (t, v) => { t.tolMode = v; } },
-          { k: 'tolUpper', label: 'Upper tolerance', kind: 'num', get: (e) => (e.tolUpper != null ? e.tolUpper : (dimBase(e).tolUpper || 0)), set: (t, v) => { if (v < 0) return false; t.tolUpper = v; } },
-          { k: 'tolLower', label: 'Lower tolerance', kind: 'num', get: (e) => (e.tolLower != null ? e.tolLower : (dimBase(e).tolLower || 0)), set: (t, v) => { if (v < 0) return false; t.tolLower = v; } },
+          { k: 'tolMode', label: 'Tolerance type', kind: 'enum', opts: [{ v: '', l: 'None' }, { v: 'symmetric', l: 'Symmetric (±)' }, { v: 'limits', l: 'Limits (+upper/-lower)' }, { v: 'basic', l: 'Basic (parenthesised)' }], get: (e) => (e.tolMode != null ? e.tolMode : (dimBase(e).tolMode || '')), set: (t, v) => { t.tolMode = v; dropTypedTolerance(t); } },
+          { k: 'tolUpper', label: 'Upper tolerance', kind: 'num', get: (e) => (e.tolUpper != null ? e.tolUpper : (dimBase(e).tolUpper || 0)), set: (t, v) => { if (v < 0) return false; t.tolUpper = v; dropTypedTolerance(t); } },
+          { k: 'tolLower', label: 'Lower tolerance', kind: 'num', get: (e) => (e.tolLower != null ? e.tolLower : (dimBase(e).tolLower || 0)), set: (t, v) => { if (v < 0) return false; t.tolLower = v; dropTypedTolerance(t); } },
           { k: 'tolFac', label: 'Tol height factor', kind: 'num', get: (e) => (e.tolFac != null ? e.tolFac : (dimBase(e).tolFac == null ? 0.7 : dimBase(e).tolFac)), set: (t, v) => { if (v <= 0) return false; t.tolFac = v; } },
         ],
       },
