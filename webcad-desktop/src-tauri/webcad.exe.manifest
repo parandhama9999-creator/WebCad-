@@ -5,7 +5,7 @@
     name="app.webcad.desktop"
     version="1.0.0.0"
     processorArchitecture="*"/>
-  <description>WebCAD — Free CAD Application</description>
+  <description>Cadora by Parandama Systems — 2D/3D CAD application</description>
   <dependency>
     <dependentAssembly>
       <assemblyIdentity

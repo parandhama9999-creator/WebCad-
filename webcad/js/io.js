@@ -1069,7 +1069,7 @@ const IO = (() => {
     }
     objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R >>`;
     objs[pagesObj - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;
-    const info = add(`<< /Title (${pdfStr(title)}) /Producer (WebCAD) >>`);
+    const info = add(`<< /Title (${pdfStr(title)}) /Producer (Cadora) >>`);
     const parts = [];
     let len = 0;
     const push = (x) => { if (typeof x === 'string') { const b = new Uint8Array(x.length); for (let i = 0; i < x.length; i++) b[i] = x.charCodeAt(i) & 255; parts.push(b); len += b.length; } else { parts.push(x); len += x.length; } };

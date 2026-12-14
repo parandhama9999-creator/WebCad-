@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
-//! WebCAD Key Generator — OWNER ONLY. Never distribute this app to customers.
+//! Cadora Key Generator — OWNER ONLY. Never distribute this app to customers.
 //!
 //! Signing happens in Rust, in process, using the vendor private key the owner
 //! supplies at runtime (file they choose, or pasted for this session only).
@@ -229,5 +229,5 @@ pub fn run() {
             load_key_file
         ])
         .run(tauri::generate_context!())
-        .expect("error while running WebCAD Key Generator");
+        .expect("error while running Cadora Key Generator");
 }

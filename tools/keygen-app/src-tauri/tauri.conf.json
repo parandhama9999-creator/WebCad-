@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "WebCAD Key Generator",
+  "productName": "Cadora Key Generator",
   "version": "1.0.0",
   "identifier": "app.webcad.keygen",
   "build": {
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "WebCAD Key Generator — Owner Only",
+        "title": "Cadora Key Generator — Owner Only",
         "width": 640,
         "height": 760,
         "minWidth": 520,
@@ -30,7 +30,7 @@
     "category": "DeveloperTool",
     "license": "LicenseRef-Proprietary",
     "copyright": "Copyright (C) 2024-2026 Parandhama. All Rights Reserved.",
-    "shortDescription": "Owner-only WebCAD licence key generator — never distribute to customers",
+    "shortDescription": "Owner-only Cadora licence key generator — never distribute to customers",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

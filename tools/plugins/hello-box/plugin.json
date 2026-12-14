@@ -2,7 +2,7 @@
   "id": "hello-box",
   "name": "Hello Box (example plugin)",
   "version": "1.0.0",
-  "author": "WebCAD examples",
+  "author": "Cadora examples",
   "description": "Example plugin: HELLOBOX draws a box with holes. Install via PLUGINS -> Install.",
   "main": "plugin.js",
   "loadAtStartup": true

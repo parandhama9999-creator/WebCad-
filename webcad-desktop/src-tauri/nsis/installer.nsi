@@ -1,12 +1,17 @@
-; WebCAD NSIS installer hooks (Tauri 2 hook names)
+; Cadora NSIS installer hooks (Tauri 2 hook names)
 
 !macro NSIS_HOOK_POSTINSTALL
-  ; Firewall exception so AI features work without firewall popups
-  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="WebCAD" dir=out action=allow program="$INSTDIR\${MAINBINARYNAME}.exe" enable=yes profile=any protocol=tcp'
-  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="WebCAD Inbound" dir=in action=allow program="$INSTDIR\${MAINBINARYNAME}.exe" enable=yes profile=any protocol=tcp'
+  ; Firewall exception so AI features work without firewall popups.
+  ; Rules from versions named WebCAD are replaced by the Cadora ones.
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="WebCAD"'
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="WebCAD Inbound"'
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Cadora"'
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Cadora Inbound"'
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="Cadora" dir=out action=allow program="$INSTDIR\${MAINBINARYNAME}.exe" enable=yes profile=any protocol=tcp'
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="Cadora Inbound" dir=in action=allow program="$INSTDIR\${MAINBINARYNAME}.exe" enable=yes profile=any protocol=tcp'
 
-  ; List WebCAD under "Open with" for drawings without taking over the default app
-  WriteRegStr SHCTX "Software\Classes\Applications\${MAINBINARYNAME}.exe" "FriendlyAppName" "WebCAD"
+  ; List Cadora under "Open with" for drawings without taking over the default app
+  WriteRegStr SHCTX "Software\Classes\Applications\${MAINBINARYNAME}.exe" "FriendlyAppName" "Cadora"
   WriteRegStr SHCTX "Software\Classes\Applications\${MAINBINARYNAME}.exe\DefaultIcon" "" "$INSTDIR\${MAINBINARYNAME}.exe,0"
   WriteRegStr SHCTX "Software\Classes\Applications\${MAINBINARYNAME}.exe\shell\open\command" "" '"$INSTDIR\${MAINBINARYNAME}.exe" "%1"'
   WriteRegStr SHCTX "Software\Classes\Applications\${MAINBINARYNAME}.exe\SupportedTypes" ".dwg" ""
@@ -17,6 +22,8 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Cadora"'
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Cadora Inbound"'
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="WebCAD"'
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="WebCAD Inbound"'
 

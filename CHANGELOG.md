@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.46
+
+- **Windows "Open with" now says Cadora.** The installer still registered the old name "WebCAD" for the "Open with" list of .dwg and .dxf files. It now registers "Cadora".
+- Windows Firewall rules are now named "Cadora". Install replaces the old "WebCAD" rules and uninstall removes both.
+- The program's Windows manifest description, the PDF "Producer" field, the SAVEAS help text and the owner-only key generator now say Cadora.
+
 ## v1.2.45
 
 - **New name: Cadora — by Parandama Systems** (formerly WebCAD). All visible text, window titles, the installer and the start-menu entry now say Cadora. The Windows installer is now `Cadora_<version>_x64-setup.exe`.

@@ -1,7 +1,7 @@
 {
   "name": "webcad-keygen",
   "version": "1.0.0",
-  "description": "WebCAD vendor licence key generator (owner only, never shipped to customers)",
+  "description": "Cadora vendor licence key generator (owner only, never shipped to customers)",
   "license": "LicenseRef-Proprietary",
   "scripts": {
     "tauri": "tauri",

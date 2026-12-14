@@ -563,7 +563,7 @@
     UNDO: [undo, 'Reverses the most recent action'], U: [undo, 'Undo'], REDO: [redo, 'Reverses the previous UNDO'],
     NEW: [newDrawing, 'Creates a new drawing'], OPEN: [() => (window.WebCADDesktop ? window.WebCADDesktop.open() : $('#fileInput').click()), 'Opens a drawing (.dwg / .dxf / .json)'],
     SAVE: [quickSave, 'Saves the drawing'], QSAVE: [quickSave, 'Saves the drawing'],
-    SAVEAS: [saveAsDialog, 'Saves the drawing under a new name and file type (DWG, DXF, WebCAD)'],
+    SAVEAS: [saveAsDialog, 'Saves the drawing under a new name and file type (DWG, DXF, Cadora)'],
     SAVEDWG: [() => (blockEdit() ? quickSave() : window.WebCADDesktop ? window.WebCADDesktop.saveDWG() : downloadDWG()), 'Saves the drawing as a DWG file'],
     DWGOUT: [() => IMMEDIATE.SAVEDWG[0](), 'Saves as DWG (desktop app)'],
     DWGSETUP: [() => (window.WebCADDesktop ? window.WebCADDesktop.converter(true) : log('DWG converters are configured in the desktop app.', 'muted')), 'Choose the DWG converter program (desktop app)'],
