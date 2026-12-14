@@ -1339,7 +1339,34 @@ const Ent = (() => {
   function gdtolText(e) {
     return (e.dia ? 'Ø' : '') + (e.tol == null ? '' : String(e.tol)) + (e.mat && MAT_SYM[e.mat] ? ' ' + MAT_SYM[e.mat] : '');
   }
+  /* Unicode GD&T characteristic characters (as read from AutoCAD's gdt font codes) -> symbol drawings */
+  const GDT_CHAR = { '\u2220': 'Angularity', '\u27c2': 'Perpendicularity', '\u23e5': 'Flatness', '\u2313': 'Profile', '\u25cb': 'Circularity', '\u2225': 'Parallelism', '\u232d': 'Cylindricity', '\u2197': 'Runout', '\u232f': 'Symmetry', '\u2316': 'Position', '\u2312': 'Profile', '\u25ce': 'Concentricity', '\u2330': 'TotalRunout', '\u23e4': 'Straightness' };
+  /* A feature control frame read from AutoCAD (e.rows: cells per row, empty cells not drawn).
+     (x,y) is the left-middle of the first row; each further row sits one frame height lower. */
+  function gdtolRowsPrims(e) {
+    const h = e.h || 5, rot = e.rot || 0, o = P(e.x || 0, e.y || 0);
+    const cs = Math.cos(rot), sn = Math.sin(rot);
+    const R = (dx, dy) => P(o.x + dx * cs - dy * sn, o.y + dx * sn + dy * cs);
+    const th = h * 0.5, st = tstyle(e.style), out = [];
+    (e.rows || []).forEach((cells, ri) => {
+      const yc = -ri * h, y0 = yc - h / 2, y1 = yc + h / 2;
+      let x = 0;
+      for (const raw of cells || []) {
+        const s = String(raw == null ? '' : raw).trim();
+        if (!s) continue;
+        const sym = GDT_CHAR[s];
+        const w = sym ? h : Math.max(h, measure(s, th, st.font, st.width || 1) + h * 0.6);
+        const c = [R(x, y0), R(x + w, y0), R(x + w, y1), R(x, y1)];
+        for (let i = 0; i < 4; i++) out.push({ k: 'seg', a: c[i], b: c[(i + 1) % 4] });
+        if (sym) out.push(...gdtSymbolPrims(sym, R(x + w / 2, yc), h, rot));
+        else out.push({ k: 'text', p: R(x + w / 2, yc - th * 0.5), h: th, rot, s, align: 'center', font: st.font, wf: st.width || 1 });
+        x += w;
+      }
+    });
+    return out;
+  }
   function gdtolPrims(e) {
+    if (Array.isArray(e.rows)) return gdtolRowsPrims(e);
     const h = e.h || 5, rot = e.rot || 0, o = P(e.x || 0, e.y || 0);
     const cs = Math.cos(rot), sn = Math.sin(rot);
     const R = (dx, dy) => P(o.x + dx * cs - dy * sn, o.y + dx * sn + dy * cs);

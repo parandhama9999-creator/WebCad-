@@ -497,6 +497,18 @@ const IO = (() => {
           if (wf != null && Math.abs(wf - ((textStyles[style] && textStyles[style].width) || 1)) > 1e-9) out.wf = wf;
           return out;
         }
+        case 'TOLERANCE': {
+          // an editable feature control frame; the record is kept so an unchanged one is saved back exactly as it was
+          const DP = typeof DxfProxy !== 'undefined' ? DxfProxy : (typeof window !== 'undefined' && window.DxfProxy);
+          if (!DP || !DP.toTolerance) return null;
+          const ov = xdataStyle(g);
+          const T = DP.toTolerance(g, { dimStyles }, ov ? { txt: ov[140] != null ? +ov[140] : 0, scale: ov[40] != null ? +ov[40] : 0 } : null);
+          if (!T) return null;
+          const out = { ...base(g), type: 'gdtol', ...T };
+          out._src = { type, groups: g, owner: get(g, 330) };
+          out._srcSig = DP.tolSig(out);
+          return out;
+        }
         case 'LEADER': case 'MULTILEADER': case 'MLEADER': {
           // an editable leader; the record is kept so an unchanged leader is saved back exactly as it was
           const DP = typeof DxfProxy !== 'undefined' ? DxfProxy : (typeof window !== 'undefined' && window.DxfProxy);
@@ -505,6 +517,7 @@ const IO = (() => {
           if (!L) return null;
           const out = { ...base(g), type: 'leader', ...L };
           if (L.text) out.text = decodeEsc(cleanMText(L.text));
+          const an = type === 'LEADER' ? get(g, 340) : null; if (an) out._annot = String(an);
           out._src = { type, groups: g, owner: get(g, 330) };
           out._srcSig = DP.leaderSig(out);
           return out;

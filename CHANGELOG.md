@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.48
+
+- **Geometric tolerances (feature control frames) in opened DWG/DXF drawings can be selected and edited.** Before, AutoCAD TOLERANCE objects (for example `H13` or `46-48HRC` next to a leader) were display-only copies: a click did not select them, and their text could not be changed. A "|" was also drawn in front of the text instead of the frame.
+  - They now open as Cadora tolerances and are drawn with their frames, as in AutoCAD, including GD&T symbols, Ø and Ⓜ/Ⓛ/Ⓢ modifiers, datums and two-row frames.
+  - Click to select. Double-click to edit the text, one row per line, cells separated by `|`. Properties has a *Contents* field. Move, copy, rotate, scale and undo work as for any other object.
+  - An unchanged frame is saved back exactly as it was read. A changed one is saved as an AutoCAD TOLERANCE with the new text in the same cell, so AutoCAD still shows a real feature control frame. A changed frame height is kept.
+- **Double-clicking a leader edits its note.** An AutoCAD LEADER has no text of its own: the note is a separate MTEXT or tolerance. A double-click on the leader now opens the editor for that note, instead of an empty editor.
+- Tests: `tests/tolerance-import.test.js`, `tests/browser/tolerance-edit.test.js`.
+
 ## v1.2.47
 
 - **Windows "Open with" now says Cadora.** The installer still registered the old name "WebCAD" for the "Open with" list of .dwg and .dxf files. It now registers "Cadora".

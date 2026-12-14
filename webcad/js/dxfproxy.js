@@ -146,6 +146,36 @@ const DxfProxy = (() => {
     });
   }
 
+  /* TOLERANCE (feature control frame) as an editable Cadora tolerance: { x, y, rot, h, rows, dimstyle }.
+     rows: one array of cells per frame row, in AutoCAD's cell order (symbol, tolerance 1, tolerance 2,
+     datum 1-3); empty cells are kept so the frame is written back with the same layout.
+     GD&T font codes ({\Fgdt;j}) become the Unicode GD&T characters; Ø is the diameter sign. */
+  function tolCells(src) {
+    return String(src || '').split(/\^J|\r?\n/).map((row) => row.split(/%%v/i).map((cell) => plain(
+      cell.replace(/\{\\Fgdt;([a-z])\}/gi, (m, ch) => (ch.toLowerCase() === 'n' ? 'Ø' : (GDT[ch.toLowerCase()] || ch)))
+        .replace(/%%c/gi, 'Ø')).replace(/⌀/g, 'Ø').trim()));
+  }
+  const GDT_CODE = Object.fromEntries(Object.entries(GDT).map(([k, v]) => [v, k]));
+  /* rows back to the AutoCAD TOLERANCE string (rows separated by a line break) */
+  function tolString(rows) {
+    return (rows || []).map((cells) => (cells || []).map((c) => String(c || '')
+      .replace(/[Ø⌀]/g, '{\\Fgdt;n}')
+      .replace(/[∠⟂⏥⌓○∥⌭↗⌯⌖⌒ⓁⓂⓅ◎Ⓢ⌰⏤]/g, (ch) => `{\\Fgdt;${GDT_CODE[ch]}}`))
+      .join('%%v')).join('\n');   // the DXF writer stores the line break as ^J
+  }
+  function toTolerance(g, doc, dsOver) {
+    const rows = tolCells(first(g, 1, ''));
+    if (!rows.some((r) => r.some(Boolean))) return null;
+    const dx = num(first(g, 11, 1)), dy = num(first(g, 21, 0));
+    const name = String(first(g, 3, 'Standard'));
+    const ds = doc && doc.dimStyles ? (doc.dimStyles[name] || doc.dimStyles.Standard) : null;
+    const txt = (dsOver && dsOver.txt) || (ds ? +ds.txt || 2.5 : 2.5);
+    const sc = (dsOver && dsOver.scale) || (ds ? +ds.scale || 1 : 1);
+    return { x: num(first(g, 10)), y: num(first(g, 20)), rot: Math.atan2(dy, dx || (dy ? 0 : 1)), h: 2 * txt * sc, rows, dimstyle: name };
+  }
+  /* what decides whether an imported tolerance was changed (an unchanged one is saved back verbatim) */
+  const tolSig = (e) => JSON.stringify([e.x, e.y, e.rot, e.h, e.rows, e.layer, e.color, e.trueColor, e.lt, e.lw]);
+
   /* LEADER / MULTILEADER as an editable Cadora leader: { pts, branches?, text?, h, asz, arrow, landingDist? }.
      pts start at the arrowhead. Returns null for what a leader cannot hold (block or tolerance
      content), which then stays a display-only record. */
@@ -232,7 +262,7 @@ const DxfProxy = (() => {
   }
   /* which raw types have display graphics (for the import report) */
   const SHOWN = new Set(['3DFACE', 'WIPEOUT', 'MLINE', 'MULTILEADER', 'MLEADER', 'ACAD_TABLE', 'TOLERANCE', 'LEADER']);
-  return { ents, SHOWN, toLeader, leaderSig, _plain: plain };
+  return { ents, SHOWN, toLeader, leaderSig, toTolerance, tolSig, tolCells, tolString, _plain: plain };
 })();
 if (typeof window !== 'undefined') window.DxfProxy = DxfProxy;
 if (typeof module !== 'undefined') module.exports = DxfProxy;

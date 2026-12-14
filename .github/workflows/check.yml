@@ -88,6 +88,9 @@ jobs:
       - name: Run imported leader / multileader tests (select, edit, save back)
         run: node webcad/tests/leader-import.test.js
 
+      - name: Run imported feature control frame (TOLERANCE) tests (select, edit, save back)
+        run: node webcad/tests/tolerance-import.test.js
+
       - name: Run desktop path & converter guard tests
         run: node webcad/tests/desktop-guards.test.js
 
@@ -177,6 +180,9 @@ jobs:
 
       - name: Run real-browser block double-click test
         run: node webcad/tests/browser/block-dblclick.test.js
+
+      - name: Run real-browser imported tolerance edit test
+        run: node webcad/tests/browser/tolerance-edit.test.js
 
       - name: Run real-browser tolerance height test
         run: node webcad/tests/browser/tol-height.test.js

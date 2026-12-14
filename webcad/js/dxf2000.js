@@ -106,9 +106,11 @@
     const COMPLEX = new Set(['leader', 'table', 'gdtol', 'datum', 'wipeout', 'region', 'solid', 'helix', 'image']);
 
     function emit(buf, e, owner, ps) {
-      // an imported LEADER / MULTILEADER that was not changed goes back exactly as it was read
-      const srcH = e.type === 'leader' && e._src ? String(((e._src.groups || []).find((p) => +p[0] === 5) || [])[1] || '').toUpperCase() : '';
-      if (srcH && !used.has(srcH) && e._srcSig && typeof DxfProxy !== 'undefined' && DxfProxy.leaderSig(e) === e._srcSig) {
+      // an imported LEADER / MULTILEADER / TOLERANCE that was not changed goes back exactly as it was read
+      const srcKind = e._src && (e.type === 'leader' || (e.type === 'gdtol' && Array.isArray(e.rows))) ? e.type : '';
+      const srcH = srcKind ? String(((e._src.groups || []).find((p) => +p[0] === 5) || [])[1] || '').toUpperCase() : '';
+      const sigOf = (x) => (srcKind === 'leader' ? DxfProxy.leaderSig(x) : DxfProxy.tolSig(x));
+      if (srcH && !used.has(srcH) && e._srcSig && typeof DxfProxy !== 'undefined' && sigOf(e) === e._srcSig) {
         used.add(srcH);   // its handle is taken: an exact copy of it is written as a new object with a new handle
         emitRaw(buf, e._src, owner, ownerMap, !!ps);
         return;
@@ -210,7 +212,7 @@
       /* Complex Cadora objects: draw their geometry inside an anonymous block (so every CAD
          shows the right picture) and attach the exact Cadora object as private XDATA on the
          INSERT. Re-opening in Cadora restores the object and discards the placeholder block. */
-      const isComplex = COMPLEX.has(e.type) || (e.type === 'dim' && (e.kind === 'arcl' || e.breaks));
+      const isComplex = (COMPLEX.has(e.type) && !(e.type === 'gdtol' && Array.isArray(e.rows) && typeof DxfProxy !== 'undefined')) || (e.type === 'dim' && (e.kind === 'arcl' || e.breaks));
       if (isComplex) {
         const name = `*W${++ancCount}`;
         const blk = { name, rec: H(), blk: H(), end: H(), base: { x: 0, y: 0 }, flags: 1, ents: null, prims: Ent.prims(e), src: e };
@@ -230,6 +232,18 @@
       }
 
       switch (e.type) {
+        case 'gdtol': {
+          // a feature control frame read from AutoCAD (or changed after reading) is written as a TOLERANCE
+          const dsName = e.dimstyle && dsNames.includes(e.dimstyle) ? e.dimstyle : 'Standard';
+          const ds = dimStyles[dsName] || {};
+          head('TOLERANCE', 'AcDbFcf'); W(3, dsName); P3(10, { x: e.x, y: e.y });
+          W(1, DxfProxy.tolString(e.rows)); P3(11, { x: Math.cos(e.rot || 0), y: Math.sin(e.rot || 0) });
+          const txtH = (e.h || 5) / 2, styleH = (+ds.txt || 2.5) * (+ds.scale || 1);
+          if (Math.abs(txtH - styleH) > 1e-9) {   // a changed frame height: DIMTXT override on this object
+            W(1001, 'ACAD'); W(1000, 'DSTYLE'); W(1002, '{'); W(1070, 140); W(1040, num(txtH)); W(1070, 40); W(1040, 1); W(1002, '}');
+          }
+          break;
+        }
         case 'line': head('LINE', 'AcDbLine'); P3(10, { x: e.x1, y: e.y1 }); P3(11, { x: e.x2, y: e.y2 }); break;
         case 'circle': head('CIRCLE', 'AcDbCircle'); P3(10, { x: e.cx, y: e.cy }); W(40, num(e.r)); break;
         case 'point': head('POINT', 'AcDbPoint'); P3(10, { x: e.x, y: e.y }); break;

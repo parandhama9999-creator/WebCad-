@@ -2321,6 +2321,20 @@
   });
   const roF = (label, fn) => ({ label, kind: 'ro', get: fn });
 
+  /* A feature control frame read from AutoCAD keeps its cells per row (e.rows, empty cells kept).
+     The editor shows one row per line, cells separated by " | ", empty cells left out. */
+  const tolRowsText = (e) => (e.rows || []).map((r) => (r || []).filter((c) => String(c || '').trim()).join(' | ')).join('\n');
+  function tolRowsFrom(old, text) {
+    const lines = String(text || '').replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
+    return lines.map((line, i) => {
+      const cells = line.split('|').map((c) => c.trim()).filter(Boolean);
+      const prev = old[i] || [];
+      const slots = prev.map((c, k) => (String(c || '').trim() ? k : -1)).filter((k) => k >= 0);
+      if (slots.length === cells.length) { const r = prev.map(() => ''); slots.forEach((k, n) => { r[k] = cells[n]; }); return r; }
+      const start = slots.length ? slots[0] : 0;
+      return [...Array(start).fill(''), ...cells];
+    });
+  }
   /* the text a dimension shows without an override (Ø50.00 ±0.00), as plain characters */
   const dimDefaultText = (e) => Ent.ctrlCodes(Ent.dimLabel({ ...e, text: '' })).replace(/\\[A-Za-z][^;\\]*;|[{}]/g, '');
   /* an override shown with the measurement written out; back again: unchanged = no override,
@@ -2609,7 +2623,15 @@
     ray: () => [{ sec: 'Geometry', rows: [numF('x', 'Base X'), numF('y', 'Base Y'), roF('Dir X', (e) => fmt(e.dx)), roF('Dir Y', (e) => fmt(e.dy))] }],
     region: () => [{ sec: 'Geometry', rows: [roF('Loops', (e) => e.loops.length), roF('Area', (e) => fmt(Math.abs(Ent.hatchArea(e.loops))))] }],
     wipeout: () => [{ sec: 'Geometry', rows: [roF('Vertices', (e) => e.pts.length), roF('Show frame', () => (S.wipeoutFrame !== false ? 'Yes' : 'No'))] }],
-    gdtol: () => [
+    gdtol: (es) => ((es || []).some((e) => Array.isArray(e.rows)) ? [
+      {
+        sec: 'Geometric Tolerance',
+        rows: [
+          { k: 'tolrows', label: 'Contents', kind: 'mstr', get: (e) => tolRowsText(e), set: (t, v) => { if (!Array.isArray(t.rows)) return false; t.rows = tolRowsFrom(t.rows, v); } },
+        ],
+      },
+      { sec: 'Geometry', rows: [numF('x', 'Position X'), numF('y', 'Position Y'), degF('rot', 'Rotation'), numF('h', 'Frame height', true)] },
+    ] : [
       {
         sec: 'Geometric Tolerance',
         rows: [
@@ -2623,7 +2645,7 @@
         ],
       },
       { sec: 'Geometry', rows: [numF('x', 'Position X'), numF('y', 'Position Y'), degF('rot', 'Rotation'), numF('h', 'Frame height'), roF('Leader point', (e) => (e.leader ? `${fmt(e.leader.x)}, ${fmt(e.leader.y)}` : 'none'))] },
-    ],
+    ]),
     datum: () => [
       { sec: 'Datum Feature', rows: [strF('letter', 'Datum letter'), numF('h', 'Symbol height')] },
       { sec: 'Geometry', rows: [numF('x', 'Apex X'), numF('y', 'Apex Y'), degF('rot', 'Rotation'), roF('Leader point', (e) => (e.leader ? `${fmt(e.leader.x)}, ${fmt(e.leader.y)}` : 'none'))] },
@@ -3860,6 +3882,10 @@
       if (tp) { h = tp.h || h; at = P(tp.p.x, tp.p.y + h * 1.3); align = tp.align || 'center'; }
       else { at = P(e.ox, e.oy + h * 1.5); align = 'center'; }
       return { at, w, h, align, allowAlign, styleMeta, value: dimTextShown(e) };
+    } else if (e.type === 'gdtol' && Array.isArray(e.rows)) {
+      const b = Ent.bbox(e);
+      at = P(b.x1, b.y2 + h * 0.3); h = (e.h || h) * 0.5;
+      return { at, w, h, align: 'left', allowAlign: false, styleMeta: null, value: tolRowsText(e) };
     } else if (e.type === 'gdtol') {
       const b = Ent.bbox(e);
       at = P((b.x1 + b.x2) / 2, b.y2 + h * 0.4); align = 'center';
@@ -3884,6 +3910,7 @@
     }
     if (t.type === 'text') t.text = clean.replace(/\s*\n\s*/g, ' ');
     else if (t.type === 'dim') t.text = dimTextStored(t, clean);
+    else if (t.type === 'gdtol' && Array.isArray(t.rows)) t.rows = tolRowsFrom(t.rows, clean);
     else if (t.type === 'gdtol') {
       const lines = clean.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
       let first = lines[0] || '';
@@ -3905,6 +3932,22 @@
     }
   }
   const editTextOf = (e) => {
+    if (e && e.type === 'leader' && !String(e.text || '').trim() && e._annot) {
+      const an = ents().find((x) => x._dxfHandle && String(x._dxfHandle).toUpperCase() === String(e._annot).toUpperCase());
+      if (an && an !== e) return editTextOf(an);
+    }
+    if (e && e.type === 'leader' && !String(e.text || '').trim() && e._src && e.pts && e.pts.length) {
+      // no link (or the note is elsewhere): the note or frame right at the end of the leader
+      const end = e.pts[e.pts.length - 1], tol = Math.max(e.h || 0, e.asz || 0, 1) * 2;
+      let best = null, bd = tol;
+      for (const x of ents()) {
+        if (x === e || !['mtext', 'text', 'gdtol'].includes(x.type)) continue;
+        const b = Ent.bbox(x); if (!b) continue;
+        const d = Math.hypot(Math.max(b.x1 - end.x, 0, end.x - b.x2), Math.max(b.y1 - end.y, 0, end.y - b.y2));
+        if (d <= bd) { bd = d; best = x; }
+      }
+      if (best) return editTextOf(best);
+    }
     if (!e || !isEditable(e)) return false;
     const spec = editorSpecFor(e);
     if (!spec) return false;
@@ -4207,19 +4250,22 @@
     const dec = (s) => String(s).replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±').replace(/%%%/g, '%')
       .replace(/\\U\+([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
     const take = (list, put) => (!Array.isArray(list) ? list : list.filter((r) => {
-      if (!r || !['LEADER', 'MULTILEADER', 'MLEADER'].includes(r.type)) return true;
+      if (!r || !['LEADER', 'MULTILEADER', 'MLEADER', 'TOLERANCE'].includes(r.type)) return true;
       const g = r.groups || [];
+      const isTol = r.type === 'TOLERANCE';
+      if (isTol && !DxfProxy.toTolerance) return true;
       let L = null;
-      try { L = DxfProxy.toLeader(r.type, g, nd); } catch (err) { L = null; }
+      try { L = isTol ? DxfProxy.toTolerance(g, nd) : DxfProxy.toLeader(r.type, g, nd); } catch (err) { L = null; }
       if (!L) return true;
       const f = (c) => { const p = g.find((q) => +q[0] === c); return p ? p[1] : undefined; };
-      const e = { type: 'leader', layer: String(f(8) != null ? f(8) : '0'), ...L };
+      const e = { type: isTol ? 'gdtol' : 'leader', layer: String(f(8) != null ? f(8) : '0'), ...L };
       const c = f(62); if (c != null && +c > 0 && +c < 256) e.color = +c;
       const tc = f(420); if (tc != null && +tc > 0) e.trueColor = +tc;
       if (L.text) e.text = dec(L.text);
       const h = f(5); if (h) e._dxfHandle = String(h);
+      if (r.type === 'LEADER' && f(340)) e._annot = String(f(340));
       e._src = { type: r.type, groups: g, owner: r.owner };
-      e._srcSig = DxfProxy.leaderSig(e);
+      e._srcSig = isTol ? DxfProxy.tolSig(e) : DxfProxy.leaderSig(e);
       put(e);
       return false;
     }));
