@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.2.38
+
+Saving and block editing.
+
+- **Fixed data loss when closing the desktop app:** answering *save* to the unsaved-drawings question quit without saving anything. Every changed drawing is now saved (asking for a name where needed); if a save is cancelled or fails, WebCAD stays open.
+- **SAVE, QSAVE, Ctrl+S in the Block Editor save the block**, as in AutoCAD. Before, they saved the editor contents as a separate drawing file and the block change could then be lost. SAVE AS saves the block under a new name.
+- The Block Editor has **Save Block**, **Save Block As** and **Close Block Editor** buttons. Closing its tab, or the drawing that owns it, asks about unsaved block changes.
+- Right-click on a block reference offers **Block Editor**, **Edit Reference In-Place** and **Edit Attributes**.
+- Dynamic blocks changed in AutoCAD (`*U` blocks) can be opened in the Block Editor. Saving changes the references of that copy only.
+- In the web version the recovery copy is no longer replaced by the block editor's contents.
+- **Saving a drawing keeps the previous version as `.bak`** and replaces the file in one step, so an interrupted save cannot leave a half-written drawing.
+- Drawings dropped on the window, or opened from the file manager while WebCAD is running, could be refused; they open now.
+- **TORUS** no longer crashes when FACETRES is not divisible by 3 (the default 64) and the exact 3D kernel is not available.
+- ATTIN and DIMREASSOC leave objects on locked layers unchanged.
+
 ## v1.2.37
 
 - **DIMREASSOC**: a linear or aligned dimension can be associated with the ends of a line or polyline. It follows them when they change, and keeps its offset. Moving or grip-editing the dimension on its own removes the association. Radial, diameter, angular and ordinate dimensions are not supported. The association is kept in `.wcad.json` drawings; DXF/DWG export has not been checked to keep it.

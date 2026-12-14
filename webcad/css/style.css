@@ -1009,3 +1009,7 @@ html.icons-l #navbar button { width: 38px; height: 36px; }
 .arr-close { justify-content: center; }
 .arr-close .btn { height: 44px; padding: 0 14px; white-space: nowrap; }
 @media (max-width: 900px) { .arr-body { flex-wrap: wrap; } .arr-group { border-right: none; padding: 4px 8px; } }
+
+/* Block Editor: Save / Close buttons under the editor banner */
+#blockEditBar { position: absolute; top: 34px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; z-index: 5; white-space: nowrap; }
+#blockEditBar[hidden] { display: none; }

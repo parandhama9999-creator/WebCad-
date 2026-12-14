@@ -119,6 +119,13 @@
 
   // Drag & drop files onto the window, and files opened while WebCAD is already running.
   if (T.event && T.event.listen) {
+    // Window closed with "save": save everything, then quit. A cancelled or failed save keeps WebCAD open.
+    T.event.listen('webcad://quit-save-all', async () => {
+      try {
+        if (await W().saveAll()) await invoke('quit_app');
+        else say('WebCAD stays open: not every drawing was saved.', 'err');
+      } catch (e) { say('Save failed: ' + e, 'err'); }
+    });
     T.event.listen('webcad://open-file', (ev) => { if (ev.payload) window.WebCADDesktop.open(ev.payload); });
     T.event.listen('tauri://drag-drop', (ev) => {
       const paths = (ev.payload && ev.payload.paths) || [];

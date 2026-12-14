@@ -381,6 +381,7 @@
   }
   function autosave(serialized) {
     try { localStorage.setItem(STORE_SET, JSON.stringify(S)); } catch (err) { noteStorageError(err); }
+    if (!serialized && blockEdit()) return;
     pendingDoc = serialized || serialize();
     if (autosaveTimer === null) autosaveTimer = setTimeout(flushAutosave, 300);
   }
@@ -562,7 +563,7 @@
     NEW: [newDrawing, 'Creates a new drawing'], OPEN: [() => (window.WebCADDesktop ? window.WebCADDesktop.open() : $('#fileInput').click()), 'Opens a drawing (.dwg / .dxf / .json)'],
     SAVE: [quickSave, 'Saves the drawing'], QSAVE: [quickSave, 'Saves the drawing'],
     SAVEAS: [saveAsDialog, 'Saves the drawing under a new name and file type (DWG, DXF, WebCAD)'],
-    SAVEDWG: [() => (window.WebCADDesktop ? window.WebCADDesktop.saveDWG() : downloadDWG()), 'Saves the drawing as a DWG file'],
+    SAVEDWG: [() => (blockEdit() ? quickSave() : window.WebCADDesktop ? window.WebCADDesktop.saveDWG() : downloadDWG()), 'Saves the drawing as a DWG file'],
     DWGOUT: [() => IMMEDIATE.SAVEDWG[0](), 'Saves as DWG (desktop app)'],
     DWGSETUP: [() => (window.WebCADDesktop ? window.WebCADDesktop.converter(true) : log('DWG converters are configured in the desktop app.', 'muted')), 'Choose the DWG converter program (desktop app)'],
     DXFOUT: [exportDXF, 'Exports DXF'], EXPORT: [exportDXF, 'Exports DXF'], SVG: [exportSVG, 'Exports SVG'], PNG: [exportPNG, 'Exports a PNG image'],
@@ -2021,8 +2022,14 @@
       items.push('-', { label: 'Toggle Ortho', icon: 'ortho', key: 'F8', fn: () => toggle('ortho') },
         { label: 'Toggle Object Snap', icon: 'osnap', key: 'F3', fn: () => toggle('osnap') }, { label: 'Zoom Extents', icon: 'zoomext', fn: zoomExtents });
     } else if (selection.size) {
+      const one = selection.size === 1 ? byId([...selection][0]) : null;
+      const def = one && one.type === 'insert' && !one.arr && doc.blocks[one.name];
+      const editable = def && !def.xref && (!one.name.startsWith('*') || isUserAnon(one.name));
       items = [
         lastCmd ? { label: `Repeat ${lastCmd.split(':')[0]}`, fn: () => startCommand(lastCmd) } : null,
+        editable ? { label: 'Block Editor', icon: 'bedit', fn: () => startCommand('BEDIT:' + one.name) } : null,
+        editable ? { label: 'Edit Reference In-Place', icon: 'bedit', fn: run('REFEDIT') } : null,
+        def && def.ents.some((k) => k.type === 'attdef') ? { label: 'Edit Attributes…', fn: () => editAttributes(one.id) } : null,
         { label: 'Cut', icon: 'cut', key: 'Ctrl+X', fn: run('CUTCLIP') }, { label: 'Copy', icon: 'copyclip', key: 'Ctrl+C', fn: run('COPYCLIP') },
         { label: 'Paste', icon: 'paste', key: 'Ctrl+V', fn: run('PASTECLIP'), disabled: !clipboard.length }, '-',
         { label: 'Erase', icon: 'erase', key: 'Del', fn: run('ERASE') }, { label: 'Move', icon: 'move', fn: run('MOVE') },
@@ -3122,7 +3129,20 @@
     syncMap(); refreshLayoutTabs(); refreshStyleControls(); refreshAll();
     if (!t.view) { zoomExtents(); t.view = { ...view }; }
     renderFileTabs();
+    syncBlockBar();
   }
+  const blockBar = document.createElement('div');
+  blockBar.id = 'blockEditBar';
+  blockBar.hidden = true;
+  for (const [label, command] of [['Save Block', 'BSAVE'], ['Save Block As', 'BSAVEAS'], ['Close Block Editor', 'BCLOSE']]) {
+    const b = document.createElement('button');
+    b.className = 'btn' + (command === 'BCLOSE' ? ' primary' : '');
+    b.textContent = label; b.dataset.cmd = command;
+    b.onclick = () => startCommand(command);
+    blockBar.appendChild(b);
+  }
+  $('#viewport').appendChild(blockBar);
+  function syncBlockBar() { blockBar.hidden = !blockEdit(); }
   function switchTab(i) { if (i === activeTab || !tabs[i]) return; stashTab(); showTab(i); }
   function isBlankTab() {
     const t = tabs[activeTab];
@@ -3138,6 +3158,18 @@
   async function closeTab(i) {
     stashTab();
     const t = tabs[i];
+    if (!t) return;
+    for (let child; (child = tabs.find((c) => c.blockEdit && c.blockEdit.parentId === t.id));) {
+      await closeTab(tabs.indexOf(child));
+      if (tabs.includes(child)) return;   // cancelled: keep the drawing open too
+    }
+    i = tabs.indexOf(t);
+    if (i < 0) return;
+    if (t.blockEdit) {
+      if (i !== activeTab) switchTab(i);
+      await closeBlockEditor();
+      return;
+    }
     if (t.modified) {
       /* AutoCAD style: Yes = save, No = discard, Cancel = keep the drawing open. */
       const r = await askSave(`"${t.fileName}" has changes.\n\nDo you want to save your changes?`);
@@ -3225,6 +3257,7 @@
     if (dyn) pdoc.blocks[be.name].dyn = dyn; else delete pdoc.blocks[be.name].dyn;
     pt.modified = true;
     setModified(false);
+    autosave(JSON.stringify(pdoc));
     log(`Block "${be.name}" saved (${ents2.length} objects). All references are updated.`);
     return true;
   }
@@ -3241,6 +3274,8 @@
     showTab(pi >= 0 ? (pi > i ? pi - 1 : pi) : Math.min(i, tabs.length - 1));
     styleVersion++; render();
   }
+  /* *U12 etc: the anonymous copies AutoCAD makes of edited dynamic blocks */
+  const isUserAnon = (n) => /^\*U/i.test(n);
   function* BEDIT(api, preset) {
     let name = preset ? Object.keys(doc.blocks).find((n) => n.toUpperCase() === preset) : null;
     if (!name) {
@@ -3259,7 +3294,7 @@
       if (hit) name = hit;
       else if (!/^[^<>/\\":;?*|=`,]{1,255}$/.test(name)) { log('Invalid block name.'); return; }
     }
-    if (name.startsWith('*')) { log('Anonymous blocks (dimensions, hatches) cannot be edited.'); return; }
+    if (name.startsWith('*') && !isUserAnon(name)) { log('Dimension, table and hatch blocks cannot be edited in the Block Editor.'); return; }
     setTimeout(() => openBlockEditor(name), 0);
   }
   function* BASECMD() {
@@ -3426,6 +3461,8 @@
   }
   function saveAsDialog() {
     if (cmd) cancelCommand();
+    // in the Block Editor the thing being saved is the block, as in AutoCAD
+    if (blockEdit()) { startCommand('BSAVEAS'); return Promise.resolve(false); }
     const tab = tabs[activeTab];
     const wrap = document.createElement('div');
     wrap.className = 'askbox-wrap';
@@ -3452,8 +3489,26 @@
       setTimeout(() => { inp.focus(); inp.select(); }, 0);
     });
   }
+  /* Used when the desktop window is closed with "save": block editors first (saving a block marks its
+     drawing as changed), then every changed drawing. False = something was not saved, stay open. */
+  async function saveAll() {
+    if (cmd) cancelCommand();
+    for (const t of tabs.filter((x) => x.blockEdit && x.modified)) {
+      switchTab(tabs.indexOf(t));
+      if (!saveBlockEditor()) return false;
+    }
+    stashTab();
+    for (const t of tabs.filter((x) => !x.blockEdit && x.modified)) {
+      switchTab(tabs.indexOf(t));
+      const ty = typeFor(t);
+      if (!(ty ? await writeAs(ty, fileName, window.WebCADDesktop ? t.path : null) : await saveAsDialog())) return false;
+      stashTab();
+    }
+    return true;
+  }
   /* SAVE / QSAVE / Ctrl+S: save in the drawing's format, or ask the first time (like AutoCAD) */
   function quickSave() {
+    if (blockEdit()) { if (cmd) cancelCommand(); saveBlockEditor(); return; }
     const tab = tabs[activeTab], t = typeFor(tab);
     if (!t) { saveAsDialog(); return; }
     writeAs(t, fileName, window.WebCADDesktop ? tab.path : null);
@@ -3914,6 +3969,7 @@
     if (e.type === 'insert' && doc.blocks[e.name] && doc.blocks[e.name].ents.some((k) => k.type === 'attdef')) { editAttributes(id); return; }
     if (e.type === 'insert' && doc.blocks[e.name] && !e.name.startsWith('*')) { startCommand('BEDIT:' + e.name); return; }
     if (e.type === 'insert' && doc.blocks[e.name] && e.name.startsWith('*') && editAnonBlockText(e, wpt)) return;
+    if (e.type === 'insert' && doc.blocks[e.name] && isUserAnon(e.name)) { startCommand('BEDIT:' + e.name); return; }
     if (e.type === 'hatch') { openHatchEditor(id); return; }
     if (e.type === 'spline') { selection.clear(); selection.add(id); refreshSelectionUI(); startCommand('SPLINEDIT'); return; }
     if (e.type === 'table') {
@@ -4993,7 +5049,7 @@
     get tabId() { return tabs[activeTab].id; },
     dirtyTabs: () => { stashTab(); return tabs.filter((t) => t.modified).map((t) => ({ id: t.id, name: t.fileName, json: JSON.stringify({ app: 'WebCAD', version: 3, ...t.doc }) })); },
     openRecovered: (name, json) => { try { const j = JSON.parse(json); openInNewTab(j, name + ' (recovered)', null, true); } catch (e) { log('Could not recover ' + name + ': ' + e.message, 'err'); } },
-    newDrawing, switchTab, closeTab, get tabCount() { return tabs.length; },
+    newDrawing, switchTab, closeTab, saveAll, get tabCount() { return tabs.length; },
     api, recordChange, refreshAll, runGen, cancelCommand, togglePalette,
     isImmediate: (n) => Object.prototype.hasOwnProperty.call(IMMEDIATE, n),
     get busy() { return !!cmd; }, get prompt() { return cmd && cmd.req ? promptText() : ''; },

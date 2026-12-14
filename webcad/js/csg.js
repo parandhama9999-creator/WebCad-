@@ -463,6 +463,7 @@ const CSG3 = (() => {
   }
   /* frustum / cone / cylinder along +Z from (cx,cy,z0), height h, radii r1 (bottom) r2 (top) */
   function frustum(cx, cy, z0, r1, r2, h, seg = 64) {
+    seg = count(seg, 3);
     const ring = (r, z) => Array.from({ length: seg }, (_, i) => { const a = i / seg * 2 * Math.PI; return [cx + r * Math.cos(a), cy + r * Math.sin(a), z]; });
     const b = ring(r1, z0), t = ring(r2, z0 + h), faces = [];
     for (let i = 0; i < seg; i++) { const j = (i + 1) % seg; faces.push([b[i], b[j], t[j], t[i]]); }
@@ -471,7 +472,10 @@ const CSG3 = (() => {
     return fromFaces(faces);
   }
   const cylinder = (cx, cy, z0, r, h, seg) => frustum(cx, cy, z0, r, r, h, seg);
+  /* segment counts index arrays and close the mesh, so they must be whole numbers */
+  const count = (n, min) => Math.max(min, Math.round(n) || min);
   function sphere(cx, cy, cz, r, seg = 48, rings = 24) {
+    seg = count(seg, 3); rings = count(rings, 2);
     const faces = [], P = (i, j) => { const th = i / seg * 2 * Math.PI, ph = j / rings * Math.PI; return [cx + r * Math.sin(ph) * Math.cos(th), cy + r * Math.sin(ph) * Math.sin(th), cz + r * Math.cos(ph)]; };
     for (let j = 0; j < rings; j++) for (let i = 0; i < seg; i++) {
       const a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), d = P(i, j + 1);
@@ -480,6 +484,7 @@ const CSG3 = (() => {
     return fromFaces(faces);
   }
   function torus(cx, cy, cz, R, r, seg = 64, sides = 24) {
+    seg = count(seg, 3); sides = count(sides, 3);
     const rings = [];
     for (let i = 0; i < seg; i++) { const th = i / seg * 2 * Math.PI, c = Math.cos(th), s = Math.sin(th); rings.push(Array.from({ length: sides }, (_, j) => { const ph = j / sides * 2 * Math.PI, rr = R + r * Math.cos(ph); return [cx + rr * c, cy + rr * s, cz + r * Math.sin(ph)]; })); }
     const faces = [];

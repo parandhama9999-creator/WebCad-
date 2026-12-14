@@ -39,6 +39,10 @@ jobs:
         run: cargo check
         working-directory: webcad-desktop/src-tauri
 
+      - name: Desktop unit tests (safe drawing save and backup)
+        run: cargo test
+        working-directory: webcad-desktop/src-tauri
+
       - name: Check JS syntax
         run: |
           for f in webcad/js/*.js webcad/js/ai-templates/*.js; do
@@ -125,7 +129,7 @@ jobs:
 
       - name: Run updates command tests (3DPOLY, DIMREASSOC, ATTIN, BINDXREF, Express tools)
         run: |
-          for t in updates dimreassoc attin-bindxref express-tools; do node webcad/tests/$t.test.js || exit 1; done
+          for t in updates dimreassoc attin-bindxref express-tools mesh-prims; do node webcad/tests/$t.test.js || exit 1; done
 
       - name: Run headless Text-to-Drawing accept smoke
         run: node webcad/tests/t2d-browser-smoke.js
@@ -164,6 +168,9 @@ jobs:
 
       - name: Run real-browser updates command test (DIMREASSOC, MOCORO, MPEDIT, ALIASEDIT, plot stamp, ATTIN)
         run: node webcad/tests/browser/updates-cmds.test.js
+
+      - name: Run real-browser Block Editor and save test
+        run: node webcad/tests/browser/block-editor.test.js
 
       - name: Run real-browser tolerance height test
         run: node webcad/tests/browser/tol-height.test.js

@@ -7,6 +7,7 @@ mod ai;
 mod csg;
 mod dwg;
 mod licence;
+mod safe_write;
 
 use base64::Engine;
 use licence::{
@@ -16,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
+use tauri::{AppHandle, DragDropEvent, Emitter, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
 
 #[derive(Default, Serialize, Deserialize, Clone)]
@@ -120,6 +121,16 @@ fn is_known_path(state: &State<'_, AppState>, path: &Path) -> bool {
     if state.known_paths.lock().unwrap().contains(&key) { return true; }
     let s = state.settings.lock().unwrap();
     s.recent.iter().any(|r| path_key(Path::new(r)) == key)
+}
+
+/// A drawing the user handed to WebCAD through the operating system (drag and drop, "Open with")
+/// is as much their choice as one picked in a dialog.
+fn trust_dropped(app: &AppHandle, path: &Path) {
+    if is_drawing_ext(path) {
+        if let Some(state) = app.try_state::<AppState>() {
+            state.known_paths.lock().unwrap().insert(path_key(path));
+        }
+    }
 }
 
 fn converter(state: &State<AppState>) -> Option<dwg::Converter> {
@@ -253,7 +264,12 @@ fn save_target(app: &AppHandle, state: &State<'_, AppState>, path: Option<String
 async fn save_text(app: AppHandle, state: State<'_, AppState>, path: Option<String>, suggested: String, ext: String, content: String) -> Result<Option<String>, String> {
     let label = match ext.as_str() { "dxf" => "DXF", "svg" => "SVG image", "json" => "WebCAD drawing", _ => "File" };
     let target = match save_target(&app, &state, path, &suggested, &ext, label)? { Some(p) => p, None => return Ok(None) };
-    std::fs::write(&target, content).map_err(|e| format!("{}: {e}", target.display()))?;
+    let written = if matches!(ext.as_str(), "dwg" | "dxf" | "json") {
+        safe_write::write_drawing(&target, content.as_bytes())
+    } else {
+        std::fs::write(&target, content)
+    };
+    written.map_err(|e| format!("{}: {e}", target.display()))?;
     if ext == "json" || ext == "dxf" { remember(&app, &state, &target); }
     Ok(Some(target.to_string_lossy().to_string()))
 }
@@ -264,10 +280,11 @@ async fn save_dwg(app: AppHandle, state: State<'_, AppState>, path: Option<Strin
     let target = match save_target(&app, &state, path, &suggested, "dwg", "AutoCAD DWG")? { Some(p) => p, None => return Ok(None) };
     if let Some(b64) = bytes_b64 {
         let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
-        std::fs::write(&target, bytes).map_err(|e| format!("{}: {e}", target.display()))?;
+        safe_write::write_drawing(&target, &bytes).map_err(|e| format!("{}: {e}", target.display()))?;
     } else {
         let c = converter(&state).ok_or(NO_CONVERTER)?;
         if !c.can_write() { return Err(format!("{} can only open DWG files.", c.describe())); }
+        safe_write::keep_backup(&target);
         dwg::dxf_to_dwg(&c, dxf.as_deref().unwrap_or_default(), &target)?;
     }
     remember(&app, &state, &target);
@@ -282,6 +299,12 @@ async fn save_binary(app: AppHandle, suggested: String, ext: String, data_b64: S
     let target = match ask_save_path(&app, &suggested, &ext, label)? { Some(p) => p, None => return Ok(None) };
     std::fs::write(&target, bytes).map_err(|e| format!("{}: {e}", target.display()))?;
     Ok(Some(target.to_string_lossy().to_string()))
+}
+
+/// Called by the frontend after "close and save" has saved every drawing.
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
 }
 
 #[tauri::command]
@@ -577,7 +600,10 @@ pub fn run() {
         // One WebCAD window: opening another file ("Open with", double-click) sends it to the running window
         // instead of starting a second copy that would mistake the first one's backups for a crash.
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
-            if let Some(f) = drawing_arg(args, Path::new(&cwd)) { let _ = app.emit("webcad://open-file", f); }
+            if let Some(f) = drawing_arg(args, Path::new(&cwd)) {
+                trust_dropped(app, Path::new(&f));
+                let _ = app.emit("webcad://open-file", f);
+            }
             if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.set_focus(); }
         }))
         .plugin(tauri_plugin_dialog::init())
@@ -598,6 +624,9 @@ pub fn run() {
         .on_window_event(|window, event| {
             // AutoCAD-style warning before quitting with unsaved drawings:
             // Yes = save all dirty drawings then quit, No = quit without saving, Cancel = stay.
+            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+                for p in paths { trust_dropped(window.app_handle(), p); }
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle().clone();
                 if *app.state::<AppState>().dirty.lock().unwrap() {
@@ -607,10 +636,9 @@ pub fn run() {
                         match answer {
                             QuitAnswer::No => app.exit(0),
                             QuitAnswer::Yes => {
-                                // Ask the frontend to save every dirty tab, then exit.
+                                // The frontend saves every unsaved drawing (asking for names where
+                                // needed) and calls quit_app only when all of them were saved.
                                 let _ = app.emit("webcad://quit-save-all", ());
-                                std::thread::sleep(std::time::Duration::from_millis(1200));
-                                app.exit(0);
                             }
                             QuitAnswer::Cancel => { /* the window stays open */ }
                         }
@@ -619,7 +647,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            open_drawing, save_text, save_dwg, save_binary, converter_status, choose_converter, recent_files, startup_file,
+            open_drawing, save_text, save_dwg, save_binary, quit_app, converter_status, choose_converter, recent_files, startup_file,
             set_dirty, ask_user, t2d_execute, ai_set_key, ai_key_status, ai_allow_host, ai_call, ai_request, mesh_boolean, backup_write, backup_delete, recover_list, recover_read, recover_discard,
             licence_status, licence_verify_key, licence_activate, licence_remove_key
         ])

@@ -14,18 +14,20 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   await page.goto('http://webcad.test/index.html'); await page.waitForTimeout(2000);
 
   const drawing = {
-    layers: [{ name: '0', color: 7 }],
+    layers: [{ name: '0', color: 7 }, { name: 'LOCK', color: 1, locked: true }],
     entities: [
       { id: 1, type: 'line', layer: '0', x1: 0, y1: 0, x2: 10, y2: 0 },
       { id: 2, type: 'dim', layer: '0', x1: 0, y1: 0, x2: 10, y2: 0, ox: 5, oy: 5, dimstyle: 'ISO-25' },
       { id: 3, type: 'arc', layer: '0', cx: 30, cy: 0, r: 5, a1: 0, a2: Math.PI / 2 },
       { id: 4, type: 'insert', layer: '0', name: 'TAGGED', x: 40, y: 0, sx: 1, sy: 1, rot: 0, attribs: { TAG: 'old' } },
+      { id: 5, type: 'insert', layer: 'LOCK', name: 'TAGGED', x: 50, y: 0, sx: 1, sy: 1, rot: 0, attribs: { TAG: 'keep' } },
+      { id: 6, type: 'dim', layer: 'LOCK', x1: 0, y1: 0, x2: 10, y2: 0, ox: 5, oy: -5, dimstyle: 'ISO-25' },
     ],
     blocks: {
       TAGGED: { base: { x: 0, y: 0 }, ents: [{ type: 'attdef', tag: 'TAG', x: 0, y: 0, h: 2.5, def: '' }] },
       XR: { base: { x: 0, y: 0 }, ents: [], xref: true, xrefPath: 'x.dxf' },
     },
-    currentLayer: '0', nextId: 5,
+    currentLayer: '0', nextId: 7,
   };
   await page.evaluate((d) => window.WebCAD.loadText('cmds.json', JSON.stringify(d)), drawing);
 
@@ -40,6 +42,9 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   await run('DIMREASSOC', { id: 2 }, { id: 1 }, { id: 1 });
   let d = await ent(2);
   check('DIMREASSOC stores both origins', !!(d.assoc && d.assoc.p1 && d.assoc.p2), JSON.stringify(d.assoc));
+
+  await run('DIMREASSOC', { id: 6 }, { id: 1 }, { id: 1 });
+  check('DIMREASSOC leaves a locked dimension alone', !(await ent(6)).assoc);
 
   await run('MOVE', [1], pt(0, 0), pt(5, 0));
   d = await ent(2);
@@ -86,10 +91,13 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
 
   const chooser = page.waitForEvent('filechooser');
   await run('ATTIN');
-  await (await chooser).setFiles({ name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from('Block,Layer,Tag,Value\r\nTAGGED,0,TAG,"P-1, main"\r\n') });
+  await (await chooser).setFiles({ name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from('Block,Layer,Tag,Value\r\nTAGGED,0,TAG,"P-1, main"\r\nTAGGED,LOCK,TAG,changed\r\n') });
   await page.waitForTimeout(500);
   const ins = await ent(4);
   check('ATTIN sets the attribute value', ins.attribs.TAG === 'P-1, main', JSON.stringify(ins.attribs));
+
+  const lockedIns = await ent(5);
+  check('ATTIN leaves a locked reference alone', lockedIns.attribs.TAG === 'keep', JSON.stringify(lockedIns.attribs));
 
   check('no page errors', !errors.length, errors.join('; '));
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');

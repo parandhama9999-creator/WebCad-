@@ -533,6 +533,7 @@
     if (!r || !r.id) return;
     const d = api.get(r.id);
     if (!d || d.type !== 'dim' || d.kind) { api.log('DIMREASSOC works on linear and aligned dimensions.'); return; }
+    if (!api.editable(d.id)) { api.log('That dimension is on a locked layer.'); return; }
     const next = { ...d, assoc: { ...(d.assoc || {}) } };
     const origins = [['p1', 'first', d.x1, d.y1], ['p2', 'second', d.x2, d.y2]];
     for (const [key, label] of origins) {
@@ -613,16 +614,17 @@
       if (!queues.has(k)) queues.set(k, []);
       queues.get(k).push(r);
     }
-    let updated = 0;
+    let updated = 0, locked = 0;
     for (const e of api.allEntities().filter((x) => x.type === 'insert')) {
       const q = queues.get((e.name || '') + '\u0000' + (e.layer || '0'));
       if (!q || !q.length) continue;
       const ref = q.shift();
+      if (!api.editable(e.id)) { locked++; continue; }
       api.replace(e.id, { ...e, attribs: { ...(e.attribs || {}), ...ref.attribs } });
       updated++;
     }
     const left = [...queues.values()].reduce((n, q) => n + q.length, 0);
-    api.log(`ATTIN: ${updated} block reference(s) updated from ${refs.length} record(s).${left ? ` ${left} record(s) had no matching block reference.` : ''}`);
+    api.log(`ATTIN: ${updated} block reference(s) updated from ${refs.length} record(s).${left ? ` ${left} record(s) had no matching block reference.` : ''}${locked ? ` ${locked} reference(s) on locked layers were left unchanged.` : ''}`);
   }
 
   function* BINDXREF(api) {
