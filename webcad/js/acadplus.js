@@ -599,25 +599,25 @@
     api.add(tmp(p, leader));
     api.log(`Datum feature symbol ${letter} created. Double-click to edit the letter.`);
   }
-  /* DIMTOL: set dimensional tolerance (symmetric / limits / basic) on selected dimensions, AutoCAD DDIM style. */
+  /* DIMTOL: set dimensional tolerance (symmetric / deviation / limits / basic) on selected dimensions, AutoCAD DDIM style. */
   function* DIMTOL(api) {
     const ids = yield req('select', 'Select dimensions to set tolerance on');
     const dims = (ids || []).map((id) => api.get(id)).filter((e) => e && e.type === 'dim');
     if (!dims.length) { api.log('No dimensions selected.'); return; }
-    const k = yield req('keyword', 'Tolerance type [None/Symmetric/Limits/Basic] <Symmetric>', { options: ['None', 'Symmetric', 'Limits', 'Basic'], default: { option: 'Symmetric' } });
+    const k = yield req('keyword', 'Tolerance type [None/Symmetric/Deviation/Limits/Basic] <Symmetric>', { options: ['None', 'Symmetric', 'Deviation', 'Limits', 'Basic'], default: { option: 'Symmetric' } });
     const mode = (opt(k) || 'Symmetric').toLowerCase();
     let up = 0, lo = 0;
     if (mode !== 'none') {
       const u = yield req('number', 'Upper tolerance value <0.1>', { default: 0.1 });
       up = Math.abs(typeof u === 'number' ? u : 0.1);
-      if (mode === 'limits') {
+      if (mode === 'limits' || mode === 'deviation') {
         const l = yield req('number', `Lower tolerance value <${up}>`, { default: up });
         lo = Math.abs(typeof l === 'number' ? l : up);
       } else lo = up;
     }
     for (const d of dims) {
       if (mode === 'none') { delete d.tolMode; delete d.tolUpper; delete d.tolLower; }
-      else { d.tolMode = mode; d.tolUpper = up; d.tolLower = mode === 'limits' ? lo : up; }
+      else { d.tolMode = mode; d.tolUpper = up; d.tolLower = mode === 'limits' || mode === 'deviation' ? lo : up; }
       api.replace(d.id, d);
     }
     api.log(`Dimensional tolerance ${mode === 'none' ? 'removed from' : `set (${mode}) on`} ${dims.length} dimension(s).`);
@@ -631,7 +631,8 @@
     const v = Ent.dimValue(d) * (d.kind === 'ang' ? 1 : ds.lfac);
     api.log(`DIMINSPECT — measured ${f(v)}${d.kind === 'ang' ? '°' : ''}; displayed "${Ent.dimLabel(d, ds)}".`, 'mono');
     if (tol.mode === 'symmetric') api.log(`Tolerance: symmetric ±${tol.upper.toFixed(tol.dec)}  →  range ${f(v - tol.upper)} … ${f(v + tol.upper)}`, 'mono');
-    else if (tol.mode === 'limits') api.log(`Tolerance: limits +${tol.upper.toFixed(tol.dec)}/-${tol.lower.toFixed(tol.dec)}  →  range ${f(v - tol.lower)} … ${f(v + tol.upper)}`, 'mono');
+    else if (tol.mode === 'deviation') api.log(`Tolerance: deviation +${tol.upper.toFixed(tol.dec)}/-${tol.lower.toFixed(tol.dec)}  →  range ${f(v - tol.lower)} … ${f(v + tol.upper)}`, 'mono');
+    else if (tol.mode === 'limits') api.log(`Tolerance: limits  →  largest ${f(v + tol.upper)}, smallest ${f(v - tol.lower)} (shown instead of the measurement)`, 'mono');
     else if (tol.mode === 'basic') api.log('Tolerance: basic (theoretically exact) dimension.', 'mono');
     else api.log('Tolerance: none on this dimension (set it in the Dim Style dialog, Properties, or DIMTOL).', 'mono');
   }
@@ -978,7 +979,7 @@
     FIND: [FIND, 'Find and replace text in the drawing'], LIST: [LIST, 'Show the properties of selected objects'], MEASUREGEOM: [MEASUREGEOM, 'Measure distance, radius, angle or area'],
     TIME: [TIME, 'Show the time and session duration'], STATUS: [STATUS, 'Drawing statistics and settings'],
     DIMJOGGED: [DIMJOGGED, 'Radius dimension for large arcs'], QDIM: [QDIM, 'Quick continuous dimensions from selected geometry'], DIMSPACE: [DIMSPACE, 'Equal spacing of parallel dimensions'],
-    TOLERANCE: [TOLERANCE, 'Geometric tolerance (GD&T feature control frame)'], DATUM: [DATUM, 'Datum feature symbol (GD&T)'], DIMTOL: [DIMTOL, 'Set dimensional tolerance (symmetric/limits/basic) on dimensions'], DIMINSPECT: [DIMINSPECT, 'Inspect a dimension value and its tolerance range'], DIMEDIT: [DIMEDIT, 'Override or restore dimension text'], DIMTEDIT: [DIMTEDIT, 'Move dimension text'],
+    TOLERANCE: [TOLERANCE, 'Geometric tolerance (GD&T feature control frame)'], DATUM: [DATUM, 'Datum feature symbol (GD&T)'], DIMTOL: [DIMTOL, 'Set dimensional tolerance (symmetric/deviation/limits/basic) on dimensions'], DIMINSPECT: [DIMINSPECT, 'Inspect a dimension value and its tolerance range'], DIMEDIT: [DIMEDIT, 'Override or restore dimension text'], DIMTEDIT: [DIMTEDIT, 'Move dimension text'],
     LAYFRZ: [LAYFRZ, 'Freeze the layer of selected objects'], LAYTHW: [LAYTHW, 'Thaw all frozen layers'], LAYUNISO: [LAYUNISO, 'Restore layers hidden by LAYISO'],
     LAYCUR: [LAYCUR, 'Move objects to the current layer'], LAYMCH: [LAYMCH, 'Move objects to the layer of another object'], LAYMRG: [LAYMRG, 'Merge layers into one'], LAYDEL: [LAYDEL, 'Delete a layer and its objects'],
     AUDIT: [AUDIT, 'Check the drawing for errors and fix them'], CAL: [CAL, 'Calculator'], QUICKCALC: [CAL, 'Calculator'], LIMITS: [LIMITS, 'Set drawing limits'],

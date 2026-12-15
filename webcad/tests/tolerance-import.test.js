@@ -111,4 +111,17 @@ const count = (t, type) => (t.match(new RegExp('\\n\\s*0\\r?\\n' + type + '\\r?\
   const b = IO.fromDXF(out.join('\n')), d2 = b.entities.find((e) => e.type === 'dim'), s = b.dimStyles[d2.dimstyle];
   ok(s && s.tolMode === 'limits' && s.tolUpper === 1.25 && s.tolLower === 0.25, 'from the AutoCAD overrides alone the tolerance comes back too');
 }
+/* AutoCAD tolerance codes: DIMLIM = limits (largest / smallest size), DIMTOL with different DIMTP / DIMTM = deviation, equal = symmetric */
+for (const [mode, up, lo] of [['deviation', 1.25, 0.25], ['symmetric', 0.25, 0.25], ['limits', 1.25, 0.25]]) {
+  const d0 = { id: 1, type: 'dim', kind: 'linear', layer: '0', x1: 0, y1: 0, x2: 11.91, y2: 0, ox: 6, oy: 6, rot: 0, dec: 2, tolMode: mode, tolUpper: up, tolLower: lo };
+  const L = IO.toDXF2000({ layers: [{ name: '0', color: 7 }], entities: [d0], blocks: {}, nextId: 2, currentLayer: '0', layouts: [{ name: 'Layout1', ents: [] }] }).split(/\r?\n/), out = []; let skip = false;
+  for (let k = 0; k < L.length; k += 2) { const c = L[k].trim(), v = (L[k + 1] || '').trim(); if (c === '1001') skip = v === 'WEBCAD'; else if (+c < 1000) skip = false; if (!skip) out.push(L[k], L[k + 1]); }
+  const b = IO.fromDXF(out.join('\n')), d = b.entities.find((e) => e.type === 'dim'), s = b.dimStyles[d.dimstyle];
+  ok(s && s.tolMode === mode, `${mode} is written with AutoCAD's codes and read back as ${mode}`);
+}
+{
+  const lim = { type: 'dim', kind: 'linear', x1: 0, y1: 0, x2: 11.91, y2: 0, ox: 6, oy: 6, rot: 0, h: 2.5, dec: 2, tolMode: 'limits', tolUpper: 1.25, tolLower: 0.25 };
+  ok(Ent.dimLabel(lim) === '13.16/11.66', 'limits label: 11.91 +1.25/-0.25 shows 13.16 / 11.66');
+  ok(Ent.dimLabel({ ...lim, kind: 'dia', r: 11.91 / 2 }) === 'Ø13.16/11.66', 'a diameter keeps its Ø in front of the limits');
+}
 console.log(`tolerance-import: ${pass} checks passed`);

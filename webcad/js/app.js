@@ -2427,7 +2427,7 @@
       {
         sec: 'Tolerance',
         rows: [
-          { k: 'tolMode', label: 'Tolerance type', kind: 'enum', opts: [{ v: '', l: 'None' }, { v: 'symmetric', l: 'Symmetric (±)' }, { v: 'limits', l: 'Limits (+upper/-lower)' }, { v: 'basic', l: 'Basic (parenthesised)' }], get: (e) => (e.tolMode != null ? e.tolMode : (dimBase(e).tolMode || '')), set: (t, v) => { t.tolMode = v; dropTypedTolerance(t); } },
+          { k: 'tolMode', label: 'Tolerance type', kind: 'enum', opts: [{ v: '', l: 'None' }, { v: 'symmetric', l: 'Symmetric (±)' }, { v: 'deviation', l: 'Deviation (+upper/-lower)' }, { v: 'limits', l: 'Limits (max/min)' }, { v: 'basic', l: 'Basic (parenthesised)' }], get: (e) => (e.tolMode != null ? e.tolMode : (dimBase(e).tolMode || '')), set: (t, v) => { t.tolMode = v; dropTypedTolerance(t); } },
           { k: 'tolUpper', label: 'Upper tolerance', kind: 'num', get: (e) => (e.tolUpper != null ? e.tolUpper : (dimBase(e).tolUpper || 0)), set: (t, v) => { if (v < 0) return false; t.tolUpper = v; dropTypedTolerance(t); } },
           { k: 'tolLower', label: 'Lower tolerance', kind: 'num', get: (e) => (e.tolLower != null ? e.tolLower : (dimBase(e).tolLower || 0)), set: (t, v) => { if (v < 0) return false; t.tolLower = v; dropTypedTolerance(t); } },
           { k: 'tolFac', label: 'Tol height factor', kind: 'num', get: (e) => (e.tolFac != null ? e.tolFac : (dimBase(e).tolFac == null ? 0.7 : dimBase(e).tolFac)), set: (t, v) => { if (v <= 0) return false; t.tolFac = v; } },
@@ -4996,7 +4996,7 @@
     $('#dsFields').innerHTML = DS_FIELDS.map(([k, l, t]) => `<label>${l} <input data-k="${k}" type="${t ? 'text' : 'number'}" step="any" value="${esc(st[k] == null ? '' : st[k])}"></label>`).join('') +
       `<label>Arrowheads <select data-k="arrow">${['closed', 'open', 'oblique', 'dot', 'none'].map((x) => `<option ${x === st.arrow ? 'selected' : ''}>${x}</option>`).join('')}</select></label>` +
       `<label>Text placement <select data-k="tad">${['above', 'centered'].map((x) => `<option ${x === st.tad ? 'selected' : ''}>${x}</option>`).join('')}</select></label>` +
-      `<label>Tolerance type <select data-k="tolMode">${[['', 'None'], ['symmetric', 'Symmetric (±)'], ['limits', 'Limits (+upper/-lower)'], ['basic', 'Basic (parenthesised)']].map(([v, l]) => `<option value="${v}" ${(st.tolMode || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` +
+      `<label>Tolerance type <select data-k="tolMode">${[['', 'None'], ['symmetric', 'Symmetric (±)'], ['deviation', 'Deviation (+upper/-lower)'], ['limits', 'Limits (max/min)'], ['basic', 'Basic (parenthesised)']].map(([v, l]) => `<option value="${v}" ${(st.tolMode || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` +
       `<label>Text style <select data-k="tstyle">${styleOptions(doc.textStyles, st.tstyle)}</select></label>`;
     $$('#dsFields [data-k]').forEach((el) => {
       const applyDimField = () => {

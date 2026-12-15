@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
-/* Tolerance text height browser test: deviation (limits) tolerances are drawn stacked, upper over
+/* Tolerance text height browser test: deviation tolerances are drawn stacked, upper over
  * lower, at DIMTFAC x the dimension text height (default 0.7); symmetric ± tolerances are smaller
  * too; a factor of 1 keeps full height; the plain label (reports) is unchanged.
  * Run with: node webcad/tests/browser/tol-height.test.js */
@@ -19,12 +19,12 @@ const near = (a, b, t = 1e-6) => Math.abs(a - b) < t;
   const doc = {
     layers: [{ name: '0', color: 7 }],
     entities: [
-      { id: 1, type: 'dim', kind: 'lin', layer: '0', x1: 0, y1: 0, x2: 0, y2: 12.75, ox: -5, oy: 6, dimstyle: 'ISO-25', tolMode: 'limits', tolUpper: 0.02, tolLower: 0 },
-      { id: 2, type: 'dim', kind: 'rad', layer: '0', x1: 12, y1: 11.65, r: 1.1, ox: 18, oy: 18, dimstyle: 'ISO-25', tolMode: 'limits', tolUpper: 0.02, tolLower: 0 },
+      { id: 1, type: 'dim', kind: 'lin', layer: '0', x1: 0, y1: 0, x2: 0, y2: 12.75, ox: -5, oy: 6, dimstyle: 'ISO-25', tolMode: 'deviation', tolUpper: 0.02, tolLower: 0 },
+      { id: 2, type: 'dim', kind: 'rad', layer: '0', x1: 12, y1: 11.65, r: 1.1, ox: 18, oy: 18, dimstyle: 'ISO-25', tolMode: 'deviation', tolUpper: 0.02, tolLower: 0 },
       { id: 3, type: 'dim', kind: 'lin', layer: '0', x1: 0, y1: -4, x2: 12.75, y2: -4, ox: 6, oy: -9, dimstyle: 'ISO-25', tolMode: 'symmetric', tolUpper: 0.05 },
-      { id: 4, type: 'dim', kind: 'lin', layer: '0', x1: 0, y1: 20, x2: 12.75, y2: 20, ox: 6, oy: 25, dimstyle: 'ISO-25', tolMode: 'limits', tolUpper: 0.02, tolLower: 0.01, tolFac: 1 },
+      { id: 4, type: 'dim', kind: 'lin', layer: '0', x1: 0, y1: 20, x2: 12.75, y2: 20, ox: 6, oy: 25, dimstyle: 'ISO-25', tolMode: 'deviation', tolUpper: 0.02, tolLower: 0.01, tolFac: 1 },
       { id: 5, type: 'line', layer: '0', x1: 0, y1: 0, x2: 12.75, y2: 0 },
-      { id: 6, type: 'dim', kind: 'lin', layer: '0', x1: 16, y1: -4, x2: 26, y2: -4, ox: 21, oy: -9, dimstyle: 'ISO-25', tolMode: 'limits', tolUpper: 0.02, tolLower: 0 },
+      { id: 6, type: 'dim', kind: 'lin', layer: '0', x1: 16, y1: -4, x2: 26, y2: -4, ox: 21, oy: -9, dimstyle: 'ISO-25', tolMode: 'deviation', tolUpper: 0.02, tolLower: 0 },
     ],
     blocks: {}, currentLayer: '0', nextId: 7,
   };

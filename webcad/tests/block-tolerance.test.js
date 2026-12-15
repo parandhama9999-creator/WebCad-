@@ -31,14 +31,16 @@ Ent.setStyleSource(() => ({
 const mkDim = (extra) => Object.assign({ type: 'dim', x1: 0, y1: 0, x2: 100, y2: 0, ox: 50, oy: -10, rot: 0, dimstyle: 'TOL' }, extra || {});
 
 assert.strictEqual(Ent.dimLabel(mkDim()), '100.00 ±0.05', 'symmetric tolerance from style');
-assert.strictEqual(Ent.dimLabel(mkDim({ tolMode: 'limits', tolUpper: 0.1, tolLower: 0.02 })), '100.00 +0.10/-0.02', 'limits tolerance override');
+assert.strictEqual(Ent.dimLabel(mkDim({ tolMode: 'deviation', tolUpper: 0.1, tolLower: 0.02 })), '100.00 +0.10/-0.02', 'deviation tolerance override');
+assert.strictEqual(Ent.dimLabel(mkDim({ tolMode: 'limits', tolUpper: 0.1, tolLower: 0.02 })), '100.10/99.98', 'limits (AutoCAD DIMLIM): largest over smallest instead of the measurement');
+assert.ok(/^\{\\H1\.428\d*x;\\S100\.10\^99\.98;\}$/.test(Ent.dimLabel(mkDim({ tolMode: 'limits', tolUpper: 0.1, tolLower: 0.02 }), null, true)), 'limits are drawn stacked (largest on top) at DIMTFAC');
 assert.strictEqual(Ent.dimLabel(mkDim({ tolMode: 'basic' })), '(100.00)', 'basic (parenthesised) dimension');
 assert.strictEqual(Ent.dimLabel(mkDim({ tolMode: '' })), '100.00', 'no tolerance');
 assert.strictEqual(Ent.dimLabel(mkDim({ text: '<> TYP' })), '100.00 ±0.05 TYP', 'tolerance substituted into <> text override');
 assert.strictEqual(Ent.dimLabel(mkDim({ text: 'FIXED' })), 'FIXED', 'full text override without <> has no tolerance');
 assert.deepStrictEqual(
-  (() => { const t = Ent.dimTolerance(mkDim({ tolMode: 'limits', tolUpper: 0.1, tolLower: 0.02 })); return [t.mode, t.upper, t.lower, t.suffix]; })(),
-  ['limits', 0.1, 0.02, ' +0.10/-0.02'], 'dimTolerance fields');
+  (() => { const t = Ent.dimTolerance(mkDim({ tolMode: 'deviation', tolUpper: 0.1, tolLower: 0.02 })); return [t.mode, t.upper, t.lower, t.suffix]; })(),
+  ['deviation', 0.1, 0.02, ' +0.10/-0.02'], 'dimTolerance fields');
 assert.ok(Ent.prims(mkDim()).some((pr) => pr.k === 'text' && pr.s.includes('±0.05')), 'tolerance must be drawn in the dimension text prims');
 
 /* ---------- GD&T feature control frame (gdtol) ---------- */
@@ -118,7 +120,7 @@ assert.ok(Ent.prims(mkDim()).some((pr) => pr.k === 'text' && pr.s.includes('±0.
   Ent.setBlockSource(() => res.blocks);
   const dim = res.entities.find((e) => e.type === 'dim');
   assert.ok(dim, 'dimension imported as editable dim');
-  assert.strictEqual(Ent.dimLabel(dim), '100.00 +0.150/-0.050', 'imported limits tolerance with DIMTDEC=3');
+  assert.strictEqual(Ent.dimLabel(dim), '100.15/99.95', 'imported limits (DIMLIM) show the largest and smallest size');
 }
 
 /* ---------- DXF tolerance export ---------- */

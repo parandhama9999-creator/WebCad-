@@ -122,7 +122,7 @@ const IO = (() => {
     w(9, '$ACADVER'); w(1, 'AC1009');
     w(9, '$INSUNITS'); w(70, 4);
     { const dst = (doc.dimStyles && doc.dimStyles.Standard) || {};
-      w(9, '$DIMTOL'); w(70, dst.tolMode ? 1 : 0);
+      w(9, '$DIMTOL'); w(70, dst.tolMode === 'symmetric' || dst.tolMode === 'deviation' ? 1 : 0);
       w(9, '$DIMLIM'); w(70, dst.tolMode === 'limits' ? 1 : 0);
       w(9, '$DIMTP'); w(40, num(Math.abs(+dst.tolUpper || 0)));
       w(9, '$DIMTM'); w(40, num(Math.abs(+dst.tolLower || 0)));
@@ -322,7 +322,7 @@ const IO = (() => {
       return { txt: n(140) || 2.5, asz: tsz > 0 ? tsz : (n(41) != null ? n(41) : 2.5), arrow: tsz > 0 ? 'oblique' : 'closed', exo: n(42) != null ? n(42) : 0.625, exe: n(44) != null ? n(44) : 1.25,
         dec: n(271) != null ? Math.max(0, Math.min(8, Math.round(n(271)))) : 2, prefix: cleanText(pre || ''), suffix: cleanText(suf || ''), scale: sc, tstyle: 'Standard',
         tad: n(77) === 0 ? 'centered' : 'above', lfac: n(144) > 0 ? n(144) : 1,
-        tolMode: n(72) === 1 ? 'limits' : (n(71) === 1 ? 'symmetric' : ''), tolUpper: n(47) || 0, tolLower: n(48) || 0, tolFac: n(146) == null ? 1 : Math.abs(n(146)), tolDec: n(272) == null ? null : Math.max(0, Math.min(8, Math.round(n(272)))), _raw: v };
+        tolMode: n(72) === 1 ? 'limits' : (n(71) === 1 ? (Math.abs((n(47) || 0) - (n(48) || 0)) > 1e-12 ? 'deviation' : 'symmetric') : ''), tolUpper: n(47) || 0, tolLower: n(48) || 0, tolFac: n(146) == null ? 1 : Math.abs(n(146)), tolDec: n(272) == null ? null : Math.max(0, Math.min(8, Math.round(n(272)))), _raw: v };
     };
     const xdataStyle = (g) => {   // ACAD DSTYLE overrides: 1070 code, then its value
       const i0 = g.findIndex((p) => p[0] === 1000 && p[1] === 'DSTYLE');

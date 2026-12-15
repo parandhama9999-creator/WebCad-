@@ -96,7 +96,13 @@ const DXF = [
   await setField('Lower tolerance', '0.25');
   let dn = await dimNow();
   check('the typed "±0.25" goes and the measurement is live again', dn.text === '' && dn.mode === 'limits' && dn.up === 1.25 && dn.lo === 0.25, JSON.stringify(dn));
-  check('the dimension now shows +1.25 / -0.25', /1\.25/.test(dn.shown) && /0\.25/.test(dn.shown) && !/±/.test(dn.shown), dn.shown);
+  check('limits show AutoCAD style: 13.16 over 11.66, without the measurement', /13\.16/.test(dn.shown) && /11\.66/.test(dn.shown) && !/11\.91/.test(dn.shown) && !/±/.test(dn.shown), dn.shown);
+  const stackOk = await ev(() => { const e = window.WebCAD.doc.entities.find((x) => x.id === 1); const ts = Ent.prims(e).filter((q) => q.k === 'text');
+    const hi = ts.find((q) => q.s === '13.16'), lo = ts.find((q) => q.s === '11.66'); return !!(hi && lo && hi.p.y > lo.p.y); });
+  check('the largest size is on top', stackOk);
+  await setField('Tolerance type', 'deviation');
+  dn = await dimNow();
+  check('deviation shows 11.91 +1.25 / -0.25', /11\.91/.test(dn.shown) && /1\.25/.test(dn.shown) && /0\.25/.test(dn.shown), dn.shown);
   await ev(() => { const e = window.WebCAD.doc.entities.find((x) => x.id === 1); e.text = '2X 11.91%%p0.25 TYP'; window.WebCAD._int.refreshSelectionUI(); });
   await setField('Tolerance type', 'symmetric');
   dn = await dimNow();

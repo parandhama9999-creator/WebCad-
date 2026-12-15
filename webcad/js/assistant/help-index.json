@@ -767,9 +767,10 @@
   {
     "name": "DIMTOL",
     "aliases": [],
-    "description": "Set dimensional tolerance (symmetric/limits/basic) on dimensions",
+    "description": "Set dimensional tolerance (symmetric/deviation/limits/basic) on dimensions",
     "options": [
       "symmetric",
+      "deviation",
       "limits",
       "basic"
     ]

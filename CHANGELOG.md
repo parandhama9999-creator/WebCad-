@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.51
+
+- **Limits tolerance is now shown the AutoCAD way: the largest size over the smallest.** A dimension of 11.91 with Limits +1.25/-0.25 now shows `13.16` above `11.66` (and a diameter `Ø13.16/11.66`), instead of `11.91 +1.25/-0.25`. The text is drawn at the tolerance height (DIMTFAC), as in AutoCAD.
+- **New tolerance type "Deviation (+upper/-lower)"** in Properties, the Dimension Style dialog and DIMTOL. It shows the measurement with the stacked +upper/-lower values, the look that "Limits" had before.
+- AutoCAD drawings: DIMLIM is read and written as Limits, and DIMTOL with different upper and lower values as Deviation, so AutoCAD and Cadora show the same tolerance after a DXF/DWG save.
+- Note: a dimension that was set to "Limits" in an earlier version now shows max/min. To keep the old +upper/-lower look, choose "Deviation".
+
 ## v1.2.50
 
 One release with everything since v1.2.48: it includes v1.2.49, which was not released on its own.

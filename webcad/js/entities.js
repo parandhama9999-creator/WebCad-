@@ -170,8 +170,10 @@ const Ent = (() => {
     if (e.kind === 'arcl') return e.r * G.arcSpan(e.a1, e.a2);
     return dimGeom(e).value;
   }
-  /* Dimensional tolerance (AutoCAD DIMTOL/DIMLIM/DIMTP/DIMTM): symmetric, limits or basic (parenthesised).
-     tolMode: '' | 'symmetric' | 'limits' | 'basic'; tolUpper/tolLower are positive magnitudes; tolDec falls back to dec. */
+  /* Dimensional tolerance (AutoCAD DIMTOL/DIMLIM/DIMTP/DIMTM):
+     'symmetric' 50.00 ±0.10 (DIMTOL, DIMTP = DIMTM), 'deviation' 50.00 +0.10/-0.05 stacked (DIMTOL),
+     'limits' the largest and smallest size stacked, 50.10 over 49.95 (DIMLIM), 'basic' (parenthesised).
+     tolUpper/tolLower are positive magnitudes; tolDec falls back to dec. */
   function dimTolerance(e, ds) {
     ds = ds || dimStyleOf(e);
     const mode = ds.tolMode || '';
@@ -180,7 +182,7 @@ const Ent = (() => {
     const f = (x) => (+x).toFixed(dec);
     let suffix = '';
     if (mode === 'symmetric') suffix = ' ±' + f(upper);
-    else if (mode === 'limits') suffix = ' +' + f(upper) + '/-' + f(lower);
+    else if (mode === 'deviation') suffix = ' +' + f(upper) + '/-' + f(lower);
     return { mode, upper, lower, dec, suffix, fac: ds.tolFac == null ? 1 : +ds.tolFac };
   }
   /* rich: MTEXT-coded label for drawing (smaller / stacked tolerance); plain otherwise (reports, measuring). */
@@ -192,13 +194,25 @@ const Ent = (() => {
     const num = n === '-' + (0).toFixed(ds.dec) ? (0).toFixed(ds.dec) : n;
     const base = e.kind === 'rad' ? 'R' + num : e.kind === 'dia' ? 'Ø' + num : e.kind === 'ang' ? num + '°' : e.kind === 'ord' ? Math.abs(+num).toFixed(ds.dec) : num;
     const tol = dimTolerance(e, ds);
+    if (tol.mode === 'limits') {
+      // AutoCAD limits (DIMLIM): the largest and smallest size instead of the measurement, largest on top,
+      // at the primary precision; stacked at DIMTFAC x the text height when drawn
+      const lim = (x) => { const s = (+x).toFixed(ds.dec), z = s === '-' + (0).toFixed(ds.dec) ? (0).toFixed(ds.dec) : s; return e.kind === 'ord' ? Math.abs(+z).toFixed(ds.dec) : z; };
+      const deg = e.kind === 'ang' ? '°' : '';
+      const hi = lim(v + tol.upper) + deg, lo = lim(v - tol.lower) + deg;
+      const sym = e.kind === 'rad' ? 'R' : e.kind === 'dia' ? 'Ø' : '';
+      const k = +(tol.fac > 0 ? tol.fac : 1).toFixed(4);
+      const stack = rich ? `{\\H${k / 0.7}x;\\S${hi}^${lo};}` : `${hi}/${lo}`;
+      const full = ds.prefix + sym + stack + ds.suffix;
+      return e.text && e.text.length ? e.text.replace('<>', full) : full;
+    }
     let tolPart = tol.suffix;
     if (rich && tol.fac > 0) {
       // Drawn like AutoCAD: tolerance text at DIMTFAC x the dimension text height; deviation
-      // (limits) values stacked upper over lower, MTEXT-style (\S+0.02^-0.00;).
+      // values stacked upper over lower, MTEXT-style (\S+0.02^-0.00;).
       const k = +tol.fac.toFixed(4);
       const f = (x) => (+x).toFixed(tol.dec);
-      if (tol.mode === 'limits') tolPart = `{\\H${k / 0.7}x;\\S+${f(tol.upper)}^-${f(tol.lower)};}`;
+      if (tol.mode === 'deviation') tolPart = `{\\H${k / 0.7}x;\\S+${f(tol.upper)}^-${f(tol.lower)};}`;
       else if (tol.mode === 'symmetric') tolPart = ` {\\H${k}x;±${f(tol.upper)}}`;
     }
     let inner = ds.prefix + base + tolPart + ds.suffix;
@@ -228,9 +242,9 @@ const Ent = (() => {
     const ds = dimStyleOf(e);
     const h = ds.txt;
     const out = [];
-    // a stacked deviation tolerance reaches below the baseline: lift the text so it clears the line
+    // a stacked tolerance (deviation or limits) reaches below the baseline: lift the text so it clears the line
     const tolI = dimTolerance(e, ds);
-    const lift = tolI.mode === 'limits' && tolI.fac > 0 && ds.tad !== 'centered' ? Math.max(0, 1.15 * tolI.fac * h - 0.5 * h) : 0;
+    const lift = (tolI.mode === 'deviation' || tolI.mode === 'limits') && (tolI.fac > 0 || tolI.mode === 'limits') && ds.tad !== 'centered' ? Math.max(0, 1.15 * tolI.fac * h - 0.5 * h) : 0;
     const txt = (p, rot, s, align) => {
       const q = lift ? P(p.x - Math.sin(rot) * lift, p.y + Math.cos(rot) * lift) : p;
       out.push(...richTextPrims(s, q, h, rot, { align, font: ds.font, wf: ds.wf }));
