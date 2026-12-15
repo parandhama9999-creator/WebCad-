@@ -3,7 +3,8 @@
  *
  * Electrical: LADDER (ladder diagram), ESYM (schematic symbols as blocks with a TAG attribute),
  *             WIRE (wire with automatic wire number), WIRENUM (renumber wires)
- * Mechanical: GEAR (involute spur gear), SHAFT (stepped shaft), SURFSYM (surface texture symbol),
+ * Mechanical: GEAR (spur, helical, internal, rack, meshing pair, bevel, worm and wheel, chain sprocket),
+ *             SHAFT (stepped shaft), SURFSYM (surface texture symbol),
  *             WELDSYM (weld symbol), BALLOON (numbered part balloon)
  * Civil:      GRIDLINES (structural grid with bubbles), LEVELMARK (spot level), SLOPELABEL (grade),
  *             COORDLABEL (easting/northing label), NORTHARROW, SCALEBAR, CHAINAGE (stations along a line)
@@ -26,7 +27,7 @@ const CadoraDisciplines = (() => {
   const tH = (api) => (api.S && api.S.textHeight) || 2.5;
   const LAYERS = {
     'E-LADDER': [7, 'CONTINUOUS'], 'E-WIRE': [5, 'CONTINUOUS'], 'E-WIRENO': [2, 'CONTINUOUS'], 'E-SYMB': [3, 'CONTINUOUS'],
-    'M-PART': [7, 'CONTINUOUS'], 'M-CENTER': [4, 'CENTER'], 'M-SYMB': [3, 'CONTINUOUS'],
+    'M-PART': [7, 'CONTINUOUS'], 'M-CENTER': [4, 'CENTER'], 'M-SYMB': [3, 'CONTINUOUS'], 'M-HIDDEN': [8, 'HIDDEN'],
     'C-GRID': [8, 'CENTER'], 'C-GRIDTAG': [7, 'CONTINUOUS'], 'C-ANNO': [2, 'CONTINUOUS'],
   };
   function layer(api, name) {
@@ -184,44 +185,300 @@ const CadoraDisciplines = (() => {
   /* ============================== MECHANICAL ============================== */
 
   /* Closed outline of an involute spur gear (standard full-depth teeth, no undercut correction). */
-  function gearOutline(m, z, paDeg, c = P(0, 0)) {
-    const a = rad(paDeg), rp = m * z / 2, rb = rp * Math.cos(a), ra = rp + m, rf = Math.max(rp - 1.25 * m, m * 0.2);
+  /* Involute teeth (standard textbook geometry). One shape per tooth, between radius rLow and rHigh:
+     for an external gear the shape is the tooth (narrowing outwards, joined by root arcs at rLow);
+     for an internal gear it is the tooth space, which has the same involute form (joined at rLow by
+     the tips of the internal teeth). The first shape is centred on angle rot. */
+  function involuteProfile(z, aT, rp, rLow, rHigh, c, rot) {
+    const rb = rp * Math.cos(aT);
     const inv = (r) => { if (r <= rb) return 0; const phi = Math.acos(rb / r); return Math.tan(phi) - phi; };
-    const half = Math.PI / (2 * z) + (Math.tan(a) - a);   // half tooth angle at the base circle
-    const r0 = Math.max(rb, rf), N = 8, pts = [];
+    const half = Math.PI / (2 * z) + (Math.tan(aT) - aT);   // half tooth angle at the base circle
+    const r0 = Math.max(rb, rLow), N = 8, pts = [];
     for (let k = 0; k < z; k++) {
-      const ca = (2 * Math.PI * k) / z;
-      if (rf < rb) pts.push(pol(c, ca - half, rf));
-      for (let i = 0; i <= N; i++) { const r = r0 + (ra - r0) * i / N; pts.push(pol(c, ca - (half - inv(r)), r)); }
-      const tip = half - inv(ra);
-      for (let i = 1; i < 4; i++) pts.push(pol(c, ca - tip + (2 * tip) * i / 4, ra));
-      for (let i = N; i >= 0; i--) { const r = r0 + (ra - r0) * i / N; pts.push(pol(c, ca + (half - inv(r)), r)); }
-      if (rf < rb) pts.push(pol(c, ca + half, rf));
-      const next = (2 * Math.PI * (k + 1)) / z - half, from = ca + half;
-      for (let i = 1; i < 3; i++) pts.push(pol(c, from + (next - from) * i / 3, rf));
+      const ca = rot + (2 * Math.PI * k) / z;
+      if (rLow < rb) pts.push(pol(c, ca - half, rLow));
+      for (let i = 0; i <= N; i++) { const r = r0 + (rHigh - r0) * i / N; pts.push(pol(c, ca - (half - inv(r)), r)); }
+      const tip = Math.max(0, half - inv(rHigh));
+      for (let i = 1; i < 4; i++) pts.push(pol(c, ca - tip + (2 * tip) * i / 4, rHigh));
+      for (let i = N; i >= 0; i--) { const r = r0 + (rHigh - r0) * i / N; pts.push(pol(c, ca + (half - inv(r)), r)); }
+      if (rLow < rb) pts.push(pol(c, ca + half, rLow));
+      const next = rot + (2 * Math.PI * (k + 1)) / z - half, from = ca + half;
+      for (let i = 1; i < 3; i++) pts.push(pol(c, from + (next - from) * i / 3, rLow));
     }
+    return { pts, rb };
+  }
+  /* external gear: m is the (transverse) module; o.ha / o.hf addendum and dedendum (default m and 1.25m) */
+  function gearOutline(m, z, paDeg, c = P(0, 0), o = {}) {
+    const a = rad(paDeg), rp = m * z / 2, ha = o.ha != null ? o.ha : m, hf = o.hf != null ? o.hf : 1.25 * m;
+    const ra = rp + ha, rf = Math.max(rp - hf, m * 0.2);
+    const { pts, rb } = involuteProfile(z, a, rp, rf, ra, c, o.rot || 0);
     return { pts, rp, rb, ra, rf };
   }
+  /* internal (ring) gear: tips of the teeth inside the pitch circle, roots outside */
+  function internalOutline(m, z, paDeg, c = P(0, 0), rot = 0) {
+    const a = rad(paDeg), rp = m * z / 2, ri = rp - m, rr = rp + 1.25 * m;
+    const { pts, rb } = involuteProfile(z, a, rp, ri, rr, c, rot);
+    return { pts, rp, rb, ri, rr };
+  }
+  /* straight-sided rack (also the axial section of a worm): height above the pitch line at x, for
+     teeth centred at x = x0 + j·pitch; addendum m, dedendum 1.25m, flanks at the pressure angle */
+  function rackHeight(m, paDeg, x0) {
+    const px = Math.PI * m, t = Math.tan(rad(paDeg)), hf = 1.25 * m;
+    const tipW = px / 4 - m * t, rootW = px / 4 + hf * t;   // half widths of a tooth at tip and root
+    return (x) => {
+      const j = Math.round((x - x0) / px), d = Math.abs(x - (x0 + j * px));
+      if (d <= tipW) return m;
+      if (d >= rootW) return -hf;
+      return m - (d - tipW) / (rootW - tipW) * (m + hf);
+    };
+  }
+  /* the corners of a rack profile between xa and xb (so a polyline follows it exactly) */
+  function rackPts(m, paDeg, x0, xa, xb) {
+    const px = Math.PI * m, t = Math.tan(rad(paDeg)), hf = 1.25 * m, h = rackHeight(m, paDeg, x0);
+    const xs = [xa, xb];
+    for (let j = Math.floor((xa - x0) / px) - 1; x0 + j * px <= xb + px; j++) {
+      const xc = x0 + j * px;
+      for (const d of [-(px / 4 + hf * t), -(px / 4 - m * t), px / 4 - m * t, px / 4 + hf * t]) if (xc + d > xa && xc + d < xb) xs.push(xc + d);
+    }
+    return xs.sort((p, q) => p - q).map((x) => P(x, h(x)));
+  }
+  /* roller chain sprocket, tooth form from the usual ISO 606 formulas (mean of the min and max form):
+     pitch Ø d = p / sin(180°/z), roller seating radius ri, seating angle, flank radius re, tip Ø */
+  function sprocketOutline(p, d1, z, c = P(0, 0)) {
+    const d = p / Math.sin(Math.PI / z), rpc = d / 2;
+    const ri = 0.505 * d1 + 0.069 * Math.cbrt(d1);
+    const alpha = rad(130 - 90 / z);
+    const re = (0.008 * d1 * (z * z + 180) + 0.12 * d1 * (z + 2)) / 2;
+    const da = ((d + 1.25 * p - d1) + (d + p * (1 - 1.6 / z) - d1)) / 2, ra = da / 2;
+    const tooth = Math.PI / z;   // half the angle between rollers: the tooth's middle
+    // right half of one tooth space, in a frame with the roller centre on +Y
+    const O = P(0, rpc), e = P(Math.sin(alpha / 2), -Math.cos(alpha / 2));
+    const seat = [];
+    for (let i = 0; i <= 8; i++) { const t = -alpha / 2 + alpha * i / 8; seat.push(P(O.x + ri * Math.sin(t), O.y - ri * Math.cos(t))); }
+    const Cf = P(O.x + (ri - re) * e.x, O.y + (ri - re) * e.y), th0 = Math.atan2(e.y, e.x), flank = [];
+    for (let i = 1; i <= 400; i++) {
+      const q = pol(Cf, th0 + i * 0.004, re), r = Math.hypot(q.x, q.y), ang = Math.atan2(q.x, q.y);
+      if (r >= ra || ang >= tooth) { flank.push(r >= ra ? mul(q, ra / r) : q); break; }
+      flank.push(q);
+    }
+    const local = [...flank.slice().reverse().map((q) => P(-q.x, q.y)), ...seat, ...flank];
+    const pts = [];
+    for (let k = 0; k < z; k++) {
+      const ph = 2 * Math.PI * k / z, co = Math.cos(ph), si = Math.sin(ph);   // clockwise, the way the tip arc runs
+      const rotp = (q) => P(c.x + q.x * co + q.y * si, c.y - q.x * si + q.y * co);
+      local.forEach((q) => pts.push(rotp(q)));
+      // tip arc to the next space
+      const end = local[local.length - 1], a1 = Math.atan2(end.x, end.y), a2 = 2 * tooth - a1;
+      if (a2 - a1 > 1e-6) for (let i = 1; i < 4; i++) { const a = a1 + (a2 - a1) * i / 4; pts.push(rotp(P(ra * Math.sin(a), ra * Math.cos(a)))); }
+    }
+    return { pts, rp: rpc, ra, rf: rpc - ri, d, da, ri, re };
+  }
 
-  function* GEAR(api) {
-    const m = num(yield req('number', 'Module <2>', { default: 2 }), 2);
-    const z = Math.round(num(yield req('number', 'Number of teeth <20>', { default: 20 }), 20));
-    const pa = num(yield req('number', 'Pressure angle in degrees <20>', { default: 20 }), 20);
-    if (!(m > 0 && z >= 6 && z <= 400 && pa >= 10 && pa <= 35)) { api.log('Use a positive module, 6 to 400 teeth and a pressure angle of 10° to 35°.'); return; }
-    const g0 = gearOutline(m, z, pa);
-    api.preview = (q) => [pline('M-PART', g0.pts.map((p) => add(p, q)), true)];
-    const c = yield req('point', `Specify centre of gear (pitch Ø${fx(g0.rp * 2, 2)}, outside Ø${fx(g0.ra * 2, 2)})`);
-    api.preview = null;
-    if (!isPt(c)) return;
-    const bore = num(yield req('distance', 'Bore diameter <0 = none>', { base: c, default: 0 }), 0);
-    const g = gearOutline(m, z, pa, c), Lc = layer(api, 'M-CENTER');
-    api.add(pline(layer(api, 'M-PART'), g.pts, true));
-    api.add(circle(Lc, c, g.rp));
-    if (bore > 0 && bore < g.rf * 2) api.add(circle('M-PART', c, bore / 2));
-    const e = g.ra * 1.15;
+  const GEAR_TYPES = ['Spur', 'Helical', 'Internal', 'Rack', 'Pair', 'Bevel', 'Worm', 'Chain sprocket'];
+  const GEAR_PRESET = { SPUR: 'Spur', HELICAL: 'Helical', INTERNAL: 'Internal', RACK: 'Rack', PAIR: 'Pair', BEVEL: 'Bevel', WORM: 'Worm', SPROCKET: 'Chain sprocket' };
+  function centreLines(api, c, e) {
+    const Lc = layer(api, 'M-CENTER');
     api.add(line(Lc, P(c.x - e, c.y), P(c.x + e, c.y)));
     api.add(line(Lc, P(c.x, c.y - e), P(c.x, c.y + e)));
-    api.log(`Spur gear m${fx(m, 2)} z${z} α${fx(pa, 1)}°: pitch Ø${fx(g.rp * 2, 2)}, outside Ø${fx(g.ra * 2, 2)}, root Ø${fx(g.rf * 2, 2)}.`);
+  }
+  function* askNum(prompt, def, extra = {}) { return num(yield req('number', `${prompt} <${def}>`, { default: def, ...extra }), def); }
+
+  function* GEAR(api, preset) {
+    let type = GEAR_PRESET[String(preset || '').toUpperCase()];
+    if (!type) {
+      const def = api.S.gearType || 'Spur';
+      const r = yield req('keyword', `Gear type [${GEAR_TYPES.join('/')}] <${def}>`, { options: GEAR_TYPES, default: { option: def } });
+      type = opt(r) || def;
+    }
+    api.S.gearType = type;
+    const Lp = layer(api, 'M-PART'), Lc = layer(api, 'M-CENTER');
+    const mod = (lbl = 'Module') => askNum(lbl, 2);
+    const teeth = (lbl, def) => askNum(lbl, def);
+    const bad = (m, z, pa, zmin = 6) => {
+      if (m > 0 && z >= zmin && z <= 400 && pa >= 10 && pa <= 35) return false;
+      api.log(`Use a positive module, ${zmin} to 400 teeth and a pressure angle of 10° to 35°.`);
+      return true;
+    };
+
+    if (type === 'Spur' || type === 'Helical') {
+      const helical = type === 'Helical';
+      const mn = yield* mod(helical ? 'Normal module' : 'Module');
+      const z = Math.round(yield* teeth('Number of teeth', 20));
+      const pa = yield* askNum(helical ? 'Normal pressure angle in degrees' : 'Pressure angle in degrees', 20);
+      if (bad(mn, z, pa)) return;
+      let beta = 0, hand = 'Right', b = 0;
+      if (helical) {
+        beta = yield* askNum('Helix angle in degrees', 15);
+        if (!(beta > 0 && beta < 45)) { api.log('Use a helix angle above 0° and below 45°.'); return; }
+        const h = yield req('keyword', 'Hand of helix [Right/Left] <Right>', { options: ['Right', 'Left'], default: { option: 'Right' } });
+        hand = opt(h) || 'Right';
+        b = yield* askNum('Face width', Math.round(10 * mn));
+        if (!(b > 0)) return;
+      }
+      const mt = mn / Math.cos(rad(beta)), pt = helical ? Math.atan(Math.tan(rad(pa)) / Math.cos(rad(beta))) * 180 / Math.PI : pa;
+      const g0 = gearOutline(mt, z, pt, P(0, 0), { ha: mn, hf: 1.25 * mn });
+      api.preview = (q) => [pline(Lp, g0.pts.map((p) => add(p, q)), true)];
+      const c = yield req('point', `Specify centre of gear (pitch Ø${fx(g0.rp * 2, 2)}, outside Ø${fx(g0.ra * 2, 2)})`);
+      api.preview = null;
+      if (!isPt(c)) return;
+      const bore = num(yield req('distance', 'Bore diameter <0 = none>', { base: c, default: 0 }), 0);
+      const g = gearOutline(mt, z, pt, c, { ha: mn, hf: 1.25 * mn });
+      api.add(pline(Lp, g.pts, true));
+      api.add(circle(Lc, c, g.rp));
+      if (bore > 0 && bore < g.rf * 2) api.add(circle(Lp, c, bore / 2));
+      centreLines(api, c, g.ra * 1.15);
+      if (!helical) { api.log(`Spur gear m${fx(mn, 2)} z${z} α${fx(pa, 1)}°: pitch Ø${fx(g.rp * 2, 2)}, outside Ø${fx(g.ra * 2, 2)}, root Ø${fx(g.rf * 2, 2)}.`); return; }
+      // side view to the right: face width, outside and root lines, pitch line and three helix lines
+      const x0 = c.x + g.ra + Math.max(g.ra * 0.4, 5 * mn), x1 = x0 + b, Lh = layer(api, 'M-HIDDEN');
+      api.add(pline(Lp, [P(x0, c.y - g.ra), P(x1, c.y - g.ra), P(x1, c.y + g.ra), P(x0, c.y + g.ra)], true));
+      for (const sgn of [1, -1]) { api.add(line(Lh, P(x0, c.y + sgn * g.rf), P(x1, c.y + sgn * g.rf))); api.add(line(Lc, P(x0 - 2, c.y + sgn * g.rp), P(x1 + 2, c.y + sgn * g.rp))); }
+      api.add(line(Lc, P(x0 - g.ra * 0.15, c.y), P(x1 + g.ra * 0.15, c.y)));
+      if (bore > 0 && bore < g.rf * 2) for (const sgn of [1, -1]) api.add(line(Lh, P(x0, c.y + sgn * bore / 2), P(x1, c.y + sgn * bore / 2)));
+      const slope = Math.tan(rad(beta)) * (hand === 'Right' ? -1 : 1), hb = b * 0.4;
+      for (const dy of [-0.3, 0, 0.3]) { const yc = c.y + dy * g.ra, xm = (x0 + x1) / 2; api.add(line(Lp, P(xm - hb, yc - slope * hb), P(xm + hb, yc + slope * hb))); }
+      api.log(`Helical gear mn${fx(mn, 2)} z${z} β${fx(beta, 1)}° ${hand.toLowerCase()} hand: transverse module ${fx(mt, 4)}, pitch Ø${fx(g.rp * 2, 2)}, outside Ø${fx(g.ra * 2, 2)}, root Ø${fx(g.rf * 2, 2)}, face width ${fx(b, 2)}.`);
+      return;
+    }
+
+    if (type === 'Internal') {
+      const m = yield* mod();
+      const z = Math.round(yield* teeth('Number of teeth', 60));
+      const pa = yield* askNum('Pressure angle in degrees', 20);
+      if (bad(m, z, pa, 12)) return;
+      const g0 = internalOutline(m, z, pa);
+      const rimD = yield* askNum('Outside diameter of the ring', Math.round(2 * g0.rr + 8 * m));
+      if (!(rimD / 2 > g0.rr)) { api.log(`The outside diameter must be larger than the root Ø${fx(g0.rr * 2, 2)}.`); return; }
+      api.preview = (q) => [pline(Lp, g0.pts.map((p) => add(p, q)), true), circle(Lp, q, rimD / 2)];
+      const c = yield req('point', `Specify centre of ring gear (pitch Ø${fx(g0.rp * 2, 2)}, tip Ø${fx(g0.ri * 2, 2)})`);
+      api.preview = null;
+      if (!isPt(c)) return;
+      const g = internalOutline(m, z, pa, c);
+      api.add(pline(Lp, g.pts, true));
+      api.add(circle(Lp, c, rimD / 2));
+      api.add(circle(Lc, c, g.rp));
+      centreLines(api, c, rimD / 2 * 1.1);
+      api.log(`Internal gear m${fx(m, 2)} z${z} α${fx(pa, 1)}°: pitch Ø${fx(g.rp * 2, 2)}, tip (inside) Ø${fx(g.ri * 2, 2)}, root Ø${fx(g.rr * 2, 2)}, outside Ø${fx(rimD, 2)}.`);
+      return;
+    }
+
+    if (type === 'Rack') {
+      const m = yield* mod();
+      const n = Math.round(yield* teeth('Number of teeth', 10));
+      const pa = yield* askNum('Pressure angle in degrees', 20);
+      if (bad(m, n, pa, 1)) return;
+      const H = yield* askNum('Rack height (pitch line to back)', Math.round(4 * m * 100) / 100);
+      if (!(H > 1.25 * m)) { api.log(`The rack must be higher than the dedendum ${fx(1.25 * m, 2)}.`); return; }
+      const px = Math.PI * m, Lr = n * px;
+      const shape = (o) => { const top = rackPts(m, pa, o.x + px / 2, o.x, o.x + Lr).map((q) => P(q.x, o.y + q.y)); return [P(o.x, o.y - H), ...top, P(o.x + Lr, o.y - H)]; };
+      api.preview = (q) => [pline(Lp, shape(q), true)];
+      const o = yield req('point', `Specify left end of the pitch line (length ${fx(Lr, 2)})`);
+      api.preview = null;
+      if (!isPt(o)) return;
+      api.add(pline(Lp, shape(o), true));
+      api.add(line(Lc, P(o.x - 2 * m, o.y), P(o.x + Lr + 2 * m, o.y)));
+      api.log(`Rack m${fx(m, 2)} α${fx(pa, 1)}°, ${n} teeth: pitch ${fx(px, 4)}, length ${fx(Lr, 2)}, tooth height ${fx(2.25 * m, 2)}.`);
+      return;
+    }
+
+    if (type === 'Pair') {
+      const m = yield* mod();
+      const z1 = Math.round(yield* teeth('Number of teeth on the first gear (pinion)', 18));
+      const z2 = Math.round(yield* teeth('Number of teeth on the second gear', 36));
+      const pa = yield* askNum('Pressure angle in degrees', 20);
+      if (bad(m, Math.min(z1, z2), pa) || bad(m, Math.max(z1, z2), pa)) return;
+      const a = m * (z1 + z2) / 2;
+      const c1 = yield req('point', `Specify centre of the first gear (centre distance ${fx(a, 3)})`);
+      if (!isPt(c1)) return;
+      api.preview = (q) => { const th = Math.atan2(q.y - c1.y, q.x - c1.x); return [pline(Lp, gearOutline(m, z1, pa, c1, { rot: th }).pts, true), pline(Lp, gearOutline(m, z2, pa, pol(c1, th, a), { rot: th + Math.PI - Math.PI / z2 }).pts, true)]; };
+      const r = yield req('angle', 'Direction to the second gear <0>', { base: c1, default: 0 });
+      api.preview = null;
+      if (typeof r !== 'number') return;
+      const th = rad(r), c2 = pol(c1, th, a);
+      // a tooth of the first gear on the line of centres meets a space of the second
+      const g1 = gearOutline(m, z1, pa, c1, { rot: th }), g2 = gearOutline(m, z2, pa, c2, { rot: th + Math.PI - Math.PI / z2 });
+      api.add(pline(Lp, g1.pts, true)); api.add(pline(Lp, g2.pts, true));
+      api.add(circle(Lc, c1, g1.rp)); api.add(circle(Lc, c2, g2.rp));
+      centreLines(api, c1, g1.ra * 1.15); centreLines(api, c2, g2.ra * 1.15);
+      api.add(line(Lc, c1, c2));
+      api.log(`Gear pair m${fx(m, 2)} z${z1}/${z2}: ratio 1:${fx(z2 / z1, 3)}, centre distance ${fx(a, 3)}, pitch Ø${fx(g1.rp * 2, 2)} and Ø${fx(g2.rp * 2, 2)}.`);
+      return;
+    }
+
+    if (type === 'Bevel') {
+      const m = yield* mod('Module at the large end');
+      const z = Math.round(yield* teeth('Number of teeth', 20));
+      const z2 = Math.round(yield* teeth('Number of teeth on the mating gear (shafts at 90°)', 40));
+      const pa = yield* askNum('Pressure angle in degrees', 20);
+      if (bad(m, Math.min(z, z2), pa)) return;
+      const d = m * z, dl = Math.atan(z / z2), R = d / (2 * Math.sin(dl));
+      const b = yield* askNum('Face width', Math.round(Math.min(10 * m, R / 3) * 100) / 100);
+      if (!(b > 0 && b < R * 0.6)) { api.log(`Use a face width above 0 and below ${fx(R * 0.6, 2)}.`); return; }
+      const bore = yield* askNum('Bore diameter', Math.round(d * 0.25));
+      // axial section with the apex at the origin and the axis along +X; then moved to the back face centre
+      const Pp = P(R * Math.cos(dl), R * Math.sin(dl)), nrm = P(-Math.sin(dl), Math.cos(dl)), k = (R - b) / R;
+      const T1 = add(Pp, mul(nrm, m)), F1 = add(Pp, mul(nrm, -1.25 * m)), T2 = mul(T1, k), F2 = mul(F1, k);
+      const rbo = Math.min(bore / 2, F2.y * 0.9);
+      const half = [P(F2.x, rbo), F2, T2, T1, F1, P(F1.x, rbo)];
+      const place = (o) => { const sh = P(o.x - F1.x, o.y); const up = half.map((q) => add(q, sh)), dn = half.slice().reverse().map((q) => P(q.x + sh.x, sh.y - q.y)); return { up, dn, sh }; };
+      api.preview = (q) => { const g = place(q); return [pline(Lp, g.up, true), pline(Lp, g.dn, true)]; };
+      const o = yield req('point', `Specify centre of the back face (pitch Ø${fx(d, 2)}, pitch cone ${fx(dl * 180 / Math.PI, 2)}°)`);
+      api.preview = null;
+      if (!isPt(o)) return;
+      const g = place(o);
+      api.add(pline(Lp, g.up, true)); api.add(pline(Lp, g.dn, true));
+      const apex = g.sh;
+      api.add(line(Lc, P(apex.x - m * 2, o.y), P(o.x + 3 * m, o.y)));
+      for (const sgn of [1, -1]) api.add(line(Lc, apex, P(apex.x + Pp.x, apex.y + sgn * Pp.y)));
+      const da = d + 2 * m * Math.cos(dl);
+      api.log(`Bevel gear m${fx(m, 2)} z${z} (mates z${z2}): pitch Ø${fx(d, 2)}, outside Ø${fx(da, 2)}, pitch cone ${fx(dl * 180 / Math.PI, 2)}°, cone distance ${fx(R, 2)}, face width ${fx(b, 2)}, ratio 1:${fx(z2 / z, 3)}.`);
+      return;
+    }
+
+    if (type === 'Worm') {
+      const m = yield* mod('Axial module');
+      const z1 = Math.round(yield* teeth('Number of starts on the worm', 1));
+      const z2 = Math.round(yield* teeth('Number of teeth on the worm wheel', 30));
+      const q = yield* askNum('Diameter factor q (worm pitch Ø = q x module)', 10);
+      const pa = yield* askNum('Pressure angle in degrees', 20);
+      if (!(z1 >= 1 && z1 <= 6 && q >= 5 && q <= 25) || bad(m, z2, pa, 12)) { if (!(z1 >= 1 && z1 <= 6 && q >= 5 && q <= 25)) api.log('Use 1 to 6 starts and a diameter factor of 5 to 25.'); return; }
+      const d1 = q * m, d2 = m * z2, a = (d1 + d2) / 2, px = Math.PI * m, gam = Math.atan(z1 / q);
+      const Lw = yield* askNum('Worm length', Math.round((11 + 0.06 * z2) * m + px));
+      const c = yield req('point', `Specify centre of the worm wheel (centre distance ${fx(a, 3)})`);
+      if (!isPt(c)) return;
+      const g = gearOutline(m, z2, pa, c, { rot: Math.PI / 2 });
+      api.add(pline(Lp, g.pts, true));
+      api.add(circle(Lc, c, g.rp));
+      centreLines(api, c, g.ra * 1.15);
+      // worm seen from the side, above the wheel: its axial section is a rack meshing with the wheel
+      const cw = P(c.x, c.y + a), xa = cw.x - Lw / 2, xb = cw.x + Lw / 2;
+      const shift = (z1 % 2) * px / 2;
+      const low = rackPts(m, pa, cw.x + px / 2, xa, xb).map((p) => P(p.x, cw.y - d1 / 2 - p.y));
+      const high = rackPts(m, pa, cw.x + px / 2 + shift, xa, xb).map((p) => P(p.x, cw.y + d1 / 2 + p.y));
+      api.add(pline(Lp, [...low, ...high.reverse()], true));
+      api.add(line(Lc, P(xa - 3 * m, cw.y), P(xb + 3 * m, cw.y)));
+      for (const sgn of [1, -1]) api.add(line(Lc, P(xa, cw.y + sgn * d1 / 2), P(xb, cw.y + sgn * d1 / 2)));
+      api.log(`Worm m${fx(m, 2)} ${z1}-start, q${fx(q, 1)} with wheel z${z2}: ratio ${fx(z2 / z1, 2)}:1, centre distance ${fx(a, 3)}, worm pitch Ø${fx(d1, 2)}, wheel pitch Ø${fx(d2, 2)}, lead ${fx(z1 * px, 3)}, lead angle ${fx(gam * 180 / Math.PI, 2)}°.`);
+      return;
+    }
+
+    if (type === 'Chain sprocket') {
+      const p = yield* askNum('Chain pitch', 12.7);
+      const d1 = yield* askNum('Roller diameter', 8.51);
+      const z = Math.round(yield* teeth('Number of teeth', 20));
+      if (!(p > 0 && d1 > 0 && d1 < p * 0.8 && z >= 7 && z <= 150)) { api.log('Use a positive pitch, a roller diameter smaller than 0.8 x pitch and 7 to 150 teeth.'); return; }
+      const g0 = sprocketOutline(p, d1, z);
+      api.preview = (qq) => [pline(Lp, g0.pts.map((pp) => add(pp, qq)), true)];
+      const c = yield req('point', `Specify centre of sprocket (pitch Ø${fx(g0.d, 2)}, tip Ø${fx(g0.da, 2)})`);
+      api.preview = null;
+      if (!isPt(c)) return;
+      const bore = num(yield req('distance', 'Bore diameter <0 = none>', { base: c, default: 0 }), 0);
+      const g = sprocketOutline(p, d1, z, c);
+      api.add(pline(Lp, g.pts, true));
+      api.add(circle(Lc, c, g.rp));
+      if (bore > 0 && bore < g.rf * 2) api.add(circle(Lp, c, bore / 2));
+      centreLines(api, c, g.ra * 1.15);
+      api.log(`Chain sprocket p${fx(p, 2)} roller Ø${fx(d1, 2)} z${z}: pitch Ø${fx(g.d, 2)}, tip Ø${fx(g.da, 2)}, root Ø${fx(g.rf * 2, 2)}.`);
+    }
   }
 
   /* "20x30 25x40" -> [{ d: 20, l: 30 }, { d: 25, l: 40 }] */
@@ -528,7 +785,7 @@ const CadoraDisciplines = (() => {
     ESYM: [ESYM, 'Electrical: insert a schematic symbol (contact, coil, fuse, motor ...) with a device tag'],
     WIRE: [WIRE, 'Electrical: draw a wire with an automatic wire number'],
     WIRENUM: [WIRENUM, 'Electrical: renumber wire numbers top to bottom'],
-    GEAR: [GEAR, 'Mechanical: involute spur gear from module, teeth and pressure angle'],
+    GEAR: [GEAR, 'Mechanical: gears: spur, helical, internal, rack, meshing pair, bevel, worm and wheel, chain sprocket'],
     SHAFT: [SHAFT, 'Mechanical: stepped shaft from diameters and lengths'],
     SURFSYM: [SURFSYM, 'Mechanical: surface texture (roughness) symbol'],
     WELDSYM: [WELDSYM, 'Mechanical: weld symbol with arrow and reference line'],
@@ -548,7 +805,7 @@ const CadoraDisciplines = (() => {
     ESYM: [ESYM, 'Electrical: insert a schematic symbol (contact, coil, fuse, motor ...) with a device tag'],
     WIRE: [WIRE, 'Electrical: draw a wire with an automatic wire number'],
     WIRENUM: [WIRENUM, 'Electrical: renumber wire numbers top to bottom'],
-    GEAR: [GEAR, 'Mechanical: involute spur gear from module, teeth and pressure angle'],
+    GEAR: [GEAR, 'Mechanical: gears: spur, helical, internal, rack, meshing pair, bevel, worm and wheel, chain sprocket'],
     SHAFT: [SHAFT, 'Mechanical: stepped shaft from diameters and lengths'],
     SURFSYM: [SURFSYM, 'Mechanical: surface texture (roughness) symbol'],
     WELDSYM: [WELDSYM, 'Mechanical: weld symbol with arrow and reference line'],
@@ -563,7 +820,7 @@ const CadoraDisciplines = (() => {
     });
     Object.assign(Commands.aliases, { WN: 'WIRENUM', BAL: 'BALLOON', NA: 'NORTHARROW', CHN: 'CHAINAGE' });
   }
-  return { DEFS, SYMBOLS, symbolBlock, nextTag, nextWire, wireLabel, gearOutline, parseShaft, shaftGeometry, weldGlyph, nextBalloon,
+  return { DEFS, SYMBOLS, symbolBlock, nextTag, nextWire, wireLabel, gearOutline, parseShaft, shaftGeometry, weldGlyph, nextBalloon, internalOutline, sprocketOutline, rackHeight, rackPts,
     spacings, gridGeometry, gridLetter, grade, gradeText, northArrow, stations, chainageText, readable };
 })();
 if (typeof window !== 'undefined') window.CadoraDisciplines = CadoraDisciplines;

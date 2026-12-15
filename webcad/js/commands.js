@@ -167,9 +167,132 @@ const Commands = (() => {
     api.add(e || rectPline(a, b, null));
   }
 
+  /* ---- Circles tangent to objects (Tan Tan Radius, Tan Tan Tan). A tangent object is an infinite
+     line { k: 'line', n, d } (n·p = d, n unit) or a circle { k: 'circ', c, r } (arcs count as their circle).
+     Each tangency is an equation in the centre (x, y) and radius R, written as
+       q·(x² + y² − R²) + lx·x + ly·y + lR·R + k = 0
+     line: n·p − d = s·R;  circle: |p − c|² = (r + s·R)²  (s = ±1: either side / outside or inside). */
+  function tanObj(api, r) {
+    let e = r && r.id != null ? api.get(r.id) : null;
+    if (!e || !r.pt) return null;
+    if (e.type === 'pline') {
+      let best = null, bd = Infinity;
+      for (const q of Ent.explode(e)) { const d = Ent.hitDist(q, r.pt); if (d < bd) { bd = d; best = q; } }
+      e = best;
+    }
+    if (!e) return null;
+    const pick = P(r.pt.x, r.pt.y);
+    if (e.type === 'line') {
+      const a = P(e.x1, e.y1), b = P(e.x2, e.y2), L = G.dist(a, b);
+      if (L < 1e-12) return null;
+      const n = P(-(b.y - a.y) / L, (b.x - a.x) / L);
+      return { k: 'line', n, d: n.x * a.x + n.y * a.y, pick };
+    }
+    if (e.type === 'circle' || e.type === 'arc') return { k: 'circ', c: P(e.cx, e.cy), r: e.r, pick };
+    return null;
+  }
+  const tanEq = (o, s) => (o.k === 'line'
+    ? { q: 0, l: [o.n.x, o.n.y, -s], k: -o.d }
+    : { q: 1, l: [-2 * o.c.x, -2 * o.c.y, -2 * o.r * s], k: o.c.x * o.c.x + o.c.y * o.c.y - o.r * o.r });
+  function solveLin(A, b) {   // 2x2 or 3x3 by Cramer's rule
+    const n = A.length;
+    const det = (M) => (n === 2 ? M[0][0] * M[1][1] - M[0][1] * M[1][0]
+      : M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0]) + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]));
+    const D = det(A);
+    const sc = Math.max(1e-300, ...A.flat().map(Math.abs));
+    if (Math.abs(D) < 1e-12 * sc ** n) return null;
+    return A.map((_, j) => det(A.map((row, i) => row.map((v, k) => (k === j ? b[i] : v)))) / D);
+  }
+  /* solutions u = [x, y] (R fixed) or [x, y, R] of the tangency equations */
+  function solveTan(eqs, Rfix) {
+    const n = Rfix == null ? 3 : 2;
+    const E = eqs.map((e) => (n === 3 ? e : { q: e.q, l: [e.l[0], e.l[1]], k: e.k + e.l[2] * Rfix - e.q * Rfix * Rfix }));
+    const Qd = n === 3 ? [1, 1, -1] : [1, 1];
+    const quad = E.filter((e) => e.q), lin = E.filter((e) => !e.q).map((e) => ({ l: e.l, k: e.k }));
+    const base = quad[0];
+    for (const o of quad.slice(1)) lin.push({ l: o.l.map((v, i) => v - base.l[i]), k: o.k - base.k });
+    if (!base) { const u = solveLin(lin.map((e) => e.l), lin.map((e) => -e.k)); return u ? [u] : []; }
+    let P0, D;
+    if (n === 2) {
+      const [l0, l1] = lin[0].l, ll = l0 * l0 + l1 * l1;
+      if (ll < 1e-24) return [];
+      P0 = [-lin[0].k * l0 / ll, -lin[0].k * l1 / ll]; D = [-l1, l0];
+    } else {
+      const [a, b] = [lin[0].l, lin[1].l];
+      D = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+      P0 = solveLin([a, b, D], [-lin[0].k, -lin[1].k, 0]);
+      if (!P0) return [];
+    }
+    const dotQ = (x, y) => x.reduce((m, v, i) => m + Qd[i] * v * y[i], 0), dot = (x, y) => x.reduce((m, v, i) => m + v * y[i], 0);
+    const A = dotQ(D, D), B = 2 * dotQ(P0, D) + dot(base.l, D), C = dotQ(P0, P0) + dot(base.l, P0) + base.k;
+    let ts;
+    if (Math.abs(A) < 1e-12 * (Math.abs(B) + Math.abs(C) + 1e-300)) ts = Math.abs(B) > 1e-300 ? [-C / B] : [];
+    else { const disc = B * B - 4 * A * C; if (disc < -1e-9 * (B * B + Math.abs(4 * A * C))) return []; const sq = Math.sqrt(Math.max(0, disc)); ts = [(-B + sq) / (2 * A), (-B - sq) / (2 * A)]; }
+    return ts.map((t) => P0.map((v, i) => v + t * D[i]));
+  }
+  function tanPoint(o, p, R) {
+    if (o.k === 'line') { const e = o.n.x * p.x + o.n.y * p.y - o.d; return P(p.x - e * o.n.x, p.y - e * o.n.y); }
+    const d = G.dist(p, o.c);
+    if (d < 1e-12) return null;
+    const u = P((p.x - o.c.x) / d, (p.y - o.c.y) / d);
+    const inner = R > o.r && Math.abs(d - (R - o.r)) < Math.abs(d - (o.r + R));
+    return inner ? P(o.c.x - u.x * o.r, o.c.y - u.y * o.r) : P(o.c.x + u.x * o.r, o.c.y + u.y * o.r);
+  }
+  /* the tangent circle nearest the picked points (as AutoCAD does), or null */
+  function tangentCircle(objs, Rfix) {
+    let best = null, bs = Infinity;
+    const N = objs.length;
+    for (let m = 0; m < (1 << N); m++) {
+      const eqs = objs.map((o, i) => tanEq(o, (m >> i) & 1 ? -1 : 1));
+      for (const u of solveTan(eqs, Rfix)) {
+        const p = P(u[0], u[1]), R = Rfix == null ? u[2] : Rfix;
+        if (!(R > 1e-9) || !isFinite(p.x) || !isFinite(p.y)) continue;
+        let score = 0, okTan = true;
+        for (const o of objs) {
+          const err = o.k === 'line' ? Math.abs(Math.abs(o.n.x * p.x + o.n.y * p.y - o.d) - R) : Math.min(Math.abs(G.dist(p, o.c) - (o.r + R)), Math.abs(G.dist(p, o.c) - Math.abs(o.r - R)));
+          const tp = tanPoint(o, p, R);
+          if (err > 1e-6 * (1 + R + Math.abs(p.x) + Math.abs(p.y)) || !tp) { okTan = false; break; }
+          score += G.dist(tp, o.pick);
+        }
+        if (okTan && score < bs) { bs = score; best = { c: p, r: R }; }
+      }
+    }
+    return best;
+  }
+  function* tanPicks(api, n, words, preview) {
+    const objs = [];
+    while (objs.length < n) {
+      if (preview && objs.length === n - 1) api.preview = (c) => { const h = api.pickAt ? api.pickAt(c, false) : null; const o = h != null ? tanObj(api, { id: h, pt: c }) : null; const t = o && tangentCircle([...objs, o]); return t ? [{ type: 'circle', cx: t.c.x, cy: t.c.y, r: t.r }] : []; };
+      const r = yield req('entity', `Specify point on object for ${words[objs.length]} tangent of circle`);
+      api.preview = null;
+      if (!r || r.id == null) return null;
+      const o = tanObj(api, r);
+      if (!o) { api.log('Select a line, circle, arc or polyline.'); continue; }
+      objs.push(o);
+    }
+    return objs;
+  }
+
   function* CIRCLE(api, preset) {
-    const r0 = preset === '2P' || preset === '3P' ? { option: preset } : yield req('point', 'Specify center point', { options: ['3P', '2P'] });
+    const PRE = { '2P': '2P', '3P': '3P', TTR: 'Ttr (tan tan radius)', TTT: 'TTT (tan tan tan)' };
+    const r0 = PRE[preset] ? { option: PRE[preset] } : yield req('point', 'Specify center point for circle or [3P/2P/Ttr (tan tan radius)/TTT (tan tan tan)]', { options: ['3P', '2P', 'Ttr (tan tan radius)', 'TTT (tan tan tan)'] });
     if (r0 == null) return;
+    if (opt(r0) === 'Ttr (tan tan radius)' || opt(r0) === 'TTT (tan tan tan)') {
+      const ttt = opt(r0) === 'TTT (tan tan tan)';
+      const objs = yield* tanPicks(api, ttt ? 3 : 2, ['first', 'second', 'third'], ttt);
+      if (!objs) return;
+      let R = null;
+      if (!ttt) {
+        R = yield req('distance', `Specify radius of circle${api.S.lastRadius ? ` <${+api.S.lastRadius.toFixed(4)}>` : ''}`, { default: api.S.lastRadius });
+        if (!(typeof R === 'number' && R > 0)) return;
+      }
+      const t = tangentCircle(objs, R);
+      if (!t) { api.log('Circle does not exist.'); return; }
+      api.S.lastRadius = t.r;
+      api.add({ type: 'circle', cx: t.c.x, cy: t.c.y, r: t.r });
+      if (ttt) api.log(`Circle radius ${+t.r.toFixed(4)}.`);
+      return;
+    }
     if (opt(r0) === '2P') {
       const a = yield req('point', 'Specify first end point of diameter');
       if (!isPt(a)) return;
@@ -839,8 +962,10 @@ const Commands = (() => {
   function dragPicks(api) {
     const d = api.dragFence ? api.dragFence() : null;
     if (!d) return null;
-    return d.fence ? fencePicks(api, d.fence) : d.rect ? windowPicks(api, d.rect[0], d.rect[1]) : null;
+    return d.picks || (d.fence ? fencePicks(api, d.fence) : d.rect ? windowPicks(api, d.rect[0], d.rect[1]) : null);
   }
+  // a fence or window from the 2D view (world points) or picks already worked out by a 3D view
+  const areaPicks = (api, a) => a.picks || (a.fence ? fencePicks(api, a.fence) : windowPicks(api, a.rect[0], a.rect[1]));
   /* Fence / Crossing typed at the prompt */
   function* askFence(api) {
     const pts = [];
@@ -929,11 +1054,11 @@ const Commands = (() => {
           return hid ? piecesAt(api.get(hid), c, hid) : [];
         };
         const r = yield req('entity', 'Select object to trim or drag across objects or [Fence/Crossing] <exit>', { options: ['Fence', 'Crossing'], fence: true });
-        let area = r && (r.fence || r.rect) ? r : null;
+        let area = r && (r.fence || r.rect || r.picks) ? r : null;
         if (opt(r) === 'Fence') area = yield* askFence(api);
         else if (opt(r) === 'Crossing') area = yield* askCrossing(api);
         else if (!r || (!r.id && !area)) break;
-        if (area) { trimMany(area.fence ? fencePicks(api, area.fence) : windowPicks(api, area.rect[0], area.rect[1])); continue; }
+        if (area) { trimMany(areaPicks(api, area)); continue; }
         trimAt(r.id, r.pt, false);
       }
     } finally { api.preview = null; api.highlight = []; }
@@ -972,13 +1097,13 @@ const Commands = (() => {
           return extPrev(hid ? api.get(hid) : null, c);
         };
         const r = yield req('entity', 'Select line to extend or drag across lines or [Fence/Crossing] <exit>', { options: ['Fence', 'Crossing'], fence: true });
-        let area = r && (r.fence || r.rect) ? r : null;
+        let area = r && (r.fence || r.rect || r.picks) ? r : null;
         if (opt(r) === 'Fence') area = yield* askFence(api);
         else if (opt(r) === 'Crossing') area = yield* askCrossing(api);
         else if (!r || (!r.id && !area)) break;
         if (area) {
           let n = 0;
-          const picks = area.fence ? fencePicks(api, area.fence) : windowPicks(api, area.rect[0], area.rect[1]);
+          const picks = areaPicks(api, area);
           for (const { id, pt } of picks) {
             const e = api.get(id);
             const ext = e && api.editable(id) ? extendLinePt(api, edgeIds, e, pt) : null;

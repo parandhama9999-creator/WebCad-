@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.59
+
+- **Drag select and TRIM / EXTEND fence work in every view.** In the 3D and isometric views a press-and-drag on empty space selects with a window or lasso, a click-move-click makes a window (right to left = crossing), and a crossing window now touches the real outline of lines, arcs, circles and polylines, not their bounding box. TRIM and EXTEND take the same fence / crossing drag in 3D views, and the pieces that will be removed are shown in red there too.
+- **CIRCLE: all the AutoCAD ways.** New *Tan, Tan, Radius* and *Tan, Tan, Tan*, tangent to lines, circles, arcs and polyline segments; the solution nearest your picks is drawn, with a live preview for the third pick. They are in the Circle drop-down and at the first prompt (`T` for Ttr, `TTT`).
+- **GEAR: eight gear types.** Spur, Helical (face and side view with the helix lines, right or left hand), Internal (ring) gear, Rack, Gear Pair (two meshing spur gears at the right centre distance with the ratio), Bevel (axial section with the pitch cone), Worm and Wheel (starts, diameter factor, lead angle) and Chain Sprocket (ISO 606 tooth form from pitch, roller diameter and teeth). All in a Gear drop-down; `GEAR` asks for the type and remembers it.
+
 ## v1.2.58
 
 - **TRIM: trim many objects with one drag.** At "Select object to trim", press and drag on empty space to draw a fence path: every object it crosses is trimmed where it crosses (an object crossed twice is cut twice). Click on empty space, move and click again for a crossing window: the part of each object inside the window is trimmed. While dragging, the pieces that will go are shown in red dashes. `F` (Fence) and `C` (Crossing) can also be typed. Objects on locked layers are skipped, and the count is reported.

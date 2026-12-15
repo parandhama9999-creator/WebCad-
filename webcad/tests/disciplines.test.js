@@ -114,7 +114,7 @@ run(api, 'WIRENUM', [K('Yes')]);
 wn = api.doc.entities.filter((e) => e.layer === 'E-WIRENO');
 ok(wn.find((e) => e.y > 140).text === 'W1' && wn.find((e) => e.y < 140).text === 'W2', 'WIRENUM: renumbered top to bottom');
 
-run(api, 'GEAR', [2, 20, 20, P(300, 0), 10]);
+run(api, 'GEAR', [null, 2, 20, 20, P(300, 0), 10]);
 ok(count((e) => e.type === 'pline' && e.closed && e.layer === 'M-PART' && e.pts.length > 200) === 1 && count((e) => e.type === 'circle' && near(e.r, 20) && e.layer === 'M-CENTER') === 1 && count((e) => e.type === 'circle' && near(e.r, 5)) === 1, 'GEAR: outline, pitch circle, bore');
 run(api, 'SHAFT', ['20x30 25x40 20x30', P(400, 0)]);
 ok(count((e) => e.type === 'line' && e.layer === 'M-CENTER' && e.x1 < 400 && e.x2 > 500) === 1, 'SHAFT: outline and centre line');

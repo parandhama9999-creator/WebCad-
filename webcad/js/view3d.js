@@ -760,7 +760,7 @@ const View3D = (() => {
     const pl = !solidCmd ? ((cobj && cobj.plane) || workingPlane()) : null;
     const pvCursor = !solidCmd && pl ? Ent.planeFrom3D(pl, cursor3) : cursor3;
     let list; try { list = api.preview(pvCursor) || []; } catch (e) { return; }
-    const pos = [];
+    const pos = [], colored = {};
     for (const e of list) {
       if (e.type === 'hl3d') {   // highlighted 3D polylines (picked / hovered edges), drawn on top
         const hp = [];
@@ -790,15 +790,21 @@ const View3D = (() => {
         continue;
       }
       const mp = e.plane || pl;
+      // a preview with its own colour (TRIM's red pieces) is drawn in that colour, on top
+      const out = e._color ? (colored[e._color] = colored[e._color] || []) : pos;
       try {
         for (const q of Ent.prims(e)) for (const poly of Ent.tessAll(q)) for (let i = 0; i < poly.length - 1; i++) {
           const a = mp ? Ent.planeTo3D(mp, poly[i]) : { x: poly[i].x, y: poly[i].y, z: cursor3.z0 || 0 };
           const b = mp ? Ent.planeTo3D(mp, poly[i + 1]) : { x: poly[i + 1].x, y: poly[i + 1].y, z: cursor3.z0 || 0 };
-          pos.push(a.x, a.y, a.z || 0, b.x, b.y, b.z || 0);
+          out.push(a.x, a.y, a.z || 0, b.x, b.y, b.z || 0);
         }
       } catch (er) { /* ignore */ }
     }
     if (pos.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gPrev.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x9fd0ff }))); }
+    for (const [col, cp] of Object.entries(colored)) {
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3));
+      const ln = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: new THREE.Color(col), depthTest: false, depthWrite: false })); ln.renderOrder = 19; gPrev.add(ln);
+    }
   }
 
   /* ---------------- drawing ---------------- */
@@ -924,6 +930,76 @@ const View3D = (() => {
   let cursor3 = null, snapHit = null, mouse = { x: 0, y: 0, in: false }, panDrag = null, orbitDrag = null, win = null;
   const ndcOf = (x, y) => { const r = canvas.getBoundingClientRect(); return new THREE.Vector2((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1); };
   function toScreen(p) { const v = new THREE.Vector3(p[0], p[1], p[2]).project(cam()), r = canvas.getBoundingClientRect(); return [(v.x + 1) / 2 * r.width, (1 - v.y) / 2 * r.height, v.z]; }
+  /* an object as screen polylines, each point keeping its own (plane) coordinates, so a window,
+     lasso or fence drawn in any view can be tested on screen and mapped back to the object */
+  function screenPolys(e, trimOnly) {
+    const out = [];
+    let prs; try { prs = trimOnly ? Ent.geomPrims(e) : Ent.prims(e); } catch (x) { return out; }
+    for (const pr of prs) for (const pl of Ent.tessAll(pr)) {
+      out.push({ pr, pts: pl.map((q) => { const w = pt3(e, q); return { q, s: toScreen([w.x, w.y, w.z || 0]) }; }) });
+    }
+    return out;
+  }
+  // part of segment a-b inside rectangle R, as [t0, t1], or null
+  function clipT(a, b, R) {
+    let t0 = 0, t1 = 1;
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    for (const [pp, q] of [[-dx, a[0] - R.x1], [dx, R.x2 - a[0]], [-dy, a[1] - R.y1], [dy, R.y2 - a[1]]]) {
+      if (Math.abs(pp) < 1e-12) { if (q < 0) return null; continue; }
+      const r = q / pp;
+      if (pp < 0) t0 = Math.max(t0, r); else t1 = Math.min(t1, r);
+      if (t0 > t1) return null;
+    }
+    return [t0, t1];
+  }
+  const onCurve = (pr, q) => (pr.k === 'seg' ? q : G.polar(pr.c, G.angle(pr.c, q), pr.r));
+  const TRIMMABLE = ['line', 'circle', 'arc', 'pline'];
+  function trimPolys() {
+    const api = W().api, out = [];
+    for (const e of lastEnts) if (TRIMMABLE.includes(e.type) && api.editable(e.id)) { const pl = screenPolys(e, true); if (pl.length) out.push({ id: e.id, pl }); }
+    return out;
+  }
+  // TRIM / EXTEND: where a fence (canvas pixels) crosses each object, in order along the fence
+  function fencePicksScreen(objs, path) {
+    const out = [];
+    for (const { id, pl } of objs) for (const { pr, pts } of pl) for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      if (a.s[2] < -1 || a.s[2] > 1 || b.s[2] < -1 || b.s[2] > 1) continue;
+      for (let k = 1; k < path.length; k++) {
+        const r = G.llInt({ x: a.s[0], y: a.s[1] }, { x: b.s[0], y: b.s[1] }, { x: path[k - 1][0], y: path[k - 1][1] }, { x: path[k][0], y: path[k][1] });
+        if (!r || r.t < 0 || r.t > 1 || r.u < 0 || r.u > 1) continue;
+        const pt = onCurve(pr, G.lerp(a.q, b.q, r.t));
+        if (!out.some((o) => o.id === id && G.dist(o.pt, pt) < 1e-9)) out.push({ id, pt, s: k - 1 + r.u });
+      }
+    }
+    return out.sort((x, y) => x.s - y.s);
+  }
+  // TRIM / EXTEND: one point per object inside a crossing window (canvas pixels): the part nearest its middle
+  function windowPicksScreen(objs, R) {
+    const out = [], mx = (R.x1 + R.x2) / 2, my = (R.y1 + R.y2) / 2;
+    for (const { id, pl } of objs) {
+      let best = null, bd = Infinity;
+      for (const { pr, pts } of pl) for (let i = 1; i < pts.length; i++) {
+        const c = clipT(pts[i - 1].s, pts[i].s, R);
+        if (!c) continue;
+        const t = (c[0] + c[1]) / 2, sx = pts[i - 1].s[0] + (pts[i].s[0] - pts[i - 1].s[0]) * t, sy = pts[i - 1].s[1] + (pts[i].s[1] - pts[i - 1].s[1]) * t;
+        const d = Math.hypot(sx - mx, sy - my);
+        if (d < bd) { bd = d; best = onCurve(pr, G.lerp(pts[i - 1].q, pts[i].q, t)); }
+      }
+      if (best) out.push({ id, pt: best });
+    }
+    return out;
+  }
+  const rectOf = (x1, y1, x2, y2) => ({ x1: Math.min(x1, x2), y1: Math.min(y1, y2), x2: Math.max(x1, x2), y2: Math.max(y1, y2) });
+  function localXY(cx, cy) { const r = canvas.getBoundingClientRect(); return [cx - r.left, cy - r.top]; }
+  /* the fence or window being dragged for TRIM / EXTEND, as picks (for the live preview) */
+  function dragPicks() {
+    if (!win || !win.fence || !active()) return null;
+    if (!win.objs) win.objs = trimPolys();
+    if (win.drag) return win.path.length > 1 ? { picks: fencePicksScreen(win.objs, win.path) } : null;
+    const [ex, ey] = localXY(win.x, win.y), [mx, my] = localXY(mouse.x, mouse.y);
+    return Math.hypot(mx - ex, my - ey) > 6 ? { picks: windowPicksScreen(win.objs, rectOf(ex, ey, mx, my)) } : null;
+  }
   function pickSolid(cx, cy) {
     raycaster.setFromCamera(ndcOf(cx, cy), cam());
     const meshes = gSolids.children.map((o) => o.children[0]).filter((m) => m.visible || st.style.includes('Wireframe'));
@@ -1112,12 +1188,26 @@ const View3D = (() => {
         return;
       }
       if (r && (r.type === 'keyword' || r.type === 'string' || r.type === 'number' || r.type === 'mtext')) return;
+      // second click of a window started with a click (select, or TRIM / EXTEND crossing window)
+      if (win && win.click) {
+        const w = win; win = null;
+        if (w.fence) {
+          if (!w.objs) w.objs = trimPolys();
+          const [ex, ey] = localXY(w.x, w.y), [mx, my] = localXY(ev.clientX, ev.clientY);
+          I().render();
+          if (r && r.fence) I().step({ picks: windowPicksScreen(w.objs, rectOf(ex, ey, mx, my)) });
+        } else { windowSelect(w.x, w.y, ev.clientX, ev.clientY, ev.shiftKey || w.shift); I().render(); }
+        return;
+      }
       const id = pickEntity(ev.clientX, ev.clientY);
       if (r && r.type === 'entity') {
         if (id) {
           const ent = W().api.get(id);
           const pt = ent && Ent.hasPlane(ent) ? Ent.planeFrom3D(ent.plane, p) : { x: p.x, y: p.y, z: p.z };
           I().step({ id, pt });
+        } else if (r.fence) {   // TRIM / EXTEND: drag a fence, or click-click a crossing window
+          win = { x: ev.clientX, y: ev.clientY, shift: false, fence: true, path: [localXY(ev.clientX, ev.clientY)], drag: false };
+          canvas.setPointerCapture(ev.pointerId);
         } else W().log('No object found there.', 'muted');
         return;
       }
@@ -1129,7 +1219,7 @@ const View3D = (() => {
         I().refreshSelectionUI(); I().render();
         return;
       }
-      win = { x: ev.clientX, y: ev.clientY, shift: ev.shiftKey };
+      win = { x: ev.clientX, y: ev.clientY, shift: ev.shiftKey, path: [localXY(ev.clientX, ev.clientY)], drag: false };
       canvas.setPointerCapture(ev.pointerId);
     });
     canvas.addEventListener('pointermove', (ev) => {
@@ -1142,6 +1232,7 @@ const View3D = (() => {
         st.target.copy(panDrag.t).addScaledVector(right, -(ev.clientX - panDrag.x) * k).addScaledVector(up, (ev.clientY - panDrag.y) * k);
         I().render(); return;
       }
+      if (win && (ev.buttons & 1) && win.path) { win.path.push(localXY(ev.clientX, ev.clientY)); if (Math.hypot(ev.clientX - win.x, ev.clientY - win.y) > 8) win.drag = true; }
       const p = compute3DPoint(ev.clientX, ev.clientY);
       const r = req();
       if (r && r.zDir && r.base) {
@@ -1158,10 +1249,18 @@ const View3D = (() => {
     });
     canvas.addEventListener('pointerup', (ev) => {
       if (orbitDrag || panDrag) { orbitDrag = panDrag = null; endInteractSoon(); return; }
-      if (win) {
-        const dx = ev.clientX - win.x, dy = ev.clientY - win.y;
-        if (Math.abs(dx) > 5 || Math.abs(dy) > 5) windowSelect(win.x, win.y, ev.clientX, ev.clientY, ev.shiftKey || win.shift);
-        win = null; I().render();
+      if (win && !win.click) {
+        const dx = ev.clientX - win.x, dy = ev.clientY - win.y, moved = Math.abs(dx) > 5 || Math.abs(dy) > 5;
+        const r = req();
+        if (win.fence) {
+          const w = win;
+          if (!(r && r.fence)) { win = null; I().render(); return; }
+          if (w.drag && w.path.length > 1) { if (!w.objs) w.objs = trimPolys(); win = null; I().render(); I().step({ picks: fencePicksScreen(w.objs, w.path) }); return; }
+          w.click = true; I().render(); return;   // a click: the window's second corner comes next
+        }
+        if (moved) { windowSelect(win.x, win.y, ev.clientX, ev.clientY, ev.shiftKey || win.shift); win = null; }
+        else win.click = true;   // click, move, click: a window like in the 2D view
+        I().render();
       }
     });
     canvas.addEventListener('pointerleave', () => { mouse.in = false; hoverId = null; endInteractSoon(); I().render(); });
@@ -1177,7 +1276,10 @@ const View3D = (() => {
       endInteractSoon();
     }, { passive: false });
     canvas.addEventListener('auxclick', (ev) => { if (ev.button === 1 && ev.detail === 2) zoomExtents(); });
-    document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && st.orbit) { st.orbit = false; canvas.style.cursor = ''; W().log('Orbit off.', 'muted'); } });
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && win) { win = null; I().render(); }
+      if (ev.key === 'Escape' && st.orbit) { st.orbit = false; canvas.style.cursor = ''; W().log('Orbit off.', 'muted'); }
+    });
   }
   function planeAtTarget(cx, cy) {
     raycaster.setFromCamera(ndcOf(cx, cy), cam());
@@ -1195,15 +1297,26 @@ const View3D = (() => {
   }
   function windowSelect(x1, y1, x2, y2, remove) {
     const r = canvas.getBoundingClientRect(), crossing = x2 < x1;
-    const L = Math.min(x1, x2) - r.left, R = Math.max(x1, x2) - r.left, Tt = Math.min(y1, y2) - r.top, B = Math.max(y1, y2) - r.top;
+    const L = Math.min(x1, x2) - r.left, R0 = Math.max(x1, x2) - r.left, Tt = Math.min(y1, y2) - r.top, B = Math.max(y1, y2) - r.top;
     const sel = W().selection; let n = 0;
     for (const e of lastEnts) {
       let pts = [];
       if (e.type === 'solid') { const o = objCache.get(e); if (!o) continue; const b = o.userData.box; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) pts.push([x, y, z]); }
-      else { const b = Ent.bbox(e); pts = [{ x: b.x1, y: b.y1 }, { x: b.x2, y: b.y1 }, { x: b.x1, y: b.y2 }, { x: b.x2, y: b.y2 }].map((q) => { const w = pt3(e, q); return [w.x, w.y, w.z]; }); }
-      const s = pts.map(toScreen), inside = s.every(([x, y]) => x >= L && x <= R && y >= Tt && y <= B);
+      else {
+        // drawn objects: test their real outline on screen (a crossing window must touch the object, not its box)
+        const pl = e.type === 'hatch' || e.type === 'insert' ? [] : screenPolys(e, false);
+        if (pl.length) {
+          const R = rectOf(L, Tt, R0, B), sp = pl.map((o) => o.pts.map((q) => q.s));
+          const hit = crossing ? sp.some((ps) => ps.some((q, i) => (i ? clipT(ps[i - 1], q, R) : (q[0] >= L && q[0] <= R0 && q[1] >= Tt && q[1] <= B))))
+            : sp.every((ps) => ps.every((q) => q[0] >= L && q[0] <= R0 && q[1] >= Tt && q[1] <= B));
+          if (hit) { for (const g of I().groupMembers(e.id)) { if (remove) sel.delete(g); else sel.add(g); } n++; }
+          continue;
+        }
+        const b = Ent.bbox(e); pts = [{ x: b.x1, y: b.y1 }, { x: b.x2, y: b.y1 }, { x: b.x1, y: b.y2 }, { x: b.x2, y: b.y2 }].map((q) => { const w = pt3(e, q); return [w.x, w.y, w.z]; });
+      }
+      const s = pts.map(toScreen), inside = s.every(([x, y]) => x >= L && x <= R0 && y >= Tt && y <= B);
       const minX = s.reduce((m, q) => Math.min(m, q[0]), Infinity), maxX = s.reduce((m, q) => Math.max(m, q[0]), -Infinity), minY = s.reduce((m, q) => Math.min(m, q[1]), Infinity), maxY = s.reduce((m, q) => Math.max(m, q[1]), -Infinity);
-      const overlap = !(maxX < L || minX > R || maxY < Tt || minY > B);
+      const overlap = !(maxX < L || minX > R0 || maxY < Tt || minY > B);
       if (inside || (crossing && overlap)) { for (const g of I().groupMembers(e.id)) { if (remove) sel.delete(g); else sel.add(g); } n++; }
     }
     if (req() && req().type === 'select') W().log(`${n} found, ${sel.size} total`);
@@ -1248,7 +1361,10 @@ const View3D = (() => {
     if (!st.orbit) { x.beginPath(); x.moveTo(sx - 18, sy); x.lineTo(sx + 18, sy); x.moveTo(sx, sy - 18); x.lineTo(sx, sy + 18); x.stroke(); x.strokeRect(sx - 4, sy - 4, 8, 8); }
     else { x.beginPath(); x.arc(sx, sy, 10, 0.3, Math.PI * 1.7); x.stroke(); }
     if (snapHit) { const [px, py] = toScreen(snapHit); x.strokeStyle = '#ffd34d'; x.lineWidth = 2; if (snapHit[3] === 'mid') { x.beginPath(); x.moveTo(px, py - 7); x.lineTo(px + 7, py + 6); x.lineTo(px - 7, py + 6); x.closePath(); x.stroke(); } else if (snapHit[3] === 'cen') { x.beginPath(); x.arc(px, py, 6, 0, Math.PI * 2); x.stroke(); } else x.strokeRect(px - 6, py - 6, 12, 12); }
-    if (win) { const ex = win.x - r.left, ey = win.y - r.top, crossing = sx < ex; x.setLineDash(crossing ? [5, 4] : []); x.strokeStyle = crossing ? '#7fe08a' : '#7fb4ff'; x.fillStyle = crossing ? 'rgba(80,200,90,.12)' : 'rgba(80,140,255,.12)'; x.fillRect(ex, ey, sx - ex, sy - ey); x.strokeRect(ex, ey, sx - ex, sy - ey); x.setLineDash([]); }
+    if (win && win.fence && win.drag && win.path.length > 1) {
+      x.beginPath(); win.path.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py)));
+      x.strokeStyle = '#ff6b6b'; x.setLineDash([6, 4]); x.lineWidth = 1.5; x.stroke(); x.setLineDash([]);
+    } else if (win) { const ex = win.x - r.left, ey = win.y - r.top, crossing = win.fence || sx < ex; x.setLineDash(crossing ? [5, 4] : []); x.strokeStyle = crossing ? '#7fe08a' : '#7fb4ff'; x.fillStyle = crossing ? 'rgba(80,200,90,.12)' : 'rgba(80,140,255,.12)'; x.fillRect(ex, ey, sx - ex, sy - ey); x.strokeRect(ex, ey, sx - ex, sy - ey); x.setLineDash([]); }
   }
 
   /* ---------------- viewport label menus (AutoCAD style) ---------------- */
@@ -1290,7 +1406,7 @@ const View3D = (() => {
     get state() { return { view: st.view, style: st.style, quality: st.quality, persp: st.persp, dir: st.dir ? st.dir.toArray() : [0, 0, 1], up: st.up ? st.up.toArray() : [0, 1, 0], target: st.target ? st.target.toArray() : [0, 0, 0], halfH: st.halfH }; },
     VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
     workingPlane, planeForPoint,
-    camera: () => (ready ? cam() : null), toScreen, pickEntity, compute3DPoint, nearestPoly, renderer: () => renderer,
+    camera: () => (ready ? cam() : null), toScreen, pickEntity, dragPicks, compute3DPoint, nearestPoly, renderer: () => renderer,
   };
   return api;
 })();

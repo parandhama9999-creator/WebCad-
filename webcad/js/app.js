@@ -480,6 +480,7 @@
     pickAt: (p, editableOnly) => pickAt(p, editableOnly),
     /* TRIM / EXTEND: the fence path or crossing window being dragged right now, in world units */
     dragFence: () => {
+      if (window.View3D && View3D.active() && View3D.dragPicks) return View3D.dragPicks();
       if (!win || !win.fence) return null;
       if (win.drag) return win.path.length > 1 ? { fence: win.path.map(([x, y]) => s2w(x, y)) } : null;
       return Math.hypot(mouse.sx - win.sx, mouse.sy - win.sy) > 6 ? { rect: [s2w(win.sx, win.sy), s2w(mouse.sx, mouse.sy)] } : null;

@@ -982,7 +982,7 @@
   {
     "name": "GEAR",
     "aliases": [],
-    "description": "Mechanical: involute spur gear from module, teeth and pressure angle",
+    "description": "Mechanical: gears: spur, helical, internal, rack, meshing pair, bevel, worm and wheel, chain sprocket",
     "options": []
   },
   {

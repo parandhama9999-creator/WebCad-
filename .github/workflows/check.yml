@@ -106,6 +106,10 @@ jobs:
         run: node webcad/tests/rect-corners.test.js
       - name: Trim / extend many objects by a drag, fence or crossing window
         run: node webcad/tests/trim-fence.test.js
+      - name: Circle tan-tan-radius and tan-tan-tan
+        run: node webcad/tests/circle-tangent.test.js
+      - name: Gear types (spur, helical, internal, rack, pair, bevel, worm, sprocket)
+        run: node webcad/tests/gear-types.test.js
 
       - name: Run imported feature control frame (TOLERANCE) tests (select, edit, save back)
         run: node webcad/tests/tolerance-import.test.js
