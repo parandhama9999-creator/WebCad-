@@ -2,12 +2,10 @@
 
 ## v1.2.53
 
-- **Double-clicking a drawing opens it in Cadora again, and "Open with" works.** Computers that had WebCAD (the name before 1.2.45) installed kept both programs, because Windows saw Cadora as a different program. They shared the DXF/DWG file types, so uninstalling WebCAD removed them and drawings no longer opened in Cadora. The installer now:
-  - removes an old WebCAD install first (quietly; settings, licence and backups are kept), unless WebCAD is running;
-  - registers the DXF and DWG file types for Cadora again;
-  - sends drawings that were set to "Always open with WebCAD" to Cadora.
-- Uninstalling Cadora removes these entries again.
-- Windows installer check in CI: installs the real WebCAD 1.2.42, installs Cadora over it, double-clicks a DXF and opens one with "open with WebCAD" (both must reach Cadora's recent files), then uninstalls (`webcad-desktop/scripts/test-windows-install.ps1`).
+- **Double-clicking a drawing opens it in Cadora again, and "Open with" works.** Computers that had WebCAD (the name before 1.2.45) kept it installed next to Cadora, because Windows saw Cadora as a different program. Both use the same program file and the same DXF/DWG file types, so uninstalling WebCAD deleted Cadora's file types and its "Open with" entry. The installer now:
+  - removes an old WebCAD install (quietly; settings, licence and backups are kept);
+  - writes the DXF and DWG file types and the "Open with" entry for Cadora again, so installing this version also repairs computers where WebCAD was already uninstalled.
+- Windows installer check in CI (`webcad-desktop/scripts/test-windows-install.ps1`): installs the real WebCAD 1.2.42, installs Cadora over it, opens a DXF by double-click and by "Open with" (both must reach Cadora's recent files), deletes the file types the way uninstalling WebCAD did and checks that reinstalling repairs them, then uninstalls.
 
 ## v1.2.52
 
