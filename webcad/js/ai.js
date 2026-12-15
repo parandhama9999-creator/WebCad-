@@ -82,9 +82,21 @@ Keep proposals small and correct; explain briefly what they do. Never invent obj
   /* ---------------- transport ---------------- */
   const cfg = () => AIProviders.config();
   const isClaude = () => cfg().provider === 'anthropic';
+  /* Long chats used to be re-sent in full on every turn, with every old drawing dump.
+     Only the last KEEP_TURNS user messages (and what follows them) are sent; older tool results are dropped. */
+  const KEEP_TURNS = 4;
+  function compactHistory(list) {
+    const starts = [];
+    list.forEach((m, i) => { if (m.role === 'user' && typeof m.content === 'string') starts.push(i); });
+    const from = starts.length > KEEP_TURNS ? starts[starts.length - KEEP_TURNS] : 0;
+    return list.slice(from);
+  }
   async function request(messages, tools, system = SYSTEM) {
     const c = cfg();
-    const body = { model: c.model, max_tokens: 16000, system, tools, messages };
+    /* prompt caching: the system prompt and tool list are the same on every turn, so mark them reusable */
+    const sys = [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }];
+    const tl = tools.map((t, i) => (i === tools.length - 1 ? { ...t, cache_control: { type: 'ephemeral' } } : t));
+    const body = { model: c.model, max_tokens: 16000, system: sys, tools: tl, messages: compactHistory(messages) };
     if (/^claude-(opus-5|fable-5|sonnet-5-5)/.test(c.model)) body.fallbacks = 'default';
     return AIProviders.transport('anthropic', c.url, body);
   }
@@ -103,7 +115,7 @@ Keep proposals small and correct; explain briefly what they do. Never invent obj
       const o = { id: e.id, type: e.type, layer: e.layer };
       for (const k of ['x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'x', 'y', 'h', 'w', 'text', 'name', 'closed', 'kind']) if (e[k] != null) o[k] = typeof e[k] === 'number' ? r2(e[k]) : e[k];
       if (e.a1 != null) { o.startDeg = r2(G.deg(e.a1)); o.endDeg = r2(G.deg(e.a2)); }
-      if (e.pts) o.pts = e.pts.slice(0, 40).map((p) => [r2(p.x), r2(p.y)]);
+      if (e.pts) o.pts = e.pts.slice(0, 12).map((p) => [r2(p.x), r2(p.y)]);
       if (e.attribs) o.attribs = e.attribs;
       if (e.type === 'dim') o.value = r2(Ent.dimValue(e));
       return o;
@@ -116,8 +128,8 @@ Keep proposals small and correct; explain briefly what they do. Never invent obj
       extents: ex ? { x1: r2(ex.x1), y1: r2(ex.y1), x2: r2(ex.x2), y2: r2(ex.y2) } : null,
       objectCount: list.length, countsByType: counts,
       selection: sel.slice(0, 60).map(brief),
-      objects: list.slice(0, 150).map(brief),
-      note: list.length > 150 ? `Only the first 150 of ${list.length} objects are listed.` : undefined,
+      objects: list.slice(0, 80).map(brief),
+      note: list.length > 80 ? `Only the first 80 of ${list.length} objects are listed. Ask for a specific layer or selection if needed.` : undefined,
     };
   }
 
@@ -404,5 +416,5 @@ Keep proposals small and correct; explain briefly what they do. Never invent obj
   }
   Object.assign(Commands.aliases, { ASK: 'AI', MARKUP: 'MARKUPIMPORT' });
 
-  window.WebCADAI = { ask, openPanel, drawingInfo, placeMarkups, markupImport, transport: null, get history() { return history; }, SYSTEM, TOOLS };
+  window.WebCADAI = { ask, openPanel, drawingInfo, compactHistory, placeMarkups, markupImport, transport: null, get history() { return history; }, SYSTEM, TOOLS };
 })();

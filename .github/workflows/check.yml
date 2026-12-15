@@ -88,6 +88,9 @@ jobs:
       - name: Run imported leader / multileader tests (select, edit, save back)
         run: node webcad/tests/leader-import.test.js
 
+      - name: Run AI context trimming test
+        run: node webcad/tests/ai-context.test.js
+
       - name: Run electrical / mechanical / civil command tests
         run: node webcad/tests/disciplines.test.js
 
