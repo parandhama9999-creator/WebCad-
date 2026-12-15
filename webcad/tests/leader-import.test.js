@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Parandhama. All Rights Reserved. Commercial software — see LICENSE.
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Leaders and multileaders in drawings opened from DXF/DWG can be selected and edited.
    - LEADER and text MULTILEADER open as Cadora leaders (path, arrowhead, landing, text, extra leader lines)
    - an unchanged one is saved back exactly as it was read; a changed one is saved with its changes

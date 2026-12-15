@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.50
+
+One release with everything since v1.2.48: it includes v1.2.49, which was not released on its own.
+
+- Changing a dimension's tolerance in Properties shows on the drawing, also when the dimension text was typed in AutoCAD (from v1.2.49).
+- A tolerance or precision set on one dimension is kept when saving to DXF/DWG (from v1.2.49).
+- Source-file header of `tests/leader-import.test.js` uses the owner name Parandama.
+
 ## v1.2.49
 
 - **Changing a dimension's tolerance in Properties now shows on the drawing, also when its text was typed in AutoCAD.** A dimension whose text was typed as `11.91±0.25` kept showing `±0.25` after its tolerance was changed (for example to +1.25/-0.25). When the tolerance type or values change, that typed tolerance is removed and the measurement follows the dimension again, so the new tolerance shows. Other typed text (`2X … TYP`) is kept.
