@@ -111,6 +111,14 @@ ok(lab({ dec: 2, alt: true, altf: 0.03937, altd: 1, altPre: '(', altSuf: 'in)' }
 styles = { Standard: { txt: 3.5, asz: 3, arrow: 'closed', exo: 1, exe: 2, dec: 2 } };
 ok(Ent.dimLabel(lin({ x2: 12.5, ox: 6 }), undefined, false) === '12.50', 'a style without the new settings gives the old result');
 
+// ---- tolerance zero suppression
+setStyle({ dec: 2, tolMode: 'symmetric', tolUpper: 0.05, tolLower: 0.05, tolDec: 3, tolZsup: 'lead' });
+ok(Ent.dimLabel(lin({ x2: 12.5, ox: 6 }), undefined, false) === '12.50 ±.050', 'tolerance: leading zero suppressed');
+setStyle({ dec: 2, tolMode: 'symmetric', tolUpper: 0.5, tolLower: 0.5, tolDec: 3, tolZsup: 'trail' });
+ok(Ent.dimLabel(lin({ x2: 12.5, ox: 6 }), undefined, false) === '12.50 ±0.5', 'tolerance: trailing zeros suppressed');
+setStyle({ dec: 2, tolMode: 'symmetric', tolUpper: 0.5, tolLower: 0.5, tolDec: 3 });
+ok(Ent.dimLabel(lin({ x2: 12.5, ox: 6 }), undefined, false) === '12.50 ±0.500', 'tolerance: no suppression by default');
+
 // ---- DXF round trip
 setStyle({ se1: true, sd2: true, cen: 2.5, gap: 1.2, frame: true, talign: 'horizontal', ufmt: 'fractional', dsep: ',', rnd: 0.25, zsup: 'both', afmt: 'dms', adec: 2, alt: true, altf: 0.04, altd: 3, altPre: '[', altSuf: ']', bsp: 8, tad: 'below' });
 const doc = { currentLayer: '0', units: 'mm', layers: [{ name: '0', color: 7, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 }], entities: [lin()], blocks: {}, dimStyles: styles, textStyles: DEFAULT_TEXT_STYLES(), layouts: [] };

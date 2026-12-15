@@ -135,7 +135,7 @@ const Ent = (() => {
   /* Dimension-style settings beyond size and tolerance (Lines / Symbols / Text / Units / Alternate tabs of the
      style dialog). Missing values give the look the program always had. Colours are '#rrggbb' or '' (the object's own). */
   const dimExtra = (d) => ({
-    clrD: d.clrD || '', clrE: d.clrE || '', clrT: d.clrT || '', se1: !!d.se1, se2: !!d.se2, sd1: !!d.sd1, sd2: !!d.sd2,
+    tolZsup: d.tolZsup || '', clrD: d.clrD || '', clrE: d.clrE || '', clrT: d.clrT || '', se1: !!d.se1, se2: !!d.se2, sd1: !!d.sd1, sd2: !!d.sd2,
     arrow1: d.arrow1 || '', arrow2: d.arrow2 || '', cen: +d.cen || 0, arcSym: d.arcSym || 'above',
     gap: d.gap == null || d.gap === '' ? null : +d.gap, frame: !!d.frame, talign: d.talign || 'aligned',
     ufmt: d.ufmt || 'decimal', dsep: d.dsep || '.', rnd: +d.rnd > 0 ? +d.rnd : 0, zsup: d.zsup || '',
@@ -232,12 +232,13 @@ const Ent = (() => {
     const mode = ds.tolMode || '';
     const upper = Math.abs(+ds.tolUpper || 0), lower = Math.abs(+ds.tolLower || 0);
     const dec = ds.tolDec == null ? ds.dec : Math.max(0, Math.min(8, Math.round(+ds.tolDec || 0)));
-    const f = (x) => (+x).toFixed(dec);
+    const zs = ds.tolZsup || '';      // zero suppression of the tolerance values (own setting)
+    const f = (x) => { let o = (+x).toFixed(dec); if (zs === 'trail' || zs === 'both') o = o.includes('.') ? o.replace(/0+$/, '').replace(/\.$/, '') : o; if (zs === 'lead' || zs === 'both') o = o.replace(/^0(?=\.)/, ''); return o; };
     let suffix = '';
     if (mode === 'symmetric') suffix = ' ±' + f(upper);
     else if (mode === 'deviation') suffix = ' +' + f(upper) + '/-' + f(lower);
     const just = ds.tolJust === 'top' || ds.tolJust === 'bottom' ? ds.tolJust : 'middle';
-    return { mode, upper, lower, dec, suffix, fac: ds.tolFac == null ? 1 : +ds.tolFac, just, j: just === 'top' ? 2 : just === 'bottom' ? 0 : 1 };
+    return { mode, upper, lower, dec, f, suffix, fac: ds.tolFac == null ? 1 : +ds.tolFac, just, j: just === 'top' ? 2 : just === 'bottom' ? 0 : 1 };
   }
   /* rich: MTEXT-coded label for drawing (smaller / stacked tolerance); plain otherwise (reports, measuring). */
   const dimLabel = (e, ds, rich) => {
@@ -265,7 +266,7 @@ const Ent = (() => {
       // Drawn like AutoCAD: tolerance text at DIMTFAC x the dimension text height; deviation
       // values stacked upper over lower, MTEXT-style (\S+0.02^-0.00;).
       const k = +tol.fac.toFixed(4);
-      const f = (x) => (+x).toFixed(tol.dec);
+      const f = tol.f;
       // \A: vertical position beside the measurement (DIMTOLJ top / middle / bottom)
       if (tol.mode === 'deviation') tolPart = `{\\H${k / 0.7}x;\\A${tol.j};\\S+${f(tol.upper)}^-${f(tol.lower)};}`;
       else if (tol.mode === 'symmetric') tolPart = ` {\\H${k}x;\\A${tol.j};±${f(tol.upper)}}`;

@@ -1051,3 +1051,5 @@ html.icons-l #navbar button { width: 38px; height: 36px; }
 .dsclr input[type=color] { width: 44px; padding: 0; }
 .dsclr .btn { padding: 1px 6px; font-size: 11px; }
 .sform select, .sform input:not([type=checkbox]):not([type=color]) { width: 150px; }
+
+.dstab { padding: 4px 7px; }

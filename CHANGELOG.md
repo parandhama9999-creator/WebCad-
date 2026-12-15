@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.66
+
+- **Tolerances tab easier to find** in the Dimension Style Manager: the tab names are shorter so all seven tabs fit on one row, and the tab has a new zero-suppression setting for the tolerance values (leading, trailing or both). Method, position, upper and lower values, height factor and precision were already there.
+
 ## v1.2.65
 
 - **Insert and Annotate ribbon tabs filled out.** Insert: Block Editor, Search and Convert, Manage Attributes, Sync Attributes, Combine Text, a Data panel with Field. Annotate: dimension Break and Inspect, Wipeout next to Revision Cloud, and a new Annotation Scaling panel (Make Annotative, Current Scale, Scale List). All of these commands already existed; they are now one click away on the tabs. New test `ribbon-insert-annotate.test.js` checks that every button is a real command.
