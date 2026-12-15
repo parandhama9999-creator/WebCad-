@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.55
+
+- **Tolerance vertical position: Top, Middle or Bottom** (AutoCAD DIMTOLJ). In Properties (Tolerance → Vertical position) and the Dimension Style dialog (Tolerance position):
+  - Symmetric `±0.05`: Bottom sits on the baseline of the measurement, Middle is centred on it, Top is level with its top.
+  - Deviation `+0.05/-0.02`: Bottom puts the lower value on the baseline, Middle centres the stack, Top puts the upper value level with the top of the measurement.
+- **Middle is now the default, as in AutoCAD.** Before, a symmetric tolerance always sat on the baseline. Choose Bottom to keep that look.
+- Saved to DXF/DWG as AutoCAD's DIMTOLJ (code 283) on the dimension style and on single dimensions, and read from AutoCAD drawings.
+- Tests: `tests/tol-position.test.js` (22 checks: text positions for every setting, DXF save and AutoCAD codes).
+
 ## v1.2.54
 
 - **Every way of drawing an arc.** The ribbon Arc button lists all of them, and `ARC` offers them at its prompts as in AutoCAD:

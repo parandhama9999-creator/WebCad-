@@ -65,10 +65,10 @@ const FONTS = {
 };
 const DEFAULT_TEXT_STYLES = () => ({ Standard: { font: 'Arial', height: 0, width: 1 } });
 const DEFAULT_DIM_STYLES = () => ({
-  Standard: { txt: 3.5, asz: 3, arrow: 'closed', exo: 1, exe: 2, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 0.7, tolDec: null },
-  'ISO-25': { txt: 2.5, asz: 2.5, arrow: 'closed', exo: 0.625, exe: 1.25, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 0.7, tolDec: null },
-  Annotative: { txt: 2.5, asz: 2.5, arrow: 'closed', exo: 0.625, exe: 1.25, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 0.7, tolDec: null, anno: true },
-  Architectural: { txt: 2.5, asz: 2.5, arrow: 'oblique', exo: 1, exe: 1.5, dec: 0, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 0.7, tolDec: null },
+  Standard: { txt: 3.5, asz: 3, arrow: 'closed', exo: 1, exe: 2, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 0.7, tolDec: null, tolJust: 'middle' },
+  'ISO-25': { txt: 2.5, asz: 2.5, arrow: 'closed', exo: 0.625, exe: 1.25, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 0.7, tolDec: null, tolJust: 'middle' },
+  Annotative: { txt: 2.5, asz: 2.5, arrow: 'closed', exo: 0.625, exe: 1.25, dec: 2, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 0.7, tolDec: null, tolJust: 'middle', anno: true },
+  Architectural: { txt: 2.5, asz: 2.5, arrow: 'oblique', exo: 1, exe: 1.5, dec: 0, prefix: '', suffix: '', scale: 1, tstyle: 'Standard', tad: 'above', lfac: 1, tolMode: '', tolUpper: 0, tolLower: 0, tolFac: 0.7, tolDec: null, tolJust: 'middle' },
 });
 
 const Ent = (() => {
@@ -143,7 +143,7 @@ const Ent = (() => {
         dec: e.dec != null ? e.dec : precision,
         prefix: e.prefix != null ? e.prefix : '', suffix: e.suffix != null ? e.suffix : '',
         arrow: e.arrow || 'closed', tad: e.tad || 'above',
-        lfac: e.lfac != null ? e.lfac : 1, tolMode: e.tolMode || '', tolUpper: e.tolUpper != null ? +e.tolUpper : 0, tolLower: e.tolLower != null ? +e.tolLower : 0, tolFac: e.tolFac != null ? +e.tolFac : 0.7, tolDec: e.tolDec != null ? +e.tolDec : null, font: ts.font, wf: ts.width || 1,
+        lfac: e.lfac != null ? e.lfac : 1, tolMode: e.tolMode || '', tolUpper: e.tolUpper != null ? +e.tolUpper : 0, tolLower: e.tolLower != null ? +e.tolLower : 0, tolFac: e.tolFac != null ? +e.tolFac : 0.7, tolDec: e.tolDec != null ? +e.tolDec : null, tolJust: e.tolJust || 'middle', font: ts.font, wf: ts.width || 1,
       };
     }
     const all = styleSource().dimStyles || {};
@@ -159,7 +159,7 @@ const Ent = (() => {
       prefix: e.prefix != null ? e.prefix : (d.prefix || ''),
       suffix: e.suffix != null ? e.suffix : (d.suffix || ''),
       arrow: e.arrow || d.arrow || 'closed', tad: e.tad || d.tad || 'above',
-      lfac: e.lfac != null ? e.lfac : (d.lfac || 1), tolMode: e.tolMode != null ? e.tolMode : (d.tolMode || ''), tolUpper: e.tolUpper != null ? +e.tolUpper : (d.tolUpper || 0), tolLower: e.tolLower != null ? +e.tolLower : (d.tolLower || 0), tolFac: e.tolFac != null ? +e.tolFac : (d.tolFac == null ? 1 : +d.tolFac), tolDec: e.tolDec != null ? +e.tolDec : (d.tolDec == null ? null : +d.tolDec), font: ts.font, wf: ts.width || 1,
+      lfac: e.lfac != null ? e.lfac : (d.lfac || 1), tolMode: e.tolMode != null ? e.tolMode : (d.tolMode || ''), tolUpper: e.tolUpper != null ? +e.tolUpper : (d.tolUpper || 0), tolLower: e.tolLower != null ? +e.tolLower : (d.tolLower || 0), tolFac: e.tolFac != null ? +e.tolFac : (d.tolFac == null ? 1 : +d.tolFac), tolDec: e.tolDec != null ? +e.tolDec : (d.tolDec == null ? null : +d.tolDec), tolJust: e.tolJust || d.tolJust || 'middle', font: ts.font, wf: ts.width || 1,
     };
   }
   function dimValue(e) {
@@ -173,7 +173,9 @@ const Ent = (() => {
   /* Dimensional tolerance (AutoCAD DIMTOL/DIMLIM/DIMTP/DIMTM):
      'symmetric' 50.00 ±0.10 (DIMTOL, DIMTP = DIMTM), 'deviation' 50.00 +0.10/-0.05 stacked (DIMTOL),
      'limits' the largest and smallest size stacked, 50.10 over 49.95 (DIMLIM), 'basic' (parenthesised).
-     tolUpper/tolLower are positive magnitudes; tolDec falls back to dec. */
+     tolUpper/tolLower are positive magnitudes; tolDec falls back to dec.
+     just: where the tolerance sits beside the measurement (DIMTOLJ): 'top', 'middle' (AutoCAD's default)
+     or 'bottom'; j is the MTEXT \A code for it (0 bottom, 1 middle, 2 top). */
   function dimTolerance(e, ds) {
     ds = ds || dimStyleOf(e);
     const mode = ds.tolMode || '';
@@ -183,7 +185,8 @@ const Ent = (() => {
     let suffix = '';
     if (mode === 'symmetric') suffix = ' ±' + f(upper);
     else if (mode === 'deviation') suffix = ' +' + f(upper) + '/-' + f(lower);
-    return { mode, upper, lower, dec, suffix, fac: ds.tolFac == null ? 1 : +ds.tolFac };
+    const just = ds.tolJust === 'top' || ds.tolJust === 'bottom' ? ds.tolJust : 'middle';
+    return { mode, upper, lower, dec, suffix, fac: ds.tolFac == null ? 1 : +ds.tolFac, just, j: just === 'top' ? 2 : just === 'bottom' ? 0 : 1 };
   }
   /* rich: MTEXT-coded label for drawing (smaller / stacked tolerance); plain otherwise (reports, measuring). */
   const dimLabel = (e, ds, rich) => {
@@ -212,8 +215,9 @@ const Ent = (() => {
       // values stacked upper over lower, MTEXT-style (\S+0.02^-0.00;).
       const k = +tol.fac.toFixed(4);
       const f = (x) => (+x).toFixed(tol.dec);
-      if (tol.mode === 'deviation') tolPart = `{\\H${k / 0.7}x;\\S+${f(tol.upper)}^-${f(tol.lower)};}`;
-      else if (tol.mode === 'symmetric') tolPart = ` {\\H${k}x;±${f(tol.upper)}}`;
+      // \A: vertical position beside the measurement (DIMTOLJ top / middle / bottom)
+      if (tol.mode === 'deviation') tolPart = `{\\H${k / 0.7}x;\\A${tol.j};\\S+${f(tol.upper)}^-${f(tol.lower)};}`;
+      else if (tol.mode === 'symmetric') tolPart = ` {\\H${k}x;\\A${tol.j};±${f(tol.upper)}}`;
     }
     let inner = ds.prefix + base + tolPart + ds.suffix;
     if (tol.mode === 'basic') inner = '(' + inner + ')';
@@ -244,7 +248,9 @@ const Ent = (() => {
     const out = [];
     // a stacked tolerance (deviation or limits) reaches below the baseline: lift the text so it clears the line
     const tolI = dimTolerance(e, ds);
-    const lift = (tolI.mode === 'deviation' || tolI.mode === 'limits') && (tolI.fac > 0 || tolI.mode === 'limits') && ds.tad !== 'centered' ? Math.max(0, 1.15 * tolI.fac * h - 0.5 * h) : 0;
+    // (how far depends on the tolerance position: a bottom-aligned stack starts on the baseline, a top-aligned one hangs lowest)
+    const stackLow = tolI.mode === 'limits' || tolI.just === 'middle' ? 1.15 * tolI.fac * h - 0.5 * h : tolI.just === 'top' ? 2.3 * tolI.fac * h - h : 0;
+    const lift = (tolI.mode === 'deviation' || tolI.mode === 'limits') && (tolI.fac > 0 || tolI.mode === 'limits') && ds.tad !== 'centered' ? Math.max(0, stackLow) : 0;
     const txt = (p, rot, s, align) => {
       const q = lift ? P(p.x - Math.sin(rot) * lift, p.y + Math.cos(rot) * lift) : p;
       out.push(...richTextPrims(s, q, h, rot, { align, font: ds.font, wf: ds.wf }));
@@ -520,7 +526,10 @@ const Ent = (() => {
         const x = ls + seg.x;
         if (seg.kind === 'text') {
           const col = runColor(seg.run);
-          const dy = baseDy + (seg.run.align === 2 ? -0.2 * seg.rh : seg.run.align === 1 ? -0.1 * seg.rh : 0);
+          // \A on smaller text (a tolerance beside the measurement): bottom, middle or top of the main text, like AutoCAD
+          const small = seg.run.align != null && seg.rh < h * 0.999;
+          const dy = baseDy + (small ? (seg.run.align === 2 ? h - seg.rh : seg.run.align === 1 ? (h - seg.rh) / 2 : 0)
+            : seg.run.align === 2 ? -0.2 * seg.rh : seg.run.align === 1 ? -0.1 * seg.rh : 0);
           const pr = { k: 'text', p: at(x, dy), h: seg.rh, rot, s: seg.text, align: 'left', font: seg.fn, wf: seg.wf };
           if (seg.bd) pr.bold = true;
           if (seg.it) pr.italic = true;
@@ -533,9 +542,10 @@ const Ent = (() => {
           // a tolerance stack (^) is centred on the middle of the main text, like AutoCAD;
           // fractions (/ and #) keep their baseline-hugging layout
           const tolStack = seg.run.stack.kind !== 'bar' && seg.run.stack.kind !== 'diag';
-          const mid = baseDy + 0.5 * h;
-          const nDy = tolStack ? mid + 0.15 * ch : baseDy + 0.12 * rh;
-          const dDy = tolStack ? mid - 1.15 * ch : baseDy - 0.62 * rh;
+          // with \A0 / \A2 (DIMTOLJ bottom / top) the stack's bottom / top lines up with the main text's
+          const mid = baseDy + 0.5 * h, ja = tolStack ? seg.run.align : null;
+          const nDy = ja === 0 ? baseDy + 1.3 * ch : ja === 2 ? baseDy + h - ch : tolStack ? mid + 0.15 * ch : baseDy + 0.12 * rh;
+          const dDy = ja === 0 ? baseDy : ja === 2 ? baseDy + h - 2.3 * ch : tolStack ? mid - 1.15 * ch : baseDy - 0.62 * rh;
           const col = runColor(seg.run);
           if (seg.run.stack.num) {
             const pr = { k: 'text', p: at(numX, nDy), h: ch, rot, s: seg.run.stack.num, align: 'left', font: runFont(seg.run), wf: runWf(seg.run) };

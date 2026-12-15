@@ -393,6 +393,7 @@
             if (e.tolUpper != null) ov.push([47, 1040, Math.abs(+e.tolUpper || 0)]);
             if (e.tolLower != null) ov.push([48, 1040, Math.abs(+e.tolLower || 0)]);
             if (e.tolFac != null) ov.push([146, 1040, +e.tolFac || 1]);
+            if (e.tolJust != null) ov.push([283, 1070, e.tolJust === 'bottom' ? 0 : e.tolJust === 'top' ? 2 : 1]);
             if (e.tolDec != null) ov.push([272, 1070, Math.round(+e.tolDec)]);
             if (e.dec != null) ov.push([271, 1070, Math.round(+e.dec)]);
             if (e.lfac != null) ov.push([144, 1040, +e.lfac || 1]);
@@ -402,7 +403,7 @@
               W(1002, '}');
             }
           }
-          xdOverlay(e, ['prefix', 'suffix', 'h', 'anno', 'ox', 'oy', 'r', 'kind', 'tolMode', 'tolUpper', 'tolLower', 'tolFac', 'tolDec', 'dec', 'lfac']);
+          xdOverlay(e, ['prefix', 'suffix', 'h', 'anno', 'ox', 'oy', 'r', 'kind', 'tolMode', 'tolUpper', 'tolLower', 'tolFac', 'tolDec', 'tolJust', 'dec', 'lfac']);
           break;
         }
         case 'leader': case 'table': Ent.prims(e).forEach((pr) => primToEnts(pr, { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, style: e.style })); break;
@@ -616,6 +617,7 @@
       w(40, num(sc)); w(41, num(d.asz)); w(42, num(d.exo)); w(44, num(d.exe)); w(140, num(d.txt)); w(144, num(d.lfac || 1));
       w(77, d.tad === 'centered' ? 0 : 1); w(271, d.dec == null ? 2 : d.dec);
       w(47, num(Math.abs(+d.tolUpper || 0))); w(48, num(Math.abs(+d.tolLower || 0))); w(146, num(d.tolFac == null ? 1 : +d.tolFac)); w(71, d.tolMode === 'symmetric' || d.tolMode === 'deviation' ? 1 : 0); w(72, d.tolMode === 'limits' ? 1 : 0); if (d.tolDec != null) w(272, Math.round(+d.tolDec));
+      w(283, d.tolJust === 'bottom' ? 0 : d.tolJust === 'top' ? 2 : 1);
       if (d.arrow === 'oblique') w(141, 0);
       if (d.arrow === 'oblique') { w(173, 0); w(176, 0); }
       if (d.arrow === 'oblique') w(142, num(d.asz)); // tick size

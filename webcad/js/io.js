@@ -127,6 +127,7 @@ const IO = (() => {
       w(9, '$DIMTP'); w(40, num(Math.abs(+dst.tolUpper || 0)));
       w(9, '$DIMTM'); w(40, num(Math.abs(+dst.tolLower || 0)));
       w(9, '$DIMTFAC'); w(40, num(dst.tolFac == null ? 1 : +dst.tolFac));
+      w(9, '$DIMTOLJ'); w(70, dst.tolJust === 'bottom' ? 0 : dst.tolJust === 'top' ? 2 : 1);
       if (dst.tolDec != null) { w(9, '$DIMTDEC'); w(70, Math.round(+dst.tolDec)); } }
     w(0, 'ENDSEC');
 
@@ -313,7 +314,7 @@ const IO = (() => {
       const H = (k, d) => (hdr[k] != null && isFinite(+hdr[k]) ? +hdr[k] : d);
       return { 40: H('$DIMSCALE', 1), 41: H('$DIMASZ', metric ? 2.5 : 0.18), 42: H('$DIMEXO', metric ? 0.625 : 0.0625), 44: H('$DIMEXE', metric ? 1.25 : 0.18),
         140: H('$DIMTXT', metric ? 2.5 : 0.18), 144: H('$DIMLFAC', 1), 271: H('$DIMDEC', metric ? 2 : 4), 77: H('$DIMTAD', metric ? 1 : 0), 142: H('$DIMTSZ', 0), 3: hdr.$DIMPOST || '',
-        47: H('$DIMTP', 0), 48: H('$DIMTM', 0), 146: H('$DIMTFAC', 1), 71: H('$DIMTOL', 0), 72: H('$DIMLIM', 0), 272: H('$DIMTDEC', null) };
+        47: H('$DIMTP', 0), 48: H('$DIMTM', 0), 146: H('$DIMTFAC', 1), 283: H('$DIMTOLJ', 1), 71: H('$DIMTOL', 0), 72: H('$DIMLIM', 0), 272: H('$DIMTDEC', null) };
     };
     const styleFrom = (v) => {   // v: { dxf code: value }
       const n = (c) => (v[c] != null && isFinite(+v[c]) ? +v[c] : null);
@@ -322,7 +323,7 @@ const IO = (() => {
       return { txt: n(140) || 2.5, asz: tsz > 0 ? tsz : (n(41) != null ? n(41) : 2.5), arrow: tsz > 0 ? 'oblique' : 'closed', exo: n(42) != null ? n(42) : 0.625, exe: n(44) != null ? n(44) : 1.25,
         dec: n(271) != null ? Math.max(0, Math.min(8, Math.round(n(271)))) : 2, prefix: cleanText(pre || ''), suffix: cleanText(suf || ''), scale: sc, tstyle: 'Standard',
         tad: n(77) === 0 ? 'centered' : 'above', lfac: n(144) > 0 ? n(144) : 1,
-        tolMode: n(72) === 1 ? 'limits' : (n(71) === 1 ? (Math.abs((n(47) || 0) - (n(48) || 0)) > 1e-12 ? 'deviation' : 'symmetric') : ''), tolUpper: n(47) || 0, tolLower: n(48) || 0, tolFac: n(146) == null ? 1 : Math.abs(n(146)), tolDec: n(272) == null ? null : Math.max(0, Math.min(8, Math.round(n(272)))), _raw: v };
+        tolMode: n(72) === 1 ? 'limits' : (n(71) === 1 ? (Math.abs((n(47) || 0) - (n(48) || 0)) > 1e-12 ? 'deviation' : 'symmetric') : ''), tolUpper: n(47) || 0, tolLower: n(48) || 0, tolFac: n(146) == null ? 1 : Math.abs(n(146)), tolDec: n(272) == null ? null : Math.max(0, Math.min(8, Math.round(n(272)))), tolJust: n(283) === 0 ? 'bottom' : n(283) === 2 ? 'top' : 'middle', _raw: v };
     };
     const xdataStyle = (g) => {   // ACAD DSTYLE overrides: 1070 code, then its value
       const i0 = g.findIndex((p) => p[0] === 1000 && p[1] === 'DSTYLE');
@@ -661,11 +662,11 @@ const IO = (() => {
         const name = get(g, 2);
         if (name) {
           const v = dimDefaults();
-          for (const [c, x] of g) if ([3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272].includes(c)) v[c] = x;
+          for (const [c, x] of g) if ([3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272, 283].includes(c)) v[c] = x;
           const tsh = get(g, 340); if (tsh) v._tstyleHandle = String(tsh).toUpperCase();
           const st = styleFrom(v);
           if (v._tstyleHandle) st._tstyleHandle = v._tstyleHandle;
-          st._codes = g.filter(([c]) => ![0, 2, 5, 70, 100, 105, 330, 340, 3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272].includes(c));
+          st._codes = g.filter(([c]) => ![0, 2, 5, 70, 100, 105, 330, 340, 3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272, 283].includes(c));
           if (!st._codes.length) delete st._codes;
           dimStyles[name] = st;
           const h = get(g, 105) || get(g, 5); if (h) tableHandles.dimstyle[name] = h;

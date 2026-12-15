@@ -2430,6 +2430,7 @@
           { k: 'tolMode', label: 'Tolerance type', kind: 'enum', opts: [{ v: '', l: 'None' }, { v: 'symmetric', l: 'Symmetric (±)' }, { v: 'deviation', l: 'Deviation (+upper/-lower)' }, { v: 'limits', l: 'Limits (max/min)' }, { v: 'basic', l: 'Basic (parenthesised)' }], get: (e) => (e.tolMode != null ? e.tolMode : (dimBase(e).tolMode || '')), set: (t, v) => { t.tolMode = v; dropTypedTolerance(t); } },
           { k: 'tolUpper', label: 'Upper tolerance', kind: 'num', get: (e) => (e.tolUpper != null ? e.tolUpper : (dimBase(e).tolUpper || 0)), set: (t, v) => { if (v < 0) return false; t.tolUpper = v; dropTypedTolerance(t); } },
           { k: 'tolLower', label: 'Lower tolerance', kind: 'num', get: (e) => (e.tolLower != null ? e.tolLower : (dimBase(e).tolLower || 0)), set: (t, v) => { if (v < 0) return false; t.tolLower = v; dropTypedTolerance(t); } },
+          { k: 'tolJust', label: 'Vertical position', kind: 'enum', opts: [{ v: 'top', l: 'Top' }, { v: 'middle', l: 'Middle' }, { v: 'bottom', l: 'Bottom' }], get: (e) => (e.tolJust || dimBase(e).tolJust || 'middle'), set: (t, v) => { t.tolJust = v; } },
           { k: 'tolFac', label: 'Tol height factor', kind: 'num', get: (e) => (e.tolFac != null ? e.tolFac : (dimBase(e).tolFac == null ? 0.7 : dimBase(e).tolFac)), set: (t, v) => { if (v <= 0) return false; t.tolFac = v; } },
         ],
       },
@@ -4962,7 +4963,7 @@
   const dimStyleName = (e) => (e.dimstyle && doc.dimStyles[e.dimstyle] ? e.dimstyle : (e.dimstyle || e.h == null ? 'Standard' : null));
   const DIM_OVR = [['h', 'text height'], ['scale', 'overall scale'], ['asz', 'arrow size'], ['arrow', 'arrowheads'], ['exo', 'extension offset'], ['exe', 'extension beyond'],
     ['dec', 'decimal places'], ['lfac', 'measurement scale'], ['prefix', 'prefix'], ['suffix', 'suffix'], ['tad', 'text placement'], ['tstyle', 'text style'],
-    ['tolMode', 'tolerance type'], ['tolUpper', 'tolerance upper'], ['tolLower', 'tolerance lower'], ['tolFac', 'tolerance height'], ['tolDec', 'tolerance decimals']];
+    ['tolMode', 'tolerance type'], ['tolUpper', 'tolerance upper'], ['tolLower', 'tolerance lower'], ['tolFac', 'tolerance height'], ['tolDec', 'tolerance decimals'], ['tolJust', 'tolerance position']];
   const allDims = () => [...doc.entities, ...doc.layouts.flatMap((L) => L.ents)].filter((e) => e.type === 'dim');
   function dimStyleInfo() {
     const box = $('#dsInfo'); if (!box) return;
@@ -4997,6 +4998,7 @@
       `<label>Arrowheads <select data-k="arrow">${['closed', 'open', 'oblique', 'dot', 'none'].map((x) => `<option ${x === st.arrow ? 'selected' : ''}>${x}</option>`).join('')}</select></label>` +
       `<label>Text placement <select data-k="tad">${['above', 'centered'].map((x) => `<option ${x === st.tad ? 'selected' : ''}>${x}</option>`).join('')}</select></label>` +
       `<label>Tolerance type <select data-k="tolMode">${[['', 'None'], ['symmetric', 'Symmetric (±)'], ['deviation', 'Deviation (+upper/-lower)'], ['limits', 'Limits (max/min)'], ['basic', 'Basic (parenthesised)']].map(([v, l]) => `<option value="${v}" ${(st.tolMode || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` +
+      `<label>Tolerance position (DIMTOLJ) <select data-k="tolJust">${[['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']].map(([v, l]) => `<option value="${v}" ${(st.tolJust || 'middle') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` +
       `<label>Text style <select data-k="tstyle">${styleOptions(doc.textStyles, st.tstyle)}</select></label>`;
     $$('#dsFields [data-k]').forEach((el) => {
       const applyDimField = () => {
