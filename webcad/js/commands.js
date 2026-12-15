@@ -643,22 +643,78 @@ const Commands = (() => {
     }
   }
 
+  /* the two extension line origins of an object picked for DIMLINEAR / DIMALIGNED, like AutoCAD:
+     line / arc: its end points (a polyline: the segment picked); circle: the ends of the diameter
+     through the picked point */
+  function dimObjectEnds(e, pt) {
+    if (!e) return null;
+    if (e.type === 'pline') {
+      let best = null, bd = Infinity;
+      for (const q of Ent.explode(e)) { const d = Ent.hitDist(q, pt); if (d < bd) { bd = d; best = q; } }
+      return dimObjectEnds(best, pt);
+    }
+    if (e.type === 'line') return [P(e.x1, e.y1), P(e.x2, e.y2)];
+    if (e.type === 'arc') { const c = P(e.cx, e.cy); return [G.polar(c, e.a1, e.r), G.polar(c, e.a2, e.r)]; }
+    if (e.type === 'circle') {
+      const c = P(e.cx, e.cy), d = G.dist(c, pt), u = d > 1e-9 ? P((pt.x - c.x) / d, (pt.y - c.y) / d) : P(1, 0);
+      return [P(c.x + u.x * e.r, c.y + u.y * e.r), P(c.x - u.x * e.r, c.y - u.y * e.r)];
+    }
+    return null;
+  }
+
   function* dimCommand(api, linear) {
-    const a = yield req('point', 'Specify first extension line origin');
-    if (!isPt(a)) return;
-    api.preview = (c) => [{ type: 'line', x1: a.x, y1: a.y, x2: c.x, y2: c.y }];
-    const b = yield req('point', 'Specify second extension line origin', { base: a });
-    if (!isPt(b) || G.dist(a, b) < 1e-9) return;
+    let a, b;
+    const first = yield req('point', 'Specify first extension line origin or <select object>', { default: { option: 'select' } });
+    if (first == null) return;
+    if (opt(first) === 'select') {
+      // Enter: pick the object to dimension; its ends become the extension line origins
+      for (;;) {
+        const r = yield req('entity', 'Select object to dimension');
+        if (!r || r.id == null) return;
+        const ends = dimObjectEnds(api.get(r.id), r.pt);
+        if (!ends) { api.log('Select a line, arc, circle or polyline.'); continue; }
+        [a, b] = ends;
+        break;
+      }
+      if (G.dist(a, b) < 1e-9) { api.log('The object has no length to dimension.'); return; }
+    } else {
+      if (!isPt(first)) return;
+      a = first;
+      api.preview = (c) => [{ type: 'line', x1: a.x, y1: a.y, x2: c.x, y2: c.y }];
+      b = yield req('point', 'Specify second extension line origin', { base: a });
+      if (!isPt(b) || G.dist(a, b) < 1e-9) return;
+    }
+    // linear: horizontal or vertical follows the mouse (above / below the object = horizontal,
+    // left / right of it = vertical) until Horizontal, Vertical or Rotated fixes it
+    let fix = null, over = null;
     const rotFor = (c) => {
       if (!linear) return null;
+      if (fix != null) return fix;
       const dx = Math.max(0, Math.min(a.x, b.x) - c.x, c.x - Math.max(a.x, b.x));
       const dy = Math.max(0, Math.min(a.y, b.y) - c.y, c.y - Math.max(a.y, b.y));
       return dy >= dx ? 0 : Math.PI / 2;
     };
-    const mk = (c) => ({ type: 'dim', x1: a.x, y1: a.y, x2: b.x, y2: b.y, ox: c.x, oy: c.y, rot: rotFor(c), dimstyle: api.S.dimStyle });
-    api.preview = (c) => [mk(c)];
-    const o = yield req('point', 'Specify dimension line location', { base: b });
-    if (isPt(o)) api.add(mk(o));
+    const mk = (c) => ({ type: 'dim', x1: a.x, y1: a.y, x2: b.x, y2: b.y, ox: c.x, oy: c.y, rot: rotFor(c), ...(over ? { text: over } : {}), dimstyle: api.S.dimStyle });
+    const options = linear ? ['Text', 'Horizontal', 'Vertical', 'Rotated'] : ['Text'];
+    for (;;) {
+      api.preview = (c) => [mk(c)];
+      const o = yield req('point', `Specify dimension line location or [${options.join('/')}]`, { base: b, options });
+      const op = opt(o);
+      if (op === 'Horizontal') { fix = 0; continue; }
+      if (op === 'Vertical') { fix = Math.PI / 2; continue; }
+      if (op === 'Rotated') {
+        const ang = yield req('angle', 'Specify angle of dimension line <0>', { base: a, default: 0 });
+        if (typeof ang === 'number') fix = G.rad(ang);
+        continue;
+      }
+      if (op === 'Text') {
+        const t = yield req('string', 'Enter dimension text <measured value>');
+        over = t ? String(t) : null;
+        continue;
+      }
+      if (isPt(o)) api.add(mk(o));
+      return;
+    }
   }
   function* DIMLINEAR(api) { yield* dimCommand(api, true); }
   function* DIMALIGNED(api) { yield* dimCommand(api, false); }
@@ -1851,26 +1907,49 @@ const Commands = (() => {
   function* DIMDIAMETER(api) { yield* dimRad(api, 'dia'); }
 
   function* DIMANGULAR(api) {
-    const r1 = yield req('entity', 'Select first line, or an arc');
-    if (!r1 || !r1.id) return;
-    const e1 = api.get(r1.id);
+    // like AutoCAD: pick an arc, a circle or a line, or press Enter and give the vertex and two end points
+    const r1 = yield req('entity', 'Select arc, circle, line or <specify vertex>', { default: { option: 'vertex' } });
+    if (r1 == null) return;
     let v, p1, p2;
-    if (e1.type === 'arc') {
-      v = P(e1.cx, e1.cy); p1 = G.polar(v, e1.a1, e1.r); p2 = G.polar(v, e1.a2, e1.r);
-    } else if (e1.type === 'line') {
-      api.highlight = [e1.id];
-      const r2 = yield req('entity', 'Select second line');
-      api.highlight = [];
-      if (!r2 || !r2.id) return;
-      const e2 = api.get(r2.id);
-      if (e2.type !== 'line') { api.log('Select a line.'); return; }
-      const a1 = P(e1.x1, e1.y1), b1 = P(e1.x2, e1.y2), a2 = P(e2.x1, e2.y1), b2 = P(e2.x2, e2.y2);
-      const X = G.llInt(a1, b1, a2, b2);
-      if (!X) { api.log('Lines are parallel.'); return; }
-      v = X.p;
-      const pick = (a, b, pt) => { const pp = G.lerp(a, b, G.projT(pt, a, b)); return G.dist(pp, v) > 1e-9 ? pp : (G.dist(a, v) > G.dist(b, v) ? a : b); };
-      p1 = pick(a1, b1, r1.pt); p2 = pick(a2, b2, r2.pt);
-    } else { api.log('Select a line or an arc.'); return; }
+    const spoke = (a, b) => ({ type: 'line', x1: a.x, y1: a.y, x2: b.x, y2: b.y, _color: '#f2c66d', _dash: [4, 3] });
+    if (opt(r1) === 'vertex') {
+      v = yield req('point', 'Specify angle vertex');
+      if (!isPt(v)) return;
+      api.preview = (c) => [spoke(v, c)];
+      p1 = yield req('point', 'Specify first angle endpoint', { base: v });
+      if (!isPt(p1)) return;
+      api.preview = (c) => [spoke(v, p1), spoke(v, c)];
+      p2 = yield req('point', 'Specify second angle endpoint', { base: v });
+      if (!isPt(p2)) return;
+      if (G.dist(v, p1) < 1e-9 || G.dist(v, p2) < 1e-9) { api.log('An end point is at the vertex.'); return; }
+    } else {
+      if (!r1.id) return;
+      const e1 = Ent.segAt(api.get(r1.id), r1.pt);     // a polyline gives the segment under the pick
+      if (e1 && e1.type === 'arc') {
+        v = P(e1.cx, e1.cy); p1 = G.polar(v, e1.a1, e1.r); p2 = G.polar(v, e1.a2, e1.r);
+      } else if (e1 && e1.type === 'circle') {
+        // the pick is the first end point; the second is given with the mouse
+        v = P(e1.cx, e1.cy);
+        p1 = G.polar(v, G.angle(v, r1.pt), e1.r);
+        api.preview = (c) => [spoke(v, p1), spoke(v, G.polar(v, G.angle(v, c), e1.r))];
+        const q = yield req('point', 'Specify second angle endpoint', { base: v });
+        if (!isPt(q) || G.dist(q, v) < 1e-9) return;
+        p2 = G.polar(v, G.angle(v, q), e1.r);
+      } else if (e1 && e1.type === 'line') {
+        api.highlight = [r1.id];
+        const r2 = yield req('entity', 'Select second line');
+        api.highlight = [];
+        if (!r2 || !r2.id) return;
+        const e2 = Ent.segAt(api.get(r2.id), r2.pt);
+        if (!e2 || e2.type !== 'line') { api.log('Select a line.'); return; }
+        const a1 = P(e1.x1, e1.y1), b1 = P(e1.x2, e1.y2), a2 = P(e2.x1, e2.y1), b2 = P(e2.x2, e2.y2);
+        const X = G.llInt(a1, b1, a2, b2);
+        if (!X) { api.log('Lines are parallel.'); return; }
+        v = X.p;
+        const pick = (a, b, pt) => { const pp = G.lerp(a, b, G.projT(pt, a, b)); return G.dist(pp, v) > 1e-9 ? pp : (G.dist(a, v) > G.dist(b, v) ? a : b); };
+        p1 = pick(a1, b1, r1.pt); p2 = pick(a2, b2, r2.pt);
+      } else { api.log('Select an arc, a circle or a line.'); return; }
+    }
     const mk = (c) => ({ type: 'dim', kind: 'ang', vx: v.x, vy: v.y, x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, ox: c.x, oy: c.y, dimstyle: api.S.dimStyle });
     api.preview = (c) => [mk(c)];
     const o = yield req('point', 'Specify dimension arc line location', { noSnap: true });
@@ -2529,26 +2608,45 @@ const Commands = (() => {
   /* ---- more dimensions ---- */
   function lastLinearDim(api) { return api.allEntities().slice().reverse().find((e) => e.type === 'dim' && !e.kind); }
   function* dimChain(api, baseline) {
-    let prev = lastLinearDim(api);
-    if (!prev) {
-      const r = yield req('entity', 'Select a linear or aligned dimension');
-      if (!r || !r.id) return;
-      prev = api.get(r.id);
-      if (prev.type !== 'dim' || prev.kind) { api.log('Select a linear or aligned dimension.'); return; }
-    }
-    prev = Ent.clone(prev);
-    const base = P(prev.x1, prev.y1);
+    // like AutoCAD: continues from the last linear dimension; Enter (or Select) picks another base
+    // dimension, the extension line nearest the pick being where the chain starts; Undo takes the last one back
+    let prev = lastLinearDim(api), startPt = null, base = null;
+    const done = [];
+    let needSelect = !prev;
+    if (prev) { prev = Ent.clone(prev); base = P(prev.x1, prev.y1); }
     for (;;) {
+      if (needSelect) {
+        const r = yield req('entity', baseline ? 'Select base dimension' : 'Select continued dimension');
+        if (!r || !r.id) return;
+        const d = api.get(r.id);
+        if (!d || d.type !== 'dim' || d.kind) { api.log('Select a linear or aligned dimension.'); continue; }
+        prev = Ent.clone(d);
+        const e1 = P(prev.x1, prev.y1), e2 = P(prev.x2, prev.y2);
+        const near = G.dist(r.pt, e1) <= G.dist(r.pt, e2) ? e1 : e2;
+        base = near; startPt = near;
+        done.length = 0;
+        needSelect = false;
+      }
       const g = Ent.dimGeom(prev);
       const n = G.perp(g.u);
       const side = G.dot(G.sub(P(prev.ox, prev.oy), g.p1), n) >= 0 ? 1 : -1;
       const step = baseline ? (api.S.dimBaseline || Ent.dimStyleOf(prev).txt * 2.2) : 0;
-      const from = baseline ? base : P(prev.x2, prev.y2);
+      const from = baseline ? base : (startPt || P(prev.x2, prev.y2));
       const mk = (c) => { const o = G.add(P(prev.ox, prev.oy), G.mul(n, side * step)); const d = { type: 'dim', x1: from.x, y1: from.y, x2: c.x, y2: c.y, ox: o.x, oy: o.y, rot: prev.rot == null ? g.rot : prev.rot, dimstyle: prev.dimstyle || api.S.dimStyle }; if (!prev.dimstyle && prev.h) { d.h = prev.h; delete d.dimstyle; } return d; };
       api.preview = (c) => [mk(c)];
-      const p = yield req('point', 'Specify second extension line origin or <done>', { base: from });
+      const p = yield req('point', 'Specify a second extension line origin or [Undo/Select] <Select>', { base: from, options: ['Undo', 'Select'], default: { option: 'Select' } });
+      if (opt(p) === 'Select') { needSelect = true; continue; }
+      if (opt(p) === 'Undo') {
+        const last = done.pop();
+        if (!last) { api.log('Nothing to undo.'); continue; }
+        if (api.remove) api.remove(last.id);
+        prev = last.prev; startPt = last.startPt;
+        continue;
+      }
       if (!isPt(p)) return;
-      prev = api.add(mk(p));
+      const added = api.add(mk(p));
+      done.push({ id: added && added.id, prev, startPt });
+      prev = added; startPt = null;
     }
   }
   function* DIMBASELINE(api) { yield* dimChain(api, true); }
@@ -2592,10 +2690,10 @@ const Commands = (() => {
   }
   function* DIMDATUM(api) { yield* setOrdDatum(api); }
   function* DIMARC(api) {
-    const r = yield req('entity', 'Select arc');
+    const r = yield req('entity', 'Select arc or polyline arc segment');
     if (!r || !r.id) return;
-    const e = api.get(r.id);
-    if (e.type !== 'arc') { api.log('Select an arc.'); return; }
+    const e = Ent.segAt(api.get(r.id), r.pt);     // a polyline gives the arc segment under the pick
+    if (!e || e.type !== 'arc') { api.log('Select an arc or an arc segment of a polyline.'); return; }
     const mk = (c) => ({ type: 'dim', kind: 'arcl', cx: e.cx, cy: e.cy, r: e.r, a1: e.a1, a2: e.a2, ox: c.x, oy: c.y, dimstyle: api.S.dimStyle });
     api.preview = (c) => [mk(c)];
     const p = yield req('point', 'Specify arc length dimension location', { noSnap: true });

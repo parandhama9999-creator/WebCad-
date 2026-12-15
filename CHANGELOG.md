@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.62
+
+- **Dimension commands pick objects, like AutoCAD.**
+  - **DIMLINEAR (DLI) and DIMALIGNED:** at "Specify first extension line origin or <select object>" press Enter, then pick a line, arc, circle (its diameter through the pick) or a polyline segment. The dimension is horizontal or vertical following the mouse (above / below the object = horizontal, left / right = vertical), and the new options **Text / Horizontal / Vertical / Rotated** fix or override it.
+  - **DIMANGULAR:** "Select arc, circle, line or <specify vertex>": circles are new (the pick is the first end point, the mouse gives the second), and Enter lets you give a vertex and two end points. Polyline segments work as lines and arcs.
+  - **DIMARC:** works on the arc segments of polylines.
+  - **DIMBASELINE and DIMCONTINUE:** the prompt is now "Specify a second extension line origin or [Undo/Select] <Select>": Enter picks another base dimension (the chain starts at the extension line nearest your pick), and Undo takes the last dimension back.
+
 ## v1.2.61
 
 - **Tangent circles: clear messages.** *Tan, Tan, Radius* and *Tan, Tan, Tan* now say what to do: with no line, circle, arc or polyline in the drawing they explain that you need to draw them first (instead of repeating "No object found there." at every click), and otherwise they show a hint of what to click. Note: choosing a type in a ribbon drop-down makes that type the main button until you pick another, as in AutoCAD.
