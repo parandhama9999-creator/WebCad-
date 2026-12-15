@@ -37,7 +37,7 @@ const doc = {
       txt: 2.5, asz: 2.5, exo: 0.625, exe: 1.25, dec: 2, prefix: 'X', suffix: 'Y', scale: 1,
       tstyle: 'Note', tad: 'above', arrow: 'closed', lfac: 1,
       tolUpper: 0.1, tolLower: 0.2, tolMode: 'limits', tolFac: 1, tolDec: 2,
-      _codes: [[4, 'ARCHTICK'], [278, '3']],
+      _codes: [[79, '3'], [172, '1']],
     },
   },
   blocks: {
@@ -165,7 +165,7 @@ function checkRoundTrip(res, label, opts = {}) {
       assert.ok(res.dimStyles.Standard._codes.some((p) => p[0] === c[0] && p[1] === c[1]), `${label}: dimstyle code ${c[0]}`);
     }
   } else {
-    assert.deepStrictEqual(res.dimStyles.Standard._codes, [[4, 'ARCHTICK'], [278, '3']], `${label}: dimstyle raw codes`);
+    assert.deepStrictEqual(res.dimStyles.Standard._codes, [[79, '3'], [172, '1']], `${label}: dimstyle raw codes`);
   }
   for (const k of ['txt', 'asz', 'exo', 'exe', 'dec', 'prefix', 'suffix', 'scale', 'tstyle', 'tad', 'lfac', 'tolMode', 'tolUpper', 'tolLower', 'tolFac', 'tolDec']) {
     assert.deepStrictEqual(res.dimStyles.Standard[k], doc.dimStyles.Standard[k], `${label}.dimstyle.${k}`);

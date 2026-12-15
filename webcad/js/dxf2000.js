@@ -615,12 +615,27 @@
       w(0, 'DIMSTYLE'); w(105, dsH[name]); w(330, h.dimT); w(100, 'AcDbSymbolTableRecord'); w(100, 'AcDbDimStyleTableRecord'); w(2, name); w(70, 0);
       if (d.prefix || d.suffix) w(3, `${txt(d.prefix || '')}<>${txt(d.suffix || '')}`);
       w(40, num(sc)); w(41, num(d.asz)); w(42, num(d.exo)); w(44, num(d.exe)); w(140, num(d.txt)); w(144, num(d.lfac || 1));
-      w(77, d.tad === 'centered' ? 0 : 1); w(271, d.dec == null ? 2 : d.dec);
+      w(77, d.tad === 'centered' ? 0 : d.tad === 'below' ? 4 : 1); w(271, d.dec == null ? 2 : d.dec);
       w(47, num(Math.abs(+d.tolUpper || 0))); w(48, num(Math.abs(+d.tolLower || 0))); w(146, num(d.tolFac == null ? 1 : +d.tolFac)); w(71, d.tolMode === 'symmetric' || d.tolMode === 'deviation' ? 1 : 0); w(72, d.tolMode === 'limits' ? 1 : 0); if (d.tolDec != null) w(272, Math.round(+d.tolDec));
       w(283, d.tolJust === 'bottom' ? 0 : d.tolJust === 'top' ? 2 : 1);
       if (d.arrow === 'oblique') w(141, 0);
       if (d.arrow === 'oblique') { w(173, 0); w(176, 0); }
       if (d.arrow === 'oblique') w(142, num(d.asz)); // tick size
+      { // the style dialog's Lines / Symbols / Text / Units settings that DXF has codes for
+        const X = Ent.dimExtra(d);
+        if (X.se1) w(75, 1); if (X.se2) w(76, 1); if (X.sd1) w(281, 1); if (X.sd2) w(282, 1);
+        if (X.cen && d.arrow !== 'oblique') w(141, num(X.cen));
+        if (X.gap != null || X.frame) w(147, num((X.frame ? -1 : 1) * (X.gap != null ? X.gap : 0.625)));
+        if (X.talign !== 'aligned') { w(73, X.talign === 'horizontal' ? 1 : 0); w(74, 1); }
+        if (X.ufmt !== 'decimal') w(277, { scientific: 1, engineering: 3, architectural: 4, fractional: 5 }[X.ufmt]);
+        if (X.dsep !== '.') w(278, X.dsep.charCodeAt(0));
+        if (X.rnd) w(45, num(X.rnd));
+        if (X.zsup) w(78, X.zsup === 'both' ? 12 : X.zsup === 'lead' ? 4 : 8);
+        if (X.afmt !== 'deg') w(275, ['deg', 'dms', 'grad', 'rad'].indexOf(X.afmt));
+        if (X.adec != null) w(179, X.adec);
+        if (X.alt) { w(170, 1); w(143, num(X.altf)); w(171, X.altd); if (X.altPre || X.altSuf) w(4, `${txt(X.altPre)}<>${txt(X.altSuf)}`); }
+        if (X.bsp) w(43, num(X.bsp));
+      }
       w(340, stH[d.tstyle] || stH.Standard || stH[Object.keys(stH)[0]]);
       for (const [c, v] of d._codes || []) w(c, v);
     }

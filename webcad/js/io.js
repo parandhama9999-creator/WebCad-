@@ -316,6 +316,27 @@ const IO = (() => {
         140: H('$DIMTXT', metric ? 2.5 : 0.18), 144: H('$DIMLFAC', 1), 271: H('$DIMDEC', metric ? 2 : 4), 77: H('$DIMTAD', metric ? 1 : 0), 142: H('$DIMTSZ', 0), 3: hdr.$DIMPOST || '',
         47: H('$DIMTP', 0), 48: H('$DIMTM', 0), 146: H('$DIMTFAC', 1), 283: H('$DIMTOLJ', 1), 71: H('$DIMTOL', 0), 72: H('$DIMLIM', 0), 272: H('$DIMTDEC', null) };
     };
+    /* settings of the style dialog's Lines / Symbols / Text / Units tabs that DXF has codes for */
+    const extraFrom = (v, n) => {
+      const o = {};
+      if (n(75)) o.se1 = true; if (n(76)) o.se2 = true; if (n(281)) o.sd1 = true; if (n(282)) o.sd2 = true;
+      if (n(141)) o.cen = n(141);
+      if (n(147) != null) { o.gap = Math.abs(n(147)); if (n(147) < 0) o.frame = true; }
+      if (n(77) === 4) o.tad = 'below';
+      if (n(73) === 1 && n(74) === 1) o.talign = 'horizontal'; else if (n(73) === 0 && n(74) === 1) o.talign = 'iso';
+      if (n(277) != null) o.ufmt = { 1: 'scientific', 3: 'engineering', 4: 'architectural', 5: 'fractional' }[n(277)] || 'decimal';
+      if (n(278) != null && n(278) > 0) o.dsep = String.fromCharCode(n(278));
+      if (n(45) > 0) o.rnd = n(45);
+      if (n(78) != null) { const z = n(78); o.zsup = (z & 4) && (z & 8) ? 'both' : (z & 4) ? 'lead' : (z & 8) ? 'trail' : ''; }
+      if (n(275) != null) o.afmt = ['deg', 'dms', 'grad', 'rad'][n(275)] || 'deg';
+      if (n(179) != null) o.adec = Math.max(0, Math.min(8, Math.round(n(179))));
+      if (n(170)) o.alt = true;
+      if (n(143) > 0) o.altf = n(143);
+      if (n(171) != null) o.altd = Math.max(0, Math.min(8, Math.round(n(171))));
+      if (v[4]) { const [pre, suf] = String(v[4]).includes('<>') ? String(v[4]).split('<>') : ['', String(v[4])]; o.altPre = cleanText(pre || ''); o.altSuf = cleanText(suf || ''); }
+      if (n(43) > 0) o.bsp = n(43);
+      return o;
+    };
     const styleFrom = (v) => {   // v: { dxf code: value }
       const n = (c) => (v[c] != null && isFinite(+v[c]) ? +v[c] : null);
       const sc = n(40) || 1, tsz = n(142) || 0, post = String(v[3] || '');
@@ -323,7 +344,8 @@ const IO = (() => {
       return { txt: n(140) || 2.5, asz: tsz > 0 ? tsz : (n(41) != null ? n(41) : 2.5), arrow: tsz > 0 ? 'oblique' : 'closed', exo: n(42) != null ? n(42) : 0.625, exe: n(44) != null ? n(44) : 1.25,
         dec: n(271) != null ? Math.max(0, Math.min(8, Math.round(n(271)))) : 2, prefix: cleanText(pre || ''), suffix: cleanText(suf || ''), scale: sc, tstyle: 'Standard',
         tad: n(77) === 0 ? 'centered' : 'above', lfac: n(144) > 0 ? n(144) : 1,
-        tolMode: n(72) === 1 ? 'limits' : (n(71) === 1 ? (Math.abs((n(47) || 0) - (n(48) || 0)) > 1e-12 ? 'deviation' : 'symmetric') : ''), tolUpper: n(47) || 0, tolLower: n(48) || 0, tolFac: n(146) == null ? 1 : Math.abs(n(146)), tolDec: n(272) == null ? null : Math.max(0, Math.min(8, Math.round(n(272)))), tolJust: n(283) === 0 ? 'bottom' : n(283) === 2 ? 'top' : 'middle', _raw: v };
+        tolMode: n(72) === 1 ? 'limits' : (n(71) === 1 ? (Math.abs((n(47) || 0) - (n(48) || 0)) > 1e-12 ? 'deviation' : 'symmetric') : ''), tolUpper: n(47) || 0, tolLower: n(48) || 0, tolFac: n(146) == null ? 1 : Math.abs(n(146)), tolDec: n(272) == null ? null : Math.max(0, Math.min(8, Math.round(n(272)))), tolJust: n(283) === 0 ? 'bottom' : n(283) === 2 ? 'top' : 'middle',
+        ...extraFrom(v, n), _raw: v };
     };
     const xdataStyle = (g) => {   // ACAD DSTYLE overrides: 1070 code, then its value
       const i0 = g.findIndex((p) => p[0] === 1000 && p[1] === 'DSTYLE');
@@ -662,11 +684,11 @@ const IO = (() => {
         const name = get(g, 2);
         if (name) {
           const v = dimDefaults();
-          for (const [c, x] of g) if ([3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272, 283].includes(c)) v[c] = x;
+          for (const [c, x] of g) if ([3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272, 283, 4,43,45,73,74,75,76,78,141,143,147,170,171,179,275,277,278,281,282].includes(c)) v[c] = x;
           const tsh = get(g, 340); if (tsh) v._tstyleHandle = String(tsh).toUpperCase();
           const st = styleFrom(v);
           if (v._tstyleHandle) st._tstyleHandle = v._tstyleHandle;
-          st._codes = g.filter(([c]) => ![0, 2, 5, 70, 100, 105, 330, 340, 3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272, 283].includes(c));
+          st._codes = g.filter(([c]) => ![0, 2, 5, 70, 100, 105, 330, 340, 3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272, 283, 4,43,45,73,74,75,76,78,141,143,147,170,171,179,275,277,278,281,282].includes(c));
           if (!st._codes.length) delete st._codes;
           dimStyles[name] = st;
           const h = get(g, 105) || get(g, 5); if (h) tableHandles.dimstyle[name] = h;

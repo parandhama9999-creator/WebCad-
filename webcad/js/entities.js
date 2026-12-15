@@ -132,6 +132,57 @@ const Ent = (() => {
     }
     return { v, p1, p2, o, s, en, r: Math.max(G.dist(v, o), 1e-9), value: G.arcSpan(s, en) };
   }
+  /* Dimension-style settings beyond size and tolerance (Lines / Symbols / Text / Units / Alternate tabs of the
+     style dialog). Missing values give the look the program always had. Colours are '#rrggbb' or '' (the object's own). */
+  const dimExtra = (d) => ({
+    clrD: d.clrD || '', clrE: d.clrE || '', clrT: d.clrT || '', se1: !!d.se1, se2: !!d.se2, sd1: !!d.sd1, sd2: !!d.sd2,
+    arrow1: d.arrow1 || '', arrow2: d.arrow2 || '', cen: +d.cen || 0, arcSym: d.arcSym || 'above',
+    gap: d.gap == null || d.gap === '' ? null : +d.gap, frame: !!d.frame, talign: d.talign || 'aligned',
+    ufmt: d.ufmt || 'decimal', dsep: d.dsep || '.', rnd: +d.rnd > 0 ? +d.rnd : 0, zsup: d.zsup || '',
+    afmt: d.afmt || 'deg', adec: d.adec == null || d.adec === '' ? null : Math.max(0, Math.min(8, Math.round(+d.adec))),
+    alt: !!d.alt, altf: +d.altf > 0 ? +d.altf : 0.0393701, altd: d.altd == null || d.altd === '' ? 2 : Math.max(0, Math.min(8, Math.round(+d.altd))),
+    altPre: d.altPre || '', altSuf: d.altSuf || '', bsp: +d.bsp > 0 ? +d.bsp : 0,
+  });
+  /* A number written the way the style asks: rounding, notation, decimal separator, zero suppression. */
+  function dimNum(v, ds, dec) {
+    if (dec == null) dec = ds.dec;
+    v = +v;
+    if (ds.rnd > 0) v = Math.round(v / ds.rnd) * ds.rnd;
+    const neg = v < 0 && Math.abs(v) >= 0.5 * Math.pow(10, -dec);
+    let a = Math.abs(v), out;
+    const frac = (x, den) => {   // x in whole units: 'W n/d' with the denominator 2^dec at most
+      const dn = Math.pow(2, Math.max(0, Math.min(8, dec))); let n = Math.round(x * dn), w = Math.floor(n / dn); n -= w * dn;
+      if (!n) return String(w);
+      let d2 = dn; while (n % 2 === 0) { n /= 2; d2 /= 2; }
+      return (w ? w + ' ' : '') + n + '/' + d2;
+    };
+    if (ds.ufmt === 'scientific') out = a.toExponential(dec).replace('e+', 'E+').replace('e-', 'E-');
+    else if (ds.ufmt === 'fractional') out = frac(a);
+    else if (ds.ufmt === 'architectural' || ds.ufmt === 'engineering') {
+      const ft = Math.floor(a / 12 + 1e-9), inch = a - ft * 12;
+      const inS = ds.ufmt === 'architectural' ? frac(inch) : (+inch.toFixed(dec)).toString();
+      out = (ft ? ft + "'" : '') + (ft && inS !== '0' || !ft ? (ft ? '-' : '') + inS + '"' : '');
+      if (ft && inS === '0') out = ft + "'-0\"";
+    } else {
+      out = a.toFixed(dec);
+      if (ds.zsup === 'trail' || ds.zsup === 'both') out = out.includes('.') ? out.replace(/0+$/, '').replace(/\.$/, '') : out;
+      if (ds.zsup === 'lead' || ds.zsup === 'both') out = out.replace(/^0(?=\.)/, '');
+      if (ds.dsep && ds.dsep !== '.') out = out.replace('.', ds.dsep);
+    }
+    return (neg ? '-' : '') + out;
+  }
+  /* An angle (radians already converted to degrees) in the style's angular units. */
+  function fmtAng(deg, ds) {
+    const dec = ds.adec == null ? ds.dec : ds.adec;
+    if (ds.afmt === 'dms') {
+      let tot = Math.abs(deg), d = Math.floor(tot + 1e-9); tot = (tot - d) * 60; let m = Math.floor(tot + 1e-9); let sec = (tot - m) * 60;
+      if (+sec.toFixed(dec) >= 60) { sec = 0; m++; } if (m >= 60) { m -= 60; d++; }
+      return (deg < 0 ? '-' : '') + d + '°' + (m || sec || dec ? String(m).padStart(2, '0') + "'" : '') + (sec || dec ? (+sec.toFixed(dec)).toString() + '"' : '');
+    }
+    if (ds.afmt === 'grad') return dimNum(deg * 10 / 9, { ...ds, ufmt: 'decimal' }, dec) + 'g';
+    if (ds.afmt === 'rad') return dimNum(deg * Math.PI / 180, { ...ds, ufmt: 'decimal' }, dec) + 'r';
+    return dimNum(deg, { ...ds, ufmt: 'decimal', rnd: 0 }, dec) + '°';
+  }
   function dimStyleOf(e) {
     const af = e._af || 1;
     if (e.h && !e.dimstyle) {
@@ -143,7 +194,7 @@ const Ent = (() => {
         dec: e.dec != null ? e.dec : precision,
         prefix: e.prefix != null ? e.prefix : '', suffix: e.suffix != null ? e.suffix : '',
         arrow: e.arrow || 'closed', tad: e.tad || 'above',
-        lfac: e.lfac != null ? e.lfac : 1, tolMode: e.tolMode || '', tolUpper: e.tolUpper != null ? +e.tolUpper : 0, tolLower: e.tolLower != null ? +e.tolLower : 0, tolFac: e.tolFac != null ? +e.tolFac : 0.7, tolDec: e.tolDec != null ? +e.tolDec : null, tolJust: e.tolJust || 'middle', font: ts.font, wf: ts.width || 1,
+        lfac: e.lfac != null ? e.lfac : 1, tolMode: e.tolMode || '', tolUpper: e.tolUpper != null ? +e.tolUpper : 0, tolLower: e.tolLower != null ? +e.tolLower : 0, tolFac: e.tolFac != null ? +e.tolFac : 0.7, tolDec: e.tolDec != null ? +e.tolDec : null, tolJust: e.tolJust || 'middle', font: ts.font, wf: ts.width || 1, ...dimExtra({}),
       };
     }
     const all = styleSource().dimStyles || {};
@@ -159,7 +210,7 @@ const Ent = (() => {
       prefix: e.prefix != null ? e.prefix : (d.prefix || ''),
       suffix: e.suffix != null ? e.suffix : (d.suffix || ''),
       arrow: e.arrow || d.arrow || 'closed', tad: e.tad || d.tad || 'above',
-      lfac: e.lfac != null ? e.lfac : (d.lfac || 1), tolMode: e.tolMode != null ? e.tolMode : (d.tolMode || ''), tolUpper: e.tolUpper != null ? +e.tolUpper : (d.tolUpper || 0), tolLower: e.tolLower != null ? +e.tolLower : (d.tolLower || 0), tolFac: e.tolFac != null ? +e.tolFac : (d.tolFac == null ? 1 : +d.tolFac), tolDec: e.tolDec != null ? +e.tolDec : (d.tolDec == null ? null : +d.tolDec), tolJust: e.tolJust || d.tolJust || 'middle', font: ts.font, wf: ts.width || 1,
+      lfac: e.lfac != null ? e.lfac : (d.lfac || 1), tolMode: e.tolMode != null ? e.tolMode : (d.tolMode || ''), tolUpper: e.tolUpper != null ? +e.tolUpper : (d.tolUpper || 0), tolLower: e.tolLower != null ? +e.tolLower : (d.tolLower || 0), tolFac: e.tolFac != null ? +e.tolFac : (d.tolFac == null ? 1 : +d.tolFac), tolDec: e.tolDec != null ? +e.tolDec : (d.tolDec == null ? null : +d.tolDec), tolJust: e.tolJust || d.tolJust || 'middle', font: ts.font, wf: ts.width || 1, ...dimExtra(d),
     };
   }
   function dimValue(e) {
@@ -193,14 +244,14 @@ const Ent = (() => {
     ds = ds || dimStyleOf(e);
     let v = dimValue(e);
     if (e.kind !== 'ang') v *= ds.lfac;
-    const n = (+v).toFixed(ds.dec);
-    const num = n === '-' + (0).toFixed(ds.dec) ? (0).toFixed(ds.dec) : n;
-    const base = e.kind === 'rad' ? 'R' + num : e.kind === 'dia' ? 'Ø' + num : e.kind === 'ang' ? num + '°' : e.kind === 'ord' ? Math.abs(+num).toFixed(ds.dec) : num;
+    const num = e.kind === 'ang' ? '' : dimNum(e.kind === 'ord' ? Math.abs(v) : v, ds);
+    let base = e.kind === 'rad' ? 'R' + num : e.kind === 'dia' ? 'Ø' + num : e.kind === 'ang' ? fmtAng(v, ds) : num;
+    if (ds.alt && e.kind !== 'ang') base += ' [' + ds.altPre + dimNum(Math.abs(v) * ds.altf, { ...ds, ufmt: 'decimal', rnd: 0, zsup: '' }, ds.altd) + ds.altSuf + ']';
     const tol = dimTolerance(e, ds);
     if (tol.mode === 'limits') {
       // AutoCAD limits (DIMLIM): the largest and smallest size instead of the measurement, largest on top,
       // at the primary precision; stacked at DIMTFAC x the text height when drawn
-      const lim = (x) => { const s = (+x).toFixed(ds.dec), z = s === '-' + (0).toFixed(ds.dec) ? (0).toFixed(ds.dec) : s; return e.kind === 'ord' ? Math.abs(+z).toFixed(ds.dec) : z; };
+      const lim = (x) => dimNum(e.kind === 'ord' ? Math.abs(x) : x, ds);
       const deg = e.kind === 'ang' ? '°' : '';
       const hi = lim(v + tol.upper) + deg, lo = lim(v - tol.lower) + deg;
       const sym = e.kind === 'rad' ? 'R' : e.kind === 'dia' ? 'Ø' : '';
@@ -242,7 +293,18 @@ const Ent = (() => {
     return [{ k: 'tri', pts: [tip, p1, p2] }];
   }
 
+  /* Colours from the style: dimension line and arrows, extension lines, text. A prim with no style colour
+     keeps the object's own colour (the renderer only recolours prims that carry `color`). */
   function dimPrims(e) {
+    const ds = dimStyleOf(e);
+    const out = dimPrims0(e);
+    if (!ds.clrD && !ds.clrE && !ds.clrT) return out;
+    return out.map((pr) => {
+      const c = pr.role === 'e' ? ds.clrE : (pr.k === 'text' || pr.role === 't') ? ds.clrT : ds.clrD;
+      return c ? { ...pr, color: c } : pr;
+    });
+  }
+  function dimPrims0(e) {
     const ds = dimStyleOf(e);
     const h = ds.txt;
     const out = [];
@@ -254,8 +316,16 @@ const Ent = (() => {
     const txt = (p, rot, s, align) => {
       const q = lift ? P(p.x - Math.sin(rot) * lift, p.y + Math.cos(rot) * lift) : p;
       out.push(...richTextPrims(s, q, h, rot, { align, font: ds.font, wf: ds.wf }));
+      if (ds.frame) {     // box around the text
+        const w = measure(plain0, h, ds.font, ds.wf), x0 = align === 'center' ? -w / 2 : align === 'right' ? -w : 0, pad = h * 0.3;
+        const c = Math.cos(rot), sn = Math.sin(rot), at = (x, y) => P(q.x + x * c - y * sn, q.y + x * sn + y * c);
+        const A = at(x0 - pad, -pad), B = at(x0 + w + pad, -pad), C = at(x0 + w + pad, h + pad), D = at(x0 - pad, h + pad);
+        out.push({ k: 'seg', a: A, b: B, role: 't' }, { k: 'seg', a: B, b: C, role: 't' }, { k: 'seg', a: C, b: D, role: 't' }, { k: 'seg', a: D, b: A, role: 't' });
+      }
     };
-    const arrow = (tip, dir, size) => out.push(...arrowShape(tip, dir, size, ds.arrow));
+    const plain0 = dimLabel(e, ds);
+    const gapv = ds.gap == null ? h * 0.35 : ds.gap;
+    const arrow = (tip, dir, size, which) => out.push(...arrowShape(tip, dir, size, (which === 1 ? ds.arrow1 : which === 2 ? ds.arrow2 : which === 3 ? ds.arrowL : '') || ds.arrow));
     const label = dimLabel(e, ds, true), plain = dimLabel(e, ds);
     if (e.kind === 'rad' || e.kind === 'dia') {
       const c = P(e.x1, e.y1), o = P(e.ox, e.oy);
@@ -277,9 +347,13 @@ const Ent = (() => {
         extArc(ang);
         if (e.kind === 'dia') extArc(ang + Math.PI);
       }
-      if (e.kind === 'dia') { out.push({ k: 'seg', a: pb, b: outside ? o : pa }); arrow(pa, G.mul(dir, -1), al); arrow(pb, dir, al); }
-      else if (outside) { out.push({ k: 'seg', a: pa, b: o }); arrow(pa, dir, al); }
-      else { out.push({ k: 'seg', a: c, b: pa }); arrow(pa, G.mul(dir, -1), al); }
+      if (e.kind === 'dia') { out.push({ k: 'seg', a: pb, b: outside ? o : pa }); arrow(pa, G.mul(dir, -1), al, 1); arrow(pb, dir, al, 2); }
+      else if (outside) { out.push({ k: 'seg', a: pa, b: o }); arrow(pa, dir, al, 1); }
+      else { out.push({ k: 'seg', a: c, b: pa }); arrow(pa, G.mul(dir, -1), al, 1); }
+      if (ds.cen) {     // centre mark (positive size) or centre lines (negative), as the style asks
+        const m = Math.abs(ds.cen) * (e._af || 1) * (e.scale != null ? e.scale : 1) , ext = ds.cen < 0 ? e.r + m : m;
+        out.push({ k: 'seg', a: P(c.x - ext, c.y), b: P(c.x + ext, c.y) }, { k: 'seg', a: P(c.x, c.y - ext), b: P(c.x, c.y + ext) });
+      }
       if (outside) {
         const sx = dir.x >= 0 ? 1 : -1;
         const w = measure(plain, h, ds.font, ds.wf) + h * 0.6;
@@ -316,8 +390,8 @@ const Ent = (() => {
       };
       ext(s0); ext(s1);
       const al = Math.min(ds.asz, R * span / 2.5);
-      arrow(G.polar(v, s0, R), P(-Math.sin(s0), Math.cos(s0)), al);
-      arrow(G.polar(v, s1, R), P(Math.sin(s1), -Math.cos(s1)), al);
+      arrow(G.polar(v, s0, R), P(-Math.sin(s0), Math.cos(s0)), al, 1);
+      arrow(G.polar(v, s1, R), P(Math.sin(s1), -Math.cos(s1)), al, 2);
       let tpos;
       if (centered) tpos = G.add(G.polar(v, m, R), G.mul(up, -h / 2));
       else {
@@ -326,9 +400,11 @@ const Ent = (() => {
         tpos = G.add(tp, G.mul(up, -off));
       }
       txt(tpos, tr, label, 'center');
-      if (e.kind === 'arcl') {      // arc-length symbol above the text
-        const top = G.add(tpos, G.mul(up, h * 1.25));
-        out.push({ k: 'arc', c: G.add(top, G.mul(up, -h * 0.35)), r: h * 0.45, a1: tr + 0.5, a2: tr + Math.PI - 0.5 });
+      if (e.kind === 'arcl' && ds.arcSym !== 'none') {      // arc-length symbol above the text, or in front of it
+        const pre = ds.arcSym === 'preceding';
+        const top = pre ? G.add(tpos, G.add(G.mul(P(Math.cos(tr), Math.sin(tr)), -(measure(plain, h, ds.font, ds.wf) / 2 + h * 0.6)), G.mul(up, h * 0.5)))
+          : G.add(tpos, G.mul(up, h * 1.25));
+        out.push({ k: 'arc', c: pre ? top : G.add(top, G.mul(up, -h * 0.35)), r: h * 0.45, a1: tr + 0.5, a2: tr + Math.PI - 0.5 });
       }
       return out;
     }
@@ -354,31 +430,42 @@ const Ent = (() => {
       return out;
     }
     const g = dimGeom(e);
-    for (const [p, d] of [[g.p1, g.d1], [g.p2, g.d2]]) {
+    [[g.p1, g.d1, ds.se1], [g.p2, g.d2, ds.se2]].forEach(([p, d, off]) => {
+      if (off) return;      // extension line suppressed by the style
       const v = G.sub(d, p), L = G.len(v);
       if (L > 1e-9) {
         const dir = G.mul(v, 1 / L);
-        out.push({ k: 'seg', a: G.add(p, G.mul(dir, Math.min(ds.exo, L))), b: G.add(d, G.mul(dir, ds.exe)) });
+        out.push({ k: 'seg', a: G.add(p, G.mul(dir, Math.min(ds.exo, L))), b: G.add(d, G.mul(dir, ds.exe)), role: 'e' });
       }
-    }
+    });
     const dl = G.dist(g.d1, g.d2);
-    const tr = readable(g.rot);
+    const horiz = ds.talign === 'horizontal';
+    const tr = horiz ? 0 : readable(g.rot);
     const up = P(-Math.sin(tr), Math.cos(tr));
     const mid = G.mid(g.d1, g.d2);
-    if (ds.tad === 'centered' && dl > 1e-9) {
+    const u0 = dl > 1e-9 ? G.norm(G.sub(g.d2, g.d1)) : P(1, 0);
+    const dimLine = [];       // pieces of the dimension line, trimmed where a half is suppressed
+    const addLine = (a, b) => {
+      const A = G.dist(a, g.d1) / (dl || 1), B = G.dist(b, g.d1) / (dl || 1);
+      const lo = Math.max(A, ds.sd1 ? 0.5 : 0), hi = Math.min(B, ds.sd2 ? 0.5 : 1);
+      if (hi > lo + 1e-9) dimLine.push({ k: 'seg', a: G.lerp(g.d1, g.d2, lo), b: G.lerp(g.d1, g.d2, hi) });
+    };
+    if (ds.tad === 'centered' && dl > 1e-9 && !horiz) {
       const w = measure(plain, h, ds.font, ds.wf) / 2 + h * 0.4;
-      const u = G.norm(G.sub(g.d2, g.d1));
-      if (dl / 2 > w) { out.push({ k: 'seg', a: g.d1, b: G.sub(mid, G.mul(u, w)) }, { k: 'seg', a: G.add(mid, G.mul(u, w)), b: g.d2 }); }
-      else out.push({ k: 'seg', a: g.d1, b: g.d2 });
+      if (dl / 2 > w) { addLine(g.d1, G.sub(mid, G.mul(u0, w))); addLine(G.add(mid, G.mul(u0, w)), g.d2); }
+      else addLine(g.d1, g.d2);
       txt(G.add(mid, G.mul(up, -h / 2)), tr, label, 'center');
     } else {
-      out.push({ k: 'seg', a: g.d1, b: g.d2 });
-      txt(G.add(mid, G.mul(up, h * 0.35)), tr, label, 'center');
+      addLine(g.d1, g.d2);
+      const side = ds.tad === 'below' ? -1 : 1;
+      if (horiz && Math.abs(Math.cos(g.rot)) < 0.5) txt(G.add(mid, P(gapv, -h / 2)), 0, label, 'left');   // a steep line: the text sits beside it
+      else txt(G.add(mid, G.mul(up, side > 0 ? gapv : -gapv - h)), tr, label, 'center');
     }
+    out.push(...dimLine);
     if (dl > 1e-9) {
-      const w = G.norm(G.sub(g.d2, g.d1));
+      const w = u0;
       const al = Math.min(ds.asz, dl / 2.5) || ds.asz;
-      arrow(g.d1, w, al); arrow(g.d2, G.mul(w, -1), al);
+      arrow(g.d1, w, al, 1); arrow(g.d2, G.mul(w, -1), al, 2);
     }
     return applyDimBreaks(out, e.breaks);
   }
@@ -412,10 +499,10 @@ const Ent = (() => {
       cuts.sort((a, b) => a[0] - b[0]);
       let cur = 0;
       for (const [t1, t2] of cuts) {
-        if (t1 > cur + 1e-6) res.push({ k: 'seg', a: G.lerp(pr.a, pr.b, cur), b: G.lerp(pr.a, pr.b, t1) });
+        if (t1 > cur + 1e-6) res.push({ ...pr, a: G.lerp(pr.a, pr.b, cur), b: G.lerp(pr.a, pr.b, t1) });
         cur = Math.max(cur, t2);
       }
-      if (cur < 1 - 1e-6) res.push({ k: 'seg', a: G.lerp(pr.a, pr.b, cur), b: pr.b });
+      if (cur < 1 - 1e-6) res.push({ ...pr, a: G.lerp(pr.a, pr.b, cur), b: pr.b });
     }
     return res;
   }
@@ -2186,7 +2273,7 @@ const Ent = (() => {
     clone, fmt, measure, prims, tess, tessAll, textRect, bbox, hitDist, insideRect, crossesRect, snaps, grips,
     transform, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
     geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, arrLevelPlanes, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
-    bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, dimLabel, dimTolerance, arrowShape, insertMatrix, invAff, attribItems, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
+    bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, dimExtra, dimNum, dimAngText: fmtAng, dimLabel, dimTolerance, arrowShape, insertMatrix, invAff, attribItems, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
     hasPlane, planeTo3D, planeFrom3D, displayPrims, viewPrims,
     setStyleSource(fn) { styleSource = fn; },
     get precision() { return precision; }, set precision(v) { precision = v; },

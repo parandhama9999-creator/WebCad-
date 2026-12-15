@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.64
+
+- **Dimension Style dialog with tabs** — Lines, Symbols and arrows, Text, Fit, Primary units, Alternate units, Tolerances, with a larger preview that shows a horizontal, a vertical, a radius and an angular dimension.
+  - **Lines:** dimension line colour, extension line colour, hide either half of the dimension line, hide extension line 1 or 2, baseline spacing (used by DIMBASELINE).
+  - **Symbols and arrows:** separate first and second arrowheads, centre mark or centre lines on radius and diameter dimensions, arc length symbol above, before or none.
+  - **Text:** text colour, text below the line, distance from the dimension line, frame around the text, text direction (along the line, always horizontal, ISO).
+  - **Primary units:** decimal, scientific, fractional, engineering and architectural formats, decimal separator, round off, zero suppression, angle format (degrees, DMS, gradians, radians) with its own precision.
+  - **Alternate units:** a second value in brackets with its own multiplier, precision, prefix and suffix.
+  - Saved in DXF with the standard dimension-variable codes, so the settings travel with the drawing. Older drawings keep their look.
+  - New test `dim-style-tabs.test.js` (44 checks).
+
 ## v1.2.63
 
 - **The command history stays hidden until you ask for it.** Running commands, clicking the command line or typing in it no longer pops the history lines up over the drawing. Open it with the history button or F2. Only an error message shows its own single line for a few seconds, so a refusal is not missed.

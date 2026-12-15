@@ -35,7 +35,7 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
 
   // change the text height: the dimensions without an override follow
   const before = await page.evaluate(() => Ent.dimStyleOf(window.WebCAD.doc.entities[0]).txt);
-  await page.fill('#dsFields input[data-k="txt"]', '7'); await page.dispatchEvent('#dsFields input[data-k="txt"]', 'change');
+  await page.click('.dstab[data-tab="2"]'); await page.fill('#dsFields input[data-k="txt"]', '7'); await page.dispatchEvent('#dsFields input[data-k="txt"]', 'change');
   const after = await page.evaluate(() => window.WebCAD.doc.entities.map((e) => Ent.dimStyleOf(e).txt));
   check('changing the style changes its dimensions', after[0] === 7 && after[1] === 7 && before !== 7, JSON.stringify([before, after]));
   check('a dimension with its own height keeps it', after[2] === 1, JSON.stringify(after));

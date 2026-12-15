@@ -36,7 +36,7 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   await page.evaluate(() => window.WebCAD.submit('LAYER')); await page.waitForTimeout(200);
   const z = await page.evaluate(() => [+getComputedStyle(document.querySelector('#dlgDimStyle')).zIndex, +getComputedStyle(document.querySelector('#palLayers')).zIndex]);
   check('a palette opened later is in front of the moved dialog', z[1] > z[0], JSON.stringify(z));
-  await drag(H, 10, 10);
+  { const hb2 = await bb(H); await page.mouse.move(hb2.x + hb2.width - 120, hb2.y + 6); await page.mouse.down(); await page.mouse.move(hb2.x + hb2.width - 110, hb2.y + 16, { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(100); }   // grab the title bar on its right, away from the Layers palette
   const z2 = await page.evaluate(() => [+getComputedStyle(document.querySelector('#dlgDimStyle')).zIndex, +getComputedStyle(document.querySelector('#palLayers')).zIndex]);
   check('dragging a dialog brings it to the front', z2[0] > z2[1], JSON.stringify(z2));
 

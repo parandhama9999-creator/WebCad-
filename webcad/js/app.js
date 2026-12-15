@@ -1256,10 +1256,29 @@
     ctx.lineWidth = lw;
     ctx.setLineDash(opt.dash || (e.type === 'dim' || e.type === 'text' ? [] : dashFor(e)));
     ctx.beginPath();
-    for (const pr of prims) pathPrim(pr);
+    const own = (pr) => pr.color && pr.k !== 'text';     // a prim with its own colour (dimension style colours) is drawn after the rest
+    for (const pr of prims) if (!own(pr)) pathPrim(pr);
     ctx.stroke();
     ctx.setLineDash([]);
+    {
+      const byClr = new Map();
+      for (const pr of prims) if (own(pr)) { const c = (exportMode && pr.color === '#ffffff') ? '#000000' : pr.color; if (!byClr.has(c)) byClr.set(c, []); byClr.get(c).push(pr); }
+      for (const [c, list] of byClr) {
+        ctx.strokeStyle = c; ctx.fillStyle = c; ctx.beginPath();
+        for (const pr of list) pathPrim(pr);
+        ctx.stroke();
+        for (const pr of list) {
+          if (pr.k === 'tri' || pr.k === 'fill') {
+            ctx.beginPath();
+            for (const l of (pr.k === 'tri' ? [pr.pts] : pr.loops)) l.forEach((q, i) => { const s = w2s(q); i ? ctx.lineTo(s.x, s.y) : ctx.moveTo(s.x, s.y); });
+            ctx.closePath(); ctx.fill('evenodd');
+          }
+        }
+      }
+      ctx.strokeStyle = color; ctx.fillStyle = color;
+    }
     for (const pr of prims) {
+      if (own(pr)) continue;
       if (pr.k === 'fill') {
         ctx.beginPath();
         for (const l of pr.loops) l.forEach((q, i) => { const s = w2s(q); i ? ctx.lineTo(s.x, s.y) : ctx.moveTo(s.x, s.y); });
@@ -4972,7 +4991,6 @@
   $('#tsClose').onclick = () => { $('#dlgTextStyle').hidden = true; refreshStyleControls(); };
 
   let dsSel = 'Standard';
-  const DS_FIELDS = [['txt', 'Text height'], ['asz', 'Arrow size'], ['exo', 'Extension offset from origin'], ['exe', 'Extension beyond dim line'], ['dec', 'Decimal places'], ['scale', 'Overall scale'], ['lfac', 'Measurement scale factor'], ['prefix', 'Prefix', 's'], ['suffix', 'Suffix', 's'], ['tolUpper', 'Tolerance upper (DIMTP)'], ['tolLower', 'Tolerance lower (DIMTM)'], ['tolFac', 'Tolerance height factor (DIMTFAC)'], ['tolDec', 'Tolerance decimal places (DIMTDEC)']];
   /* the style a dimension follows (no name, no own height: Standard) */
   const dimStyleName = (e) => (e.dimstyle && doc.dimStyles[e.dimstyle] ? e.dimstyle : (e.dimstyle || e.h == null ? 'Standard' : null));
   const DIM_OVR = [['h', 'text height'], ['scale', 'overall scale'], ['asz', 'arrow size'], ['arrow', 'arrowheads'], ['exo', 'extension offset'], ['exe', 'extension beyond'],
@@ -5000,31 +5018,56 @@
       log(`${withOvr.length} dimension(s) now follow the "${dsSel}" style.`);
     };
   }
+  let dsTab = 0;
   function openDimStyleDlg(fresh) {
     if (fresh) {   // open on the style of the selected dimensions, else on the current style
       const sel = [...selection].map(byId).filter((e) => e && e.type === 'dim').map(dimStyleName).filter(Boolean);
       dsSel = sel.length ? sel[0] : S.dimStyle;
     }
     if (!doc.dimStyles[dsSel]) dsSel = S.dimStyle in doc.dimStyles ? S.dimStyle : 'Standard';
-    const st = doc.dimStyles[dsSel];
+    const st = { ...doc.dimStyles[dsSel], ...Ent.dimExtra(doc.dimStyles[dsSel]) };   // settings an older drawing lacks show their defaults
     $('#dsList').innerHTML = Object.keys(doc.dimStyles).map((n) => `<div class="sitem ${n === dsSel ? 'on' : ''}" data-n="${esc(n)}">${n === S.dimStyle ? '▶ ' : ''}${esc(n)}</div>`).join('');
-    $('#dsFields').innerHTML = DS_FIELDS.map(([k, l, t]) => `<label>${l} <input data-k="${k}" type="${t ? 'text' : 'number'}" step="any" value="${esc(st[k] == null ? '' : st[k])}"></label>`).join('') +
-      `<label>Arrowheads <select data-k="arrow">${['closed', 'open', 'oblique', 'dot', 'none'].map((x) => `<option ${x === st.arrow ? 'selected' : ''}>${x}</option>`).join('')}</select></label>` +
-      `<label>Text placement <select data-k="tad">${['above', 'centered'].map((x) => `<option ${x === st.tad ? 'selected' : ''}>${x}</option>`).join('')}</select></label>` +
-      `<label>Tolerance type <select data-k="tolMode">${[['', 'None'], ['symmetric', 'Symmetric (±)'], ['deviation', 'Deviation (+upper/-lower)'], ['limits', 'Limits (max/min)'], ['basic', 'Basic (parenthesised)']].map(([v, l]) => `<option value="${v}" ${(st.tolMode || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` +
-      `<label>Tolerance position (DIMTOLJ) <select data-k="tolJust">${[['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']].map(([v, l]) => `<option value="${v}" ${(st.tolJust || 'middle') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` +
-      `<label>Text style <select data-k="tstyle">${styleOptions(doc.textStyles, st.tstyle)}</select></label>`;
+    const sel = (k, opts, cur) => `<select data-k="${k}">${opts.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${String(cur == null ? '' : cur) === String(v) ? 'selected' : ''}>${esc(l)}</option>`; }).join('')}</select>`;
+    const ARR = ['closed', 'open', 'oblique', 'dot', 'none'];
+    const fld = (f) => {
+      const [k, l, t, o] = f, v = st[k];
+      if (t === 'chk') return `<label class="dsck"><input data-k="${k}" data-t="chk" type="checkbox" ${v ? 'checked' : ''}> ${l}</label>`;
+      if (t === 'clr') return `<label>${l} <span class="dsclr"><input data-k="${k}" data-t="clr" type="color" value="${/^#[0-9a-f]{6}$/i.test(v || '') ? v : '#ffffff'}"><button class="btn" data-clr="${k}" title="Use the object's own colour">By object</button></span></label>`;
+      if (t === 'sel') return `<label>${l} ${sel(k, o, v)}</label>`;
+      if (t === 's') return `<label>${l} <input data-k="${k}" data-t="s" type="text" value="${esc(v == null ? '' : v)}"></label>`;
+      return `<label>${l} <input data-k="${k}" data-t="n" type="number" step="any" value="${esc(v == null ? '' : v)}"></label>`;
+    };
+    const TABS = [
+      ['Lines', [['clrD', 'Dimension line colour', 'clr'], ['clrE', 'Extension line colour', 'clr'], ['exe', 'Extension beyond dimension line'], ['exo', 'Offset from origin point'], ['bsp', 'Baseline spacing (0 = automatic)'], ['sd1', 'Hide dimension line, first half', 'chk'], ['sd2', 'Hide dimension line, second half', 'chk'], ['se1', 'Hide extension line 1', 'chk'], ['se2', 'Hide extension line 2', 'chk']]],
+      ['Symbols and arrows', [['arrow', 'First arrowhead', 'sel', ARR], ['arrow2', 'Second arrowhead', 'sel', [['', '(same as first)'], ...ARR]], ['asz', 'Arrow size'], ['cen', 'Centre mark size (+ mark, - lines, 0 none)'], ['arcSym', 'Arc length symbol', 'sel', [['above', 'Above the text'], ['preceding', 'Before the text'], ['none', 'None']]]]],
+      ['Text', [['tstyle', 'Text style', 'tsty'], ['clrT', 'Text colour', 'clr'], ['txt', 'Text height'], ['tad', 'Vertical position', 'sel', [['above', 'Above the line'], ['centered', 'Centred (line broken)'], ['below', 'Below the line']]], ['gap', 'Distance from dimension line (blank = automatic)'], ['talign', 'Text direction', 'sel', [['aligned', 'Along the dimension line'], ['horizontal', 'Always horizontal'], ['iso', 'Along the line (ISO style)']]], ['frame', 'Draw a frame around the text', 'chk']]],
+      ['Fit', [['scale', 'Overall scale (all sizes above)'], ['anno', 'Follow the annotation scale', 'chk']]],
+      ['Primary units', [['ufmt', 'Unit format', 'sel', [['decimal', 'Decimal'], ['scientific', 'Scientific'], ['fractional', 'Fractional'], ['engineering', 'Engineering (ft-in)'], ['architectural', 'Architectural (ft-in, fractions)']]], ['dec', 'Precision (decimals, or fraction 1/2^n)'], ['dsep', 'Decimal separator', 'sel', [['.', 'Period (.)'], [',', 'Comma (,)'], [' ', 'Space']]], ['rnd', 'Round off to (0 = none)'], ['prefix', 'Prefix', 's'], ['suffix', 'Suffix', 's'], ['lfac', 'Measurement scale factor'], ['zsup', 'Zero suppression', 'sel', [['', 'None'], ['lead', 'Leading zeros'], ['trail', 'Trailing zeros'], ['both', 'Both']]], ['afmt', 'Angle format', 'sel', [['deg', 'Decimal degrees'], ['dms', 'Degrees, minutes, seconds'], ['grad', 'Gradians'], ['rad', 'Radians']]], ['adec', 'Angle precision (blank = same)']]],
+      ['Alternate units', [['alt', 'Show alternate units [in brackets]', 'chk'], ['altf', 'Multiplier (0.03937 = mm to inch)'], ['altd', 'Precision'], ['altPre', 'Prefix', 's'], ['altSuf', 'Suffix', 's']]],
+      ['Tolerances', [['tolMode', 'Method', 'sel', [['', 'None'], ['symmetric', 'Symmetric (+/-)'], ['deviation', 'Deviation (+upper/-lower)'], ['limits', 'Limits (max/min)'], ['basic', 'Basic (parenthesised)']]], ['tolJust', 'Position beside the value', 'sel', [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']]], ['tolUpper', 'Upper value'], ['tolLower', 'Lower value'], ['tolFac', 'Height factor'], ['tolDec', 'Precision (blank = same)']]],
+    ];
+    const tabNow = dsTab < TABS.length ? dsTab : 0;
+    $('#dsFields').innerHTML = `<div class="dstabs">${TABS.map((t, i) => `<button class="dstab ${i === tabNow ? 'on' : ''}" data-tab="${i}">${t[0]}</button>`).join('')}</div>`
+      + TABS.map((t, i) => `<div class="dspane" data-pane="${i}" ${i === tabNow ? '' : 'hidden'}>${t[1].map((f) => (f[2] === 'tsty' ? `<label>${f[1]} <select data-k="tstyle">${styleOptions(doc.textStyles, st.tstyle)}</select></label>` : fld(f))).join('')}</div>`).join('');
+    $$('#dsFields .dstab').forEach((b) => { b.onclick = () => { dsTab = +b.dataset.tab; $$('#dsFields .dstab').forEach((x) => x.classList.toggle('on', x === b)); $$('#dsFields .dspane').forEach((p) => { p.hidden = +p.dataset.pane !== dsTab; }); }; });
+    $$('#dsFields [data-clr]').forEach((b) => { b.onclick = () => recordChange(() => { doc.dimStyles = { ...doc.dimStyles, [dsSel]: { ...doc.dimStyles[dsSel], [b.dataset.clr]: '' } }; styleVersion++; render(); drawDimPreview(); }); });
     $$('#dsFields [data-k]').forEach((el) => {
       const applyDimField = () => {
         const ns = { ...doc.dimStyles[dsSel] };
-        const k = el.dataset.k;
-        ns[k] = el.type === 'number' ? (k === 'dec' ? Math.max(0, Math.min(8, Math.round(+el.value || 0))) : Math.max(0, +el.value || 0)) : el.value;
+        const k = el.dataset.k, t = el.dataset.t;
+        if (t === 'chk') ns[k] = el.checked;
+        else if (t === 'clr' || t === 's' || el.tagName === 'SELECT') ns[k] = el.value;
+        else {
+          const raw = el.value.trim();
+          if (raw === '' && (k === 'gap' || k === 'adec' || k === 'tolDec')) ns[k] = null;
+          else ns[k] = k === 'cen' ? (+raw || 0) : (k === 'dec' || k === 'adec' || k === 'altd') ? Math.max(0, Math.min(8, Math.round(+raw || 0))) : Math.max(0, +raw || 0);
+        }
         doc.dimStyles = { ...doc.dimStyles, [dsSel]: ns };
         styleVersion++;
         drawDimPreview();
       };
-      if (el.tagName !== 'SELECT') el.addEventListener('input', () => { applyDimField(); render(); });
-      el.addEventListener('change', () => recordChange(applyDimField));
+      if (el.tagName !== 'SELECT' && el.type !== 'checkbox') el.addEventListener('input', () => { applyDimField(); render(); });
+      el.addEventListener('change', () => recordChange(() => { applyDimField(); render(); }));
     });
     togglePalette('#dlgDimStyle', true);
     drawDimPreview();
@@ -5032,17 +5075,20 @@
   }
   function drawDimPreview() {
     const cv = $('#dsPreview'), g = cv.getContext('2d'), dpr = devicePixelRatio || 1;
-    cv.width = 220 * dpr; cv.height = 140 * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.fillStyle = '#1d232b'; g.fillRect(0, 0, 220, 140);
-    const dims = [{ type: 'dim', dimstyle: dsSel, x1: 0, y1: 0, x2: 60, y2: 0, ox: 30, oy: -14, rot: 0 }, { type: 'dim', kind: 'rad', dimstyle: dsSel, x1: 85, y1: 22, r: 14, ox: 110, oy: 42 }];
-    const T = (p) => [25 + p.x * 1.6, 95 - p.y * 1.6];
-    g.strokeStyle = '#8a94a3'; g.beginPath(); g.moveTo(...T(P(0, 0))); g.lineTo(...T(P(60, 0))); g.lineTo(...T(P(60, 30))); g.lineTo(...T(P(0, 30))); g.closePath(); g.stroke();
-    g.beginPath(); g.arc(...T(P(85, 22)), 14 * 1.6, 0, G.TAU); g.stroke();
-    g.strokeStyle = g.fillStyle = '#4fd16b';
+    cv.width = 220 * dpr; cv.height = 150 * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = '#1d232b'; g.fillRect(0, 0, 220, 150);
+    const dims = [{ type: 'dim', dimstyle: dsSel, x1: 0, y1: 0, x2: 60, y2: 0, ox: 30, oy: -14, rot: 0 }, { type: 'dim', dimstyle: dsSel, x1: 0, y1: 0, x2: 0, y2: 30, ox: -16, oy: 15, rot: Math.PI / 2 },
+      { type: 'dim', kind: 'rad', dimstyle: dsSel, x1: 85, y1: 22, r: 14, ox: 110, oy: 42 }, { type: 'dim', kind: 'ang', dimstyle: dsSel, vx: 60, vy: 0, x1: 85, y1: 0, x2: 78, y2: 14, ox: 82, oy: 6 }];
+    const T = (p) => [32 + p.x * 1.55, 108 - p.y * 1.55];
+    g.strokeStyle = '#8a94a3'; g.beginPath(); g.moveTo(...T(P(0, 0))); g.lineTo(...T(P(60, 0))); g.lineTo(...T(P(60, 30))); g.lineTo(...T(P(0, 30))); g.closePath(); g.moveTo(...T(P(60, 0))); g.lineTo(...T(P(85, 0))); g.moveTo(...T(P(60, 0))); g.lineTo(...T(P(78, 14))); g.stroke();
+    g.beginPath(); g.arc(...T(P(85, 22)), 14 * 1.55, 0, G.TAU); g.stroke();
+    const own = '#4fd16b';
     for (const d of dims) for (const pr of Ent.prims(d)) {
+      g.strokeStyle = g.fillStyle = pr.color || own;
       if (pr.k === 'seg') { g.beginPath(); g.moveTo(...T(pr.a)); g.lineTo(...T(pr.b)); g.stroke(); }
+      else if (pr.k === 'arc') { g.beginPath(); g.arc(...T(pr.c), pr.r * 1.55, -pr.a1, -pr.a1 - G.arcSpan(pr.a1, pr.a2), true); g.stroke(); }
       else if (pr.k === 'tri' || pr.k === 'fill') { const pts = pr.k === 'tri' ? pr.pts : pr.loops[0]; g.beginPath(); pts.forEach((q, i) => (i ? g.lineTo(...T(q)) : g.moveTo(...T(q)))); g.fill(); }
-      else if (pr.k === 'text') { g.save(); g.translate(...T(pr.p)); g.rotate(-pr.rot); g.font = `${pr.h * 1.6}px ${Ent.fontCss(pr.font)}`; g.textAlign = pr.align; if (pr.color) g.fillStyle = pr.color; g.fillText(pr.s, 0, 0); g.restore(); }
+      else if (pr.k === 'text') { g.save(); g.translate(...T(pr.p)); g.rotate(-pr.rot); g.font = `${pr.h * 1.55}px ${Ent.fontCss(pr.font)}`; g.textAlign = pr.align; g.fillText(pr.s, 0, 0); g.restore(); }
     }
   }
   $('#dsList').addEventListener('click', (ev) => { const it = ev.target.closest('.sitem'); if (it) { dsSel = it.dataset.n; openDimStyleDlg(); } });

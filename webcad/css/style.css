@@ -450,7 +450,7 @@ button.rp-title.rp-more:hover { background: #3b4453; color: #fff; }
 .sform label { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--text-dim); }
 .sform input, .sform select { width: 120px; height: 22px; background: var(--input); border: 1px solid #556073; padding: 0 4px; }
 .spreview { margin-top: 8px; background: #fff; color: #111; padding: 10px; font-size: 22px; transform-origin: left center; white-space: nowrap; overflow: hidden; }
-.dspreview { width: 220px; height: 140px; border: 1px solid #556073; }
+.dspreview { width: 220px; height: 150px; border: 1px solid #556073; }
 .sd .dlg-buttons { grid-column: 1 / -1; }
 #dlgAttr { top: 60px; left: calc(50% - 220px); width: 440px; }
 .pal-body.att { display: flex; flex-direction: column; gap: 6px; padding: 10px; }
@@ -1036,3 +1036,18 @@ html.icons-l #navbar button { width: 38px; height: 36px; }
 #splash .splash-bar i { display: block; height: 100%; width: 40%; background: linear-gradient(90deg, #1b4fd8, #0e9fb0); animation: splashBar 1.1s ease-in-out infinite; }
 @keyframes splashIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes splashBar { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+
+/* Dimension style dialog: tabs */
+#dlgDimStyle { width: min(900px, calc(100vw - 16px)); left: max(8px, calc(50% - 450px)); }
+#dlgDimStyle .pal-body.sd { grid-template-columns: 150px 1fr 230px; }
+.dstabs { display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: 8px; border-bottom: 1px solid #556073; }
+.dstab { background: transparent; border: 1px solid transparent; border-bottom: none; color: var(--text-dim); padding: 4px 9px; cursor: pointer; border-radius: 3px 3px 0 0; font: inherit; }
+.dstab.on { background: var(--input); border-color: #556073; color: var(--text); }
+.dspane { display: flex; flex-direction: column; gap: 6px; }
+.dspane[hidden] { display: none; }
+.sform .dsck { justify-content: flex-start; }
+.sform .dsck input { width: auto; height: auto; }
+.dsclr { display: flex; gap: 4px; align-items: center; }
+.dsclr input[type=color] { width: 44px; padding: 0; }
+.dsclr .btn { padding: 1px 6px; font-size: 11px; }
+.sform select, .sform input:not([type=checkbox]):not([type=color]) { width: 150px; }

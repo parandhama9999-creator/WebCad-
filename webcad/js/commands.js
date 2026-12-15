@@ -2630,7 +2630,7 @@ const Commands = (() => {
       const g = Ent.dimGeom(prev);
       const n = G.perp(g.u);
       const side = G.dot(G.sub(P(prev.ox, prev.oy), g.p1), n) >= 0 ? 1 : -1;
-      const step = baseline ? (api.S.dimBaseline || Ent.dimStyleOf(prev).txt * 2.2) : 0;
+      const step = baseline ? (api.S.dimBaseline || Ent.dimStyleOf(prev).bsp || Ent.dimStyleOf(prev).txt * 2.2) : 0;
       const from = baseline ? base : (startPt || P(prev.x2, prev.y2));
       const mk = (c) => { const o = G.add(P(prev.ox, prev.oy), G.mul(n, side * step)); const d = { type: 'dim', x1: from.x, y1: from.y, x2: c.x, y2: c.y, ox: o.x, oy: o.y, rot: prev.rot == null ? g.rot : prev.rot, dimstyle: prev.dimstyle || api.S.dimStyle }; if (!prev.dimstyle && prev.h) { d.h = prev.h; delete d.dimstyle; } return d; };
       api.preview = (c) => [mk(c)];
