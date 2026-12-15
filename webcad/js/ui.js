@@ -235,6 +235,23 @@ const UI = (() => {
     script: '<path d="M5 2h7l4 4v12H5z"/><path class="a" d="M7.5 10l-2 2 2 2M12 10l2 2-2 2"/>',
     record: '<circle cx="10" cy="10" r="7"/><circle class="fr" cx="10" cy="10" r="3.5"/>',
     model: '<rect x="2" y="3" width="16" height="12" rx="1"/><path d="M7 18h6M10 15v3"/>',
+    /* discipline commands (cadora-disciplines.js) */
+    eladder: '<path d="M4 2v16M16 2v16"/><path class="a" d="M4 6h12M4 10h12M4 14h12"/>',
+    esym: '<path d="M2 10h5M13 10h5"/><path class="a" d="M7 6v8M13 6v8"/>',
+    ewire: '<path d="M2 15h7V5h9"/><circle class="fa" cx="2" cy="15" r="1.3"/><circle class="fa" cx="18" cy="5" r="1.3"/>',
+    ewirenum: '<path d="M2 14h16"/><text x="10" y="11" font-size="7" font-weight="700" text-anchor="middle" stroke="none" class="tfa">W1</text>',
+    mgear: '<circle cx="10" cy="10" r="5.5"/><path d="M10 1.5v3M10 15.5v3M1.5 10h3M15.5 10h3M4 4l2 2M14 14l2 2M4 16l2-2M14 6l2-2"/><circle class="a" cx="10" cy="10" r="2"/>',
+    mshaft: '<path d="M2 7h5V5h6v2h5v6h-5v2H7v-2H2z"/><path class="a" d="M1 10h18" stroke-dasharray="3 1.5 1 1.5"/>',
+    msurf: '<path d="M2 17h16"/><path class="a" d="M5 11l3 6 5-12h5"/><path d="M5 11h4.5"/>',
+    mweld: '<path class="a" d="M3 17l6-8"/><path d="M9 9h9"/><path d="M12 9v4l4-4"/>',
+    mballoon: '<circle class="a" cx="13" cy="7" r="4.5"/><path d="M9.8 10.2L3 17"/><circle class="fa" cx="3" cy="17" r="1.3"/>',
+    cgrid: '<path d="M6 3v14M14 3v14M3 7h14M3 14h14" stroke-dasharray="3 1.5"/><circle class="a" cx="6" cy="2.5" r="1.8"/><circle class="a" cx="14" cy="2.5" r="1.8"/>',
+    clevel: '<path class="a" d="M6 9l-2.5-4h5z"/><path d="M3.5 5H17M6 9v8"/>',
+    cslope: '<path d="M2 6l16 8"/><path class="a" d="M5 4l9 4.5m0 0l-1.2-2.4M14 8.5l-2.6.4"/>',
+    ccoord: '<circle class="fa" cx="4" cy="16" r="1.5"/><path d="M4 16l6-8h8"/><path class="a" d="M10 4h8M10 6.5h6"/>',
+    cnorth: '<path d="M10 2l-5 15 5-4 5 4z"/><path class="fa" d="M10 2l-5 15 5-4z"/>',
+    cscale: '<rect x="2" y="9" width="16" height="3"/><path class="fa" d="M2 9h4v3H2zM10 9h4v3h-4z"/><path d="M2 14v2M10 14v2M18 14v2"/>',
+    cchain: '<path d="M2 15c5 0 7-10 16-10"/><path class="a" d="M5 12.5l1.6 2.6M10 8.3l2 2.2M15 5.6l.8 2.8"/>',
   };
 
   const svg = (name, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 20 20" aria-hidden="true">${I[name] || I.help}</svg>`;
@@ -554,6 +571,11 @@ const UI = (() => {
       { name: 'Tooling', items: [L('HEADDIE', 'Heading\nDie', 'fdie', 'Heading die insert in half section.'), L('HEADPUNCH', 'Heading\nPunch', 'fpunch', 'Heading punch with head cavity.'), L('EXTDIE', 'Extrusion\nDie', 'fext', 'Forward extrusion die with reduction check.'), L('KOPIN', 'Knock-out\nPin', 'fpin', 'Knock-out / ejector pin.')] },
       { name: 'Cold Forming', items: [L('UPSETPLAN', 'Upset\nPlanner', 'fupset', 'Blank length, upset ratio and number of blows for a headed part, drawn stage by stage.')] },
       { name: 'Library', items: [L('FASTLIB', 'Library &\nBatch', 'flib', 'All parts, batch size ranges, drawing sheets and editable size tables.'), L('AUTOMATION', 'Automation\nEditor', 'script', 'Use cad.part(...) in scripts to generate parts.')] },
+    ] },
+    { tab: 'Disciplines', panels: [
+      { name: 'Electrical', items: [L('LADDER', 'Ladder', 'eladder', 'Draws a ladder diagram: two rails, numbered rungs.'), L('ESYM', 'Symbol', 'esym', 'Inserts a schematic symbol (contact, coil, push button, switch, fuse, motor, lamp, resistor, capacitor, ground) with a device tag.'), L('WIRE', 'Wire', 'ewire', 'Draws a wire and labels it with the next wire number.'), L('WIRENUM', 'Renumber\nWires', 'ewirenum', 'Renumbers wire numbers top to bottom, left to right.')] },
+      { name: 'Mechanical', items: [L('GEAR', 'Spur\nGear', 'mgear', 'Involute spur gear from module, number of teeth and pressure angle.'), L('SHAFT', 'Shaft', 'mshaft', 'Stepped shaft from diameter x length steps, with centre line.'), L('SURFSYM', 'Surface\nSymbol', 'msurf', 'Surface texture symbol with roughness value.'), L('WELDSYM', 'Weld\nSymbol', 'mweld', 'Weld symbol: arrow, reference line, fillet / V-groove / square / plug, size, all around.'), L('BALLOON', 'Balloon', 'mballoon', 'Numbered part balloon with leader; numbers count up.')] },
+      { name: 'Civil', items: [L('GRIDLINES', 'Grid\nLines', 'cgrid', 'Structural grid with numbered and lettered bubbles.'), L('LEVELMARK', 'Level', 'clevel', 'Spot level symbol with its value.'), L('SLOPELABEL', 'Slope', 'cslope', 'Slope between two levels as % and 1:n, arrow pointing downhill.'), L('COORDLABEL', 'Coordinate\nLabel', 'ccoord', 'Easting / northing label with leader.'), L('NORTHARROW', 'North\nArrow', 'cnorth', 'North arrow.'), L('SCALEBAR', 'Scale\nBar', 'cscale', 'Graphic scale bar.'), L('CHAINAGE', 'Chainage', 'cchain', 'Chainage ticks and labels along a line or polyline.')] },
     ] },
     { tab: 'AI & Automation', panels: [
       { name: 'AI', items: [L('TEXT2DWG', 'Text to\nDrawing', 'ai', 'Describe a drawing in words; AI (Claude, GPT, Gemini, Mistral, local Ollama…) draws it for you to place.'), L('AI', 'AI\nAssistant', 'ai', 'Chat with AI: ask it to draw, modify or explain. Drawing changes wait for your approval.'), L('AISETUP', 'AI\nModel', 'gear', 'Choose the AI provider and model and enter its API key.')] },

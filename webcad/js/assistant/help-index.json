@@ -210,6 +210,14 @@
     "options": []
   },
   {
+    "name": "BALLOON",
+    "aliases": [
+      "BAL"
+    ],
+    "description": "Mechanical: numbered part balloon with leader",
+    "options": []
+  },
+  {
     "name": "BASE",
     "aliases": [],
     "description": "Sets the insertion base point of the drawing or of the block being edited",
@@ -404,6 +412,16 @@
     ]
   },
   {
+    "name": "CHAINAGE",
+    "aliases": [
+      "CHN"
+    ],
+    "description": "Civil: chainage (station) ticks and labels along a line or polyline",
+    "options": [
+      "station"
+    ]
+  },
+  {
     "name": "CHAMFER",
     "aliases": [],
     "description": "Chamfer two lines",
@@ -490,6 +508,12 @@
     "name": "CONVTOSURFACE",
     "aliases": [],
     "description": "Converts closed 2D objects and regions into planar surfaces",
+    "options": []
+  },
+  {
+    "name": "COORDLABEL",
+    "aliases": [],
+    "description": "Civil: easting / northing label with leader",
     "options": []
   },
   {
@@ -848,6 +872,17 @@
     "options": []
   },
   {
+    "name": "ESYM",
+    "aliases": [],
+    "description": "Electrical: insert a schematic symbol (contact, coil, fuse, motor ...) with a device tag",
+    "options": [
+      "contact",
+      "coil",
+      "fuse",
+      "motor ..."
+    ]
+  },
+  {
     "name": "EXOFFSET",
     "aliases": [],
     "description": "Offset objects onto the source or current layer",
@@ -949,6 +984,12 @@
     "options": []
   },
   {
+    "name": "GEAR",
+    "aliases": [],
+    "description": "Mechanical: involute spur gear from module, teeth and pressure angle",
+    "options": []
+  },
+  {
     "name": "GEOMCONSTRAINT",
     "aliases": [
       "GCON"
@@ -967,6 +1008,12 @@
       "GD"
     ],
     "description": "Fills an enclosed area with a gradient fill",
+    "options": []
+  },
+  {
+    "name": "GRIDLINES",
+    "aliases": [],
+    "description": "Civil: structural grid lines with numbered and lettered bubbles",
     "options": []
   },
   {
@@ -1066,6 +1113,12 @@
     "name": "JUSTIFYTEXT",
     "aliases": [],
     "description": "Change text justification without moving it",
+    "options": []
+  },
+  {
+    "name": "LADDER",
+    "aliases": [],
+    "description": "Electrical: ladder diagram with rails, rungs and rung numbers",
     "options": []
   },
   {
@@ -1171,6 +1224,12 @@
       "LEN"
     ],
     "description": "Change the length of lines and arcs",
+    "options": []
+  },
+  {
+    "name": "LEVELMARK",
+    "aliases": [],
+    "description": "Civil: spot level symbol with value",
     "options": []
   },
   {
@@ -1448,6 +1507,14 @@
     "name": "NCOPY",
     "aliases": [],
     "description": "Copy nested objects from a block or xref into the drawing",
+    "options": []
+  },
+  {
+    "name": "NORTHARROW",
+    "aliases": [
+      "NA"
+    ],
+    "description": "Civil: north arrow",
     "options": []
   },
   {
@@ -1815,6 +1882,12 @@
     ]
   },
   {
+    "name": "SCALEBAR",
+    "aliases": [],
+    "description": "Civil: graphic scale bar",
+    "options": []
+  },
+  {
     "name": "SCALELISTEDIT",
     "aliases": [],
     "description": "Adds, deletes or resets scales in the annotation scale list",
@@ -1853,6 +1926,12 @@
     "options": []
   },
   {
+    "name": "SHAFT",
+    "aliases": [],
+    "description": "Mechanical: stepped shaft from diameters and lengths",
+    "options": []
+  },
+  {
     "name": "SHELL",
     "aliases": [
       "SH"
@@ -1866,6 +1945,12 @@
       "SL"
     ],
     "description": "Cuts solids with a plane",
+    "options": []
+  },
+  {
+    "name": "SLOPELABEL",
+    "aliases": [],
+    "description": "Civil: slope between two levels as % and 1:n, arrow downhill",
     "options": []
   },
   {
@@ -1998,6 +2083,14 @@
     "aliases": [],
     "description": "Revolves curves into surfaces",
     "options": []
+  },
+  {
+    "name": "SURFSYM",
+    "aliases": [],
+    "description": "Mechanical: surface texture (roughness) symbol",
+    "options": [
+      "roughness"
+    ]
   },
   {
     "name": "SWEEP",
@@ -2267,9 +2360,29 @@
     "options": []
   },
   {
+    "name": "WELDSYM",
+    "aliases": [],
+    "description": "Mechanical: weld symbol with arrow and reference line",
+    "options": []
+  },
+  {
     "name": "WIPEOUT",
     "aliases": [],
     "description": "Creates a polygon that covers the objects beneath it with the background colour",
+    "options": []
+  },
+  {
+    "name": "WIRE",
+    "aliases": [],
+    "description": "Electrical: draw a wire with an automatic wire number",
+    "options": []
+  },
+  {
+    "name": "WIRENUM",
+    "aliases": [
+      "WN"
+    ],
+    "description": "Electrical: renumber wire numbers top to bottom",
     "options": []
   },
   {
