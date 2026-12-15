@@ -581,5 +581,5 @@
     HATCHEDIT: [HATCHEDIT, 'Changes the pattern, scale, angle or gradient of a hatch'],
   });
   Object.assign(Commands.aliases, { VS: 'VIEWSECTION', VD: 'VIEWDETAIL', ANNOSCALE: 'CANNOSCALE', ANNO: 'ANNOTATIVE', VB: 'VIEWBASE', BASEVIEW: 'VIEWBASE', VP2: 'VIEWPROJ', PROJVIEW: 'VIEWPROJ', LAS: 'LAYERSTATE', LMAN: 'LAYERSTATE', SPE: 'SPLINEDIT', HE: 'HATCHEDIT' });
-  window.AcadPlus3 = { entsForView, clipToCircle, sectionGeometry, viewGeometry, projectedFrom, isoFrom, viewName };
+  window.CadoraPlus3 = { entsForView, clipToCircle, sectionGeometry, viewGeometry, projectedFrom, isoFrom, viewName };
 })();

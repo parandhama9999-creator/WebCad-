@@ -818,7 +818,7 @@
     DIMREASSOC: [DIMREASSOC, 'Re-associate a linear/aligned dimension with the objects it measures'],
     POLY3D: [POLY3D, '3D polyline through 3D points (x,y,z)'],
     SOLID: [SOLIDCMD, 'Filled quadrilateral SOLID (2D)'],
-    // TRACE is the Trace review overlay (acad2027.js, Start tab button); the filled quad has its own name
+    // TRACE is the Trace review overlay (cadora-ux.js, Start tab button); the filled quad has its own name
     TRACE2D: [TRACECMD, 'Filled quadrilateral trace (2D)'],
     SETBYLAYER: [SETBYLAYER, 'Set selected objects to BYLAYER color/linetype/lineweight'],
     MLEDIT: [MLEDIT, 'Edit a multiline: join/cut/delete/close/open'],

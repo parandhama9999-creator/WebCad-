@@ -4,7 +4,7 @@
 **Repository:** `parandhama9999-creator/WebCad-`
 **Commit audited:** `d0f052b` (`webcad-v1.2.27`, `main`)
 **Scope:** correctness, robustness, data safety, performance and build health of Cadora's own
-source. This is a defect audit, not a feature comparison (that is `AUTOCAD-FEATURE-AUDIT.md`).
+source. This is a defect audit, not a feature comparison (that is `FEATURE-AUDIT.md`).
 
 > **Original work only.** No Autodesk/AutoCAD code, icons, logos, fonts or assets were used or
 > consulted. Every finding below was derived from Cadora's own repository.
@@ -211,7 +211,7 @@ an async IndexedDB write.
 
 **Evidence:**
 
-- Alias: `webcad/js/acadplus.js:990` — `DDIM: 'DIMSTYLE'`.
+- Alias: `webcad/js/cadora-plus.js:990` — `DDIM: 'DIMSTYLE'`.
 - Dispatch: `webcad/js/app.js:504-506` maps the alias, then looks only in `Commands.defs`.
 - `DIMSTYLE` exists only in the `IMMEDIATE` table (`webcad/js/app.js:482`), not in
   `Commands.defs`. Runtime registry load confirms: `defs` count 313, `DIMSTYLE` absent,
@@ -261,7 +261,7 @@ plaintext at rest).
 - `webcad/js/dxfproxy.js:66` — `Math.max(...verts.map((v) => v.offs.length))`
 - `webcad/js/dxfproxy.js:74` — `Math.min(...v.offs)`, `Math.max(...v.offs)`
 - `webcad/js/fastlib.js:538-539` — `Math.max(...made.map(…))`
-- `webcad/js/acadplus.js:230` — `Math.min(...boxes.map(…))`, `Math.max(...boxes.map(…))`
+- `webcad/js/cadora-plus.js:230` — `Math.min(...boxes.map(…))`, `Math.max(...boxes.map(…))`
 - `webcad/js/solids.js:884` — `Math.max(...sets.map(…))`
 - `webcad/js/lisp.js:162` — `Math.min(...a.map(num))`, `Math.max(...a.map(num))`
 - `webcad/js/t2d-dsl.js:982` — `Math.max(...ds)`

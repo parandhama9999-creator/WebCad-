@@ -46,7 +46,7 @@ The ribbon and command line expose the same tools as the desktop version. Highli
 - **DXF** import and export (AutoCAD 2000 DXF; R12 export is also available). DXF works
   with no extra software.
 - **DWG** open/save works **out of the box** via Cadora's built-in `acad-ts` (MIT)
-  DWG ↔ DXF engine (AutoCAD 2000–2018+). An externally installed converter
+  DWG ↔ DXF engine (DWG R2000–2018+). An externally installed converter
   (**ODA File Converter** or **LibreDWG**) can optionally be configured via `DWGSETUP`
   for legacy/encrypted DWGs, and is not distributed with Cadora.
 - **PDF** import (via pdf.js) and vector PDF export.

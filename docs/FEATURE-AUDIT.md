@@ -18,7 +18,7 @@ claim of command-for-command equivalence.
 1. **REA static application analysis** of `webcad/` (directory artifact: 97 files inventoried;
    selected command/UI sources analysed with 141,898 AST nodes and 0 parse failures) to inventory
    modules and command registration without executing the app. The analysed sources included
-   `js/commands.js`, `js/acadplus*.js`, `js/acad2027.js`, `js/ai.js` and `js/app.js`.
+   `js/commands.js`, `js/cadora-plus*.js`, `js/cadora-ux.js`, `js/ai.js` and `js/app.js`.
 2. **Runtime registry load** of every command module under Node with inert stubs, then
    `Object.keys(Commands.defs)` plus `IMMEDIATE` and dynamically registered commands:
    **≈316 registered names** (a few short-key aliases included; hatch-pattern names excluded).

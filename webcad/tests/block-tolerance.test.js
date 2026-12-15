@@ -14,7 +14,7 @@ for (const rel of ['geometry.js', 'mtext.js', 'entities.js', 'io.js', 'dxf2000.j
   vm.runInThisContext(fs.readFileSync(full, 'utf8'), { filename: full });
 }
 vm.runInThisContext('global.Commands = Commands;');
-for (const rel of ['acadplus.js']) {
+for (const rel of ['cadora-plus.js']) {
   const full = path.join(__dirname, '..', 'js', rel);
   vm.runInThisContext(fs.readFileSync(full, 'utf8'), { filename: full });
 }

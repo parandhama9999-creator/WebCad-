@@ -12,7 +12,7 @@
   const isPt = (r) => r && typeof r.x === 'number';
   const f = (v) => Ent.fmt(v);
   const keep = (src) => { const o = {}; for (const k of ['layer', 'color', 'lt', 'lw', 'material']) if (src && src[k] != null) o[k] = src[k]; return o; };
-  const A4 = () => window.AcadPlus4;
+  const A4 = () => window.CadoraPlus4;
   const P3 = (p) => [p.x, p.y, p.z || 0];
 
   /* ================= CV surfaces (clamped cubic B-spline patches) ================= */
@@ -373,5 +373,5 @@
     PLOTSTYLE: [PLOTSTYLE, 'Creates colour-dependent plot style tables (.ctb) and chooses the one PLOT uses'],
   });
   Object.assign(Commands.aliases, { CVADD: 'CVREBUILD', COMPARE: 'DWGCOMPARE', STYLESMANAGER: 'PLOTSTYLE', MEXTRUDE: 'MESHEXTRUDE' });
-  window.AcadPlus5 = { evalCV, cvEntity, fitCV, thickCV, resolvePlotStyle: resolve, plotStyleNames: () => ['None', ...Object.keys(tables())], sig };
+  window.CadoraPlus5 = { evalCV, cvEntity, fitCV, thickCV, resolvePlotStyle: resolve, plotStyleNames: () => ['None', ...Object.keys(tables())], sig };
 })();

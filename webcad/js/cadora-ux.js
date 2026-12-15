@@ -1,9 +1,9 @@
 // Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
-/* Cadora — AutoCAD 2027 Experience: Start Tab, Quick Measure, Smart DIM, Selection Cycling,
+/* Cadora — productivity tools: Start Tab, Quick Measure, Smart DIM, Selection Cycling,
  * Multifunction Hover Grip Menu, COUNT Palette, Activity Insights, Trace Overlay & Cursor Badges. */
 'use strict';
 
-const Acad2027 = (() => {
+const CadoraUX = (() => {
   const hasDOM = typeof document !== 'undefined' && typeof window !== 'undefined';
   const W = () => (hasDOM ? window.WebCAD : null);
   const I = () => (W() && W()._int) || {};
@@ -761,5 +761,5 @@ const Acad2027 = (() => {
   };
 })();
 
-// Published for app.js, which checks window.Acad2027 (a top-level const is not a window property).
-if (typeof window !== 'undefined') window.Acad2027 = Acad2027;
+// Published for app.js, which checks window.CadoraUX (a top-level const is not a window property).
+if (typeof window !== 'undefined') window.CadoraUX = CadoraUX;

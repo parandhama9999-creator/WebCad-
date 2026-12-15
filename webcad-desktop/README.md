@@ -13,7 +13,7 @@
 | Offline operation | **Fully offline desktop app** | Cloud/login checks |
 | Crash protection | Backs up every unsaved drawing each minute and offers recovery after a crash | Autosave and backup files (.sv$, .bak) |
 | 2D drafting tools | Most everyday tools (see `../webcad/README.md`) | Complete |
-| DWG | Built-in DWG ↔ DXF converter (AutoCAD 2000–2018+, MIT); optional external converter fallback | Native |
+| DWG | Built-in DWG ↔ DXF converter (DWG R2000–2018+, MIT); optional external converter fallback | Native |
 | 3D | **3D solids** (mesh-based): primitives, extrude, revolve, sweep, helix, booleans, slice, views, visual styles, ViewCube, orbit, flatshot, mass properties, STL | Full ACIS solids, surfaces, meshes, rendering, fillet/shell edits |
 | Dynamic blocks, LISP, cloud | **Not available** | Yes |
 

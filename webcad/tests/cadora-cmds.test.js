@@ -13,7 +13,7 @@ global.Commands = {
   selectObjects: function* (api, prompt) { return yield { type: 'select', prompt }; },
 };
 
-for (const rel of ['geometry.js', 'mtext.js', 'entities.js', 'acadplus.js', 'acadplus3.js']) {
+for (const rel of ['geometry.js', 'mtext.js', 'entities.js', 'cadora-plus.js', 'cadora-plus3.js']) {
   const full = path.join(__dirname, '..', 'js', rel);
   vm.runInThisContext(fs.readFileSync(full, 'utf8'), { filename: full });
 }
@@ -281,4 +281,4 @@ function runCmd(name, api, answers) {
   assert.strictEqual(o.entities[0].name, '*U2', 'references follow the rename');
 }
 
-console.log('acad2024-cmds: all assertions passed');
+console.log('cadora-cmds: all assertions passed');

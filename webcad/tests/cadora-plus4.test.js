@@ -11,13 +11,13 @@ global.window = global;
 global.Commands = { defs: {}, aliases: {}, selectObjects: function* (api, prompt) { return yield { type: 'select', prompt }; } };
 const doc = { entities: [], layers: [{ name: '0', color: 7 }], layouts: [], blocks: {}, mleaderStyles: {}, tableStyles: {} };
 global.WebCAD = { doc, fileName: 'PLATE-01', S: {} };
-for (const rel of ['geometry.js', 'mtext.js', 'entities.js', 'acadplus4.js']) {
+for (const rel of ['geometry.js', 'mtext.js', 'entities.js', 'cadora-plus4.js']) {
   const full = path.join(__dirname, '..', 'js', rel);
   vm.runInThisContext(fs.readFileSync(full, 'utf8'), { filename: full });
 }
 Ent.setBlockSource(() => doc.blocks);
 Ent.setStyleSource(() => ({ dimStyles: {}, textStyles: {} }));
-const A4 = global.AcadPlus4;
+const A4 = global.CadoraPlus4;
 
 /* ---------- mesh: primitives and Catmull-Clark ---------- */
 {

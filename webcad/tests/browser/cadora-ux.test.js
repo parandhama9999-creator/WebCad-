@@ -1,8 +1,8 @@
 // Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
-/* The productivity module (acad2027.js) is live: Smart DIM, Quick Measure, Count palette, Activity
+/* The productivity module (cadora-ux.js) is live: Smart DIM, Quick Measure, Count palette, Activity
  * Insights, Trace, Start tab, selection cycling and the hover grip menu — without taking over
  * standard names (SC stays SCALE, COUNT stays the command-line count) or the ViewCube Home button.
- * Run with: node webcad/tests/browser/acad2027.test.js */
+ * Run with: node webcad/tests/browser/cadora-ux.test.js */
 'use strict';
 const { chromium } = require('playwright'); const fs = require('fs'); const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
@@ -28,12 +28,12 @@ const near = (a, b, t = 1e-3) => Math.abs(a - b) < t;
   /* Registration */
   const reg = await ev(() => ({
     defs: ['START', 'SELECTIONCYCLING', 'QUICKMEASURE', 'DIM', 'COUNTLIST', 'ACTIVITYINSIGHTS', 'TRACE', 'TRACECLOSE'].filter((n) => !Commands.defs[n]),
-    win: typeof window.Acad2027 === 'object' && typeof window.Acad2027.drawOverlay === 'function',
+    win: typeof window.CadoraUX === 'object' && typeof window.CadoraUX.drawOverlay === 'function',
     sc: Commands.aliases.SC, qm: Commands.aliases.QM, dimAlias: Commands.aliases.DIM, count: Commands.defs.COUNT && Commands.defs.COUNT[1],
     cycling: window.WebCAD.S.selCycling,
   }));
   check('all module commands are registered', reg.defs.length === 0, reg.defs.join(','));
-  check('window.Acad2027 is published for app.js', reg.win);
+  check('window.CadoraUX is published for app.js', reg.win);
   check('SC is still SCALE, QM is Quick Measure', reg.sc === 'SCALE' && reg.qm === 'QUICKMEASURE');
   check('DIM is Smart Dimension (no longer an alias of DIMLINEAR)', reg.dimAlias === undefined);
   check('COUNT stays the command-line count; the palette is COUNTLIST', /Count block references/.test(reg.count || ''), reg.count);

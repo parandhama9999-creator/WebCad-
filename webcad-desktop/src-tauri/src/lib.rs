@@ -204,7 +204,7 @@ async fn open_drawing(app: AppHandle, state: State<'_, AppState>, path: Option<S
         }
         None => match app.dialog().file()
             .add_filter("Drawings", &["dwg", "dxf", "json"])
-            .add_filter("AutoCAD DWG", &["dwg"])
+            .add_filter("DWG drawing", &["dwg"])
             .add_filter("DXF", &["dxf"])
             .add_filter("Cadora drawing", &["json"])
             .blocking_pick_file()
@@ -277,7 +277,7 @@ async fn save_text(app: AppHandle, state: State<'_, AppState>, path: Option<Stri
 /// Save a DWG file: uses built-in encoded DWG bytes when supplied, or external converter fallback.
 #[tauri::command]
 async fn save_dwg(app: AppHandle, state: State<'_, AppState>, path: Option<String>, suggested: String, dxf: Option<String>, bytes_b64: Option<String>) -> Result<Option<String>, String> {
-    let target = match save_target(&app, &state, path, &suggested, "dwg", "AutoCAD DWG")? { Some(p) => p, None => return Ok(None) };
+    let target = match save_target(&app, &state, path, &suggested, "dwg", "DWG drawing")? { Some(p) => p, None => return Ok(None) };
     if let Some(b64) = bytes_b64 {
         let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
         safe_write::write_drawing(&target, &bytes).map_err(|e| format!("{}: {e}", target.display()))?;
@@ -295,7 +295,7 @@ async fn save_dwg(app: AppHandle, state: State<'_, AppState>, path: Option<Strin
 #[tauri::command]
 async fn save_binary(app: AppHandle, suggested: String, ext: String, data_b64: String) -> Result<Option<String>, String> {
     let bytes = base64::engine::general_purpose::STANDARD.decode(data_b64).map_err(|e| e.to_string())?;
-    let label = match ext.as_str() { "pdf" => "PDF", "png" => "PNG image", "dwg" => "AutoCAD DWG", _ => "File" };
+    let label = match ext.as_str() { "pdf" => "PDF", "png" => "PNG image", "dwg" => "DWG drawing", _ => "File" };
     let target = match ask_save_path(&app, &suggested, &ext, label)? { Some(p) => p, None => return Ok(None) };
     std::fs::write(&target, bytes).map_err(|e| format!("{}: {e}", target.display()))?;
     Ok(Some(target.to_string_lossy().to_string()))
@@ -311,7 +311,7 @@ fn quit_app(app: AppHandle) {
 fn converter_status(state: State<AppState>) -> ConverterInfo {
     match converter(&state) {
         Some(c) => ConverterInfo { found: true, description: c.describe(), can_write: c.can_write(), builtin: false },
-        None => ConverterInfo { found: true, description: "Built-in Cadora DWG converter (AutoCAD 2000–2018+)".into(), can_write: true, builtin: true },
+        None => ConverterInfo { found: true, description: "Built-in Cadora DWG converter (DWG R2000–2018+)".into(), can_write: true, builtin: true },
     }
 }
 

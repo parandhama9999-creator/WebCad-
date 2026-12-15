@@ -395,7 +395,7 @@
     if (next !== snap) {
       pushUndo(snap);
       if (!blockEdit()) autosave(next);   // block editor contents are not the drawing
-      if (window.Acad2027) Acad2027.logActivity('Edit', 'Modified objects/properties');
+      if (window.CadoraUX) CadoraUX.logActivity('Edit', 'Modified objects/properties');
     }
     refreshAll();
   }
@@ -544,7 +544,7 @@
     if (!cmd) return;
     if (cmd.dirty && window.Cons && !Cons.afterEdit(doc, cmd.snapshot)) { restore(cmd.snapshot); cmd.dirty = false; }
     if (cmd.dirty) { pushUndo(cmd.snapshot); autosave(); cmd.steps = (cmd.steps || 0) + 1; }
-    if (cmd.steps && window.Acad2027 && cmd.name !== 'GRIP') Acad2027.logActivity(cmd.name, 'Executed drawing command');
+    if (cmd.steps && window.CadoraUX && cmd.name !== 'GRIP') CadoraUX.logActivity(cmd.name, 'Executed drawing command');
     cmd = null;
     api.preview = null; api.highlight = []; api.previewHide = null; api.gripIds = null;
     ptMod = null; oneShot = null; tracked = []; trackHit = null;
@@ -1653,8 +1653,8 @@
         label(`Polar: ${fmt(d)} < ${+G.deg(G.normAng(polarHit.ang)).toFixed(2)}°`, c.x + 14, c.y - 34, '#3fd36b');
       }
     }
-    if (window.Acad2027 && Acad2027.drawOverlay) {
-      Acad2027.drawOverlay(ctx, { w2s, s2w, cursor, mouse, MAP, W, H, cmd, selection, ents, isVisible, colorOf });
+    if (window.CadoraUX && CadoraUX.drawOverlay) {
+      CadoraUX.drawOverlay(ctx, { w2s, s2w, cursor, mouse, MAP, W, H, cmd, selection, ents, isVisible, colorOf });
     }
   }
 
@@ -1784,7 +1784,7 @@
       if (g) { runGen('GRIP', Commands.GRIP(api, g.id, g.index), { silent: true }); return; }
     }
     const hits = pickAllAt(mouse.raw, true);
-    if (hits.length > 1 && S.selCycling && !r && window.Acad2027 && Acad2027.pickCycle(hits, ev.clientX, ev.clientY, ev.shiftKey)) return;
+    if (hits.length > 1 && S.selCycling && !r && window.CadoraUX && CadoraUX.pickCycle(hits, ev.clientX, ev.clientY, ev.shiftKey)) return;
     const id = hits.length ? hits[0].id : null;
     if (id) {
       if (r && r.type === 'select') rec(`${f6(mouse.raw.x)},${f6(mouse.raw.y)}`);
@@ -1817,7 +1817,7 @@
       syncMap();
     }
     updateCursor(); updateTooltip(); if (panDrag) render(); else renderLight();
-    if (window.Acad2027 && Acad2027.onMove) Acad2027.onMove(sx, sy, hoverGrip, hoverId);
+    if (window.CadoraUX && CadoraUX.onMove) CadoraUX.onMove(sx, sy, hoverGrip, hoverId);
   });
   canvas.addEventListener('pointerup', (ev) => {
     const [sx, sy] = localXY(ev);
@@ -1967,7 +1967,7 @@
   })();
   function windowMenu() {
     stashTab();
-    const list = tabs.map((t, i) => ({ label: `${i + 1} ${t.fileName || 'Drawing'}`, checked: i === activeTab, fn: () => { if (window.Acad2027) Acad2027.closeStartTab(); userSwitchTab(i); } }));
+    const list = tabs.map((t, i) => ({ label: `${i + 1} ${t.fileName || 'Drawing'}`, checked: i === activeTab, fn: () => { if (window.CadoraUX) CadoraUX.closeStartTab(); userSwitchTab(i); } }));
     return [{ label: 'Close', key: 'Ctrl+W', fn: () => closeTab(activeTab) }, { label: 'Close All', fn: () => closeAllTabs() }, '-',
       { label: 'Next Drawing', key: 'Ctrl+Tab', disabled: tabs.length < 2, fn: () => userSwitchTab((activeTab + 1) % tabs.length) },
       { label: 'Previous Drawing', key: 'Ctrl+Shift+Tab', disabled: tabs.length < 2, fn: () => userSwitchTab((activeTab + tabs.length - 1) % tabs.length) }, '-', ...list];
@@ -3157,7 +3157,7 @@
 
   /* ================================ Refresh helpers ================================ */
   function refreshSelectionUI() { updateProps(); refreshLayerDD(); refreshPropControls(); refreshLayoutTabs(); }
-  function refreshAll() { docTick++; refreshLayers(); refreshSelectionUI(); syncStatus(); render(); if (window.Acad2027) Acad2027.refreshCountPalette(); }
+  function refreshAll() { docTick++; refreshLayers(); refreshSelectionUI(); syncStatus(); render(); if (window.CadoraUX) CadoraUX.refreshCountPalette(); }
 
   /* ================================ Files ================================ */
   function resetTo(nd, name) {
@@ -3279,12 +3279,12 @@
   document.addEventListener('click', (ev) => {
     const box = ev.target.closest('#fileTabs');
     if (!box) return;
-    if (ev.target.closest('#startTabBtn')) { if (window.Acad2027) Acad2027.openStartTab(); return; }
+    if (ev.target.closest('#startTabBtn')) { if (window.CadoraUX) CadoraUX.openStartTab(); return; }
     const c = ev.target.closest('[data-close]');
     if (c) { closeTab(+c.dataset.close); return; }
-    if (ev.target.closest('#fileTabNew')) { if (window.Acad2027) Acad2027.closeStartTab(); newDrawing(); return; }
+    if (ev.target.closest('#fileTabNew')) { if (window.CadoraUX) CadoraUX.closeStartTab(); newDrawing(); return; }
     const t = ev.target.closest('.ftab[data-i]');
-    if (t) { if (window.Acad2027) Acad2027.closeStartTab(); userSwitchTab(+t.dataset.i); }
+    if (t) { if (window.CadoraUX) CadoraUX.closeStartTab(); userSwitchTab(+t.dataset.i); }
   });
   document.addEventListener('auxclick', (ev) => { const t = ev.target.closest && ev.target.closest('#fileTabs .ftab'); if (t && ev.button === 1) closeTab(+t.dataset.i); });
   /* ================= Block editor (BEDIT / BSAVE / BCLOSE) ================= */
@@ -3643,7 +3643,7 @@
     const aw = Math.max(area.x2 - area.x1, 1e-9), ah = Math.max(area.y2 - area.y1, 1e-9);
     const k = o.fit ? Math.min((pw - 2 * margin) / aw, (ph - 2 * margin) / ah) : scaleValue(o);
     const ox = o.center ? (pw - aw * k) / 2 : margin, oy = o.center ? (ph - ah * k) / 2 : margin;
-    return { area, k, ox, oy, pw, ph, clip: { x1: margin, y1: margin, x2: pw - margin, y2: ph - margin }, mono: o.mono, plotLw: o.plotLw, ltScale: S.ltScale, ctb: window.AcadPlus5 ? AcadPlus5.resolvePlotStyle(o.ctb) : null, stamp: plotStamp(o, 'Model', o.paper) };
+    return { area, k, ox, oy, pw, ph, clip: { x1: margin, y1: margin, x2: pw - margin, y2: ph - margin }, mono: o.mono, plotLw: o.plotLw, ltScale: S.ltScale, ctb: window.CadoraPlus5 ? CadoraPlus5.resolvePlotStyle(o.ctb) : null, stamp: plotStamp(o, 'Model', o.paper) };
   }
   function exportSVG() {
     const e = extents();
@@ -3676,7 +3676,7 @@
     $('#plScale').innerHTML = PLOT_SCALES.map((s) => `<option value="${s}" ${s === o.scale ? 'selected' : ''}>${s === 'custom' ? 'Custom' : s}</option>`).join('');
     $('#plArea').value = o.area; $('#plFit').checked = o.fit; $('#plCustom').value = o.custom; $('#plCenter').checked = o.center;
     $('#plMono').checked = o.mono; $('#plLw').checked = o.plotLw;
-    if ($('#plCtb') && window.AcadPlus5) $('#plCtb').innerHTML = AcadPlus5.plotStyleNames().map((n) => `<option value="${esc(n === 'None' ? '' : n)}" ${(o.ctb || '') === (n === 'None' ? '' : n) ? 'selected' : ''}>${esc(n)}</option>`).join('');
+    if ($('#plCtb') && window.CadoraPlus5) $('#plCtb').innerHTML = CadoraPlus5.plotStyleNames().map((n) => `<option value="${esc(n === 'None' ? '' : n)}" ${(o.ctb || '') === (n === 'None' ? '' : n) ? 'selected' : ''}>${esc(n)}</option>`).join('');
     $$('input[name=plOrient]').forEach((r) => { r.checked = r.value === o.orient; });
     togglePalette('#dlgPlot', true);
     updatePlotDialog();
@@ -4339,10 +4339,10 @@
       }
       if (cmd) cancelCommand();
       openInNewTab(nd, (shownName || name).replace(/\.(wcad\.json|json|dxf|dwg)$/i, ''), path || null, false);
-      if (window.Acad2027) {
-        Acad2027.closeStartTab();
-        Acad2027.recordRecentDoc(shownName || name, path || null);
-        Acad2027.logActivity('Opened File', shownName || name);
+      if (window.CadoraUX) {
+        CadoraUX.closeStartTab();
+        CadoraUX.recordRecentDoc(shownName || name, path || null);
+        CadoraUX.logActivity('Opened File', shownName || name);
       }
       log(`Opened ${shownName || name}: ${doc.entities.length} objects, ${doc.layers.length} layers, ${Object.keys(doc.blocks).length} blocks.`);
       if (xrefNote) log(xrefNote, 'err');
@@ -4359,7 +4359,7 @@
       return;
     }
     if (/\.(step|stp)$/i.test(f.name) && window.importSTEPFile) { window.importSTEPFile(f); return; }
-    if (/\.pdf$/i.test(f.name) && window.AcadPlus2) { f.arrayBuffer().then((b) => window.AcadPlus2.importPDF(new Uint8Array(b), f.name)); return; }
+    if (/\.pdf$/i.test(f.name) && window.CadoraPlus2) { f.arrayBuffer().then((b) => window.CadoraPlus2.importPDF(new Uint8Array(b), f.name)); return; }
     const rd = new FileReader();
     rd.onload = () => loadText(f.name, String(rd.result));
     rd.readAsText(f);
@@ -4403,7 +4403,7 @@
     for (const f of files) {
       if (/\.dwg$/i.test(f.name)) { loadDWG(f); continue; }
       if (/\.(step|stp)$/i.test(f.name) && window.importSTEPFile) { window.importSTEPFile(f); continue; }
-      if (/\.pdf$/i.test(f.name) && window.AcadPlus2) { f.arrayBuffer().then((b) => window.AcadPlus2.importPDF(new Uint8Array(b), f.name)); continue; }
+      if (/\.pdf$/i.test(f.name) && window.CadoraPlus2) { f.arrayBuffer().then((b) => window.CadoraPlus2.importPDF(new Uint8Array(b), f.name)); continue; }
       const rd = new FileReader();
       rd.onload = () => loadText(f.name, String(rd.result));
       rd.readAsText(f);
@@ -4819,7 +4819,7 @@
   }
   function layoutGeom(L, o) {
     const [pw, ph] = paperSize(L);
-    return { area: { x1: 0, y1: 0, x2: pw, y2: ph }, k: 1, ox: 0, oy: 0, pw, ph, clip: { x1: 5, y1: 5, x2: pw - 5, y2: ph - 5 }, mono: o.mono, gray: o.gray, plotLw: o.plotLw, ltScale: S.ltScale, ctb: window.AcadPlus5 ? AcadPlus5.resolvePlotStyle(o.ctb) : null, stamp: plotStamp(o, L.name, L.paper) };
+    return { area: { x1: 0, y1: 0, x2: pw, y2: ph }, k: 1, ox: 0, oy: 0, pw, ph, clip: { x1: 5, y1: 5, x2: pw - 5, y2: ph - 5 }, mono: o.mono, gray: o.gray, plotLw: o.plotLw, ltScale: S.ltScale, ctb: window.CadoraPlus5 ? CadoraPlus5.resolvePlotStyle(o.ctb) : null, stamp: plotStamp(o, L.name, L.paper) };
   }
   const currentPlotItems = () => { if (space.mode !== 'model') return layoutItems(curLayout()); const px = proxyEnts(); return plotItems(px.length ? [...px, ...doc.entities] : doc.entities); };
   /* ================= Sheet Set Manager: the layouts as numbered sheets of one set ================= */
@@ -5209,7 +5209,7 @@
       fileName = String(name == null ? fileName : name).replace(/\.(wcad\.json|json|dxf|dwg)$/i, '');
       setModified(false);
       if (window.WebCADDesktop) window.WebCADDesktop.discardBackup(tabs[activeTab].id);
-      if (window.Acad2027) { Acad2027.recordRecentDoc(fileName, tabs[activeTab].path); Acad2027.logActivity('Saved', tabs[activeTab].path || fileName); }
+      if (window.CadoraUX) { CadoraUX.recordRecentDoc(fileName, tabs[activeTab].path); CadoraUX.logActivity('Saved', tabs[activeTab].path || fileName); }
     },
     get path() { return tabs[activeTab].path; },
     set path(v) { tabs[activeTab].path = v; renderFileTabs(); },

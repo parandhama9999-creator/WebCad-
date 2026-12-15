@@ -63,9 +63,9 @@ jobs:
         run: node webcad/tests/layer-text-cmds.test.js
 
       - name: Run AutoCAD 2024 command tests
-        run: node webcad/tests/acad2024-cmds.test.js
+        run: node webcad/tests/cadora-cmds.test.js
       - name: SOLIDEDIT, surfaces, mesh, styles, FIELD and RECOVER tests
-        run: node webcad/tests/acad4.test.js
+        run: node webcad/tests/cadora-plus4.test.js
 
       - name: Run 3D dimension overlay tests
         run: node webcad/tests/dim3d-overlay.test.js
@@ -128,7 +128,7 @@ jobs:
         run: node webcad/tests/plugins.test.js
 
       - name: Run productivity module tests (Quick Measure geometry)
-        run: node webcad/tests/acad2027.test.js
+        run: node webcad/tests/cadora-ux.test.js
 
       - name: Run Text-to-Drawing accept execute tests
         run: node webcad/tests/ai-execute.test.js
@@ -158,7 +158,7 @@ jobs:
         run: node webcad/tests/browser/licence-gate.test.js
 
       - name: Run real-browser productivity module test (Smart DIM, Quick Measure, Count, Trace, cycling, grip menu)
-        run: node webcad/tests/browser/acad2027.test.js
+        run: node webcad/tests/browser/cadora-ux.test.js
 
       - name: Run real-browser older-AutoCAD drawing test (title block, named layouts, kept objects)
         run: node webcad/tests/browser/legacy-open.test.js

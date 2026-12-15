@@ -8,7 +8,7 @@ const vm = require('vm');
 
 global.window = global;
 global.Commands = { defs: {}, aliases: {}, selectObjects: function* (api, prompt) { return yield { type: 'select', prompt }; } };
-for (const rel of ['geometry.js', 'mtext.js', 'entities.js', 'acadplus.js']) {
+for (const rel of ['geometry.js', 'mtext.js', 'entities.js', 'cadora-plus.js']) {
   const full = path.join(__dirname, '..', 'js', rel);
   vm.runInThisContext(fs.readFileSync(full, 'utf8'), { filename: full });
 }

@@ -557,5 +557,5 @@
     RECOVER: [RECOVER, 'Opens a damaged drawing, repairing what it can'],
   });
   Object.assign(Commands.aliases, { INF: 'INTERFERE', SURFEXT: 'SURFEXTRUDE', MLS: 'MLEADERSTYLE', TS: 'TABLESTYLE' });
-  window.AcadPlus4 = { catmullClark, meshPrimitive, meshEntity, repairDXF, repairDoc, recoverText, levelMesh, weld };
+  window.CadoraPlus4 = { catmullClark, meshPrimitive, meshEntity, repairDXF, repairDoc, recoverText, levelMesh, weld };
 })();

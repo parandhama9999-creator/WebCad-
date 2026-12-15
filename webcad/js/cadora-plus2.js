@@ -599,5 +599,5 @@
   });
   Object.assign(Commands.aliases, { XL: 'XLINE', ML: 'MLINE', REG: 'REGION', GD: 'GRADIENT', SECTION: 'SECTIONPLANE', PDFATTACH: 'PDFIMPORT', BPARAM: 'BPARAMETER', UCSMAN: 'UCS' });
   wrapBoolean('UNION', 'union'); wrapBoolean('SUBTRACT', 'subtract'); wrapBoolean('INTERSECT', 'intersect');
-  window.AcadPlus2 = { importPDF, pdfPageEnts, readPDF, pdfjs, mitred, nearestAci, regionArea };
+  window.CadoraPlus2 = { importPDF, pdfPageEnts, readPDF, pdfjs, mitred, nearestAci, regionArea };
 })();
