@@ -712,6 +712,11 @@ const UI = (() => {
       { name: 'Plugins', items: [L('PLUGINS', 'Plugins', 'script', 'Install, enable, load and remove Cadora plugins (folders, .js, .lsp or .zip packs).'), L('PLUGINLOAD', 'Install\nPlugin', 'script', 'Pick a plugin folder, .js/.lsp file or .zip pack to install.')] },
       { name: 'Updates', items: [L('STDCHECK', 'Std\nCheck', 'script', 'Check layers, styles and blocks against built-in CAD standards rules.'), L('DATAEXTRACTION', 'Data\nExtract', 'script', 'Extract object/block data to CSV.'), L('LAYERTRANSLATOR', 'Layer\nTranslate', 'script', 'Map layer names to a standard (Map/Check).')] },
     ] },
+    { tab: 'Reverse Engineering', panels: [
+      { name: '2D to 3D', items: [
+        L('REBUILD', 'Rebuild\n3D', 'm3box', 'Rebuilds a 3D solid from an existing 2D drawing: click inside its front (width × height), top (width × depth) and right (depth × height) views. The three extrusions are intersected into one solid.'),
+      ] },
+    ] },
     { tab: 'Manage', panels: [
       { name: 'Settings', items: [
         L('DSETTINGS', 'Drafting\nSettings', 'gear', 'Grid, snap, polar tracking, object snap and display settings.'),
@@ -805,7 +810,7 @@ const UI = (() => {
       { name: 'Compare', items: [L('DWGCOMPARE', 'DWG\nCompare', 'overkill', 'Compares this drawing with another open drawing and shows the differences in colour.')] },
       { name: 'Markup', items: [L('MARKUPIMPORT', 'Markup\nImport', 'markup', 'Imports a scanned or photographed marked-up print; the notes and clouds are placed on layer MARKUP.'), L('TRACE', 'Trace', 'markup', 'Opens a translucent Trace overlay to review and sketch notes without changing the drawing.')] },
     ] };
-    const order = ['Home', 'Solid', 'Surface', 'Mesh', 'Visualize', 'Insert', 'Annotate', 'Parametric', 'View', 'Manage', 'Output', 'Collaborate', 'Layout', 'Fasteners & Tools', 'Disciplines', 'AI & Automation'];
+    const order = ['Home', 'Solid', 'Surface', 'Mesh', 'Visualize', 'Insert', 'Annotate', 'Parametric', 'View', 'Manage', 'Output', 'Collaborate', 'Layout', 'Fasteners & Tools', 'Disciplines', 'AI & Automation', 'Reverse Engineering'];
     RIBBON.push(collab);
     const rank = (t) => { const i = order.indexOf(t.tab); return i < 0 ? order.length : i; };
     const sorted = RIBBON.map((t, i) => [rank(t), i, t]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map((x) => x[2]);

@@ -1771,6 +1771,14 @@
     "options": []
   },
   {
+    "name": "REBUILD",
+    "aliases": [
+      "RE3D"
+    ],
+    "description": "Rebuilds a 3D solid from the front, top and right 2D views of a drawing",
+    "options": []
+  },
+  {
     "name": "RECOVER",
     "aliases": [],
     "description": "Opens a damaged drawing, repairing what it can",
