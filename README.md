@@ -86,6 +86,10 @@ npm run build      # installers in src-tauri/target/release/bundle/
 The desktop backend lives in `webcad-desktop/src-tauri/`. See
 `webcad-desktop/README.md` for DWG converter setup, crash recovery and the 3D backend.
 
+## Privacy
+
+Cadora has no account, no analytics and no telemetry. It only connects to the internet when you use the AI assistant with a provider you choose. See [docs/PRIVACY-POLICY.md](docs/PRIVACY-POLICY.md).
+
 ## Licence
 
 Cadora is proprietary commercial software, Copyright (C) 2024–2026 Parandama (trading as Parandama Systems). All Rights Reserved.

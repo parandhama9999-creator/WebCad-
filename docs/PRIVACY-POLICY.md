@@ -1,0 +1,106 @@
+# Privacy Policy — Cadora
+
+Effective date: 15 December 2026 (applies to Cadora v1.2.59 and later)
+
+This policy explains what personal data Cadora handles, why, and what choices you have.
+It was written from a review of the Cadora source code at v1.2.59. It is not legal advice.
+
+Cadora is published by **Parandama**, trading as **Parandama Systems** ("we", "us").
+Contact for every privacy question: **parandhama9999@gmail.com**
+
+---
+
+## 1. Short version
+
+- Cadora has **no account, no sign-up and no analytics**. It does not track you.
+- Your drawings, settings and licence key stay on your computer.
+- The **only** time Cadora sends data over the internet is when **you** use the AI assistant
+  (or the AI markup tools) and have chosen an AI provider and entered its key. Then the
+  content of that request goes to the provider you chose (section 4).
+- If you use only the drawing features, Cadora sends nothing from your computer.
+
+## 2. What Cadora stores on your computer
+
+| Data | Where | Why | Leaves your computer? |
+|---|---|---|---|
+| Drawings (`.wcad.json`, `.dxf`, `.dwg`) and autosave / crash-recovery copies | Folders you choose | To work on your drawings | No |
+| Settings (units, layers, toolbar, colours, recent files) | Browser or app storage on your computer | To remember your preferences | No |
+| Licence key | Browser or app storage on your computer | To check your licence | No |
+| AI provider settings (provider name, model, server address) | Browser or app storage on your computer | To use the AI assistant | No |
+| AI provider API key (desktop app) | The operating system keychain | To send AI requests on your behalf | No, except as a header to the provider you chose |
+| AI provider API key (browser version) | Session storage by default; local storage only if you tick "remember" | Same | Only as a header to the provider you chose |
+
+You can delete all of this at any time: delete the drawings, clear the app's storage, or
+remove the key from AI settings.
+
+## 3. Licence checking
+
+Licence keys are checked **on your computer**, using a digital signature (Ed25519). The check
+does not contact any server, so Cadora works offline. Your licence key contains the licence
+type, the number of devices and its expiry. It does not contain your drawings.
+
+## 4. The AI assistant and AI markup tools (optional)
+
+The AI assistant is off until you add a provider and a key. When you use it, Cadora sends:
+
+- the text of your question;
+- a **summary of the current drawing**: file name, layer names, block names, text and
+  dimension values, object types and coordinates, the first 80 objects and the current
+  selection (up to 60 objects);
+- images, only if you use the markup import tool.
+
+It is sent to the provider you chose: Anthropic, OpenAI, Google (Gemini), Mistral, Groq,
+DeepSeek, xAI, OpenRouter, or a custom server you enter. Each provider handles that data
+under its **own** privacy policy and terms; please read them. Check the provider's data
+retention and training settings before sending confidential drawings.
+
+If you use a **local** provider (Ollama or LM Studio on your own computer), the request
+stays on your computer.
+
+**Company mode** blocks every hosted provider. Only local providers are allowed.
+
+Cadora does not store your prompts or responses on any server of ours. We do not receive them.
+
+## 5. Other internet connections
+
+Cadora does not load fonts, scripts or images from the internet. The desktop app contacts
+the internet only for the AI requests above. The DWG converter (built in, or an external
+converter you install) runs locally.
+
+## 6. Data we hold as the seller
+
+When you buy a licence we keep the order details you give us: name or company name, e-mail
+address, billing details, licence type, number of devices, and the invoice. We use them to
+issue the licence, send invoices and support you, and to meet tax and accounting rules in
+India. We keep them for as long as the law requires for invoices and accounts, and then delete them.
+
+We do not sell this information or share it for advertising.
+
+## 7. Children
+
+Cadora is business and professional software. It is not aimed at children under 18.
+
+## 8. Your rights (India — Digital Personal Data Protection Act, 2023)
+
+You may ask us to:
+
+- tell you what personal data we hold about you;
+- correct or update it;
+- erase it, when we no longer need it for the purposes above or the law does not require us to keep it;
+- give you a copy of it.
+
+Write to **parandhama9999@gmail.com**. We will answer within the time the law sets. To complain,
+contact the same address first. If you are not satisfied, you may complain to the Data
+Protection Board of India once it is in operation.
+
+## 9. Security
+
+In the desktop app, AI keys are kept in the operating system keychain. Desktop saves write to a
+temporary file first and keep the previous version as a `.bak` backup. No system is perfectly secure: keep backups and
+protect your computer.
+
+## 10. Changes
+
+We will update this policy when Cadora's behaviour changes. The version history is in the
+git repository and in `CHANGELOG.md`.
+
