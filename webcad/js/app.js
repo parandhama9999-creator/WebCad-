@@ -4962,20 +4962,58 @@
     if (ev.target.id === 'rbDimStyle') { S.dimStyle = ev.target.value; autosave(); }
   });
   let tsSel = 'Standard';
+  /* ---- fonts: the built-in list plus every font installed on this computer ---- */
+  const FONT_CANDIDATES = ['Calibri', 'Cambria', 'Candara', 'Consolas', 'Constantia', 'Corbel', 'Segoe UI', 'Segoe Print', 'Segoe Script', 'Trebuchet MS', 'Palatino Linotype', 'Book Antiqua', 'Century Gothic', 'Century', 'Century Schoolbook', 'Garamond', 'Bookman Old Style', 'Comic Sans MS', 'Impact', 'Lucida Console', 'Lucida Sans Unicode', 'Lucida Sans', 'Lucida Handwriting', 'Franklin Gothic Medium', 'Gill Sans MT', 'Rockwell', 'Tw Cen MT', 'Verdana Pro', 'Bahnschrift', 'Sylfaen', 'Gabriola', 'Ebrima', 'Nirmala UI', 'Gautami', 'Mangal', 'Latha', 'Kartika', 'Raavi', 'Tunga', 'Vani', 'Shruti', 'Mv Boli', 'Microsoft Sans Serif', 'MS Gothic', 'MS Mincho', 'Meiryo', 'Yu Gothic', 'SimSun', 'SimHei', 'Microsoft YaHei', 'Microsoft JhengHei', 'Malgun Gothic', 'Arial Black', 'Arial Rounded MT Bold', 'Calisto MT', 'Cooper Black', 'Copperplate Gothic', 'Courier', 'Georgia Pro', 'Haettenschweiler', 'Harrington', 'Informal Roman', 'Jokerman', 'Lucida Bright', 'Maiandra GD', 'Monotype Corsiva', 'OCR A Extended', 'Papyrus', 'Perpetua', 'Playbill', 'Rage Italic', 'Segoe UI Light', 'Segoe UI Semibold', 'Segoe UI Symbol', 'Stencil', 'Symbol', 'Wingdings', 'Webdings', 'Helvetica', 'Helvetica Neue', 'Avenir', 'Avenir Next', 'Futura', 'Optima', 'Baskerville', 'Didot', 'Hoefler Text', 'American Typewriter', 'Menlo', 'Monaco', 'Andale Mono', 'Geneva', 'Gill Sans', 'Skia', 'San Francisco', 'SF Pro Text', 'Roboto', 'Roboto Condensed', 'Roboto Mono', 'Open Sans', 'Noto Sans', 'Noto Serif', 'Noto Sans Telugu', 'Noto Sans Devanagari', 'Noto Mono', 'Lato', 'Montserrat', 'Source Sans Pro', 'Source Code Pro', 'Ubuntu', 'Ubuntu Mono', 'Cantarell', 'DejaVu Sans', 'DejaVu Serif', 'DejaVu Sans Mono', 'Liberation Sans', 'Liberation Serif', 'Liberation Mono', 'Liberation Sans Narrow', 'FreeSans', 'FreeSerif', 'FreeMono', 'Droid Sans', 'Droid Serif', 'Fira Sans', 'Fira Code', 'Inter', 'Poppins', 'Raleway', 'Merriweather', 'PT Sans', 'PT Serif', 'Cascadia Code', 'Cascadia Mono', 'Gadugi', 'Leelawadee UI', 'Myanmar Text', 'Javanese Text', 'Aptos', 'Aptos Display', 'Aptos Narrow', 'Bahnschrift Condensed', 'Sitka Text', 'Marlett'];
+  const fontInstalled = (() => {
+    let cx = null;
+    return (name) => {
+      try {
+        cx = cx || document.createElement('canvas').getContext('2d');
+        const t = 'mmmmmmmmmmlliWÖ0123@';
+        return ['monospace', 'serif', 'sans-serif'].some((b) => { cx.font = `72px ${b}`; const w0 = cx.measureText(t).width; cx.font = `72px "${name}", ${b}`; return cx.measureText(t).width !== w0; });
+      } catch (e) { return false; }
+    };
+  })();
+  const fontChecked = new Set();
+  function probeFonts() {
+    const names = new Set(FONT_CANDIDATES);
+    for (const st of Object.values(doc.textStyles || {})) if (st && st.font) names.add(st.font);
+    const fresh = [...names].filter((n) => !fontChecked.has(n)); fresh.forEach((n) => fontChecked.add(n));
+    if (Ent.addFonts(fresh.filter((n) => !FONTS[n] && fontInstalled(n)))) { styleVersion++; }
+  }
+  function fillFontList(cur) {
+    probeFonts();
+    const names = Ent.fontNames();
+    if (cur && !names.includes(cur)) names.push(cur);
+    $('#tsFont').innerHTML = names.map((f) => `<option ${f === cur ? 'selected' : ''} style="font-family:${esc(Ent.fontCss(f))}">${esc(f)}</option>`).join('');
+    const c = $('#tsFontCount'); if (c) c.textContent = names.length + ' fonts';
+  }
+  async function loadAllSystemFonts() {
+    if (typeof window.queryLocalFonts !== 'function') { log('This browser cannot list all fonts; the common installed fonts are shown. The desktop app can list them all.', 'muted'); return; }
+    try {
+      const all = await window.queryLocalFonts();
+      const n = Ent.addFonts([...new Set(all.map((f) => f.family))]);
+      styleVersion++; render();
+      fillFontList(doc.textStyles[tsSel] && doc.textStyles[tsSel].font);
+      log(`${n} more installed fonts added to the list.`);
+    } catch (e) { log('Fonts were not listed: permission was not given.', 'err'); }
+  }
   function openTextStyleDlg() {
     if (!doc.textStyles[tsSel]) tsSel = S.textStyle in doc.textStyles ? S.textStyle : 'Standard';
     const d = $('#dlgTextStyle');
     const st = doc.textStyles[tsSel];
     $('#tsList').innerHTML = Object.keys(doc.textStyles).map((n) => `<div class="sitem ${n === tsSel ? 'on' : ''}" data-n="${esc(n)}">${n === S.textStyle ? '▶ ' : ''}${esc(n)}</div>`).join('');
-    $('#tsFont').innerHTML = Object.keys(FONTS).map((f) => `<option ${f === st.font ? 'selected' : ''}>${f}</option>`).join('');
+    fillFontList(st.font);
     $('#tsHeight').value = st.height || 0; $('#tsWidth').value = st.width || 1;
     $('#tsPreview').style.fontFamily = Ent.fontCss(st.font); $('#tsPreview').style.transform = `scaleX(${st.width || 1})`;
     togglePalette('#dlgTextStyle', true);
   }
+  $('#tsAllFonts').onclick = loadAllSystemFonts;
+  setTimeout(() => { try { probeFonts(); render(); } catch (e) { /* fonts are optional */ } }, 1200);
   $('#tsList').addEventListener('click', (ev) => { const it = ev.target.closest('.sitem'); if (it) { tsSel = it.dataset.n; openTextStyleDlg(); } });
   const tsPreviewUpdate = () => {
     const f = $('#tsFont').value, w = Math.max(0.1, +$('#tsWidth').value || 1), h = Math.max(0, +$('#tsHeight').value || 0);
-    doc.textStyles = { ...doc.textStyles, [tsSel]: { font: f, height: h, width: w } };
+    doc.textStyles = { ...doc.textStyles, [tsSel]: { ...doc.textStyles[tsSel], font: f, height: h, width: w } };
     styleVersion++;
     $('#tsPreview').style.fontFamily = Ent.fontCss(f); $('#tsPreview').style.transform = `scaleX(${w})`;
     render();

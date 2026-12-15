@@ -77,7 +77,12 @@ const Ent = (() => {
   let blockSource = () => ({});
   let styleSource = () => ({ textStyles: DEFAULT_TEXT_STYLES(), dimStyles: DEFAULT_DIM_STYLES() });
   const tstyle = (name) => { const s = styleSource().textStyles || {}; return s[name] || s.Standard || { font: 'Arial', height: 0, width: 1 }; };
-  const fontCss = (f) => FONTS[f] || FONTS.Arial;
+  /* Fonts installed on this computer (found by the app) are usable by name next to the built-in list.
+     An unknown name (e.g. a font file name from an imported drawing) still falls back to Arial. */
+  const sysFonts = new Set();
+  const fontCss = (f) => FONTS[f] || (f && sysFonts.has(f) ? `"${String(f).replace(/"/g, '')}", Arial, sans-serif` : FONTS.Arial);
+  const addFonts = (list) => { let n = 0; for (const f of list || []) if (f && !FONTS[f] && !sysFonts.has(f)) { sysFonts.add(f); n++; } return n; };
+  const fontNames = () => [...Object.keys(FONTS), ...[...sysFonts].filter((f) => !FONTS[f]).sort((x, y) => x.localeCompare(y))];
   let depth = 0;
 
   const clone = (e) => JSON.parse(JSON.stringify(e));
@@ -2274,7 +2279,7 @@ const Ent = (() => {
     clone, fmt, measure, prims, tess, tessAll, textRect, bbox, hitDist, insideRect, crossesRect, snaps, grips,
     transform, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
     geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, arrLevelPlanes, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
-    bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, dimExtra, dimNum, dimAngText: fmtAng, dimLabel, dimTolerance, arrowShape, insertMatrix, invAff, attribItems, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
+    bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, addFonts, fontNames, dimExtra, dimNum, dimAngText: fmtAng, dimLabel, dimTolerance, arrowShape, insertMatrix, invAff, attribItems, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
     hasPlane, planeTo3D, planeFrom3D, displayPrims, viewPrims,
     setStyleSource(fn) { styleSource = fn; },
     get precision() { return precision; }, set precision(v) { precision = v; },
