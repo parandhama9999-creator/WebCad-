@@ -233,9 +233,15 @@
     histEl.appendChild(d);
     while (histEl.childNodes.length > 400) histEl.removeChild(histEl.firstChild);
     histEl.scrollTop = histEl.scrollHeight;
-    histEl.classList.remove('faded');
+    /* The history stays out of the way: it opens only when asked (the history button, F2 or a command
+       that lists things). A message that is an error shows just its own line for a few seconds, so a
+       refusal is not missed; echoes and info lines are only kept in the history. */
+    if (histEl.classList.contains('expanded')) return;
     clearTimeout(fadeTimer);
-    fadeTimer = setTimeout(() => histEl.classList.add('faded'), 9000);
+    if (cls === 'err') {
+      histEl.classList.add('peek'); histEl.classList.remove('faded');
+      fadeTimer = setTimeout(() => { histEl.classList.add('faded'); histEl.classList.remove('peek'); }, 5000);
+    } else { histEl.classList.add('faded'); histEl.classList.remove('peek'); }
   }
   /* Auto-minimised command line (S.cmdAutoHide, on by default): while no command is running and
      nothing is typed, the bar shrinks to a small "Command" button so it does not cover the drawing.
@@ -2235,7 +2241,7 @@
   /* ================================ Palettes ================================ */
   function togglePalette(sel, show) {
     const el = $(sel);
-    if (sel === '#cmdHistory') { el.classList.add('expanded'); el.classList.remove('faded'); syncCmdMini(); return; }
+    if (sel === '#cmdHistory') { el.classList.add('expanded'); el.classList.remove('faded', 'peek'); syncCmdMini(); return; }
     const vis = show !== undefined ? show : el.hidden;
     el.hidden = !vis;
     if (vis) { el.style.zIndex = nextZ(); if (sel === '#palLayers') refreshLayers(); if (sel === '#palProps') updateProps(); if (sel === '#dlgSettings') loadSettingsDialog(); }
@@ -4547,23 +4553,10 @@
   /* ViewCube & nav bar */
   $('#viewcube').addEventListener('click', (ev) => { if (ev.target.closest('.vc-face, .vc-home')) zoomExtents(); });
   $$('.ltab[disabled]').forEach((b) => { b.title = 'Paper space layouts are not available in Cadora'; });
-  $('#cmdHistToggle').onclick = () => { histEl.classList.toggle('expanded'); histEl.classList.remove('faded'); histEl.scrollTop = histEl.scrollHeight; syncCmdMini(); };
+  $('#cmdHistToggle').onclick = () => { histEl.classList.toggle('expanded'); histEl.classList.remove('faded', 'peek'); if (!histEl.classList.contains('expanded')) histEl.classList.add('faded'); histEl.scrollTop = histEl.scrollHeight; syncCmdMini(); };
   $('#cmdBar').addEventListener('click', (ev) => {
     if (ev.target.closest('button, #prompt a')) return;
-    cmdInput.focus();
-    histEl.classList.remove('faded');
-    if (histEl.children.length) histEl.classList.add('expanded');
-    clearTimeout(fadeTimer);
-    histEl.scrollTop = histEl.scrollHeight;
-  });
-  cmdInput.addEventListener('focus', () => {
-    histEl.classList.remove('faded');
-    clearTimeout(fadeTimer);
-    histEl.scrollTop = histEl.scrollHeight;
-  });
-  cmdInput.addEventListener('blur', () => {
-    clearTimeout(fadeTimer);
-    fadeTimer = setTimeout(() => { if (!histEl.classList.contains('expanded')) histEl.classList.add('faded'); }, 9000);
+    cmdInput.focus();   // the history opens only from its own button or F2, never by just clicking or typing here
   });
   cv.addEventListener('pointerdown', () => { histEl.classList.remove('expanded'); syncCmdMini(); });
   $('#cmdWrap').addEventListener('mouseenter', () => { cmdMini.hover = true; syncCmdMini(); });
@@ -4576,7 +4569,7 @@
     showMenu(splitMenu, items, r.left, r.top - 8 - items.length * 28);
   };
   $('#cmdClose').onclick = () => toggle('cmdLine');
-  histEl.addEventListener('mouseenter', () => histEl.classList.remove('faded'));
+  histEl.addEventListener('mouseenter', () => { if (histEl.classList.contains('peek')) { clearTimeout(fadeTimer); } });
 
   /* ================================ Groups ================================ */
   function groupMembers(id) {

@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.63
+
+- **The command history stays hidden until you ask for it.** Running commands, clicking the command line or typing in it no longer pops the history lines up over the drawing. Open it with the history button or F2. Only an error message shows its own single line for a few seconds, so a refusal is not missed.
+
 ## v1.2.62
 
 - **Dimension commands pick objects, like AutoCAD.**

@@ -30,9 +30,9 @@ const sq = (s) => [[0, 0, s, 0], [s, 0, s, s], [s, s, 0, s], [0, s, 0, 0]].map((
   };
   const one = (name, extra = []) => ({ layers: [{ name: '0', color: 7 }], entities: [{ id: 1, type: 'insert', layer: '0', name, x: 0, y: 0, sx: 1, sy: 1, rot: 0 }], blocks: { [name]: { base: { x: 0, y: 0 }, ents: [...sq(40), ...extra] } }, currentLayer: '0', nextId: 2 });
 
-  /* 1. the bottom edge of a title block lies under the command history lines, which show for a few seconds after every command */
+  /* 1. the bottom edge of a title block lies under the command history lines, which show (an error line) for a few seconds */
   let t = await open(one('TITLE'));
-  await t.ev(() => window.WebCAD.log('a message, so the history lines are showing'));
+  await t.ev(() => window.WebCAD.log('a message, so the history lines are showing', 'err'));
   check('the history lines are showing', await t.ev(() => !document.querySelector('#cmdHistory').classList.contains('faded')));
   const histTop = await t.ev(() => document.querySelector('#cmdHistory').getBoundingClientRect().top);
   const bottom = await t.at(20, 0);

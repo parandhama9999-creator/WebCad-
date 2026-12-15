@@ -191,6 +191,9 @@ jobs:
       - name: Run real-browser command line auto-minimise test
         run: node webcad/tests/browser/cmd-mini.test.js
 
+      - name: Run real-browser command history test (hidden until asked)
+        run: node webcad/tests/browser/cmd-history.test.js
+
       - name: Run real-browser dimension grip test
         run: node webcad/tests/browser/dimgrips.test.js
 

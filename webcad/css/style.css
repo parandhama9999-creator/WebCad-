@@ -206,6 +206,7 @@ button.rp-title.rp-more:hover { background: #3b4453; color: #fff; }
   transition: opacity .45s; display: flex; flex-direction: column; justify-content: flex-end;
 }
 #cmdHistory.faded { opacity: 0; pointer-events: none; }
+#cmdHistory.peek:not(.expanded) > :not(:last-child) { display: none; }
 /* the history lines over the drawing never take clicks (double-clicking an object near the bottom
    edge would otherwise miss it); F2 or a click on the command line opens the history for scrolling */
 #cmdWrap { pointer-events: none; }
