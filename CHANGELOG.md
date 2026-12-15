@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.69
+
+- **Angular and arc length dimensions stay by their object** too: the dimension arc is kept near the lines or the arc being measured, however far the click is.
+
 ## v1.2.68
 
 - **Radius and diameter dimensions stay on their circle or arc.** The line is drawn on the object, and the text sits just outside it, wherever you click. A click far away no longer pulls a long line out to the mouse.

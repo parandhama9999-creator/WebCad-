@@ -381,6 +381,9 @@ const Ent = (() => {
         v = P(e.cx, e.cy); R = Math.max(G.dist(v, P(e.ox, e.oy)), 1e-9); s0 = e.a1; s1 = e.a2;
         ends = [G.polar(v, e.a1, e.r), G.polar(v, e.a2, e.r)];
       }
+      /* like radius and diameter: the dimension stays by its object, however far the click is */
+      const reachO = e.kind === 'ang' ? Math.max(G.dist(v, ends[0]), G.dist(v, ends[1])) : e.r;
+      R = Math.min(R, reachO + Math.max(2 * ds.asz, 2.5 * h));
       const span = G.arcSpan(s0, s1);
       const m = s0 + span / 2;
       const tr = readable(m - Math.PI / 2);

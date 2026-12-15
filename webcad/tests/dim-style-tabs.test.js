@@ -130,6 +130,16 @@ setStyle({});
   ok(Math.min(...Ent.prims(dfar).filter((p) => p.k === 'seg').flatMap((p) => [p.a.y, p.b.y])) > -40, 'diameter: the line stays on the circle and a short leader to the text');
 }
 
+// ---- angular and arc length dimensions stay by their object
+{
+  const angd = (o) => ({ id: 5, type: 'dim', kind: 'ang', vx: 0, vy: 0, x1: 20, y1: 0, x2: 0, y2: 20, ox: o, oy: o, dimstyle: 'Standard' });
+  const far = (e) => Math.max(...Ent.prims(e).flatMap((p) => (p.k === 'seg' ? [Math.hypot(p.a.x, p.a.y), Math.hypot(p.b.x, p.b.y)] : p.k === 'arc' ? [p.r] : [])));
+  ok(far(angd(400)) < 40, 'angular: a click far away keeps the arc by the lines (reach ' + far(angd(400)).toFixed(1) + ')');
+  ok(near(far(angd(10)), far(angd(10))) && far(angd(10)) > 10 && far(angd(10)) < 40, 'angular: a click close by is used as given');
+  const arcl = (o) => ({ id: 6, type: 'dim', kind: 'arcl', cx: 0, cy: 0, r: 15, a1: 0, a2: Math.PI / 2, ox: o, oy: 0, dimstyle: 'Standard' });
+  ok(far(arcl(400)) < 40, 'arc length: a click far away keeps the dimension by the arc (reach ' + far(arcl(400)).toFixed(1) + ')');
+}
+
 // ---- DXF round trip
 setStyle({ se1: true, sd2: true, cen: 2.5, gap: 1.2, frame: true, talign: 'horizontal', ufmt: 'fractional', dsep: ',', rnd: 0.25, zsup: 'both', afmt: 'dms', adec: 2, alt: true, altf: 0.04, altd: 3, altPre: '[', altSuf: ']', bsp: 8, tad: 'below' });
 const doc = { currentLayer: '0', units: 'mm', layers: [{ name: '0', color: 7, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 }], entities: [lin()], blocks: {}, dimStyles: styles, textStyles: DEFAULT_TEXT_STYLES(), layouts: [] };
