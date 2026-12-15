@@ -259,8 +259,13 @@ const Commands = (() => {
     }
     return best;
   }
+  const TANGENTABLE = ['line', 'circle', 'arc', 'pline'];
   function* tanPicks(api, n, words, preview) {
     const objs = [];
+    // nothing to be tangent to: say so, instead of a bare "No object found there." at every click
+    const there = api.visibleEntities ? api.visibleEntities().filter((e) => TANGENTABLE.includes(e.type)).length : n;
+    if (there < 1) { api.log(`Tangent circles touch existing lines, circles, arcs or polylines: draw ${n === 3 ? 'three' : 'two'} of them first.`); return null; }
+    api.log(`Click ${n === 3 ? 'three' : 'two'} lines, circles or arcs (near the side the circle should touch).`, 'muted');
     while (objs.length < n) {
       if (preview && objs.length === n - 1) api.preview = (c) => { const h = api.pickAt ? api.pickAt(c, false) : null; const o = h != null ? tanObj(api, { id: h, pt: c }) : null; const t = o && tangentCircle([...objs, o]); return t ? [{ type: 'circle', cx: t.c.x, cy: t.c.y, r: t.r }] : []; };
       const r = yield req('entity', `Specify point on object for ${words[objs.length]} tangent of circle`);

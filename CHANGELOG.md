@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.61
+
+- **Tangent circles: clear messages.** *Tan, Tan, Radius* and *Tan, Tan, Tan* now say what to do: with no line, circle, arc or polyline in the drawing they explain that you need to draw them first (instead of repeating "No object found there." at every click), and otherwise they show a hint of what to click. Note: choosing a type in a ribbon drop-down makes that type the main button until you pick another, as in AutoCAD.
+
 ## v1.2.60
 
 - **Fixed: a second, small crosshair stuck on screen.** After using a 3D or isometric view and going back to the 2D view, the 3D view's cursor layer stayed visible and left a frozen crosshair (with a small box) at the last 3D cursor position, next to the real cursor. That layer is now hidden and cleared when 3D is switched off.

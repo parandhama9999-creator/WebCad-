@@ -27,6 +27,7 @@ function run(preset, init, answers) {
   let previews = 0;
   const api = {
     S: {}, preview: null,
+    visibleEntities: () => ents,
     get: (id) => { const e = ents.find((x) => x.id === id); return e ? JSON.parse(JSON.stringify(e)) : null; },
     pickAt: (p) => (ents.find((e) => Ent.hitDist(e, p) < 0.5) || {}).id,
     add: (e) => { ents.push({ ...e, id: 900 + ents.length }); return e; },
@@ -118,6 +119,16 @@ const touchesCirc = (c, o) => { const d = Math.hypot(c.cx - o.cx, c.cy - o.cy); 
   // object that is not a line/circle/arc
   const h5 = run('TTT', [{ id: 1, type: 'text', x: 0, y: 0, h: 2, text: 'A' }, ...tri], [pick(1, 0, 0), pick(1, 2, 0), null]);
   ok(h5.logs.includes('Select a line, circle, arc or polyline.') && !circ(h5), 'TTT: text is refused');
+}
+
+/* an empty drawing: a clear message instead of a bare "No object found there." */
+{
+  const h = run('TTR', [], []);
+  ok(h.logs.some((m) => /draw two of them first/.test(m)) && !circ(h) && h.prompts.length === 0, 'TTR on an empty drawing: says to draw lines, circles or arcs first, and ends');
+  const h2 = run('TTT', [{ id: 1, type: 'text', x: 0, y: 0, h: 2, text: 'A' }], []);
+  ok(h2.logs.some((m) => /draw three of them first/.test(m)), 'TTT with only text in the drawing: same message');
+  const h3 = run('TTR', [L(1, 0, 0, 9, 0), L(2, 0, 0, 0, 9)], [pick(1, 5, 0), pick(2, 0, 5), 2]);
+  ok(h3.logs.some((m) => /Click two lines, circles or arcs/.test(m)) && circ(h3), 'TTR with objects: a hint of what to click, then it works');
 }
 
 /* ribbon has all six */
