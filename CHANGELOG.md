@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.2.56
+
+- **POLYGON: across flats and across corners, as in AutoCAD.** Number of sides (3 to 1024), then the center or `E` (Edge), then:
+  - `I` **Inscribed (across corners)**: the corners lie on the circle; the radius is center to corner.
+  - `C` **Circumscribed (across flats)**: the sides touch the circle; the radius is center to the middle of a side. For hex nuts and hex heads.
+  - `S` **Size across flats / across corners**: type the full size instead of the radius, e.g. `16` for an M10 nut.
+  - A typed radius or size keeps the bottom side flat (as in AutoCAD); a click turns the polygon so a corner (I) or the middle of a side (C) is at the point.
+  - **Edge**: the polygon is built from the two endpoints of one side.
+  - The last choice (I or C) is the default next time. After drawing, the command line shows the sizes across flats, across corners and the side length.
+- Ribbon: **Polygon, Inscribed (across corners)** and **Polygon, Circumscribed (across flats)** in the Rectangle/Polygon list.
+- Tests: `tests/polygon-modes.test.js` (18 checks).
+
 ## v1.2.55
 
 - **Tolerance vertical position: Top, Middle or Bottom** (AutoCAD DIMTOLJ). In Properties (Tolerance → Vertical position) and the Dimension Style dialog (Tolerance position):

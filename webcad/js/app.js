@@ -733,7 +733,8 @@
     if (req.base && isNum(t)) {
       let dir = G.norm(G.sub(cursor, req.base));
       if (G.len(dir) < 0.5) dir = P(1, 0);
-      return G.add(req.base, G.mul(dir, +t));
+      // marked (not enumerable, so never copied into a drawing) so a command can tell a typed distance from a click
+      return Object.defineProperty(G.add(req.base, G.mul(dir, +t)), 'typed', { value: true });
     }
     return null;
   }

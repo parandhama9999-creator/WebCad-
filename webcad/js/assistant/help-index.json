@@ -1705,8 +1705,10 @@
     "aliases": [
       "POL"
     ],
-    "description": "Draw a regular polygon",
-    "options": []
+    "description": "Draw a regular polygon: inscribed in a circle (across corners), circumscribed about a circle (across flats), or by one edge",
+    "options": [
+      "across corners"
+    ]
   },
   {
     "name": "PRESSPULL",

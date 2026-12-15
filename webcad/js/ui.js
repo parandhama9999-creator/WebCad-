@@ -65,6 +65,8 @@ const UI = (() => {
     arccont: '<path class="a" d="M1.5 16H7"/><path d="M7 16A5 5 0 0117 16"/><circle class="fa" cx="7" cy="16" r="1.5"/>',
     rect: '<rect x="2.5" y="5" width="15" height="10"/><rect class="fa" x="1" y="13.5" width="3" height="3"/><rect class="fa" x="16" y="3.5" width="3" height="3"/>',
     polygon: '<path d="M10 2.5l7 5-2.7 8.5H5.7L3 7.5z"/><circle class="fa" cx="10" cy="10" r="1.3"/>',
+    polygoni: '<path d="M6 3.1h8l4 6.9-4 6.9H6L2 10z"/><circle class="a" cx="10" cy="10" r="8" stroke-dasharray="1.5 1.5"/>',
+    polygonc: '<path d="M5.4 2h9.2L19 10l-4.4 8H5.4L1 10z"/><circle class="a" cx="10" cy="10" r="7.6" stroke-dasharray="1.5 1.5"/>',
     ellipse: '<ellipse cx="10" cy="10" rx="8" ry="5"/><path class="a" d="M2 10h16" stroke-dasharray="1.5 1.5"/>',
     text: '<path d="M4 4.5h12M10 4.5v12M7 16.5h6"/><path class="a" d="M4 4.5v2.2M16 4.5v2.2"/>',
     move: '<path d="M10 2v16M2 10h16"/><path class="a" d="M10 2l-2.6 2.6M10 2l2.6 2.6M10 18l-2.6-2.6M10 18l2.6-2.6M2 10l2.6-2.6M2 10l2.6 2.6M18 10l-2.6-2.6M18 10l-2.6 2.6"/>',
@@ -305,7 +307,7 @@ const UI = (() => {
           X('ARC:CONT', 'Continue', 'arccont', 'Creates an arc tangent to the last line or arc drawn, starting at its end.'),
         ] },
         { t: 'col', items: [
-          { t: 'S', label: 'Rect', split: [X('RECTANG', 'Rectangle', 'rect', 'Creates a rectangular polyline.'), X('POLYGON', 'Polygon', 'polygon', 'Creates an equilateral closed polyline.'), X('DONUT', 'Donut', 'circle', 'Creates a filled ring or disc.')] },
+          { t: 'S', label: 'Rect', split: [X('RECTANG', 'Rectangle', 'rect', 'Creates a rectangular polyline.'), X('POLYGON', 'Polygon', 'polygon', 'Creates an equilateral closed polyline.'), X('POLYGON:I', 'Polygon, Inscribed (across corners)', 'polygoni', 'Regular polygon whose corners touch a circle: its size is measured across corners.'), X('POLYGON:C', 'Polygon, Circumscribed (across flats)', 'polygonc', 'Regular polygon whose sides touch a circle: its size is measured across flats (e.g. a hex nut).'), X('DONUT', 'Donut', 'circle', 'Creates a filled ring or disc.')] },
           { t: 'S', label: 'Ellipse', split: [X('ELLIPSE', 'Ellipse', 'ellipse', 'Creates an ellipse.'), X('BOUNDARY', 'Boundary', 'hatch', 'Creates a closed polyline from an area enclosed by objects.'), X('REGION', 'Region', 'region', 'Converts closed objects into regions (UNION/SUBTRACT/INTERSECT and EXTRUDE work on them).')] },
           { t: 'S', label: 'Hatch', split: [X('HATCH', 'Hatch', 'hatch', 'Fills an enclosed area with a hatch pattern or solid fill. Pick inside a closed area.'), X('GRADIENT', 'Gradient', 'gradient', 'Fills an enclosed area with a two-colour gradient (linear or radial).'), X('HATCHEDIT', 'Edit Hatch', 'hatch', 'Changes the pattern, scale, angle or gradient of a hatch. (Or double-click a hatch.)')] },
         ] },

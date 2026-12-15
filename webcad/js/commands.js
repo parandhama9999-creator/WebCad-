@@ -343,22 +343,86 @@ const Commands = (() => {
     }
   }
 
-  function* POLYGON(api) {
+  /* Regular polygon vertices. mode 'I' (inscribed in circle): r reaches the corners, so 2r is the size
+     across corners; 'C' (circumscribed about circle): r reaches the middle of the sides, 2r is across flats.
+     a = direction from the centre to a corner (I) or to the middle of a side (C). */
+  const polygonPts = (c, n, r, mode, a) => {
+    const rv = mode === 'C' ? r / Math.cos(Math.PI / n) : r, a0 = mode === 'C' ? a + Math.PI / n : a;
+    const pts = [];
+    for (let i = 0; i < n; i++) pts.push(G.polar(c, a0 + i * G.TAU / n, rv));
+    return pts;
+  };
+  const polygonSizes = (n, rv) => {
+    const af = 2 * rv * Math.cos(Math.PI / n), ac = n % 2 ? rv * (1 + Math.cos(Math.PI / n)) : 2 * rv;
+    return { af, ac, side: 2 * rv * Math.sin(Math.PI / n) };
+  };
+
+  function* POLYGON(api, preset) {
     const n = yield req('number', 'Enter number of sides', { default: api.S.polySides || 6 });
     const sides = Math.round(typeof n === 'number' ? n : 6);
     if (sides < 3 || sides > 1024) { api.log('Number of sides must be between 3 and 1024.'); return; }
     api.S.polySides = sides;
-    const c = yield req('point', 'Specify center of polygon');
-    if (!isPt(c)) return;
-    const mk = (p) => {
-      const r = G.dist(c, p), a0 = G.angle(c, p);
-      const pts = [];
-      for (let i = 0; i < sides; i++) pts.push(G.polar(c, a0 + i * G.TAU / sides, r));
-      return { type: 'pline', closed: true, pts };
+    const done = (pts) => {
+      api.add({ type: 'pline', closed: true, pts });
+      const z = polygonSizes(sides, G.dist(pts[0], polygonCentre(pts)));
+      const f = (x) => (+x).toFixed(api.S.precision != null ? api.S.precision : 2);
+      api.log(`Polygon: ${sides} sides, across flats ${f(z.af)}, across corners ${f(z.ac)}, side ${f(z.side)}.`);
     };
-    api.preview = (p) => [mk(p)];
-    const r = yield req('point', 'Specify vertex of polygon (or type radius)', { base: c });
-    if (isPt(r) && G.dist(c, r) > 1e-9) api.add(mk(r));
+    const polygonCentre = (pts) => P(pts.reduce((t, p) => t + p.x, 0) / pts.length, pts.reduce((t, p) => t + p.y, 0) / pts.length);
+
+    const c = /^[IC]$/i.test(preset || '') ? yield req('point', 'Specify center of polygon')
+      : yield req('point', 'Specify center of polygon or [Edge]', { options: ['Edge'] });
+    if (c == null) return;
+    if (opt(c) === 'Edge') {
+      // by one side: the polygon is built on the left of the first -> second endpoint
+      const a = yield req('point', 'Specify first endpoint of edge');
+      if (!isPt(a)) return;
+      const mkE = (b) => {
+        const s = G.dist(a, b);
+        if (s < 1e-9) return null;
+        const pts = [a];
+        let ang = G.angle(a, b);
+        for (let i = 1; i < sides; i++) { pts.push(G.polar(pts[i - 1], ang, s)); ang += G.TAU / sides; }
+        return pts;
+      };
+      api.preview = (p) => { const pts = mkE(p); return pts ? [{ type: 'pline', closed: true, pts }] : []; };
+      const b = yield req('point', 'Specify second endpoint of edge', { base: a });
+      const pts = isPt(b) ? mkE(b) : null;
+      if (pts) done(pts);
+      return;
+    }
+    if (!isPt(c)) return;
+
+    let mode = /^[IC]$/i.test(preset || '') ? preset.toUpperCase() : null;
+    if (!mode) {
+      const INS = 'Inscribed (across corners)', CIR = 'Circumscribed (across flats)';
+      const last = api.S.polyMode === 'C' ? CIR : INS;
+      const r = yield req('keyword', `Enter an option [${INS}/${CIR}] <${last === INS ? 'I' : 'C'}>`, { options: [INS, CIR], default: { option: last } });
+      if (r == null) return;
+      mode = opt(r) === CIR ? 'C' : 'I';
+    }
+    api.S.polyMode = mode;
+    const SIZE = mode === 'C' ? 'Size across flats' : 'Size across corners';
+    // a picked point is a corner (inscribed) or the middle of a side (circumscribed);
+    // a typed radius keeps the bottom side horizontal, as in AutoCAD
+    const flatBottom = -Math.PI / 2 + (mode === 'C' ? 0 : Math.PI / sides);
+    const show = (scale) => { api.preview = (p) => (G.dist(c, p) > 1e-9 ? [{ type: 'pline', closed: true, pts: polygonPts(c, sides, G.dist(c, p) * scale, mode, G.angle(c, p)) }] : []); };
+    // a typed value (marked .typed) gives the size with the bottom side flat; a click gives the size and the turn
+    const make = (q, scale) => {
+      const rr = G.dist(c, q) * scale;
+      if (rr > 1e-9) done(polygonPts(c, sides, rr, mode, q.typed ? flatBottom : G.angle(c, q)));
+    };
+    show(1);
+    const r = yield req('point', `Specify radius of circle or [${SIZE}]`, { base: c, options: [SIZE] });
+    if (opt(r) === SIZE) {
+      // the full size (typed): the diameter of the circle through the corners / touching the sides;
+      // a click still marks a corner / the middle of a side
+      show(1);
+      const d = yield req('point', `Specify ${SIZE.toLowerCase()} (diameter of the circle ${mode === 'C' ? 'touching the sides' : 'through the corners'})`, { base: c });
+      if (isPt(d)) make(d, d.typed ? 0.5 : 1);
+      return;
+    }
+    if (isPt(r)) make(r, 1);
   }
 
   function* ELLIPSE(api) {
@@ -2238,7 +2302,7 @@ const Commands = (() => {
     RECTANG: [RECTANG, 'Draw a rectangle'],
     CIRCLE: [CIRCLE, 'Draw a circle (center/radius, 2P, 3P)'],
     ARC: [ARC, 'Draw an arc: 3-point, start/end/point, start/center, start/end with angle, direction or radius, center/start, or continue'],
-    POLYGON: [POLYGON, 'Draw a regular polygon'],
+    POLYGON: [POLYGON, 'Draw a regular polygon: inscribed in a circle (across corners), circumscribed about a circle (across flats), or by one edge'],
     ELLIPSE: [ELLIPSE, 'Draw an ellipse'],
     TEXT: [TEXT, 'Place single-line text'],
     MTEXT: [MTEXT, 'Multiline text with word wrap'],

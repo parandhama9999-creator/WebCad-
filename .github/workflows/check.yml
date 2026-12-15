@@ -100,6 +100,9 @@ jobs:
       - name: Tolerance vertical position (top / middle / bottom)
         run: node webcad/tests/tol-position.test.js
 
+      - name: Polygon across flats / across corners / edge
+        run: node webcad/tests/polygon-modes.test.js
+
       - name: Run imported feature control frame (TOLERANCE) tests (select, edit, save back)
         run: node webcad/tests/tolerance-import.test.js
 
