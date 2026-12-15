@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.68
+
+- **Radius and diameter dimensions stay on their circle or arc.** The line is drawn on the object, and the text sits just outside it, wherever you click. A click far away no longer pulls a long line out to the mouse.
+
 ## v1.2.67
 
 - **All installed fonts in Text Style.** The font list now shows the common fonts installed on the computer (Calibri, Segoe UI, Cambria, Consolas, Trebuchet and many more, found automatically), each previewed in its own face, plus an **All installed fonts…** button that lists every font on the computer (the browser or desktop app asks for permission once). Fonts are used by name in text and dimensions. A style keeps its font name even if that font is not installed here. Editing a text style no longer drops its other settings.

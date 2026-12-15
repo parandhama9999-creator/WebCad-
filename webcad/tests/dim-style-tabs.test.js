@@ -119,6 +119,17 @@ ok(Ent.dimLabel(lin({ x2: 12.5, ox: 6 }), undefined, false) === '12.50 ±0.5', '
 setStyle({ dec: 2, tolMode: 'symmetric', tolUpper: 0.5, tolLower: 0.5, tolDec: 3 });
 ok(Ent.dimLabel(lin({ x2: 12.5, ox: 6 }), undefined, false) === '12.50 ±0.500', 'tolerance: no suppression by default');
 
+// ---- radius / diameter stay on their object, wherever the click is
+setStyle({});
+{
+  const far = rad({ ox: 500, oy: 0 }), near = rad({ ox: 20, oy: 0 });
+  const reach = (e) => Math.max(...Ent.prims(e).flatMap((p) => (p.k === 'seg' ? [p.a.x, p.b.x] : p.k === 'text' ? [p.p.x] : [])));
+  ok(reach(far) < 40, 'radius: a click 500 away does not draw a line out to it (reach ' + reach(far).toFixed(1) + ')');
+  ok(Math.abs(reach(near) - reach(rad({ ox: 20, oy: 0 }))) < 1e-9 && reach(near) > 20, 'radius: a click close to the circle is used as given');
+  const dfar = rad({ kind: 'dia', ox: 0, oy: -300 });
+  ok(Math.min(...Ent.prims(dfar).filter((p) => p.k === 'seg').flatMap((p) => [p.a.y, p.b.y])) > -40, 'diameter: the line stays on the circle and a short leader to the text');
+}
+
 // ---- DXF round trip
 setStyle({ se1: true, sd2: true, cen: 2.5, gap: 1.2, frame: true, talign: 'horizontal', ufmt: 'fractional', dsep: ',', rnd: 0.25, zsup: 'both', afmt: 'dms', adec: 2, alt: true, altf: 0.04, altd: 3, altPre: '[', altSuf: ']', bsp: 8, tad: 'below' });
 const doc = { currentLayer: '0', units: 'mm', layers: [{ name: '0', color: 7, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 }], entities: [lin()], blocks: {}, dimStyles: styles, textStyles: DEFAULT_TEXT_STYLES(), layouts: [] };

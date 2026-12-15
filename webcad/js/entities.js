@@ -334,9 +334,14 @@ const Ent = (() => {
     const arrow = (tip, dir, size, which) => out.push(...arrowShape(tip, dir, size, (which === 1 ? ds.arrow1 : which === 2 ? ds.arrow2 : which === 3 ? ds.arrowL : '') || ds.arrow));
     const label = dimLabel(e, ds, true), plain = dimLabel(e, ds);
     if (e.kind === 'rad' || e.kind === 'dia') {
-      const c = P(e.x1, e.y1), o = P(e.ox, e.oy);
+      const c = P(e.x1, e.y1);
+      let o = P(e.ox, e.oy);
       let dir = G.norm(G.sub(o, c));
       if (G.len(dir) < 0.5) dir = P(1, 0);
+      /* The dimension belongs to its circle or arc: wherever the click is, the line stays on the object and the
+         text sits just outside it, never a long line out to the click. */
+      const maxOut = e.r + Math.max(2 * ds.asz, 2.5 * h);
+      if (G.dist(o, c) > maxOut) o = G.add(c, G.mul(dir, maxOut));
       const pa = G.add(c, G.mul(dir, e.r)), pb = G.sub(c, G.mul(dir, e.r));
       const outside = G.dist(o, c) > e.r;
       const al = Math.min(ds.asz, e.r * 0.8);
