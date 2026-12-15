@@ -186,6 +186,18 @@ jobs:
             webcad-desktop/src-tauri/target/release/bundle/appimage/*.AppImage
           if-no-files-found: ignore
 
+      # Install over a real WebCAD (pre-rename) install, then double-click a drawing and uninstall.
+      - name: Windows installer check (replaces old WebCAD, drawings open on double-click)
+        if: matrix.name == 'windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download webcad-v1.2.42 --repo "${{ github.repository }}" --pattern "WebCAD_*_x64-setup.exe" --dir "$env:RUNNER_TEMP\old"
+          $old = Get-ChildItem "$env:RUNNER_TEMP\old\*.exe" | Select-Object -First 1
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          ./scripts/test-windows-install.ps1 -Setup $setup.FullName -OldSetup $old.FullName
+
   # Create a GitHub Release for a version tag only (workflow_dispatch runs build but no release)
   release:
     needs: build
