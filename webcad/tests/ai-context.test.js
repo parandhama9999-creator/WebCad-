@@ -33,3 +33,24 @@ assert.ok(JSON.stringify(sent).length < JSON.stringify(h).length / 2, 'the sent 
 assert.strictEqual(compact(turn(1)).length, 4, 'a short chat is sent unchanged');
 assert.strictEqual(h.length, 40, 'the stored history is not modified');
 console.log('ai-context: all checks passed');
+
+/* ---- providers without native tools (JSON plan mode) ---- */
+const pm = /  const DRAW_TAG = [\s\S]*?\n  function dropOldDrawings[\s\S]*?\n  }\n/.exec(src);
+assert.ok(pm, 'compactPlain and dropOldDrawings are defined in js/ai.js');
+const plainFns = vm.runInNewContext('const KEEP_TURNS = 4;' + pm[0].replace(/^  /gm, '') + '; ({ compactPlain, dropOldDrawings, DRAW_TAG })', {});
+const { compactPlain, dropOldDrawings, DRAW_TAG } = plainFns;
+const DUMP = 'D'.repeat(2000);
+const plain = [];
+for (let i = 1; i <= 10; i++) {
+  dropOldDrawings(plain);
+  plain.push({ role: 'user', text: 'q' + i + DRAW_TAG + DUMP });
+  plain.push({ role: 'assistant', text: '{"reply":"a' + i + '","commands":[]}' });
+}
+dropOldDrawings(plain);
+plain.push({ role: 'user', text: 'now' + DRAW_TAG + 'NEWEST' });
+const out = compactPlain(plain);
+assert.strictEqual(out[0].text, 'q8', 'plain chat: only the last 4 questions are sent');
+assert.ok(out[out.length - 1].text.endsWith('NEWEST'), 'the newest message keeps its drawing summary');
+assert.ok(out.slice(0, -1).every((m) => !(m.text || '').includes(DRAW_TAG)), 'older messages have no drawing summary');
+assert.ok(plain.filter((m) => (m.text || '').includes(DUMP)).length === 0, 'old drawing summaries are dropped from the stored chat');
+console.log('ai-context (plain providers): all checks passed');

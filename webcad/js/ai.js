@@ -234,14 +234,27 @@ Keep proposals small and correct; explain briefly what they do. Never invent obj
     busy = false;
   }
 
+  /* Providers without native tools: only the newest user message carries the drawing summary, and the
+     chat sent is the last KEEP_TURNS questions. Older summaries are removed from the stored chat too. */
+  const DRAW_TAG = '\n\nDRAWING_INFO: ';
+  function compactPlain(list) {
+    const starts = [];
+    list.forEach((m, i) => { if (m.role === 'user') starts.push(i); });
+    const from = starts.length > KEEP_TURNS ? starts[starts.length - KEEP_TURNS] : 0;
+    return list.slice(from);
+  }
+  function dropOldDrawings(list) {
+    for (const m of list) if (m.role === 'user' && m.text && m.text.includes(DRAW_TAG)) m.text = m.text.slice(0, m.text.indexOf(DRAW_TAG));
+  }
   async function conversePlain(text) {
     busy = true;
     const thinking = addMsg('sys', 'Thinking…');
     let input = text;
     try {
       for (let turn = 0; turn < 6; turn++) {
-        plain.push({ role: 'user', text: input + '\n\nDRAWING_INFO: ' + JSON.stringify(drawingInfo()) });
-        const reply = await AIProviders.complete({ system: SYSTEM + PLAN, messages: plain.slice(-12), json: true });
+        dropOldDrawings(plain);
+        plain.push({ role: 'user', text: input + DRAW_TAG + JSON.stringify(drawingInfo()) });
+        const reply = await AIProviders.complete({ system: SYSTEM + PLAN, messages: compactPlain(plain), json: true });
         plain.push({ role: 'assistant', text: reply });
         thinking.remove();
         let plan;
