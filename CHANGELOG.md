@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.60
+
+- **Fixed: a second, small crosshair stuck on screen.** After using a 3D or isometric view and going back to the 2D view, the 3D view's cursor layer stayed visible and left a frozen crosshair (with a small box) at the last 3D cursor position, next to the real cursor. That layer is now hidden and cleared when 3D is switched off.
+
 ## v1.2.59
 
 - **Drag select and TRIM / EXTEND fence work in every view.** In the 3D and isometric views a press-and-drag on empty space selects with a window or lasso, a click-move-click makes a window (right to left = crossing), and a crossing window now touches the real outline of lines, arcs, circles and polylines, not their bounding box. TRIM and EXTEND take the same fence / crossing drag in 3D views, and the pieces that will be removed are shown in red there too.

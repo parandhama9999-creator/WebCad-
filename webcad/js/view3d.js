@@ -297,6 +297,8 @@ const View3D = (() => {
     const on = active();
     canvas.hidden = !on; $('#cv').style.visibility = on ? 'hidden' : '';
     vcCanvas.hidden = !on; const vc = $('#viewcube'); if (vc) vc.style.visibility = on ? 'hidden' : '';
+    // the 3D cursor / grip overlay is only redrawn while 3D is on: back in 2D it must go, or its last crosshair stays on screen
+    if (ov) { ov.hidden = !on; if (!on) ov.getContext('2d').clearRect(0, 0, ov.width, ov.height); }
     updateLabel();
     I().render();
   }
