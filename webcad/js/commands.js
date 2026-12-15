@@ -782,47 +782,159 @@ const Commands = (() => {
     return [];
   }
 
+  /* TRIM / EXTEND by a drag: the objects a fence (open path) crosses, with the exact crossing
+     point on each, in order along the fence; or one point per object inside a crossing window */
+  const TRIMMABLE = ['line', 'circle', 'arc', 'pline'];
+  function fenceCandidates(api, x1, y1, x2, y2) {
+    return api.visibleEntities().filter((e) => {
+      if (!TRIMMABLE.includes(e.type) || !api.editable(e.id)) return false;
+      let b; try { b = Ent.bbox(e); } catch (x) { return false; }
+      return b && !(b.x2 < x1 || b.x1 > x2 || b.y2 < y1 || b.y1 > y2);
+    });
+  }
+  function fencePicks(api, fence) {
+    const out = [];
+    if (!fence || fence.length < 2) return out;
+    const xs = fence.map((q) => q.x), ys = fence.map((q) => q.y);
+    for (const e of fenceCandidates(api, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys))) {
+      for (const pr of Ent.geomPrims(e)) for (let k = 1; k < fence.length; k++) {
+        for (const t of Ent.lineVsPrim(fence[k - 1], fence[k], pr)) {
+          if (t < -1e-9 || t > 1 + 1e-9) continue;
+          const pt = G.lerp(fence[k - 1], fence[k], t);
+          if (!out.some((o) => o.id === e.id && G.dist(o.pt, pt) < 1e-9)) out.push({ id: e.id, pt, s: k - 1 + t });
+        }
+      }
+    }
+    return out.sort((a, b) => a.s - b.s);
+  }
+  function clipSeg(a, b, R) {
+    let t0 = 0, t1 = 1;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    for (const [pp, q] of [[-dx, a.x - R.x1], [dx, R.x2 - a.x], [-dy, a.y - R.y1], [dy, R.y2 - a.y]]) {
+      if (Math.abs(pp) < 1e-15) { if (q < 0) return null; continue; }
+      const r = q / pp;
+      if (pp < 0) t0 = Math.max(t0, r); else t1 = Math.min(t1, r);
+      if (t0 > t1) return null;
+    }
+    return [G.lerp(a, b, t0), G.lerp(a, b, t1)];
+  }
+  function windowPicks(api, a, b) {
+    const R = { x1: Math.min(a.x, b.x), y1: Math.min(a.y, b.y), x2: Math.max(a.x, b.x), y2: Math.max(a.y, b.y) };
+    const mid = P((R.x1 + R.x2) / 2, (R.y1 + R.y2) / 2), out = [];
+    for (const e of fenceCandidates(api, R.x1, R.y1, R.x2, R.y2)) {
+      let best = null, bd = Infinity;
+      for (const pr of Ent.geomPrims(e)) for (const pl of Ent.tessAll(pr)) for (let i = 1; i < pl.length; i++) {
+        const c = clipSeg(pl[i - 1], pl[i], R);
+        if (!c) continue;
+        let m = G.lerp(c[0], c[1], 0.5);
+        if (pr.k !== 'seg') m = G.polar(pr.c, G.angle(pr.c, m), pr.r);
+        const d = G.dist(m, mid);
+        if (d < bd) { bd = d; best = m; }
+      }
+      if (best) out.push({ id: e.id, pt: best });
+    }
+    return out;
+  }
+  /* the fence / window the person is dragging, as picks (for the live preview) */
+  function dragPicks(api) {
+    const d = api.dragFence ? api.dragFence() : null;
+    if (!d) return null;
+    return d.fence ? fencePicks(api, d.fence) : d.rect ? windowPicks(api, d.rect[0], d.rect[1]) : null;
+  }
+  /* Fence / Crossing typed at the prompt */
+  function* askFence(api) {
+    const pts = [];
+    let r = yield req('point', 'Specify first fence point');
+    if (!isPt(r)) return null;
+    pts.push(r);
+    for (;;) {
+      api.preview = (c) => [...pts, c].slice(1).map((q, i) => ({ type: 'line', x1: pts[i].x, y1: pts[i].y, x2: (pts[i + 1] || c).x, y2: (pts[i + 1] || c).y, _color: '#ff6b6b', _dash: [6, 4] }));
+      r = yield req('point', pts.length > 1 ? 'Specify next fence point or [Undo] <done>' : 'Specify next fence point', { base: pts[pts.length - 1], options: ['Undo'] });
+      if (opt(r) === 'Undo') { if (pts.length > 1) pts.pop(); continue; }
+      if (!isPt(r)) break;
+      pts.push(r);
+    }
+    api.preview = null;
+    return pts.length > 1 ? { fence: pts } : null;
+  }
+  function* askCrossing(api) {
+    const a = yield req('point', 'Specify first corner');
+    if (!isPt(a)) return null;
+    api.preview = (c) => [[a.x, a.y, c.x, a.y], [c.x, a.y, c.x, c.y], [c.x, c.y, a.x, c.y], [a.x, c.y, a.x, a.y]].map(([x1, y1, x2, y2]) => ({ type: 'line', x1, y1, x2, y2, _color: '#46c86e', _dash: [5, 4] }));
+    const b = yield req('point', 'Specify opposite corner');
+    api.preview = null;
+    return isPt(b) ? { rect: [a, b] } : null;
+  }
+
   function* TRIM(api) {
     const ids = yield req('select', 'Select cutting edges or <select all>');
     let edgeIds = ids && ids.length ? ids.slice() : null;
     const allowWhole = !edgeIds;
     api.highlight = edgeIds || [];
+    // trim one object at a point; returns the ids of what is left, or null
+    const trimAt = (id, pt, quiet) => {
+      let e = api.get(id);
+      if (!e) return null;
+      if (!api.editable(e.id)) { if (!quiet) api.log('Object is on a locked layer.'); return null; }
+      let extra = [];
+      if (e.type === 'pline') {
+        // explode polyline, trim the picked segment
+        const parts = Ent.explode(e);
+        let best = 0, bd = Infinity;
+        parts.forEach((q, i) => { const d = Ent.hitDist(q, pt); if (d < bd) { bd = d; best = i; } });
+        extra = parts.filter((_, i) => i !== best);
+        e = { ...parts[best], id: e.id };
+      }
+      const res = trimEntity(e, pt, cuttingPrims(api, edgeIds, id), allowWhole);
+      if (res === undefined) { if (!quiet) api.log('Cannot trim that object.'); return null; }
+      if (res === null) { if (!quiet) api.log('Object does not intersect a cutting edge.'); return null; }
+      api.remove(id);
+      const made = [...extra, ...res].map((x) => { const t = { ...x }; delete t.id; const a = api.add(t); return a && a.id; }).filter(Boolean);
+      // a trimmed cutting edge stays a cutting edge: its pieces replace it
+      if (edgeIds && edgeIds.includes(id)) { edgeIds = edgeIds.filter((x) => x !== id).concat(made); api.highlight = edgeIds; }
+      return made;
+    };
+    // a fence or window: every object it crosses, one after the other (an object crossed twice is cut twice)
+    const trimMany = (picks) => {
+      const now = new Map();
+      let n = 0;
+      for (const { id, pt } of picks) {
+        const cur = now.has(id) ? now.get(id) : [id];
+        let best = null, bd = Infinity;
+        for (const c of cur) { const e = api.get(c); if (!e) continue; const d = Ent.hitDist(e, pt); if (d < bd) { bd = d; best = c; } }
+        if (best == null || bd > 1e-6 * (1 + Math.abs(pt.x) + Math.abs(pt.y))) continue;   // that part is already gone
+        const made = trimAt(best, pt, true);
+        if (!made) continue;
+        n++;
+        now.set(id, cur.filter((c) => c !== best).concat(made));
+      }
+      api.log(n ? `${n} segment${n > 1 ? 's' : ''} trimmed.` : 'Nothing to trim there.');
+    };
+    const piecesAt = (he, c, hid) => {
+      if (!he) return [];
+      if (he.type === 'pline') {
+        const parts = Ent.explode(he);
+        let best = 0, bd = Infinity;
+        parts.forEach((q, i) => { const d = Ent.hitDist(q, c); if (d < bd) { bd = d; best = i; } });
+        he = parts[best];
+      }
+      return he ? trimCutSegments(he, c, cuttingPrims(api, edgeIds, hid), allowWhole) : [];
+    };
     try {
       for (;;) {
         api.preview = (c) => {
+          const dp = dragPicks(api);
+          if (dp) return dp.flatMap(({ id, pt }) => piecesAt(api.get(id), pt, id));
           const hid = api.pickAt ? api.pickAt(c, true) : null;
-          if (!hid) return [];
-          let he = api.get(hid);
-          if (!he) return [];
-          if (he.type === 'pline') {
-            const parts = Ent.explode(he);
-            let best = 0, bd = Infinity;
-            parts.forEach((p, i) => { const d = Ent.hitDist(p, c); if (d < bd) { bd = d; best = i; } });
-            he = parts[best];
-          }
-          return he ? trimCutSegments(he, c, cuttingPrims(api, edgeIds, hid), allowWhole) : [];
+          return hid ? piecesAt(api.get(hid), c, hid) : [];
         };
-        const r = yield req('entity', 'Select object to trim or <exit>');
-        if (!r || !r.id) break;
-        let e = api.get(r.id);
-        if (!e) continue;
-        if (!api.editable(e.id)) { api.log('Object is on a locked layer.'); continue; }
-        let extra = [];
-        if (e.type === 'pline') {
-          // explode polyline, trim the picked segment
-          const parts = Ent.explode(e);
-          let best = 0, bd = Infinity;
-          parts.forEach((p, i) => { const d = Ent.hitDist(p, r.pt); if (d < bd) { bd = d; best = i; } });
-          extra = parts.filter((_, i) => i !== best);
-          e = { ...parts[best], id: e.id };
-        }
-        const res = trimEntity(e, r.pt, cuttingPrims(api, edgeIds, r.id), allowWhole);
-        if (res === undefined) { api.log('Cannot trim that object.'); continue; }
-        if (res === null) { api.log('Object does not intersect a cutting edge.'); continue; }
-        api.remove(r.id);
-        const made = [...extra, ...res].map((x) => { const t = { ...x }; delete t.id; const a = api.add(t); return a && a.id; }).filter(Boolean);
-        // a trimmed cutting edge stays a cutting edge: its pieces replace it
-        if (edgeIds && edgeIds.includes(r.id)) { edgeIds = edgeIds.filter((id) => id !== r.id).concat(made); api.highlight = edgeIds; }
+        const r = yield req('entity', 'Select object to trim or drag across objects or [Fence/Crossing] <exit>', { options: ['Fence', 'Crossing'], fence: true });
+        let area = r && (r.fence || r.rect) ? r : null;
+        if (opt(r) === 'Fence') area = yield* askFence(api);
+        else if (opt(r) === 'Crossing') area = yield* askCrossing(api);
+        else if (!r || (!r.id && !area)) break;
+        if (area) { trimMany(area.fence ? fencePicks(api, area.fence) : windowPicks(api, area.rect[0], area.rect[1])); continue; }
+        trimAt(r.id, r.pt, false);
       }
     } finally { api.preview = null; api.highlight = []; }
   }
@@ -847,16 +959,37 @@ const Commands = (() => {
     api.highlight = edgeIds || [];
     try {
       for (;;) {
-        api.preview = (c) => {
-          const hid = api.pickAt ? api.pickAt(c, true) : null;
-          const he = hid ? api.get(hid) : null;
+        const extPrev = (he, c) => {
           const ext = extendLinePt(api, edgeIds, he, c);
           if (!ext) return [];
           const q = ext.atEnd ? P(he.x2, he.y2) : P(he.x1, he.y1);
           return [{ type: 'line', x1: q.x, y1: q.y, x2: ext.p.x, y2: ext.p.y, _color: '#4fc3f7', _dash: [5, 3], _width: 2 }];
         };
-        const r = yield req('entity', 'Select line to extend or <exit>');
-        if (!r || !r.id) break;
+        api.preview = (c) => {
+          const dp = dragPicks(api);
+          if (dp) return dp.flatMap(({ id, pt }) => extPrev(api.get(id), pt));
+          const hid = api.pickAt ? api.pickAt(c, true) : null;
+          return extPrev(hid ? api.get(hid) : null, c);
+        };
+        const r = yield req('entity', 'Select line to extend or drag across lines or [Fence/Crossing] <exit>', { options: ['Fence', 'Crossing'], fence: true });
+        let area = r && (r.fence || r.rect) ? r : null;
+        if (opt(r) === 'Fence') area = yield* askFence(api);
+        else if (opt(r) === 'Crossing') area = yield* askCrossing(api);
+        else if (!r || (!r.id && !area)) break;
+        if (area) {
+          let n = 0;
+          const picks = area.fence ? fencePicks(api, area.fence) : windowPicks(api, area.rect[0], area.rect[1]);
+          for (const { id, pt } of picks) {
+            const e = api.get(id);
+            const ext = e && api.editable(id) ? extendLinePt(api, edgeIds, e, pt) : null;
+            if (!ext) continue;
+            api.replace(id, ext.atEnd ? { ...e, x2: ext.p.x, y2: ext.p.y } : { ...e, x1: ext.p.x, y1: ext.p.y });
+            n++;
+          }
+          api.log(n ? `${n} line${n > 1 ? 's' : ''} extended.` : 'Nothing to extend there.');
+          continue;
+        }
+        if (!r.id) continue;
         const e = api.get(r.id);
         if (e.type !== 'line') { api.log('Only lines can be extended.'); continue; }
         const ext = extendLinePt(api, edgeIds, e, r.pt);

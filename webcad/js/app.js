@@ -478,6 +478,12 @@
     defineBlock: (name, def) => { doc.blocks = { ...doc.blocks, [name]: def }; markDirty(); },
     pxToWorld: (px) => px / MAP.s,
     pickAt: (p, editableOnly) => pickAt(p, editableOnly),
+    /* TRIM / EXTEND: the fence path or crossing window being dragged right now, in world units */
+    dragFence: () => {
+      if (!win || !win.fence) return null;
+      if (win.drag) return win.path.length > 1 ? { fence: win.path.map(([x, y]) => s2w(x, y)) } : null;
+      return Math.hypot(mouse.sx - win.sx, mouse.sy - win.sy) > 6 ? { rect: [s2w(win.sx, win.sy), s2w(mouse.sx, mouse.sy)] } : null;
+    },
     viewRect: () => { const a = s2w(0, 0), b = s2w(W, H); return { x1: a.x, y1: b.y, x2: b.x, y2: a.y }; },
     showHatchPanel: (on) => { if (!on) editHatchId = null; $('#palHatch').hidden = !on; if (on) syncHatchPanel(); },
     openHatchEditor: (id) => setTimeout(() => openHatchEditor(id), 0),
@@ -501,7 +507,7 @@
   function runGen(name, gen, opts = {}) {
     if (cmd) cancelCommand();
     cmd = { name, gen, req: null, snapshot: serialize(), dirty: false, steps: 0, plane: opts.plane !== undefined ? opts.plane : undefined };
-    api.preview = null; api.highlight = []; api.previewHide = null; api.gripIds = null;
+    api.preview = null; api.highlight = []; api.previewHide = null; api.gripIds = null; if (win && win.fence) win = null;
     if (!opts.silent) log(`Command: ${name}`, 'echo');
     step(undefined);
   }
@@ -546,7 +552,7 @@
     if (cmd.dirty) { pushUndo(cmd.snapshot); autosave(); cmd.steps = (cmd.steps || 0) + 1; }
     if (cmd.steps && window.CadoraUX && cmd.name !== 'GRIP') CadoraUX.logActivity(cmd.name, 'Executed drawing command');
     cmd = null;
-    api.preview = null; api.highlight = []; api.previewHide = null; api.gripIds = null;
+    api.preview = null; api.highlight = []; api.previewHide = null; api.gripIds = null; if (win && win.fence) win = null;
     ptMod = null; oneShot = null; tracked = []; trackHit = null;
     for (const id of [...selection]) if (!byId(id)) selection.delete(id);
     updatePrompt(); refreshAll(); updateTooltip();
@@ -1612,14 +1618,17 @@
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.setLineDash([]);
     }
 
-    if (win && win.drag && win.path.length > 1) {
+    if (win && win.fence && win.drag && win.path.length > 1) {
+      ctx.beginPath(); win.path.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.strokeStyle = '#ff6b6b'; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
+    } else if (win && win.drag && win.path.length > 1) {
       const first = win.path.find(([x]) => Math.abs(x - win.sx) > 4);
       const crossing = first ? first[0] < win.sx : false;
       ctx.beginPath(); win.path.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
       ctx.fillStyle = crossing ? 'rgba(60,190,90,.18)' : 'rgba(60,120,255,.18)'; ctx.fill();
       ctx.strokeStyle = crossing ? '#46c86e' : '#4682ff'; ctx.setLineDash(crossing ? [5, 4] : []); ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
     } else if (win && mouse.inside) {
-      const crossing = mouse.sx < win.sx;
+      const crossing = win.fence || mouse.sx < win.sx;
       const x = Math.min(win.sx, mouse.sx), y = Math.min(win.sy, mouse.sy), w = Math.abs(mouse.sx - win.sx), h = Math.abs(mouse.sy - win.sy);
       ctx.fillStyle = crossing ? 'rgba(60,190,90,.18)' : 'rgba(60,120,255,.18)';
       ctx.fillRect(x, y, w, h);
@@ -1775,8 +1784,13 @@
     }
     if (r && (r.type === 'keyword' || r.type === 'string')) return;
     if (r && r.type === 'entity') {
+      // TRIM / EXTEND: the second click of a crossing window started on empty space
+      if (r.fence && win && win.fence) { const w = win; win = null; render(); step({ rect: [s2w(w.sx, w.sy), s2w(sx, sy)] }); return; }
       const id = pickAt(mouse.raw, false);
-      if (id) { rec(`${f6(mouse.raw.x)},${f6(mouse.raw.y)}`); step({ id, pt: P(mouse.raw.x, mouse.raw.y) }); } else log('No object found there.', 'muted');
+      if (id) { rec(`${f6(mouse.raw.x)},${f6(mouse.raw.y)}`); step({ id, pt: P(mouse.raw.x, mouse.raw.y) }); }
+      // press and drag on empty space draws a fence path; click, move, click draws a crossing window
+      else if (r.fence) { win = { sx, sy, shift: false, path: [[sx, sy]], drag: false, fence: true }; canvas.setPointerCapture(ev.pointerId); render(); }
+      else log('No object found there.', 'muted');
       return;
     }
     if (win) { finishWindow(sx, sy, ev.shiftKey); return; }
@@ -1826,6 +1840,11 @@
     if (win) finishWindowOrLasso(win, sx, sy, ev.shiftKey);
   });
   function finishWindowOrLasso(w, sx, sy, shift) {
+    if (w.fence) {
+      if (!(cmd && cmd.req && cmd.req.fence)) { win = null; render(); return; }
+      if (w.drag && w.path.length > 1) { win = null; render(); step({ fence: w.path.map(([x, y]) => s2w(x, y)) }); }
+      return;   // a click without a drag waits for the window's second corner
+    }
     if (w.drag && w.path.length > 4) finishLasso(shift || w.shift);
     else if (Math.hypot(sx - w.sx, sy - w.sy) > 6) finishWindow(sx, sy, shift || w.shift);
   }

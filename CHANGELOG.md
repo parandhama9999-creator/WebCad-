@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.58
+
+- **TRIM: trim many objects with one drag.** At "Select object to trim", press and drag on empty space to draw a fence path: every object it crosses is trimmed where it crosses (an object crossed twice is cut twice). Click on empty space, move and click again for a crossing window: the part of each object inside the window is trimmed. While dragging, the pieces that will go are shown in red dashes. `F` (Fence) and `C` (Crossing) can also be typed. Objects on locked layers are skipped, and the count is reported.
+- **EXTEND** takes the same drag, fence and crossing window: every line crossed is extended to the boundary.
+
 ## v1.2.57
 
 - **RECTANG: Chamfer and Fillet corners.** Type `C` at the first-corner prompt for chamfered corners (first and second distance; the second defaults to the first), or `F` for rounded corners (radius). The setting is remembered for the next rectangles and is shown when the command starts; one style is active at a time, and `F` `0` goes back to square corners. When the corners do not fit, the rectangle is drawn with square corners and a message says why. A fillet of half the short side gives a slot shape. Dimensions also work with the corners.

@@ -104,6 +104,8 @@ jobs:
         run: node webcad/tests/polygon-modes.test.js
       - name: Rectangle chamfer / fillet corners and center marks
         run: node webcad/tests/rect-corners.test.js
+      - name: Trim / extend many objects by a drag, fence or crossing window
+        run: node webcad/tests/trim-fence.test.js
 
       - name: Run imported feature control frame (TOLERANCE) tests (select, edit, save back)
         run: node webcad/tests/tolerance-import.test.js
