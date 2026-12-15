@@ -402,7 +402,7 @@
       "DCE",
       "DIMCENTER"
     ],
-    "description": "Center mark (cross and extension lines) on circles and arcs",
+    "description": "Center mark (cross and extension lines) on circles, arcs, polygons and rectangles",
     "options": [
       "cross and extension lines"
     ]
@@ -1782,7 +1782,7 @@
       "REC",
       "RECT"
     ],
-    "description": "Draw a rectangle",
+    "description": "Draw a rectangle, with chamfered or filleted corners if set",
     "options": []
   },
   {

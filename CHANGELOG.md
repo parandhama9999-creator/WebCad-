@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.57
+
+- **RECTANG: Chamfer and Fillet corners.** Type `C` at the first-corner prompt for chamfered corners (first and second distance; the second defaults to the first), or `F` for rounded corners (radius). The setting is remembered for the next rectangles and is shown when the command starts; one style is active at a time, and `F` `0` goes back to square corners. When the corners do not fit, the rectangle is drawn with square corners and a message says why. A fillet of half the short side gives a slot shape. Dimensions also work with the corners.
+- **POLYGON: center mark.** Every polygon now gets a center mark (cross and extension lines past the corners, grouped). Type `M` at the center prompt to turn it off or on; the choice is remembered.
+- **CENTERMARK** now also works on polygons and rectangles (closed polylines), as well as circles and arcs.
+
 ## v1.2.56
 
 - **POLYGON: across flats and across corners, as in AutoCAD.** Number of sides (3 to 1024), then the center or `E` (Edge), then:

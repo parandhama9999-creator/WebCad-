@@ -95,23 +95,76 @@ const Commands = (() => {
     }
   }
 
+  /* Rectangle corners a, b as a closed polyline, with every corner filleted (radius r) or chamfered
+     (d1 along the side coming into the corner, d2 along the side leaving it). Returns null when the
+     corners do not fit (they would overlap), so the caller can fall back to square corners. */
+  const rectPline = (a, b, mode) => {
+    const pts = [P(a.x, a.y), P(b.x, a.y), P(b.x, b.y), P(a.x, b.y)];
+    const w = Math.abs(b.x - a.x), h = Math.abs(b.y - a.y);
+    if (!mode || (mode.r == null && mode.d1 == null)) return { type: 'pline', closed: true, pts };
+    const fil = mode.r != null;
+    const d1 = fil ? mode.r : mode.d1, d2 = fil ? mode.r : mode.d2;
+    // every side loses d2 at its start corner and d1 at its end corner
+    if (d1 + d2 > Math.min(w, h) + 1e-9) return null;
+    const out = [], bul = [];
+    const turn = Math.sign((pts[1].x - pts[0].x) * (pts[2].y - pts[1].y) - (pts[1].y - pts[0].y) * (pts[2].x - pts[1].x)) || 1;
+    for (let i = 0; i < 4; i++) {
+      const c = pts[i], prev = pts[(i + 3) % 4], next = pts[(i + 1) % 4];
+      const uin = G.norm(G.sub(prev, c)), uout = G.norm(G.sub(next, c));
+      out.push(G.add(c, G.mul(uin, d1)), G.add(c, G.mul(uout, d2)));
+      bul.push(fil ? turn * Math.tan(Math.PI / 8) : 0, 0);   // a quarter circle has bulge tan(90°/4)
+    }
+    // corners that use up a whole side leave a zero-length side: drop it (a slot / obround shape)
+    const P2 = [], B2 = [];
+    out.forEach((q, i) => { const nx = out[(i + 1) % out.length]; if (G.dist(q, nx) > 1e-9 || bul[i]) { P2.push(q); B2.push(bul[i]); } });
+    return fil ? { type: 'pline', closed: true, pts: P2, bulges: B2 } : { type: 'pline', closed: true, pts: P2 };
+  };
+
   function* RECTANG(api) {
-    const a = yield req('point', 'Specify first corner point');
+    const S = api.S;
+    const f = (x) => (+x).toFixed(S.precision != null ? S.precision : 2);
+    const modeOf = () => (S.rectFillet > 0 ? { r: S.rectFillet } : S.rectChamfer && (S.rectChamfer[0] > 0 || S.rectChamfer[1] > 0) ? { d1: S.rectChamfer[0], d2: S.rectChamfer[1] } : null);
+    const modeText = () => { const m = modeOf(); return m ? (m.r != null ? `Fillet=${f(m.r)}` : `Chamfer=${f(m.d1)} x ${f(m.d2)}`) : ''; };
+    if (modeText()) api.log(`Current rectangle modes: ${modeText()}`);
+    let a;
+    for (;;) {
+      a = yield req('point', 'Specify first corner point or [Chamfer/Fillet]', { options: ['Chamfer', 'Fillet'] });
+      if (opt(a) === 'Chamfer') {
+        const c1 = yield req('distance', `Specify first chamfer distance for rectangles <${f(S.rectChamfer ? S.rectChamfer[0] : 0)}>`, { default: S.rectChamfer ? S.rectChamfer[0] : 0 });
+        if (typeof c1 !== 'number' || c1 < 0) return;
+        const c2 = yield req('distance', `Specify second chamfer distance for rectangles <${f(c1)}>`, { default: c1 });
+        if (typeof c2 !== 'number' || c2 < 0) return;
+        S.rectChamfer = [c1, c2]; S.rectFillet = 0;   // as in AutoCAD, one corner style at a time
+        api.log(modeText() ? `Rectangle modes: ${modeText()}` : 'Rectangle corners: square');
+        continue;
+      }
+      if (opt(a) === 'Fillet') {
+        const r = yield req('distance', `Specify fillet radius for rectangles <${f(S.rectFillet || 0)}>`, { default: S.rectFillet || 0 });
+        if (typeof r !== 'number' || r < 0) return;
+        S.rectFillet = r; S.rectChamfer = null;
+        api.log(modeText() ? `Rectangle modes: ${modeText()}` : 'Rectangle corners: square');
+        continue;
+      }
+      break;
+    }
     if (!isPt(a)) return;
-    const rect = (b) => ({ type: 'pline', closed: true, pts: [P(a.x, a.y), P(b.x, a.y), P(b.x, b.y), P(a.x, b.y)] });
-    api.preview = (c) => [rect(c)];
+    const shape = (b) => rectPline(a, b, modeOf()) || rectPline(a, b, null);
+    api.preview = (c) => (Math.abs(c.x - a.x) > 1e-9 && Math.abs(c.y - a.y) > 1e-9 ? [shape(c)] : []);
     let b = yield req('point', 'Specify other corner point', { base: a, options: ['Dimensions'] });
     if (opt(b) === 'Dimensions') {
       const w = yield req('distance', 'Specify length for rectangles', { base: a });
       if (typeof w !== 'number') return;
       const h = yield req('distance', 'Specify width for rectangles', { base: a });
       if (typeof h !== 'number') return;
-      api.preview = (c) => [rect(P(a.x + (c.x >= a.x ? w : -w), a.y + (c.y >= a.y ? h : -h)))];
-      const s = yield req('point', 'Specify other corner point (side)', { base: a });
-      if (!isPt(s)) return;
-      b = P(a.x + (s.x >= a.x ? w : -w), a.y + (s.y >= a.y ? h : -h));
+      api.preview = (c) => [shape(P(a.x + (c.x >= a.x ? w : -w), a.y + (c.y >= a.y ? h : -h)))];
+      const s2 = yield req('point', 'Specify other corner point (side)', { base: a });
+      if (!isPt(s2)) return;
+      b = P(a.x + (s2.x >= a.x ? w : -w), a.y + (s2.y >= a.y ? h : -h));
     }
-    if (isPt(b) && Math.abs(b.x - a.x) > 1e-9 && Math.abs(b.y - a.y) > 1e-9) api.add(rect(b));
+    if (!isPt(b) || Math.abs(b.x - a.x) <= 1e-9 || Math.abs(b.y - a.y) <= 1e-9) return;
+    const m = modeOf(), e = rectPline(a, b, m);
+    if (m && !e) api.log(`The rectangle is too small for ${modeText()}: drawn with square corners.`);
+    api.add(e || rectPline(a, b, null));
   }
 
   function* CIRCLE(api, preset) {
@@ -364,14 +417,22 @@ const Commands = (() => {
     api.S.polySides = sides;
     const done = (pts) => {
       api.add({ type: 'pline', closed: true, pts });
+      if (api.S.polyMark !== false) { const k = plineCentre({ pts }); addCenterMark(api, k.c, k.r); }
       const z = polygonSizes(sides, G.dist(pts[0], polygonCentre(pts)));
       const f = (x) => (+x).toFixed(api.S.precision != null ? api.S.precision : 2);
       api.log(`Polygon: ${sides} sides, across flats ${f(z.af)}, across corners ${f(z.ac)}, side ${f(z.side)}.`);
     };
     const polygonCentre = (pts) => P(pts.reduce((t, p) => t + p.x, 0) / pts.length, pts.reduce((t, p) => t + p.y, 0) / pts.length);
 
-    const c = /^[IC]$/i.test(preset || '') ? yield req('point', 'Specify center of polygon')
-      : yield req('point', 'Specify center of polygon or [Edge]', { options: ['Edge'] });
+    // center mark (cross + lines past the corners) at the centre: on unless turned off with Mark (remembered)
+    let c;
+    for (;;) {
+      const on = api.S.polyMark !== false;
+      c = yield req('point', `Specify center of polygon or [Edge/Mark] (center mark ${on ? 'on' : 'off'})`, { options: ['Edge', 'Mark'] });
+      if (opt(c) !== 'Mark') break;
+      api.S.polyMark = !on;
+      api.log(`Polygon center mark: ${on ? 'off' : 'on'}`);
+    }
     if (c == null) return;
     if (opt(c) === 'Edge') {
       // by one side: the polygon is built on the left of the first -> second endpoint
@@ -2096,27 +2157,38 @@ const Commands = (() => {
 
   /* ---------------- center marks and centerlines ---------------- */
   const centerExt = (api) => (api.S.centerExt > 0 ? api.S.centerExt : 3);
-  function* CENTERMARK(api) {
-    const ids = yield req('select', 'Select circles or arcs to add a center mark');
-    const es = (ids || []).map((id) => api.get(id)).filter((e) => e && (e.type === 'circle' || e.type === 'arc'));
-    if (!es.length) { api.log('Select circles or arcs.'); return; }
-    const groups = api.groups();
-    let made = 0;
-    for (const e of es) {
-      // AutoCAD-style mark: short cross at the centre, a gap, then lines running past the circle
-      const r = e.r, m = Math.min(3, Math.max(0.5, r * 0.15)), g = m * 0.6, L = r + Math.min(6, Math.max(1, r * 0.3)) * (centerExt(api) / 3);
-      const spans = L > m + g ? [[-L, -(m + g)], [-m, m], [m + g, L]] : [[-L, L]];
-      const out = [];
-      for (const [a, b] of spans) {
-        out.push(api.add({ type: 'line', x1: e.cx + a, y1: e.cy, x2: e.cx + b, y2: e.cy, layer: e.layer }));
-        out.push(api.add({ type: 'line', x1: e.cx, y1: e.cy + a, x2: e.cx, y2: e.cy + b, layer: e.layer }));
-      }
-      let n = 1; while (groups['*CM' + n]) n++;
-      api.setGroup('*CM' + n, out.map((x) => x.id));
-      groups['*CM' + n] = true;
-      made++;
+  /* AutoCAD-style center mark at c for a shape of radius r: short cross at the centre, a gap, then
+     lines running past the shape. Grouped (*CMn) so it selects as one. Returns the lines. */
+  function addCenterMark(api, c, r, layer) {
+    const m = Math.min(3, Math.max(0.5, r * 0.15)), g = m * 0.6, L = r + Math.min(6, Math.max(1, r * 0.3)) * (centerExt(api) / 3);
+    const spans = L > m + g ? [[-L, -(m + g)], [-m, m], [m + g, L]] : [[-L, L]];
+    const out = [];
+    const lay = layer ? { layer } : {};
+    for (const [a, b] of spans) {
+      out.push(api.add({ type: 'line', x1: c.x + a, y1: c.y, x2: c.x + b, y2: c.y, ...lay }));
+      out.push(api.add({ type: 'line', x1: c.x, y1: c.y + a, x2: c.x, y2: c.y + b, ...lay }));
     }
-    api.log(`${made} center mark(s) added.`);
+    if (api.groups && api.setGroup) {
+      const groups = api.groups() || {};
+      let n = 1; while (groups['*CM' + n]) n++;
+      api.setGroup('*CM' + n, out.filter(Boolean).map((x) => x.id));
+    }
+    return out;
+  }
+  // centre and size of a closed polyline (polygon, rectangle): the middle of its corners and the farthest corner
+  const plineCentre = (e) => {
+    const c = P(e.pts.reduce((t, p) => t + p.x, 0) / e.pts.length, e.pts.reduce((t, p) => t + p.y, 0) / e.pts.length);
+    return { c, r: Math.max(...e.pts.map((p) => G.dist(c, p))) };
+  };
+  function* CENTERMARK(api) {
+    const ids = yield req('select', 'Select circles, arcs, polygons or rectangles to add a center mark');
+    const es = (ids || []).map((id) => api.get(id)).filter((e) => e && (e.type === 'circle' || e.type === 'arc' || (e.type === 'pline' && e.closed && e.pts && e.pts.length >= 3)));
+    if (!es.length) { api.log('Select circles, arcs, polygons or rectangles.'); return; }
+    for (const e of es) {
+      const k = e.type === 'pline' ? plineCentre(e) : { c: P(e.cx, e.cy), r: e.r };
+      addCenterMark(api, k.c, k.r, e.layer);
+    }
+    api.log(`${es.length} center mark(s) added.`);
   }
   function* pickStraight(api, prompt) {
     for (;;) {
@@ -2299,7 +2371,7 @@ const Commands = (() => {
   const defs = {
     LINE: [LINE, 'Draw straight line segments'],
     PLINE: [PLINE, 'Draw a polyline'],
-    RECTANG: [RECTANG, 'Draw a rectangle'],
+    RECTANG: [RECTANG, 'Draw a rectangle, with chamfered or filleted corners if set'],
     CIRCLE: [CIRCLE, 'Draw a circle (center/radius, 2P, 3P)'],
     ARC: [ARC, 'Draw an arc: 3-point, start/end/point, start/center, start/end with angle, direction or radius, center/start, or continue'],
     POLYGON: [POLYGON, 'Draw a regular polygon: inscribed in a circle (across corners), circumscribed about a circle (across flats), or by one edge'],
@@ -2312,7 +2384,7 @@ const Commands = (() => {
     DIMANGULAR: [DIMANGULAR, 'Angular dimension'],
     HATCH: [HATCH, 'Fill an area with a hatch pattern'],
     COPYBASE: [COPYBASE, 'Copy objects to the clipboard with a base point'], PASTEBLOCK: [PASTEBLOCK, 'Paste the clipboard as a block'], PASTEORIG: [PASTEORIG, 'Paste the clipboard at its original coordinates'],
-    CENTERMARK: [CENTERMARK, 'Center mark (cross and extension lines) on circles and arcs'],
+    CENTERMARK: [CENTERMARK, 'Center mark (cross and extension lines) on circles, arcs, polygons and rectangles'],
     CENTERLINE: [CENTERLINE, 'Centerline between two lines (parallel or not)'],
     BLOCK: [BLOCK, 'Create a block from objects'],
     INSERT: [INSERT, 'Insert a block'],
