@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.71
+
+- **Freeze column in Layer Properties Manager** and in the ribbon layer dropdown, matching AutoCAD. Freezing hides the layer and marks it frozen; thawing restores visibility. The current layer cannot be frozen.
+
+## v1.2.70
+
+- **AutoCAD 2027 ribbon, prompts and dialogs alignment.** UI stubs no longer shadow real command generators, so commands such as `DIMSTYLE`, `XREF`, `SPLINEDIT`, `FIELD` and `VIEW` keep their real prompts and options. Core ribbon tabs stay in AutoCAD order before Cadora tabs, with panel launch buttons.
+- **AutoCAD-style prompts:** `LINE`, `PLINE`, `MOVE` and `COPY` show their options in brackets, command-line options use `/` separators, and `VPORTS` accepts its ribbon presets directly.
+- **Dialog fixes:** Drafting Settings is now tabbed (Snap and Grid, Object Snap, Dynamic Input, 3D Viewport). Dimension Style Manager uses the AutoCAD tab names and button order, with a labelled preview. New test `autocad-parity.test.js` checks the wiring.
+
 ## v1.2.69
 
 - **Angular and arc length dimensions stay by their object** too: the dimension arc is kept near the lines or the arc being measured, however far the click is.

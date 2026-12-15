@@ -3023,6 +3023,7 @@
   /* ---------- Layers: ribbon dropdown + Layer Properties Manager ---------- */
   const eyeIcon = (on) => `<svg class="ico" viewBox="0 0 20 20">${on ? '<path class="fy" d="M10 3a5 5 0 00-3 9v2h6v-2a5 5 0 00-3-9z"/><path d="M8 16.5h4"/>' : '<path d="M10 3a5 5 0 00-3 9v2h6v-2a5 5 0 00-3-9z" opacity=".5"/><path d="M8 16.5h4"/>'}</svg>`;
   const lockIcon = (on) => `<svg class="ico" viewBox="0 0 20 20">${on ? '<rect class="y" x="4.5" y="9" width="11" height="8" rx="1.3"/><path class="y" d="M7 9V6.5a3 3 0 016 0V9"/>' : '<rect x="4.5" y="9" width="11" height="8" rx="1.3" opacity=".6"/><path d="M7 9V6.5a3 3 0 015.8-1" opacity=".6"/>'}</svg>`;
+  const freezeIcon = (on) => `<svg class="ico" viewBox="0 0 20 20"><path class="${on ? 'a' : ''}" d="M10 2v16M3 6l14 8M17 6L3 14"${on ? '' : ' opacity=".45"'}/><path class="${on ? 'a' : ''}" d="M7 4l3 2 3-2M7 16l3-2 3 2"${on ? '' : ' opacity=".45"'}/></svg>`;
 
   function refreshLayerDD() {
     const dd = $('#rbLayerDD');
@@ -3036,7 +3037,7 @@
       const m = $('#layerMenu');
       if (m.style.display === 'block') { m.style.display = 'none'; return; }
       m.innerHTML = doc.layers.map((l, i) => `<div class="lrow ${l.name === doc.currentLayer ? 'cur' : ''}" data-i="${i}">
-        <button class="ib" data-act="vis">${eyeIcon(l.visible !== false)}</button><button class="ib" data-act="lock">${lockIcon(l.locked)}</button>
+        <button class="ib" data-act="vis" title="On/Off">${eyeIcon(l.visible !== false)}</button><button class="ib" data-act="frz" title="Freeze/Thaw">${freezeIcon(l.frozen)}</button><button class="ib" data-act="lock" title="Lock/Unlock">${lockIcon(l.locked)}</button>
         <span class="swatch" style="background:${ACI[l.color]}"></span><span class="lname">${esc(l.name)}</span></div>`).join('');
       const r = dd.getBoundingClientRect();
       m.style.left = r.left + 'px'; m.style.top = r.bottom + 2 + 'px'; m.style.minWidth = r.width + 'px';
@@ -3046,7 +3047,13 @@
         const l = doc.layers[+rowEl.dataset.i];
         const act = e2.target.closest('[data-act]');
         if (act) {
-          recordChange(() => { if (act.dataset.act === 'vis') l.visible = l.visible === false; else l.locked = !l.locked; });
+          const a = act.dataset.act;
+          if (a === 'frz' && l.name === doc.currentLayer) log('The current layer cannot be frozen.', 'err');
+          else recordChange(() => {
+            if (a === 'vis') l.visible = l.visible === false;
+            else if (a === 'frz') { l.frozen = !l.frozen; l.visible = !l.frozen; }
+            else l.locked = !l.locked;
+          });
           m.style.display = 'none'; dd.querySelector('.dd-cur').click();
           return;
         }
@@ -3067,6 +3074,7 @@
       <td class="st">${l.name === doc.currentLayer ? '<span class="curmark">✔</span>' : `<span class="dot ${used.has(l.name) ? 'used' : ''}"></span>`}</td>
       <td><input class="lname" value="${esc(l.name)}" ${l.name === '0' ? 'readonly' : ''}></td>
       <td><button class="ib" data-act="vis" title="On/Off">${eyeIcon(l.visible !== false)}</button></td>
+      <td><button class="ib" data-act="frz" title="Freeze/Thaw">${freezeIcon(l.frozen)}</button></td>
       <td><button class="ib" data-act="lock" title="Lock/Unlock">${lockIcon(l.locked)}</button></td>
       <td><span class="swatch" style="background:${ACI[l.color]}"></span><select data-act="color">${colorOptions(l.color, false)}</select></td>
       <td><select data-act="lt">${ltOptions(l.lt, false)}</select></td>
@@ -3090,6 +3098,10 @@
         });
       };
       tr.querySelector('[data-act=vis]').onclick = () => recordChange(() => { l.visible = l.visible === false; if (!l.visible) ents().forEach((e) => { if (e.layer === l.name) selection.delete(e.id); }); });
+      tr.querySelector('[data-act=frz]').onclick = () => {
+        if (l.name === doc.currentLayer) { log('The current layer cannot be frozen.', 'err'); return; }
+        recordChange(() => { l.frozen = !l.frozen; l.visible = !l.frozen; if (l.frozen) ents().forEach((e) => { if (e.layer === l.name) selection.delete(e.id); }); });
+      };
       tr.querySelector('[data-act=lock]').onclick = () => recordChange(() => { l.locked = !l.locked; });
       tr.querySelector('[data-act=color]').onchange = (ev) => {
         if (ev.target.value === 'more') { openAciPicker(ev.target, (c) => recordChange(() => { l.color = c; })); refreshLayers(); return; }

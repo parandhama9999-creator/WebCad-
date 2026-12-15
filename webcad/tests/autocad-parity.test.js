@@ -118,5 +118,8 @@ test('settings and dimension-style dialogs use AutoCAD tab and button wording', 
   assert.match(app, /\['Primary Units'/, 'Primary Units tab');
   assert.match(app, /\['Alternate Units'/, 'Alternate Units tab');
   assert.match(indexHtml, /id="dsPreviewCap"/, 'dimension style preview has a caption');
+  assert.match(indexHtml, /<th>Freeze<\/th>/, 'Layer Properties Manager has a Freeze column');
+  assert.match(app, /data-act="frz"/, 'layer rows expose Freeze/Thaw toggles');
+  assert.match(app, /The current layer cannot be frozen/, 'current layer is protected from Freeze');
   assert.match(cmdSrc, /Specify second point of displacement/, 'MOVE/COPY use the AutoCAD displacement prompt');
 });
