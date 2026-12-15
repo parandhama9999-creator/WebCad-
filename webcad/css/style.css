@@ -149,6 +149,17 @@ button.rp-title.rp-more:hover { background: #3b4453; color: #fff; }
 .rb-iconrow { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1px; }
 .rb-ib { width: 22px; height: 21px; display: grid; place-items: center; background: transparent; border: 1px solid transparent; border-radius: 2px; }
 .props-stack { gap: 2px; }
+.rb-row { display: flex; align-items: center; gap: 2px; }
+.rb-prow { display: flex; align-items: center; gap: 4px; }
+.rb-prow > svg.ico { width: 15px; height: 15px; flex: none; color: var(--text-dim); }
+.rb-prow > .dd { min-width: 0; flex: 1; width: 100%; }
+.layers-stack, .text-stack, .dim-stack { gap: 2px; }
+.layers-stack .rb-row, .dim-stack .rb-row { gap: 2px; }
+.rp-launch { position: absolute; right: 2px; bottom: 2px; width: 14px; height: 14px; padding: 0; display: grid; place-items: center; background: transparent; border: none; color: var(--text-dim); }
+.rp-launch:hover { color: #fff; }
+.rp-launch svg.ico { width: 10px; height: 10px; }
+.rpanel { position: relative; }
+.rpanel.has-launch .rp-title { padding-right: 18px; }
 .dd, .rb-stack select { height: 20px; background: var(--input); border: 1px solid #556073; border-radius: 2px; padding: 0 4px; min-width: 118px; font-size: 11px; }
 .props-stack select { width: 118px; min-width: 0; }
 .layer-dd { width: 146px; padding: 0; cursor: pointer; position: relative; }
@@ -846,6 +857,15 @@ html.ui-depth ::-webkit-scrollbar-track { background: transparent; }
   max-height: calc(100vh - 56px);
 }
 #dlgSettings { width: min(600px, calc(100vw - 16px)); left: max(8px, calc(50% - 300px)); }
+#dlgSettings .pal-body.ds { display: flex; flex-direction: column; }
+.stabbar { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid #556073; }
+.stab { background: transparent; border: 1px solid transparent; border-bottom: none; color: var(--text-dim); padding: 5px 10px; cursor: pointer; border-radius: 3px 3px 0 0; font: inherit; font-size: 11.5px; }
+.stab.on { background: var(--input); border-color: #556073; color: var(--text); }
+.stab:hover { color: var(--text); }
+.stabpane { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 8px; }
+.stabpane[hidden] { display: none; }
+@media (max-width: 700px) { .stabpane { grid-template-columns: 1fr; } }
+html.ui-light .stab.on { color: #111827; }
 #dlgPlot { width: min(800px, calc(100vw - 16px)); left: max(8px, calc(50% - 400px)); }
 #dlgTextStyle, #dlgDimStyle { width: min(660px, calc(100vw - 16px)); left: max(8px, calc(50% - 330px)); }
 #dlgAttr { width: min(440px, calc(100vw - 16px)); left: max(8px, calc(50% - 220px)); }
@@ -991,6 +1011,7 @@ html.icons-l #navbar button { width: 38px; height: 36px; }
 
 /* Dimension Style Manager: which dimensions use the style, and their own overrides */
 .dsside { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.dspreview-cap { font-size: 11.5px; color: var(--text-dim); text-align: center; }
 .dsinfo { font-size: 12px; line-height: 1.45; color: var(--text-dim); }
 .dsinfo b { color: var(--text); font-weight: 600; }
 .dsinfo .ds-warn { margin-top: 6px; padding: 6px 8px; border: 1px solid #8a6d2b; background: rgba(214, 170, 60, .10); color: var(--text); border-radius: 3px; }

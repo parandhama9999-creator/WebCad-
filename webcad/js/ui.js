@@ -249,6 +249,22 @@ const UI = (() => {
     script: '<path d="M5 2h7l4 4v12H5z"/><path class="a" d="M7.5 10l-2 2 2 2M12 10l2 2-2 2"/>',
     record: '<circle cx="10" cy="10" r="7"/><circle class="fr" cx="10" cy="10" r="3.5"/>',
     model: '<rect x="2" y="3" width="16" height="12" rx="1"/><path d="M7 18h6M10 15v3"/>',
+    layfrz: '<path d="M10 3l7 3.5-7 3.5-7-3.5z"/><path class="a" d="M14.5 11v7M11.5 12.8l6 3.4M17.5 12.8l-6 3.4"/>',
+    laythw: '<path d="M10 3l7 3.5-7 3.5-7-3.5z"/><path d="M3 11l7 3.5 2-1"/><path class="y" d="M15 11c1.5 2 2.3 3.2 2.3 4.4a2.3 2.3 0 01-4.6 0c0-1.2.8-2.4 2.3-4.4z"/>',
+    layuniso: '<path d="M10 3l7 3.5-7 3.5-7-3.5z"/><path d="M3 11l7 3.5 7-3.5" opacity=".55"/><path class="a" d="M3 15l7 3.5 7-3.5"/>',
+    laymch: '<path d="M10 3l7 3.5-7 3.5-7-3.5z"/><path class="a" d="M3 13h9M9.5 10.5L12 13l-2.5 2.5"/><path d="M14 11l4 2-4 2"/>',
+    pcolor: '<circle class="r" cx="7.5" cy="8" r="4.2"/><circle class="g" cx="12.5" cy="8" r="4.2"/><circle class="a" cx="10" cy="12.5" r="4.2"/>',
+    plw: '<path d="M3 5h14" stroke-width=".8"/><path d="M3 9.5h14" stroke-width="1.6"/><path d="M3 15h14" stroke-width="3"/>',
+    pltype: '<path d="M2 6h16"/><path class="a" d="M2 10h4M8 10h4M14 10h4"/><path d="M2 14h7M11 14h1M14 14h4"/>',
+    group: '<rect x="2.5" y="2.5" width="15" height="15" rx="1" stroke-dasharray="2.5 1.5"/><rect class="a" x="5" y="5" width="5" height="5"/><circle class="a" cx="12.5" cy="12.5" r="2.7"/>',
+    ungroup: '<rect x="2.5" y="2.5" width="7" height="7" rx="1" stroke-dasharray="2 1.3"/><rect class="a" x="4.5" y="4.5" width="3" height="3"/><circle class="a" cx="14" cy="14" r="3"/><path class="r" d="M11 4l5 5M16 4l-5 5"/>',
+    calc: '<rect x="4" y="2" width="12" height="16" rx="1.2"/><rect class="a" x="6" y="4" width="8" height="3.5"/><path d="M7 10.5h.1M10 10.5h.1M13 10.5h.1M7 13.5h.1M10 13.5h.1M13 13.5h.1M7 16h.1M10 16h3" stroke-width="1.8" stroke-linecap="round"/>',
+    xclip: '<rect x="2.5" y="4" width="15" height="12"/><rect class="a" x="6" y="7" width="8" height="6" stroke-dasharray="2 1.2"/><path d="M14 2v4M16 4h-4"/>',
+    field: '<rect x="2" y="5" width="16" height="10" rx="1"/><path class="a" d="M5 8h2v4M5 8h-.5M11 8v4m0-4h2.5M11 10h2"/><path d="M15.5 8v4"/>',
+    textheight: '<path d="M4 15l3.5-10L11 15M5.3 11.5h4.4"/><path class="a" d="M15 3v14M13 5l2-2 2 2M13 15l2 2 2-2"/>',
+    diminspect: '<rect x="2" y="6.5" width="16" height="7" rx="3.5"/><path class="a" d="M7 6.5v7M13 6.5v7"/>',
+    dimreassoc: '<path d="M3 15V5M17 15V5M3 8h14"/><path class="a" d="M7 13a3 3 0 006 0"/><path class="a" d="M12 11l1 2 2-1"/>',
+    launch: '<path d="M6 6l8 8M14 9v5H9"/>',
     /* discipline commands (cadora-disciplines.js) */
     eladder: '<path d="M4 2v16M16 2v16"/><path class="a" d="M4 6h12M4 10h12M4 14h12"/>',
     esym: '<path d="M2 10h5M13 10h5"/><path class="a" d="M7 6v8M13 6v8"/>',
@@ -290,6 +306,19 @@ const UI = (() => {
     X('DIMRADIUS', 'Radius', 'dimradius', 'Creates a radius dimension for a circle or arc.'),
     X('DIMDIAMETER', 'Diameter', 'dimdiameter', 'Creates a diameter dimension for a circle or arc.'),
   ];
+  /* small Linear drop-down, as on the AutoCAD Home and Annotate tabs */
+  const DIMSMALL = [
+    X('DIMLINEAR', 'Linear', 'dimlinear', 'Creates a horizontal or vertical dimension.'),
+    X('DIMALIGNED', 'Aligned', 'dimaligned', 'Creates a dimension aligned with the extension line origins.'),
+    X('DIMANGULAR', 'Angular', 'dimangular', 'Measures the angle between two lines or of an arc.'),
+    X('DIMARC', 'Arc Length', 'dimarcl', 'Creates an arc length dimension.'),
+    X('DIMRADIUS', 'Radius', 'dimradius', 'Creates a radius dimension for a circle or arc.'),
+    X('DIMDIAMETER', 'Diameter', 'dimdiameter', 'Creates a diameter dimension for a circle or arc.'),
+    X('DIMJOGGED', 'Jogged', 'dimjog', 'Creates a jogged radius dimension for large arcs.'),
+    X('DIMORDINATE', 'Ordinate', 'dimord', 'Creates X/Y ordinate dimensions from the origin.'),
+  ];
+  /* a Layers panel row: four icon buttons, then one labelled button */
+  const LROW = (icons, last) => '<div class="rb-row">' + icons.map((x) => { const [c, i, n, t] = x.split(':'); return `<button class="rb-ib" data-cmd="${c}" data-tip="${t}" data-name="${n}">${svg(i)}</button>`; }).join('') + buildItem(last) + '</div>';
   const RIBBON = [
     { tab: 'Home', panels: [
       { name: 'Draw', items: [
@@ -318,13 +347,13 @@ const UI = (() => {
           X('ARC:CONT', 'Continue', 'arccont', 'Creates an arc tangent to the last line or arc drawn, starting at its end.'),
         ] },
         { t: 'col', items: [
-          { t: 'S', label: 'Rect', split: [X('RECTANG', 'Rectangle', 'rect', 'Creates a rectangular polyline.'), X('POLYGON', 'Polygon', 'polygon', 'Creates an equilateral closed polyline.'), X('POLYGON:I', 'Polygon, Inscribed (across corners)', 'polygoni', 'Regular polygon whose corners touch a circle: its size is measured across corners.'), X('POLYGON:C', 'Polygon, Circumscribed (across flats)', 'polygonc', 'Regular polygon whose sides touch a circle: its size is measured across flats (e.g. a hex nut).'), X('DONUT', 'Donut', 'circle', 'Creates a filled ring or disc.')] },
+          { t: 'S', label: 'Rectangle', split: [X('RECTANG', 'Rectangle', 'rect', 'Creates a rectangular polyline.'), X('POLYGON', 'Polygon', 'polygon', 'Creates an equilateral closed polyline.'), X('POLYGON:I', 'Polygon, Inscribed (across corners)', 'polygoni', 'Regular polygon whose corners touch a circle: its size is measured across corners.'), X('POLYGON:C', 'Polygon, Circumscribed (across flats)', 'polygonc', 'Regular polygon whose sides touch a circle: its size is measured across flats (e.g. a hex nut).'), X('DONUT', 'Donut', 'circle', 'Creates a filled ring or disc.')] },
           { t: 'S', label: 'Ellipse', split: [X('ELLIPSE', 'Ellipse', 'ellipse', 'Creates an ellipse.'), X('BOUNDARY', 'Boundary', 'hatch', 'Creates a closed polyline from an area enclosed by objects.'), X('REGION', 'Region', 'region', 'Converts closed objects into regions (UNION/SUBTRACT/INTERSECT and EXTRUDE work on them).')] },
           { t: 'S', label: 'Hatch', split: [X('HATCH', 'Hatch', 'hatch', 'Fills an enclosed area with a hatch pattern or solid fill. Pick inside a closed area.'), X('GRADIENT', 'Gradient', 'gradient', 'Fills an enclosed area with a two-colour gradient (linear or radial).'), X('HATCHEDIT', 'Edit Hatch', 'hatch', 'Changes the pattern, scale, angle or gradient of a hatch. (Or double-click a hatch.)')] },
         ] },
         { t: 'col', items: [
           { t: 'S', label: 'Spline', split: [X('SPLINE', 'Spline', 'spline', 'Creates a smooth curve through fit points.'), X('PEDIT', 'Edit Polyline', 'pedit', 'Close, open, join, curve or reverse polylines; convert lines and arcs.'), X('SPLINEDIT', 'Edit Spline', 'spline', 'Close/open a spline, add, move or delete fit points, reverse it or turn it into a polyline. (Or double-click a spline.)')] },
-          { t: 'S', label: 'XLine', split: [X('XLINE', 'Construction Line', 'xline', 'Creates an infinite construction line (Hor/Ver/Ang/Bisect/Offset).'), X('RAY', 'Ray', 'ray', 'Creates a line that starts at a point and goes to infinity.'), X('MLINE', 'Multiline', 'mline', 'Draws parallel double lines (walls) with mitred corners. Scale sets the width.'), X('WIPEOUT', 'Wipeout', 'wipeout', 'Creates a polygon that hides the objects beneath it.')] },
+          { t: 'S', label: 'Construction Line', split: [X('XLINE', 'Construction Line', 'xline', 'Creates an infinite construction line (Hor/Ver/Ang/Bisect/Offset).'), X('RAY', 'Ray', 'ray', 'Creates a line that starts at a point and goes to infinity.'), X('MLINE', 'Multiline', 'mline', 'Draws parallel double lines (walls) with mitred corners. Scale sets the width.'), X('WIPEOUT', 'Wipeout', 'wipeout', 'Creates a polygon that hides the objects beneath it.')] },
           { t: 'S', label: 'Point', split: [X('POINT', 'Multiple Points', 'point', 'Creates point objects.'), X('DIVIDE', 'Divide', 'divide', 'Places points or blocks dividing an object into equal parts.'), X('MEASURE', 'Measure', 'measurept', 'Places points or blocks at measured intervals along an object.')] },
         ] },
       ], drawer: [
@@ -354,8 +383,8 @@ const UI = (() => {
         { t: 'col', items: [S('ERASE', 'Erase', 'erase', 'Removes objects from a drawing.'), S('EXPLODE', 'Explode', 'explode', 'Breaks a compound object into its component objects.'), S('OFFSET', 'Offset', 'offset', 'Creates concentric circles, parallel lines, and parallel curves.')] },
         { t: 'col', items: [
           { t: 'S', label: 'Break', split: [X('BREAK', 'Break', 'break', 'Breaks an object between two points.'), X('BREAKATPOINT', 'Break at Point', 'breakat', 'Splits an object into two at a point.'), X('JOIN', 'Join', 'join', 'Joins lines, polylines and arcs end to end into one object.'), X('LENGTHEN', 'Lengthen', 'lengthen', 'Changes the length of lines and arcs (delta, percent, total, dynamic).')] },
-          { t: 'S', label: 'Align', split: [X('ALIGN', 'Align', 'align', 'Moves, rotates and optionally scales objects to align them with other objects.'), X('GROUP', 'Group', 'qselect', 'Groups objects so that they are selected together.')] },
-          { t: 'S', label: 'Order', split: [X('DRAWORDER:BACK', 'Send to Back', 'toback', 'Sends objects behind all others.'), X('DRAWORDER:FRONT', 'Bring to Front', 'tofront', 'Brings objects in front of all others.')] },
+          { t: 'S', label: 'Align', split: [X('ALIGN', 'Align', 'align', 'Moves, rotates and optionally scales objects to align them with other objects.'), X('PEDIT', 'Edit Polyline', 'pedit', 'Joins, closes, widens or edits polylines.')] },
+          { t: 'S', label: 'Draw Order', split: [X('DRAWORDER:FRONT', 'Bring to Front', 'tofront', 'Brings objects in front of all others.'), X('DRAWORDER:BACK', 'Send to Back', 'toback', 'Sends objects behind all others.')] },
         ] },
       ], drawer: [
         X('LENGTHEN', 'Lengthen', 'lengthen', 'Changes the length of lines and arcs.'),
@@ -367,8 +396,8 @@ const UI = (() => {
         X('JOIN', 'Join', 'join', 'Joins lines, polylines and arcs end to end.'),
         X('ALIGN', 'Align', 'align', 'Aligns objects with other objects in 2D/3D.'),
         X('REVERSE', 'Reverse', 'lengthen', 'Reverses vertices of lines, polylines and splines.'),
-        X('OVERKILL', 'Overkill', 'overkill', 'Deletes duplicate or overlapping objects.'),
-        X('GROUP', 'Group', 'qselect', 'Groups selected objects together.'),
+        X('OVERKILL', 'Delete Duplicate Objects', 'overkill', 'Deletes duplicate or overlapping objects.'),
+        X('SETBYLAYER', 'Set to ByLayer', 'matchprop', 'Sets colour, linetype and lineweight of the selected objects to ByLayer.'),
         X('DRAWORDER:FRONT', 'Bring to Front', 'tofront', 'Brings objects in front of all others.'),
         X('DRAWORDER:BACK', 'Send to Back', 'toback', 'Sends objects behind all others.'),
       ] },
@@ -379,148 +408,200 @@ const UI = (() => {
         ] },
         { t: 'L', label: 'Dimension', split: DIMS },
         { t: 'col', items: [
+          { t: 'S', label: 'Linear', split: DIMSMALL },
           { t: 'S', label: 'Leader', split: [X('MLEADER', 'Multileader', 'leader', 'Creates a multileader with landing and multiline text.'), X('LEADER', 'Leader', 'leader', 'Creates a leader line with an arrow and text.')] },
           S('TABLE', 'Table', 'table', 'Creates a table. Double-click a cell to edit it.'),
-          { t: 'S', label: 'Continue', split: [X('DIMCONTINUE', 'Continue', 'dimcont', 'Chains dimensions from the last linear dimension.'), X('DIMBREAK', 'Dim Break', 'dimaligned', 'Adds or removes dimension line breaks where dimensions cross objects.')] },
         ] },
       ], drawer: [
         X('STYLE', 'Text Style', 'textstyle', 'Creates and modifies text styles.'),
-        X('DIMSTYLE', 'Dim Style', 'dimstyle', 'Creates and modifies dimension styles.'),
+        X('DIMSTYLE', 'Dimension Style', 'dimstyle', 'Creates and modifies dimension styles.'),
+        X('MLEADERSTYLE', 'Multileader Style', 'leader', 'Creates and modifies multileader styles.'),
+        X('TABLESTYLE', 'Table Style', 'table', 'Creates and modifies table styles.'),
+        X('DIMCONTINUE', 'Continue', 'dimcont', 'Chains dimensions from the last linear dimension.'),
+        X('DIMBASELINE', 'Baseline', 'dimbase', 'Creates dimensions from the same baseline as the last linear dimension.'),
         X('FIND', 'Find Text', 'findtext', 'Finds and replaces text in the drawing.'),
-        X('SCALETEXT', 'Scale Text', 'text', 'Changes text heights in place.'),
-        X('JUSTIFYTEXT', 'Justify Text', 'text', 'Changes text justification in place.'),
-        X('DIMLINEAR', 'Linear Dim', 'dimlinear', 'Creates horizontal or vertical dimensions.'),
-        X('DIMALIGNED', 'Aligned Dim', 'dimaligned', 'Creates aligned dimensions.'),
-        X('DIMANGULAR', 'Angular Dim', 'dimangular', 'Creates angular dimensions.'),
-        X('DIMARC', 'Arc Length', 'dimarcl', 'Creates arc length dimensions.'),
-        X('DIMRADIUS', 'Radius Dim', 'dimradius', 'Creates radius dimensions.'),
-        X('DIMDIAMETER', 'Diameter Dim', 'dimdiameter', 'Creates diameter dimensions.'),
-        X('DIMORDINATE', 'Ordinate Dim', 'dimord', 'Creates X/Y ordinate dimensions.'),
-        X('DIMDATUM', 'Ordinate Datum', 'dimord', 'Sets the datum point (0,0) that ordinate dimensions measure from.'),
         X('TOLERANCE', 'Tolerance', 'tolerance', 'Creates a geometric tolerance frame (GD&T feature control frame).'),
-        X('DATUM', 'Datum', 'tolerance', 'Creates a datum feature symbol (GD&T).'),
         X('CENTERMARK', 'Center Mark', 'centermark', 'Adds center marks to circles and arcs.'),
         X('CENTERLINE', 'Centerline', 'centerline', 'Adds centerlines between lines.'),
       ] },
-      { name: 'Block', items: [
-        L('INSERT', 'Insert', 'blockins', 'Inserts a block into the drawing.'),
-        { t: 'col', items: [S('BLOCK', 'Create', 'blockcre', 'Creates a block definition from selected objects.'), S('ATTDEF', 'Attributes', 'attdef', 'Creates an attribute definition (an editable field inside a block).'), S('EATTEDIT', 'Edit Attrib', 'attedit', 'Edits the attribute values of a block (or double-click the block).')] },
-      ], drawer: [
-        X('BEDIT', 'Block Editor', 'bedit', 'Opens a block definition in the Block Editor.'),
-        X('BASE', 'Base Point', 'point', 'Sets the insertion base point of the drawing or block.'),
-        X('WBLOCK', 'Write Block', 'blockcre', 'Writes objects or a block to a separate DWG/DXF file.'),
-        X('BSAVEAS', 'Save Block As', 'bedit', 'In the Block Editor: saves the block being edited under a new name.'),
-        X('BTESTBLOCK', 'Test Block', 'bedit', 'In the Block Editor: saves and inserts a test reference of the block.'),
-        X('INSERTFILE', 'From File', 'blockins', 'Loads a DWG/DXF file as a block and inserts it.'),
-        X('ATTDEF', 'Define Attrib', 'attdef', 'Creates an attribute definition.'),
-        X('EATTEDIT', 'Edit Attrib', 'attedit', 'Edits block attribute values.'),
-        X('TITLEBLOCK', 'Title Block', 'titleblk', 'Inserts an ISO A4–A0 title block sheet.'),
-      ] },
       { name: 'Layers', items: [
-        { t: 'L', label: 'Layers', split: [
+        { t: 'L', label: 'Layer\nProperties', split: [
           X('LAYER', 'Layer Properties', 'layers', 'Manages layers and layer properties.'),
           X('LAYERSTATE', 'Layer States', 'layers', 'Saves and restores the on/off, lock, colour and linetype settings of all layers under a name.'),
         ] },
-        { t: 'custom', html: '<div class="rb-stack"><div id="rbLayerDD" class="dd layer-dd"></div><div class="rb-iconrow">' +
-          ['LAYOFF:layoff:Turns off the layer of a selected object', 'LAYISO:layiso:Hides all layers except those of selected objects', 'LAYON:layon:Turns on all layers',
-            'LAYMCUR:laymcur:Makes the layer of a selected object current', 'LAYLCK:laylck:Locks the layer of a selected object', 'LAYULK:layulk:Unlocks the layer of a selected object']
-            .map((s) => { const [c, i, t] = s.split(':'); return `<button class="rb-ib" data-cmd="${c}" data-tip="${t}" data-name="${c}">${svg(i)}</button>`; }).join('') +
-          '</div></div>' },
+        { t: 'custom', html: '<div class="rb-stack layers-stack"><div id="rbLayerDD" class="dd layer-dd"></div>' +
+          LROW(['LAYOFF:layoff:Off:Turns off the layer of a selected object', 'LAYISO:layiso:Isolate:Hides or locks all layers except those of selected objects', 'LAYFRZ:layfrz:Freeze:Freezes the layer of a selected object', 'LAYLCK:laylck:Lock:Locks the layer of a selected object'], S('LAYMCUR', 'Make Current', 'laymcur', 'Makes the layer of a selected object the current layer.')) +
+          LROW(['LAYON:layon:Turn All Layers On:Turns on all layers', 'LAYUNISO:layuniso:Unisolate:Restores the layers hidden by Isolate', 'LAYTHW:laythw:Thaw All Layers:Thaws all layers', 'LAYULK:layulk:Unlock:Unlocks the layer of a selected object'], S('LAYMCH', 'Match Layer', 'laymch', 'Moves the selected objects onto the layer of an object you pick.')) +
+          '</div>' },
       ], drawer: [
-        X('LAYER', 'Layer Props', 'layers', 'Opens the Layer Properties Manager.'),
+        X('LAYER', 'Layer Properties', 'layers', 'Opens the Layer Properties Manager.'),
         X('LAYERSTATE', 'Layer States', 'layers', 'Manages saved layer states.'),
-        X('LAYTHW', 'Thaw All', 'layon', 'Thaws all layers in the drawing.'),
+        X('LAYERP', 'Previous', 'layers', 'Undoes the last change to layer settings.'),
+        X('LAYTHW', 'Thaw All', 'laythw', 'Thaws all layers in the drawing.'),
         X('LAYON', 'Turn On All', 'layon', 'Turns on all layers in the drawing.'),
-        X('LAYULK', 'Unlock All', 'layulk', 'Unlocks locked layers.'),
-        X('LAYMRG', 'Merge Layers', 'layers', 'Merges selected layers into a target layer.'),
-        X('LAYDEL', 'Delete Layer', 'overkill', 'Deletes a layer and all objects on it.'),
+        X('LAYULK', 'Unlock', 'layulk', 'Unlocks the layer of a selected object.'),
+        X('LAYMRG', 'Merge', 'layers', 'Merges selected layers into a target layer.'),
+        X('LAYDEL', 'Delete', 'overkill', 'Deletes a layer and all objects on it.'),
       ] },
-      { name: 'Properties', items: [
-        L('MATCHPROP', 'Match\nProps', 'matchprop', 'Copies the properties of one object (colour, layer, linetype, lineweight, text style, dimension style, hatch) to other objects. Pick or window the targets; Settings chooses which properties.'),
-        { t: 'custom', html: '<div class="rb-stack props-stack"><select id="rbColor" class="dd" title="Object Color"></select><select id="rbLtype" class="dd" title="Linetype"></select><select id="rbLw" class="dd" title="Lineweight"></select></div>' },
+      { name: 'Block', items: [
+        L('INSERT', 'Insert', 'blockins', 'Inserts a block into the drawing.'),
+        L('BCONVERT', 'Search and\nConvert', 'bconvert', 'Finds every copy of the selected geometry (also rotated) and converts them all to one block.'),
+        { t: 'col', items: [S('BLOCK', 'Create', 'blockcre', 'Creates a block definition from selected objects.'), S('BEDIT', 'Edit', 'bedit', 'Opens a block definition in the Block Editor.'), { t: 'S', label: 'Edit Attributes', split: [X('EATTEDIT', 'Edit Attributes', 'attedit', 'Edits the attribute values of a block (or double-click the block).'), X('ATTDEF', 'Define Attributes', 'attdef', 'Creates an attribute definition (an editable field inside a block).')] }] },
+      ], drawer: [
+        X('BEDIT', 'Block Editor', 'bedit', 'Opens a block definition in the Block Editor.'),
+        X('BASE', 'Set Base Point', 'point', 'Sets the insertion base point of the drawing or block.'),
+        X('WBLOCK', 'Write Block', 'blockcre', 'Writes objects or a block to a separate DWG/DXF file.'),
+        X('INSERTFILE', 'Insert from File', 'blockins', 'Loads a DWG/DXF file as a block and inserts it.'),
+        X('ATTDEF', 'Define Attributes', 'attdef', 'Creates an attribute definition.'),
+        X('EATTEDIT', 'Edit Attributes', 'attedit', 'Edits block attribute values.'),
+        X('TITLEBLOCK', 'Title Block', 'titleblk', 'Inserts an ISO A4–A0 title block sheet.'),
+      ] },
+      { name: 'Properties', launch: X('PROPERTIES', 'Properties', 'props', 'Shows the Properties palette (Ctrl+1).'), items: [
+        L('MATCHPROP', 'Match\nProperties', 'matchprop', 'Copies the properties of one object (colour, layer, linetype, lineweight, text style, dimension style, hatch) to other objects. Pick or window the targets; Settings chooses which properties.'),
+        { t: 'custom', html: '<div class="rb-stack props-stack">' +
+          `<div class="rb-prow">${svg('pcolor')}<select id="rbColor" class="dd" title="Object Color"></select></div>` +
+          `<div class="rb-prow">${svg('plw')}<select id="rbLw" class="dd" title="Lineweight"></select></div>` +
+          `<div class="rb-prow">${svg('pltype')}<select id="rbLtype" class="dd" title="Linetype"></select></div></div>` },
       ], drawer: [
         X('PROPERTIES', 'Properties', 'props', 'Shows the Properties palette (Ctrl+1).'),
-        X('MATCHPROP', 'Match Props', 'matchprop', 'Copies object properties to other objects.'),
-        X('LINETYPE', 'Linetype Mgr', 'ltype', 'Loads and manages linetypes.'),
+        X('MATCHPROP', 'Match Properties', 'matchprop', 'Copies object properties to other objects.'),
+        X('LINETYPE', 'Linetype Manager', 'ltype', 'Loads and manages linetypes.'),
+        X('SETBYLAYER', 'Set to ByLayer', 'matchprop', 'Sets colour, linetype and lineweight of the selected objects to ByLayer.'),
         X('LIST', 'List', 'props', 'Lists detailed geometry and properties of selected objects.'),
-        X('PURGE', 'Purge', 'purge', 'Removes unused blocks, layers and styles.'),
+      ] },
+      { name: 'Groups', items: [
+        L('GROUP', 'Group', 'group', 'Groups objects so that they are selected together.'),
+        { t: 'col', items: [S('UNGROUP', 'Ungroup', 'ungroup', 'Removes the grouping of the selected group.')] },
       ] },
       { name: 'Utilities', items: [
         { t: 'L', label: 'Measure', split: [X('QUICKMEASURE', 'Quick', 'dist', 'Hover over objects to view live distances, gaps, angles and radii.'), X('DIST', 'Distance', 'dist', 'Measures the distance and angle between two points.'), X('AREA', 'Area', 'area', 'Calculates the area and perimeter of objects or regions.'), X('MASSPROP', 'Mass Properties', 'm3mass', 'Volume, mass, centroid and moments of inertia of 3D solids.'), X('DENSITY', 'Material (Density)', 'm3mass', 'Chooses the material (steel, aluminium…) or a density used by MASSPROP and the Properties palette.')] },
-        { t: 'col', items: [S('SELECTALL', 'Select All', 'selectall', 'Selects all objects that are not on locked or turned-off layers.'), S('QSELECT', 'Quick Select', 'qselect', 'Selects objects by type and property.'), S('SELECTSIMILAR', 'Select Similar', 'selectall', 'Selects all objects of the same type and layer as the selected ones.')] },
+        { t: 'col', items: [S('QSELECT', 'Quick Select', 'qselect', 'Selects objects by type and property.'), S('QUICKCALC', 'QuickCalc', 'calc', 'Opens the calculator.'), S('SELECTALL', 'Select All', 'selectall', 'Selects all objects that are not on locked or turned-off layers.')] },
+        { t: 'col', items: [S('ID', 'ID Point', 'idpoint', 'Displays the coordinates of a point.'), S('SELECTSIMILAR', 'Select Similar', 'selectall', 'Selects all objects of the same type and layer as the selected ones.'), S('COUNT', 'Count', 'count', 'Counts block references and selects them.')] },
       ], drawer: [
         X('QUICKMEASURE', 'Quick Measure', 'dist', 'Live hover dimensions and angles.'),
         X('DIST', 'Distance', 'dist', 'Measures distance and angle between two points.'),
         X('AREA', 'Area', 'area', 'Calculates area and perimeter.'),
-        X('ID', 'ID Point', 'point', 'Displays UCS coordinates of a specified point.'),
+        X('ID', 'ID Point', 'idpoint', 'Displays UCS coordinates of a specified point.'),
         X('LIST', 'List', 'props', 'Displays properties and coordinates of selected objects.'),
-        X('QSELECT', 'Quick Select', 'qselect', 'Filters selection by object type and property.'),
-        X('SELECTSIMILAR', 'Select Similar', 'selectall', 'Selects objects matching type and layer.'),
-        X('DSETTINGS', 'Settings', 'gear', 'Opens Drafting Settings (Snap, Grid, Polar, OSNAP).'),
+        X('DSETTINGS', 'Drafting Settings', 'gear', 'Opens Drafting Settings (Snap, Grid, Polar, OSNAP).'),
         X('UNITS', 'Units', 'units', 'Sets coordinate and unit display precision.'),
       ] },
       { name: 'Clipboard', items: [
-        L('PASTECLIP', 'Paste', 'paste', 'Inserts objects from the clipboard.'),
-        { t: 'col', items: [S('COPYCLIP', 'Copy', 'copyclip', 'Copies selected objects to the clipboard.'), S('CUTCLIP', 'Cut', 'cut', 'Removes selected objects and copies them to the clipboard.')] },
+        { t: 'L', label: 'Paste', split: [X('PASTECLIP', 'Paste', 'paste', 'Inserts objects from the clipboard.'), X('PASTEBLOCK', 'Paste as Block', 'paste', 'Pastes the clipboard objects as one block.'), X('PASTEORIG', 'Paste to Original Coordinates', 'paste', 'Pastes the clipboard objects at the coordinates they were copied from.')] },
+        { t: 'col', items: [S('CUTCLIP', 'Cut', 'cut', 'Removes selected objects and copies them to the clipboard.'), { t: 'S', label: 'Copy Clip', split: [X('COPYCLIP', 'Copy Clip', 'copyclip', 'Copies selected objects to the clipboard.'), X('COPYBASE', 'Copy with Base Point', 'copyclip', 'Copies selected objects to the clipboard with a base point.')] }] },
       ] },
     ] },
     { tab: 'Insert', panels: [
-      { name: 'Block', items: [L('INSERT', 'Insert', 'blockins', 'Inserts a block into the drawing.'), L('BLOCK', 'Create\nBlock', 'blockcre', 'Creates a block definition from selected objects.'), L('BEDIT', 'Block\nEditor', 'bedit', 'Opens a block definition in the Block Editor.'), L('BCONVERT', 'Search &\nConvert', 'bconvert', 'Finds every copy of the selected geometry (also rotated) and converts them all to one block.')] },
-      { name: 'Block Definition', items: [L('ATTDEF', 'Define\nAttributes', 'attdef', 'Creates an attribute definition (editable field) for a block.'), L('BATTMAN', 'Manage\nAttributes', 'attdef', 'Adds, edits and deletes the attribute definitions of a block.'), L('EATTEDIT', 'Edit\nAttribute', 'attedit', 'Edits the attribute values of a block.'), L('ATTSYNC', 'Sync\nAttributes', 'attedit', 'Updates every copy of a block to match its attribute definitions.'), L('TITLEBLOCK', 'Title\nBlock', 'titleblk', 'Inserts an ISO A4–A0 sheet frame with an editable title block.')] },
-      { name: 'Reference', items: [
-        { t: 'L', label: 'Attach\nDrawing', split: [X('XATTACH', 'Attach Drawing', 'xref', 'Attaches another DXF/JSON drawing as a reference block.'), X('XCLIP', 'Clip Drawing / Block', 'xref', 'Clips a block or xref insert to a rectangular boundary.')] },
-        { t: 'L', label: 'Attach\nImage', split: [X('IMAGEATTACH', 'Attach Image', 'image', 'Attaches a raster image (PNG, JPG…).'), X('IMAGECLIP', 'Clip Image', 'image', 'Clips a raster image to a rectangular boundary.')] },
+      { name: 'Block', items: [
+        L('INSERT', 'Insert', 'blockins', 'Inserts a block into the drawing.'),
+        L('BCONVERT', 'Search and\nConvert', 'bconvert', 'Finds every copy of the selected geometry (also rotated) and converts them all to one block.'),
+        { t: 'col', items: [
+          S('EATTEDIT', 'Edit Attribute', 'attedit', 'Edits the attribute values of a block.'), S('ATTSYNC', 'Sync Attributes', 'attedit', 'Updates every copy of a block to match its attribute definitions.'),
+          S('INSERTFILE', 'Insert from File', 'blockins', 'Loads a DWG/DXF file as a block and inserts it.'),
+        ] },
       ] },
-      { name: 'Import', items: [L('OPEN', 'Import\nDXF', 'import', 'Opens a DXF or Cadora drawing file.'), L('PDFIMPORT', 'PDF\nImport', 'pdfimp', 'Imports the lines, curves, fills and text of a PDF page as editable objects (layer PDF_Geometry).'), L('TXT2MTXT', 'Combine\nText', 'mtext', 'Joins several single-line texts into one paragraph of multiline text.')] },
-      { name: 'Data', items: [L('FIELD', 'Field', 'text', 'Inserts text that updates itself: date, file name, sheet number, area or length of an object…')] },
-      { name: 'Clipboard', items: [L('PASTECLIP', 'Paste', 'paste', 'Inserts objects from the clipboard.')] },
+      { name: 'Block Definition', items: [
+        { t: 'L', label: 'Create\nBlock', split: [X('BLOCK', 'Create Block', 'blockcre', 'Creates a block definition from selected objects.'), X('WBLOCK', 'Write Block', 'blockcre', 'Writes objects or a block to a separate DWG/DXF file.')] },
+        L('ATTDEF', 'Define\nAttributes', 'attdef', 'Creates an attribute definition (editable field) for a block.'),
+        L('BATTMAN', 'Manage\nAttributes', 'attdef', 'Adds, edits and deletes the attribute definitions of a block.'),
+        L('BEDIT', 'Block\nEditor', 'bedit', 'Opens a block definition in the Block Editor.'),
+      ], drawer: [
+        X('ATTSYNC', 'Synchronize Attributes', 'attedit', 'Updates every copy of a block to match its attribute definitions.'),
+        X('BASE', 'Set Base Point', 'point', 'Sets the insertion base point of the drawing or block.'),
+        X('TITLEBLOCK', 'Title Block', 'titleblk', 'Inserts an ISO A4–A0 sheet frame with an editable title block.'),
+      ] },
+      { name: 'Reference', launch: X('XREF', 'External References', 'xref', 'Opens the External References palette.'), items: [
+        { t: 'col', items: [S('XATTACH', 'Attach Drawing', 'xref', 'Attaches another DXF/JSON drawing as a reference block.'), S('IMAGEATTACH', 'Attach Image', 'image', 'Attaches a raster image (PNG, JPG…).'), S('PDFUNDERLAY', 'Attach PDF', 'pdfimp', 'Attaches a PDF page as an underlay.')] },
+        { t: 'L', label: 'Clip', split: [X('XCLIP', 'Clip Drawing / Block', 'xclip', 'Clips a block or xref insert to a rectangular boundary.'), X('IMAGECLIP', 'Clip Image', 'xclip', 'Clips a raster image to a rectangular boundary.')] },
+        { t: 'col', items: [S('XREF', 'External References', 'xref', 'Lists, reloads, detaches and binds attached references.'), S('BINDXREF', 'Bind', 'xref', 'Binds an attached reference into the drawing as a block.')] },
+      ] },
+      { name: 'Import', items: [
+        L('PDFIMPORT', 'PDF\nImport', 'pdfimp', 'Imports the lines, curves, fills and text of a PDF page as editable objects (layer PDF_Geometry).'),
+        L('TXT2MTXT', 'Combine\nText', 'mtext', 'Joins several single-line texts into one paragraph of multiline text.'),
+        { t: 'col', items: [S('OPEN', 'Import DXF / DWG', 'import', 'Opens a DXF, DWG or Cadora drawing file.'), S('MARKUPIMPORT', 'Markup Import', 'markup', 'Imports a scanned marked-up print and places its notes on layer MARKUP.')] },
+      ] },
+      { name: 'Data', items: [
+        L('FIELD', 'Field', 'field', 'Inserts text that updates itself: date, file name, sheet number, area or length of an object…'),
+        { t: 'col', items: [S('DATAEXTRACTION', 'Data Extraction', 'table', 'Extracts object and block data to a CSV file.'), S('ATTEXT', 'Attribute Extract', 'attedit', 'Writes block attribute values to a file.'), S('ATTOUT', 'Export Attributes', 'attedit', 'Exports attribute values for editing (ATTIN reads them back).')] },
+      ] },
     ] },
     { tab: 'Annotate', panels: [
-      { name: 'Text', items: [
+      { name: 'Text', launch: X('STYLE', 'Text Style', 'textstyle', 'Creates and modifies text styles (font, width factor).'), items: [
         L('MTEXT', 'Multiline\nText', 'mtext', 'Creates a paragraph of text that wraps inside a width.'),
-        L('TEXT', 'Single Line\nText', 'text', 'Creates single-line text.'),
-        { t: 'custom', html: '<div class="rb-stack"><label class="rb-field">Text style <select id="rbTextStyle" class="dd"></select></label><label class="rb-field">Text height <input id="rbTextH" type="number" step="any"></label></div>' },
-        L('STYLE', 'Text\nStyle', 'textstyle', 'Creates and modifies text styles (font, width factor).'),
-        L('FIELD', 'Field', 'text', 'Inserts text that updates itself: date, file name, sheet number, area or length of an object…'),
-        { t: 'col', items: [S('FIND', 'Find Text', 'findtext', 'Finds and replaces text in the drawing.'), S('SCALETEXT', 'Scale', 'text', 'Changes the height of text objects.'), S('JUSTIFYTEXT', 'Justify', 'text', 'Changes text justification without moving the text.')] },
+        { t: 'col', items: [S('TEXT', 'Single Line', 'text', 'Creates single-line text.'), S('FIELD', 'Field', 'field', 'Inserts text that updates itself: date, file name, sheet number, area or length of an object…')] },
+        { t: 'custom', html: '<div class="rb-stack text-stack">' +
+          `<div class="rb-prow">${svg('textstyle')}<select id="rbTextStyle" class="dd" title="Text Style"></select></div>` +
+          `<div class="rb-prow">${svg('textheight')}<input id="rbTextH" class="dd" type="number" step="any" title="Text Height"></div></div>` },
+      ], drawer: [
+        X('TEXT', 'Single Line', 'text', 'Creates single-line text.'),
+        X('STYLE', 'Text Style', 'textstyle', 'Creates and modifies text styles.'),
+        X('FIND', 'Find and Replace', 'findtext', 'Finds and replaces text in the drawing.'),
+        X('SCALETEXT', 'Scale', 'text', 'Changes the height of text objects.'),
+        X('JUSTIFYTEXT', 'Justify', 'text', 'Changes text justification without moving the text.'),
+        X('TXT2MTXT', 'Combine Text', 'mtext', 'Joins several single-line texts into one paragraph of multiline text.'),
+        X('FIELD', 'Field', 'field', 'Inserts text that updates itself.'),
       ] },
-      { name: 'Dimensions', items: [
+      { name: 'Dimensions', launch: X('DIMSTYLE', 'Dimension Style', 'dimstyle', 'Creates and modifies dimension styles (lines, arrows, text, fit, units, tolerances).'), items: [
         { t: 'L', label: 'Dimension', split: DIMS },
-        { t: 'col', items: [S('DIMLINEAR', 'Linear', 'dimlinear', 'Creates a horizontal or vertical dimension.'), S('DIMALIGNED', 'Aligned', 'dimaligned', 'Creates an aligned dimension.'), S('DIMANGULAR', 'Angular', 'dimangular', 'Creates an angular dimension.')] },
-        { t: 'col', items: [S('DIMRADIUS', 'Radius', 'dimradius', 'Creates a radius dimension.'), S('DIMDIAMETER', 'Diameter', 'dimdiameter', 'Creates a diameter dimension.'), S('DIMARC', 'Arc Length', 'dimarcl', 'Creates an arc length dimension.')] },
-        { t: 'col', items: [S('DIMBASELINE', 'Baseline', 'dimbase', 'Creates dimensions from the same baseline as the last linear dimension.'), S('DIMCONTINUE', 'Continue', 'dimcont', 'Chains dimensions from the last linear dimension.'), S('DIMORDINATE', 'Ordinate', 'dimord', 'Creates X/Y ordinate dimensions from the origin.')] },
-        { t: 'custom', html: '<div class="rb-stack"><label class="rb-field">Dimension style <select id="rbDimStyle" class="dd"></select></label></div>' },
-        L('DIMSTYLE', 'Dimension\nStyle', 'dimstyle', 'Creates and modifies dimension styles (text, arrows, units).'),
-        { t: 'col', items: [S('QDIM', 'Quick', 'dimquick', 'Creates a chain of dimensions from selected geometry in one step.'), S('DIMSPACE', 'Adjust Space', 'dimspace', 'Equalizes the spacing between parallel linear dimensions.'), S('DIMJOGGED', 'Jogged', 'dimjog', 'Radius dimension for large arcs.')] },
-        { t: 'col', items: [S('DIMBREAK', 'Break', 'dimjog', 'Breaks a dimension line or extension line where it crosses other objects.'), S('DIMINSPECT', 'Inspect', 'dimstyle', 'Adds or removes an inspection label (rate and frame) on a dimension.')] },
-        { t: 'col', items: [S('TOLERANCE', 'Tolerance', 'tolerance', 'Creates a geometric tolerance (GD&T feature control frame).'), S('DIMEDIT', 'Override', 'dimstyle', 'Overrides or restores dimension text.'), S('DIMTEDIT', 'Move Text', 'dimaligned', 'Moves the text of a dimension.')] },
+        { t: 'custom', html: '<div class="rb-stack dim-stack">' +
+          `<div class="rb-prow">${svg('dimstyle')}<select id="rbDimStyle" class="dd" title="Dimension Style"></select></div>` +
+          '</div>' },
+        { t: 'col', items: [{ t: 'S', label: 'Linear', split: DIMSMALL }, S('DIMRADIUS', 'Radius', 'dimradius', 'Creates a radius dimension.'), S('DIMDIAMETER', 'Diameter', 'dimdiameter', 'Creates a diameter dimension.')] },
+        { t: 'col', items: [S('QDIM', 'Quick', 'dimquick', 'Creates a chain of dimensions from selected geometry in one step.'), S('DIMSPACE', 'Adjust Space', 'dimspace', 'Equalizes the spacing between parallel linear dimensions.'), S('DIMBREAK', 'Break', 'dimjog', 'Breaks a dimension line or extension line where it crosses other objects.')] },
+        { t: 'col', items: [S('DIMINSPECT', 'Inspect', 'diminspect', 'Adds or removes an inspection label (rate and frame) on a dimension.'), S('DIMREASSOC', 'Reassociate', 'dimreassoc', 'Attaches dimensions to objects so they follow them.'), S('DIMJOGGED', 'Jogged', 'dimjog', 'Radius dimension for large arcs.')] },
+        { t: 'col', items: [S('DIMEDIT', 'Oblique / Override', 'dimstyle', 'Overrides, restores or obliques dimension text.'), S('DIMTEDIT', 'Text Angle / Position', 'dimaligned', 'Moves or rotates the text of a dimension.'), S('DATUM', 'Datum', 'tolerance', 'Creates a datum feature symbol (GD&T).')] },
+      ], drawer: [
+        X('DIMBASELINE', 'Baseline', 'dimbase', 'Creates dimensions from the same baseline as the last linear dimension.'),
+        X('DIMCONTINUE', 'Continue', 'dimcont', 'Chains dimensions from the last linear dimension.'),
+        X('DIMORDINATE', 'Ordinate', 'dimord', 'Creates X/Y ordinate dimensions from the origin.'),
+        X('DIMDATUM', 'Ordinate Datum', 'dimord', 'Sets the datum point (0,0) that ordinate dimensions measure from.'),
+        X('DIMARC', 'Arc Length', 'dimarcl', 'Creates an arc length dimension.'),
+        X('DIMSTYLE', 'Dimension Style', 'dimstyle', 'Creates and modifies dimension styles.'),
       ] },
       { name: 'Centerlines', items: [L('CENTERMARK', 'Center\nMark', 'centermark', 'Adds a center mark (cross and extension lines) to selected circles and arcs. (CM)'), L('CENTERLINE', 'Centerline', 'centerline', 'Adds a centerline between two selected lines, parallel or not. (CL)')] },
-      { name: 'Leaders', items: [{ t: 'L', label: 'Multileader', split: [X('MLEADER', 'Multileader', 'leader', 'Creates a multileader with landing and multiline text.'), X('LEADER', 'Leader', 'leader', 'Creates a leader line with an arrow and text.')] }, L('MLEADERSTYLE', 'Multileader\nStyle', 'leader', 'Creates and changes multileader styles: text height, arrowhead, landing, text frame.')] },
-      { name: 'Tables', items: [L('TABLE', 'Table', 'table', 'Creates a table. Double-click a cell to edit it.'), L('TABLESTYLE', 'Table\nStyle', 'table', 'Creates and changes table styles: text height, title size, cell alignment.')] },
-      { name: 'Markup', items: [L('WIPEOUT', 'Wipeout', 'wipeout', 'Creates a polygon that hides objects beneath it.'), L('REVCLOUD', 'Revision\nCloud', 'revcloud', 'Draws a revision cloud around changes.')] },
-      { name: 'Annotation Scaling', items: [L('ANNOTATIVE', 'Make\nAnnotative', 'cscale', 'Makes text, dimensions, leaders and hatches follow the annotation scale.'), { t: 'col', items: [S('CANNOSCALE', 'Current Scale', 'cscale', 'Sets the annotation scale used for annotative objects.'), S('SCALELISTEDIT', 'Scale List', 'cscale', 'Adds, deletes or resets scales in the annotation scale list.')] }] },
+      { name: 'Leaders', launch: X('MLEADERSTYLE', 'Multileader Style', 'leader', 'Creates and changes multileader styles: text height, arrowhead, landing, text frame.'), items: [
+        { t: 'L', label: 'Multileader', split: [X('MLEADER', 'Multileader', 'leader', 'Creates a multileader with landing and multiline text.'), X('LEADER', 'Leader', 'leader', 'Creates a leader line with an arrow and text.')] },
+        { t: 'col', items: [S('MLEADERSTYLE', 'Multileader Style', 'leader', 'Creates and changes multileader styles.'), S('LEADER', 'Leader', 'leader', 'Creates a leader line with an arrow and text.')] },
+      ] },
+      { name: 'Tables', launch: X('TABLESTYLE', 'Table Style', 'table', 'Creates and changes table styles: text height, title size, cell alignment.'), items: [
+        L('TABLE', 'Table', 'table', 'Creates a table. Double-click a cell to edit it.'),
+        { t: 'col', items: [S('TABLESTYLE', 'Table Style', 'table', 'Creates and changes table styles.'), S('DATAEXTRACTION', 'Extract Data', 'table', 'Extracts object and block data to a CSV file.')] },
+      ] },
+      { name: 'Markup', items: [L('WIPEOUT', 'Wipeout', 'wipeout', 'Creates a polygon that hides objects beneath it.'), { t: 'L', label: 'Revision\nCloud', split: [X('REVCLOUD', 'Revision Cloud', 'revcloud', 'Draws a revision cloud around changes.')] }] },
+      { name: 'Annotation Scaling', items: [L('ANNOTATIVE', 'Add Current\nScale', 'cscale', 'Makes text, dimensions, leaders and hatches annotative and follow the current annotation scale.'), { t: 'col', items: [S('CANNOSCALE', 'Current Scale', 'cscale', 'Sets the annotation scale used for annotative objects.'), S('SCALELISTEDIT', 'Scale List', 'cscale', 'Adds, deletes or resets scales in the annotation scale list.')] }] },
     ] },
     { tab: 'View', panels: [
-      { name: 'Coordinates', items: [L('UCS', 'UCS', 'ucs', 'Sets a user coordinate system: origin and X direction (World, Object, Z rotation, Previous, Named).'), { t: 'col', items: [S('UCS:WORLD', 'World', 'ucs', 'Returns to the World coordinate system.'), S('UCSICON', 'UCS Icon', 'ucs', 'Shows/hides the UCS icon.')] }] },
       { name: 'Navigate 2D', items: [
         L('PAN', 'Pan', 'pan', 'Moves the view by dragging.'),
         L('ZE', 'Extents', 'zoomext', 'Zooms to display the maximum extents of all objects.'),
         { t: 'col', items: [S('ZOOM:W', 'Window', 'zoomwin', 'Zooms to an area specified by a rectangular window.'), S('ZI', 'Zoom In', 'zoomin', 'Zooms in.'), S('ZO', 'Zoom Out', 'zoomout', 'Zooms out.')] },
+      ] },
+      { name: 'Named Views', items: [
+        { t: 'custom', html: '<div class="rb-stack"><select id="rbNamedView" class="dd" title="Named Views"><option value="">Unnamed</option><option value="TOP">Top</option><option value="BOTTOM">Bottom</option><option value="LEFT">Left</option><option value="RIGHT">Right</option><option value="FRONT">Front</option><option value="BACK">Back</option></select></div>' },
+        { t: 'col', items: [S('VIEW:TOP', 'Top', 'v3top', 'Top view.'), S('VIEW:FRONT', 'Front', 'v3front', 'Front view.'), S('VIEW:RIGHT', 'Right', 'v3right', 'Right view.')] },
+      ] },
+      { name: 'Coordinates', items: [
+        L('UCS', 'UCS', 'ucs', 'Sets a user coordinate system.'),
+        { t: 'col', items: [S('UCS:WORLD', 'World', 'ucs', 'Returns to the World coordinate system.'), S('UCS:Z', 'Z Axis Rotate', 'ucs', 'Rotates UCS around Z.'), S('UCS:VIEW', 'View UCS', 'ucs', 'Aligns UCS to the view.')] },
       ] },
       { name: 'Viewport Tools', items: [
         L('UCSICON', 'UCS\nIcon', 'ucs', 'Shows or hides the UCS icon.'),
         L('NAVVCUBE', 'View\nCube', 'viewcube', 'Shows or hides the view cube.'),
         L('NAVBAR', 'Navigation\nBar', 'navbar', 'Shows or hides the navigation bar.'),
       ] },
+      { name: 'Model Viewports', items: [
+        L('VPORTS', 'Viewport\nConfiguration', 'mview', 'Controls the number and layout of viewports in model space.'),
+        { t: 'col', items: [S('VPORTS:SINGLE', 'Single', 'mview', 'Returns to a single viewport.'), S('VPORTS:2H', 'Two: Horizontal', 'mview', 'Splits into two horizontal viewports.'), S('VPORTS:2V', 'Two: Vertical', 'mview', 'Splits into two vertical viewports.')] },
+      ] },
       { name: 'Palettes', items: [
         L('PROPERTIES', 'Properties', 'props', 'Shows the Properties palette (Ctrl+1).'),
         L('LAYER', 'Layer\nProperties', 'layers', 'Opens the Layer Properties Manager.'),
-        L('COUNTLIST', 'Count', 'count', 'Opens the Count palette to inspect and step through block references.'),
-        L('ACTIVITYINSIGHTS', 'Activity\nInsights', 'script', 'Shows drawing revision & command activity history.'),
-        L('COMMANDLINE', 'Command\nLine', 'cmdline', 'Shows or hides the command line (Ctrl+9).'),
+        { t: 'col', items: [S('COUNTLIST', 'Count', 'count', 'Opens the Count palette to inspect and step through block references.'), S('ACTIVITYINSIGHTS', 'Activity Insights', 'script', 'Shows drawing revision & command activity history.'), S('COMMANDLINE', 'Command Line', 'cmdline', 'Shows or hides the command line (Ctrl+9).')] },
       ] },
-      { name: 'Interface', items: [L('CLEANSCREEN', 'Clean\nScreen', 'clean', 'Maximizes the drawing area (Ctrl+0).'), L('START', 'Start\nTab', 'model', 'Opens the Start tab with templates and recent files.')] },
+      { name: 'User Interface', items: [
+        L('CLEANSCREEN', 'Clean\nScreen', 'clean', 'Maximizes the drawing area (Ctrl+0).'),
+        { t: 'col', items: [S('START', 'Start Tab', 'model', 'Opens the Start tab with templates and recent files.'), S('TOOLBAR', 'Toolbars', 'gear', 'Shows or hides toolbars.')] },
+      ] },
     ] },
     { tab: 'Layout', panels: [
       { name: 'Layout', items: [L('LAYOUT', 'New\nLayout', 'layoutnew', 'Creates a new paper space layout (sheet).'), L('PAGESETUP', 'Page\nSetup', 'pagesetup', 'Sets the paper size and orientation of the current layout.')] },
@@ -716,6 +797,20 @@ const UI = (() => {
     RIBBON.splice(at, 1);
     RIBBON.splice(1, 0, home3d, solid, surface, mesh, visualize);
   })();
+  /* Tab order as in AutoCAD 2027: Home, Insert, Annotate, Parametric, View, Manage, Output,
+   * Collaborate, then Cadora-specific tabs. 3D workspace tabs stay grouped after Home.
+   * Stable sort keeps the 2D and 3D Home tabs in their own relative order. */
+  (() => {
+    const collab = { tab: 'Collaborate', panels: [
+      { name: 'Compare', items: [L('DWGCOMPARE', 'DWG\nCompare', 'overkill', 'Compares this drawing with another open drawing and shows the differences in colour.')] },
+      { name: 'Markup', items: [L('MARKUPIMPORT', 'Markup\nImport', 'markup', 'Imports a scanned or photographed marked-up print; the notes and clouds are placed on layer MARKUP.'), L('TRACE', 'Trace', 'markup', 'Opens a translucent Trace overlay to review and sketch notes without changing the drawing.')] },
+    ] };
+    const order = ['Home', 'Solid', 'Surface', 'Mesh', 'Visualize', 'Insert', 'Annotate', 'Parametric', 'View', 'Manage', 'Output', 'Collaborate', 'Layout', 'Fasteners & Tools', 'Disciplines', 'AI & Automation'];
+    RIBBON.push(collab);
+    const rank = (t) => { const i = order.indexOf(t.tab); return i < 0 ? order.length : i; };
+    const sorted = RIBBON.map((t, i) => [rank(t), i, t]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map((x) => x[2]);
+    RIBBON.length = 0; RIBBON.push(...sorted);
+  })();
   const WORKSPACES = { '2d': 'Drafting & Annotation', '3d': '3D Modeling' };
   function setWorkspace(tabsEl, bodyEl, ws) {
     const btns = [...tabsEl.querySelectorAll('.rtab')];
@@ -730,7 +825,8 @@ const UI = (() => {
       ? `<button type="button" class="rp-title rp-more" data-drawer='${JSON.stringify(p.drawer).replace(/'/g, '&#39;')}' title="More ${p.name} tools">${p.name} <span class="rp-chev">▾</span></button>`
       : `<div class="rp-title">${p.name}</div>`;
     bodyEl.innerHTML = RIBBON.map((t, i) => `<div class="rpage ${i === 0 ? 'active' : ''}" data-page="${i}">` +
-      t.panels.map((p) => `<div class="rpanel"><div class="rp-body">${p.items.map(buildItem).join('')}</div>${titleHtml(p)}</div>`).join('') +
+      t.panels.map((p) => `<div class="rpanel${p.launch ? ' has-launch' : ''}"><div class="rp-body">${p.items.map(buildItem).join('')}</div>${titleHtml(p)}` +
+        (p.launch ? `<button type="button" class="rp-launch" title="${(p.launch.tip || p.launch.label || '').replace(/"/g, '&quot;')}" ${attr(p.launch)}>${svg('launch')}</button>` : '') + '</div>').join('') +
       '</div>').join('');
   }
 

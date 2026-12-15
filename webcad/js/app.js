@@ -281,11 +281,11 @@
     }
     if (best) {
       const used = new Set(best.words.map((w) => find(w)).filter(Boolean));
-      const inner = best.words.map((w) => { const o = find(w); return o ? link(o, w.trim()) : esc(w); }).join(' ');
-      const extra = opts.filter((o) => !used.has(o)).map((o) => link(o, o)).join(' ');
-      return esc(text.slice(0, best.at)) + '[' + inner + (extra ? ' ' + extra : '') + ']' + esc(text.slice(best.at + best.m[0].length));
+      const inner = best.words.map((w) => { const o = find(w); return o ? link(o, w.trim()) : esc(w); }).join('/');
+      const extra = opts.filter((o) => !used.has(o)).map((o) => link(o, o)).join('/');
+      return esc(text.slice(0, best.at)) + '[' + inner + (extra ? '/' + extra : '') + ']' + esc(text.slice(best.at + best.m[0].length));
     }
-    return `${esc(text)} [${opts.map((o) => link(o, o)).join(' ')}]`;
+    return `${esc(text)} [${opts.map((o) => link(o, o)).join('/')}]`;
   }
   function updatePrompt() {
     const el = $('#prompt');
@@ -594,8 +594,11 @@
     OSNAP: [() => toggle('osnap'), 'Toggles object snap'], POLAR: [() => toggle('polar'), 'Toggles polar tracking'],
     ZE: [zoomExtents, 'Zoom extents'], ZI: [() => zoomAt(W / 2, H / 2, 1.5), 'Zoom in'], ZO: [() => zoomAt(W / 2, H / 2, 1 / 1.5), 'Zoom out'],
     SELECTALL: [selectAll, 'Selects all objects'], AI_SELALL: [selectAll, 'Selects all objects'],
-    UCSICON: [() => toggle('ucsIcon'), 'Shows/hides the UCS icon'], NAVVCUBE: [() => toggle('viewCube'), 'Shows/hides the view cube'],
-    NAVBAR: [() => toggle('navBar'), 'Shows/hides the navigation bar'], COMMANDLINE: [() => toggle('cmdLine'), 'Shows/hides the command line'],
+    UCSICON: [() => toggle('ucsIcon'), 'Shows/hides the UCS icon'],
+    NAVVCUBE: [() => { if (window.View3D && View3D.toggleCube) View3D.toggleCube(); else toggle('viewCube'); }, 'Shows/hides the ViewCube'],
+    NAVBAR: [() => toggle('navBar'), 'Shows/hides the navigation bar'],
+    COMMANDLINE: [() => toggle('cmdLine'), 'Shows/hides the command line (Ctrl+9)'],
+    TOOLBAR: [() => { setMenuBar(!S.menuBar); log(`<Menu bar ${S.menuBar ? 'on' : 'off'}>`, 'muted'); }, 'Shows or hides the menu bar'],
     MENUBAR: [() => { setMenuBar(!S.menuBar); log(`<Menu bar ${S.menuBar ? 'on' : 'off'}>`, 'muted'); }, 'Shows or hides the drop-down menu bar above the ribbon'],
     CMDAUTOHIDE: [() => { S.cmdAutoHide = !S.cmdAutoHide; log(`<Auto-minimise command line ${S.cmdAutoHide ? 'on' : 'off'}>`, 'muted'); autosave(); syncCmdMini(); }, 'Turns auto-minimising of the idle command line on or off'],
     CLEANSCREEN: [() => $('#app').classList.toggle('clean'), 'Clean screen'],
@@ -612,9 +615,16 @@
     PSPACE: [() => { if (space.mode === 'mspace') setSpace({ mode: 'paper', li: space.li }); }, 'Return to paper space'], PS: [() => IMMEDIATE.PSPACE[0](), 'Paper space'],
     PAGESETUP: [() => runGen('PAGESETUP', PAGESETUP()), 'Paper size and orientation of the layout'],
     LAYOUT: [() => newLayoutCmd(), 'Create a new layout'],
+    /* Commands with real generators live in Commands.defs. They are intentionally not repeated
+       here: an IMMEDIATE entry would shadow the generator (and its options/presets) entirely. */
     OTRACK: [() => toggle('otrack'), 'Toggles object snap tracking'],
   };
   function startCommand(text) {
+    if (typeof text === 'string' && text.toUpperCase().startsWith('VIEW:')) {
+      const v = text.split(':')[1].toUpperCase();
+      const map = { TOP:'Top', BOTTOM:'Bottom', FRONT:'Front', BACK:'Back', LEFT:'Left', RIGHT:'Right' };
+      if (map[v] && window.View3D && View3D.setView) { View3D.setView(map[v], { fit: false }); log('View: '+v); return; }
+    }
     const raw = text.trim().toUpperCase();
     if (!raw) return;
     const k = raw.indexOf(':');
@@ -637,7 +647,7 @@
       return;
     }
     const def = Commands.defs[full];
-    if (!def) { log(`Unknown command "${name}".  Press F1 or type HELP for a list of commands.`, 'err'); return; }
+    if (!def) { log(`Command "${name}" is not available yet.`, 'err'); return; }
     lastCmd = preset ? `${full}:${preset}` : full;
     const i = recentCmds.indexOf(full); if (i >= 0) recentCmds.splice(i, 1);
     recentCmds.unshift(full); if (recentCmds.length > 8) recentCmds.pop();
@@ -3110,6 +3120,12 @@
   };
 
   /* ---------- Drafting settings dialog ---------- */
+  $$('#dlgSettings [data-stab]').forEach((b) => {
+    b.onclick = () => {
+      $$('#dlgSettings [data-stab]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b ? 'true' : 'false'); });
+      $$('#dlgSettings [data-stabpane]').forEach((p) => { p.hidden = p.dataset.stabpane !== b.dataset.stab; });
+    };
+  });
   const STR_SETTINGS = new Set(['uiStyle', 'uiMode', 'view3dQuality', 'iconSize']);
   function loadSettingsDialog() {
     $$('#dlgSettings [data-set]').forEach((el) => {
@@ -4960,6 +4976,7 @@
   document.addEventListener('change', (ev) => {
     if (ev.target.id === 'rbTextStyle') { S.textStyle = ev.target.value; autosave(); }
     if (ev.target.id === 'rbDimStyle') { S.dimStyle = ev.target.value; autosave(); }
+    if (ev.target.id === 'rbNamedView') { const v = ev.target.value; if (v) startCommand('VIEW:' + v); }
   });
   let tsSel = 'Standard';
   /* ---- fonts: the built-in list plus every font installed on this computer ---- */
@@ -5064,6 +5081,7 @@
     }
     if (!doc.dimStyles[dsSel]) dsSel = S.dimStyle in doc.dimStyles ? S.dimStyle : 'Standard';
     const st = { ...doc.dimStyles[dsSel], ...Ent.dimExtra(doc.dimStyles[dsSel]) };   // settings an older drawing lacks show their defaults
+    $('#dsPreviewCap').textContent = 'Preview of: ' + dsSel;
     $('#dsList').innerHTML = Object.keys(doc.dimStyles).map((n) => `<div class="sitem ${n === dsSel ? 'on' : ''}" data-n="${esc(n)}">${n === S.dimStyle ? '▶ ' : ''}${esc(n)}</div>`).join('');
     const sel = (k, opts, cur) => `<select data-k="${k}">${opts.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${String(cur == null ? '' : cur) === String(v) ? 'selected' : ''}>${esc(l)}</option>`; }).join('')}</select>`;
     const ARR = ['closed', 'open', 'oblique', 'dot', 'none'];
@@ -5077,11 +5095,11 @@
     };
     const TABS = [
       ['Lines', [['clrD', 'Dimension line colour', 'clr'], ['clrE', 'Extension line colour', 'clr'], ['exe', 'Extension beyond dimension line'], ['exo', 'Offset from origin point'], ['bsp', 'Baseline spacing (0 = automatic)'], ['sd1', 'Hide dimension line, first half', 'chk'], ['sd2', 'Hide dimension line, second half', 'chk'], ['se1', 'Hide extension line 1', 'chk'], ['se2', 'Hide extension line 2', 'chk']]],
-      ['Symbols', [['arrow', 'First arrowhead', 'sel', ARR], ['arrow2', 'Second arrowhead', 'sel', [['', '(same as first)'], ...ARR]], ['asz', 'Arrow size'], ['cen', 'Centre mark size (+ mark, - lines, 0 none)'], ['arcSym', 'Arc length symbol', 'sel', [['above', 'Above the text'], ['preceding', 'Before the text'], ['none', 'None']]]]],
+      ['Symbols and Arrows', [['arrow', 'First arrowhead', 'sel', ARR], ['arrow2', 'Second arrowhead', 'sel', [['', '(same as first)'], ...ARR]], ['asz', 'Arrow size'], ['cen', 'Centre mark size (+ mark, - lines, 0 none)'], ['arcSym', 'Arc length symbol', 'sel', [['above', 'Above the text'], ['preceding', 'Before the text'], ['none', 'None']]]]],
       ['Text', [['tstyle', 'Text style', 'tsty'], ['clrT', 'Text colour', 'clr'], ['txt', 'Text height'], ['tad', 'Vertical position', 'sel', [['above', 'Above the line'], ['centered', 'Centred (line broken)'], ['below', 'Below the line']]], ['gap', 'Distance from dimension line (blank = automatic)'], ['talign', 'Text direction', 'sel', [['aligned', 'Along the dimension line'], ['horizontal', 'Always horizontal'], ['iso', 'Along the line (ISO style)']]], ['frame', 'Draw a frame around the text', 'chk']]],
       ['Fit', [['scale', 'Overall scale (all sizes above)'], ['anno', 'Follow the annotation scale', 'chk']]],
-      ['Primary units', [['ufmt', 'Unit format', 'sel', [['decimal', 'Decimal'], ['scientific', 'Scientific'], ['fractional', 'Fractional'], ['engineering', 'Engineering (ft-in)'], ['architectural', 'Architectural (ft-in, fractions)']]], ['dec', 'Precision (decimals, or fraction 1/2^n)'], ['dsep', 'Decimal separator', 'sel', [['.', 'Period (.)'], [',', 'Comma (,)'], [' ', 'Space']]], ['rnd', 'Round off to (0 = none)'], ['prefix', 'Prefix', 's'], ['suffix', 'Suffix', 's'], ['lfac', 'Measurement scale factor'], ['zsup', 'Zero suppression', 'sel', [['', 'None'], ['lead', 'Leading zeros'], ['trail', 'Trailing zeros'], ['both', 'Both']]], ['afmt', 'Angle format', 'sel', [['deg', 'Decimal degrees'], ['dms', 'Degrees, minutes, seconds'], ['grad', 'Gradians'], ['rad', 'Radians']]], ['adec', 'Angle precision (blank = same)']]],
-      ['Alternate units', [['alt', 'Show alternate units [in brackets]', 'chk'], ['altf', 'Multiplier (0.03937 = mm to inch)'], ['altd', 'Precision'], ['altPre', 'Prefix', 's'], ['altSuf', 'Suffix', 's']]],
+      ['Primary Units', [['ufmt', 'Unit format', 'sel', [['decimal', 'Decimal'], ['scientific', 'Scientific'], ['fractional', 'Fractional'], ['engineering', 'Engineering (ft-in)'], ['architectural', 'Architectural (ft-in, fractions)']]], ['dec', 'Precision (decimals, or fraction 1/2^n)'], ['dsep', 'Decimal separator', 'sel', [['.', 'Period (.)'], [',', 'Comma (,)'], [' ', 'Space']]], ['rnd', 'Round off to (0 = none)'], ['prefix', 'Prefix', 's'], ['suffix', 'Suffix', 's'], ['lfac', 'Measurement scale factor'], ['zsup', 'Zero suppression', 'sel', [['', 'None'], ['lead', 'Leading zeros'], ['trail', 'Trailing zeros'], ['both', 'Both']]], ['afmt', 'Angle format', 'sel', [['deg', 'Decimal degrees'], ['dms', 'Degrees, minutes, seconds'], ['grad', 'Gradians'], ['rad', 'Radians']]], ['adec', 'Angle precision (blank = same)']]],
+      ['Alternate Units', [['alt', 'Show alternate units [in brackets]', 'chk'], ['altf', 'Multiplier (0.03937 = mm to inch)'], ['altd', 'Precision'], ['altPre', 'Prefix', 's'], ['altSuf', 'Suffix', 's']]],
       ['Tolerances', [['tolMode', 'Method', 'sel', [['', 'None'], ['symmetric', 'Symmetric (+/-)'], ['deviation', 'Deviation (+upper/-lower)'], ['limits', 'Limits (max/min)'], ['basic', 'Basic (parenthesised)']]], ['tolJust', 'Position beside the value', 'sel', [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']]], ['tolUpper', 'Upper value'], ['tolLower', 'Lower value'], ['tolFac', 'Height factor'], ['tolDec', 'Precision (blank = same)'], ['tolZsup', 'Zero suppression of the tolerance values', 'sel', [['', 'None'], ['lead', 'Leading zeros'], ['trail', 'Trailing zeros'], ['both', 'Both']]]]],
     ];
     const tabNow = dsTab < TABS.length ? dsTab : 0;
