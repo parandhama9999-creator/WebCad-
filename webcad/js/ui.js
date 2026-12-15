@@ -465,13 +465,14 @@ const UI = (() => {
       ] },
     ] },
     { tab: 'Insert', panels: [
-      { name: 'Block', items: [L('INSERT', 'Insert', 'blockins', 'Inserts a block into the drawing.'), L('BLOCK', 'Create\nBlock', 'blockcre', 'Creates a block definition from selected objects.')] },
-      { name: 'Block Definition', items: [L('ATTDEF', 'Define\nAttributes', 'attdef', 'Creates an attribute definition (editable field) for a block.'), L('EATTEDIT', 'Edit\nAttribute', 'attedit', 'Edits the attribute values of a block.'), L('TITLEBLOCK', 'Title\nBlock', 'titleblk', 'Inserts an ISO A4–A0 sheet frame with an editable title block.')] },
+      { name: 'Block', items: [L('INSERT', 'Insert', 'blockins', 'Inserts a block into the drawing.'), L('BLOCK', 'Create\nBlock', 'blockcre', 'Creates a block definition from selected objects.'), L('BEDIT', 'Block\nEditor', 'bedit', 'Opens a block definition in the Block Editor.'), L('BCONVERT', 'Search &\nConvert', 'bconvert', 'Finds every copy of the selected geometry (also rotated) and converts them all to one block.')] },
+      { name: 'Block Definition', items: [L('ATTDEF', 'Define\nAttributes', 'attdef', 'Creates an attribute definition (editable field) for a block.'), L('BATTMAN', 'Manage\nAttributes', 'attdef', 'Adds, edits and deletes the attribute definitions of a block.'), L('EATTEDIT', 'Edit\nAttribute', 'attedit', 'Edits the attribute values of a block.'), L('ATTSYNC', 'Sync\nAttributes', 'attedit', 'Updates every copy of a block to match its attribute definitions.'), L('TITLEBLOCK', 'Title\nBlock', 'titleblk', 'Inserts an ISO A4–A0 sheet frame with an editable title block.')] },
       { name: 'Reference', items: [
         { t: 'L', label: 'Attach\nDrawing', split: [X('XATTACH', 'Attach Drawing', 'xref', 'Attaches another DXF/JSON drawing as a reference block.'), X('XCLIP', 'Clip Drawing / Block', 'xref', 'Clips a block or xref insert to a rectangular boundary.')] },
         { t: 'L', label: 'Attach\nImage', split: [X('IMAGEATTACH', 'Attach Image', 'image', 'Attaches a raster image (PNG, JPG…).'), X('IMAGECLIP', 'Clip Image', 'image', 'Clips a raster image to a rectangular boundary.')] },
       ] },
-      { name: 'Import', items: [L('OPEN', 'Import\nDXF', 'import', 'Opens a DXF or Cadora drawing file.'), L('PDFIMPORT', 'PDF\nImport', 'pdfimp', 'Imports the lines, curves, fills and text of a PDF page as editable objects (layer PDF_Geometry).')] },
+      { name: 'Import', items: [L('OPEN', 'Import\nDXF', 'import', 'Opens a DXF or Cadora drawing file.'), L('PDFIMPORT', 'PDF\nImport', 'pdfimp', 'Imports the lines, curves, fills and text of a PDF page as editable objects (layer PDF_Geometry).'), L('TXT2MTXT', 'Combine\nText', 'mtext', 'Joins several single-line texts into one paragraph of multiline text.')] },
+      { name: 'Data', items: [L('FIELD', 'Field', 'text', 'Inserts text that updates itself: date, file name, sheet number, area or length of an object…')] },
       { name: 'Clipboard', items: [L('PASTECLIP', 'Paste', 'paste', 'Inserts objects from the clipboard.')] },
     ] },
     { tab: 'Annotate', panels: [
@@ -491,12 +492,14 @@ const UI = (() => {
         { t: 'custom', html: '<div class="rb-stack"><label class="rb-field">Dimension style <select id="rbDimStyle" class="dd"></select></label></div>' },
         L('DIMSTYLE', 'Dimension\nStyle', 'dimstyle', 'Creates and modifies dimension styles (text, arrows, units).'),
         { t: 'col', items: [S('QDIM', 'Quick', 'dimquick', 'Creates a chain of dimensions from selected geometry in one step.'), S('DIMSPACE', 'Adjust Space', 'dimspace', 'Equalizes the spacing between parallel linear dimensions.'), S('DIMJOGGED', 'Jogged', 'dimjog', 'Radius dimension for large arcs.')] },
+        { t: 'col', items: [S('DIMBREAK', 'Break', 'dimjog', 'Breaks a dimension line or extension line where it crosses other objects.'), S('DIMINSPECT', 'Inspect', 'dimstyle', 'Adds or removes an inspection label (rate and frame) on a dimension.')] },
         { t: 'col', items: [S('TOLERANCE', 'Tolerance', 'tolerance', 'Creates a geometric tolerance (GD&T feature control frame).'), S('DIMEDIT', 'Override', 'dimstyle', 'Overrides or restores dimension text.'), S('DIMTEDIT', 'Move Text', 'dimaligned', 'Moves the text of a dimension.')] },
       ] },
       { name: 'Centerlines', items: [L('CENTERMARK', 'Center\nMark', 'centermark', 'Adds a center mark (cross and extension lines) to selected circles and arcs. (CM)'), L('CENTERLINE', 'Centerline', 'centerline', 'Adds a centerline between two selected lines, parallel or not. (CL)')] },
       { name: 'Leaders', items: [{ t: 'L', label: 'Multileader', split: [X('MLEADER', 'Multileader', 'leader', 'Creates a multileader with landing and multiline text.'), X('LEADER', 'Leader', 'leader', 'Creates a leader line with an arrow and text.')] }, L('MLEADERSTYLE', 'Multileader\nStyle', 'leader', 'Creates and changes multileader styles: text height, arrowhead, landing, text frame.')] },
       { name: 'Tables', items: [L('TABLE', 'Table', 'table', 'Creates a table. Double-click a cell to edit it.'), L('TABLESTYLE', 'Table\nStyle', 'table', 'Creates and changes table styles: text height, title size, cell alignment.')] },
-      { name: 'Markup', items: [L('REVCLOUD', 'Revision\nCloud', 'revcloud', 'Draws a revision cloud around changes.')] },
+      { name: 'Markup', items: [L('WIPEOUT', 'Wipeout', 'wipeout', 'Creates a polygon that hides objects beneath it.'), L('REVCLOUD', 'Revision\nCloud', 'revcloud', 'Draws a revision cloud around changes.')] },
+      { name: 'Annotation Scaling', items: [L('ANNOTATIVE', 'Make\nAnnotative', 'cscale', 'Makes text, dimensions, leaders and hatches follow the annotation scale.'), { t: 'col', items: [S('CANNOSCALE', 'Current Scale', 'cscale', 'Sets the annotation scale used for annotative objects.'), S('SCALELISTEDIT', 'Scale List', 'cscale', 'Adds, deletes or resets scales in the annotation scale list.')] }] },
     ] },
     { tab: 'View', panels: [
       { name: 'Coordinates', items: [L('UCS', 'UCS', 'ucs', 'Sets a user coordinate system: origin and X direction (World, Object, Z rotation, Previous, Named).'), { t: 'col', items: [S('UCS:WORLD', 'World', 'ucs', 'Returns to the World coordinate system.'), S('UCSICON', 'UCS Icon', 'ucs', 'Shows/hides the UCS icon.')] }] },

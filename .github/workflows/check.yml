@@ -197,6 +197,9 @@ jobs:
       - name: Run real-browser command history test (hidden until asked)
         run: node webcad/tests/browser/cmd-history.test.js
 
+      - name: Run real-browser Insert and Annotate ribbon test
+        run: node webcad/tests/browser/ribbon-insert-annotate.test.js
+
       - name: Run real-browser dimension grip test
         run: node webcad/tests/browser/dimgrips.test.js
 

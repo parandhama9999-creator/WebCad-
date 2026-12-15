@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.65
+
+- **Insert and Annotate ribbon tabs filled out.** Insert: Block Editor, Search and Convert, Manage Attributes, Sync Attributes, Combine Text, a Data panel with Field. Annotate: dimension Break and Inspect, Wipeout next to Revision Cloud, and a new Annotation Scaling panel (Make Annotative, Current Scale, Scale List). All of these commands already existed; they are now one click away on the tabs. New test `ribbon-insert-annotate.test.js` checks that every button is a real command.
+
 ## v1.2.64
 
 - **Dimension Style dialog with tabs** — Lines, Symbols and arrows, Text, Fit, Primary units, Alternate units, Tolerances, with a larger preview that shows a horizontal, a vertical, a radius and an angular dimension.
