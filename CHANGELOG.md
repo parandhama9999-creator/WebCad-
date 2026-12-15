@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.52
+
+- **Basic electrical, mechanical and civil commands.** A new **Disciplines** ribbon tab, and the same commands at the command line.
+  - Electrical: `LADDER` (rails and numbered rungs), `ESYM` (11 schematic symbols with an automatic device tag such as K1, M1), `WIRE` (wire with an automatic wire number), `WIRENUM` (renumber top to bottom).
+  - Mechanical: `GEAR` (involute spur gear from module, teeth and pressure angle), `SHAFT` (stepped shaft from diameter x length steps), `SURFSYM` (surface roughness), `WELDSYM` (fillet, V-groove, square, plug), `BALLOON` (numbered part balloon).
+  - Civil: `GRIDLINES` (grid with numbered and lettered bubbles), `LEVELMARK`, `SLOPELABEL` (slope as % and 1:n), `COORDLABEL` (easting and northing), `NORTHARROW`, `SCALEBAR`, `CHAINAGE` (stations along a line).
+  - They are drawn with ordinary objects on E-, M- and C- layers, so they edit, undo and save to DWG/DXF.
+- **AI assistant is faster and uses fewer tokens, with every provider.** Only the last four questions are sent, not the whole chat. Each drawing summary is sent once, with the newest question. Claude also caches the fixed instructions. Drawing summaries list 80 objects (was 150).
+- **Rename of internal modules.** `acad2027.js` and `acadplus*.js` are now `cadora-ux.js` and `cadora-plus*.js`. Visible text no longer says "AutoCAD DWG". Format names such as ACAD and AC1032 are unchanged, as the DWG and DXF formats require.
+- Tests: `tests/disciplines.test.js`, `tests/ai-context.test.js`.
+
 ## v1.2.51
 
 - **Limits tolerance is now shown the AutoCAD way: the largest size over the smallest.** A dimension of 11.91 with Limits +1.25/-0.25 now shows `13.16` above `11.66` (and a diameter `Ø13.16/11.66`), instead of `11.91 +1.25/-0.25`. The text is drawn at the tolerance height (DIMTFAC), as in AutoCAD.
