@@ -150,31 +150,197 @@ const Commands = (() => {
     if (typeof r === 'number' && r > 0) { api.S.lastRadius = r; api.add({ type: 'circle', cx: c.x, cy: c.y, r }); }
   }
 
+  /* ---- Arcs (every AutoCAD way of drawing one). All return {c, r, a1, a2, ccw} with the arc
+     counter-clockwise from a1 to a2; ccw tells whether it was drawn from start to end that way. */
+  const ArcG = (() => {
+    const N = G.normAng;
+    const out = (c, r, from, to, ccw) => (r > 1e-9 && isFinite(r) ? { c, r, a1: N(ccw ? from : to), a2: N(ccw ? to : from), ccw } : null);
+    // start, centre, end: counter-clockwise from the start; the end only sets the angle
+    const cse = (c, s, e) => out(c, G.dist(c, s), G.angle(c, s), G.angle(c, e), true);
+    // start, centre, included angle (degrees; negative = clockwise)
+    const csa = (c, s, deg) => {
+      const t = G.rad(deg), a = G.angle(c, s);
+      if (Math.abs(t) < 1e-12) return null;
+      return t > 0 ? out(c, G.dist(c, s), a, a + t, true) : out(c, G.dist(c, s), a, a + t, false);
+    };
+    // start, centre, chord length (negative = the large arc); counter-clockwise
+    const csl = (c, s, L) => {
+      const r = G.dist(c, s);
+      if (!(Math.abs(L) > 1e-12) || Math.abs(L) > 2 * r + 1e-9) return null;
+      let t = 2 * Math.asin(Math.min(1, Math.abs(L) / (2 * r)));
+      if (L < 0) t = G.TAU - t;
+      const a = G.angle(c, s);
+      return out(c, r, a, a + t, true);
+    };
+    const chord = (s, e) => { const d = G.dist(s, e); return d > 1e-12 ? { d, m: P((s.x + e.x) / 2, (s.y + e.y) / 2), n: P(-(e.y - s.y) / d, (e.x - s.x) / d) } : null; };
+    // start, end, included angle (degrees; positive = counter-clockwise from the start)
+    const sea = (s, e, deg) => {
+      const t = G.rad(deg);
+      if (Math.abs(t) < 1e-9 || Math.abs(t) >= G.TAU - 1e-9) return null;
+      if (t < 0) { const a = sea(e, s, -deg); return a && { ...a, ccw: false }; }
+      const k = chord(s, e);
+      if (!k) return null;
+      const h = (k.d / 2) / Math.tan(t / 2), c = P(k.m.x + k.n.x * h, k.m.y + k.n.y * h);
+      return out(c, G.dist(c, s), G.angle(c, s), G.angle(c, e), true);
+    };
+    // start, end, radius: counter-clockwise from the start; positive = small arc, negative = large arc
+    const ser = (s, e, R) => {
+      const k = chord(s, e);
+      if (!k || !(Math.abs(R) >= k.d / 2 - 1e-9)) return null;
+      const h = Math.sqrt(Math.max(0, R * R - k.d * k.d / 4)) * (R > 0 ? 1 : -1), c = P(k.m.x + k.n.x * h, k.m.y + k.n.y * h);
+      return out(c, G.dist(c, s), G.angle(c, s), G.angle(c, e), true);
+    };
+    // start, end, tangent direction at the start (radians)
+    const sed = (s, e, dir) => {
+      const nT = P(-Math.sin(dir), Math.cos(dir)), v = P(e.x - s.x, e.y - s.y), dn = v.x * nT.x + v.y * nT.y;
+      if (Math.abs(dn) < 1e-12) return null;
+      const k = (v.x * v.x + v.y * v.y) / (2 * dn), c = P(s.x + nT.x * k, s.y + nT.y * k);
+      return out(c, Math.abs(k), G.angle(c, s), G.angle(c, e), k > 0);
+    };
+    // start, end and a point the arc passes through
+    const sep = (s, e, p) => {
+      const g = G.arc3(s, p, e);
+      if (!g) return null;
+      const ccw = (p.x - s.x) * (e.y - p.y) - (p.y - s.y) * (e.x - p.x) > 0;
+      return { c: g.c, r: g.r, a1: g.a1, a2: g.a2, ccw };
+    };
+    // the end of an arc drawn this way, and the direction of travel there
+    const endOf = (g) => {
+      const a = g.ccw ? g.a2 : g.a1;
+      return { p: G.polar(g.c, a, g.r), t: a + (g.ccw ? 1 : -1) * Math.PI / 2 };
+    };
+    return { cse, csa, csl, sea, ser, sed, sep, endOf };
+  })();
+
   function* ARC(api, preset) {
-    const r0 = preset === 'CSE' ? { option: 'Center' } : yield req('point', 'Specify start point of arc', { options: ['Center'] });
+    const ent = (g) => (g ? { type: 'arc', cx: g.c.x, cy: g.c.y, r: g.r, a1: g.a1, a2: g.a2 } : null);
+    const show = (f) => { api.preview = (p) => { const e = ent(f(p)); return e ? [e] : []; }; };
+    const add = (g, what) => {
+      if (!g) { api.log(what || 'Those points do not make an arc.'); return; }
+      api.add(ent(g));
+      const end = ArcG.endOf(g);
+      api.S.arcEnd = { x: end.p.x, y: end.p.y, t: end.t };
+    };
+    // Continue: from the end of the last line or arc, along its direction
+    const lastEnd = () => {
+      const all = api.allEntities ? api.allEntities() : [];
+      for (let i = all.length - 1; i >= 0; i--) {
+        const e = all[i];
+        if (e.type === 'line') return { p: P(e.x2, e.y2), t: Math.atan2(e.y2 - e.y1, e.x2 - e.x1) };
+        if (e.type === 'arc') {
+          const k = api.S.arcEnd, ends = [[e.a2, 1], [e.a1, -1]].map(([a, sg]) => ({ p: G.polar(P(e.cx, e.cy), a, e.r), t: a + sg * Math.PI / 2 }));
+          if (k) { const m = ends.find((q) => G.dist(q.p, k) < 1e-6 * Math.max(1, e.r)); if (m) return { p: m.p, t: k.t }; }
+          return ends[0];
+        }
+      }
+      return null;
+    };
+    const ang = (prompt, base) => req('angle', prompt, { base });
+    const P0 = preset ? String(preset).toUpperCase() : '';
+
+    // ---- Center first: Center, Start, End / Angle / Length
+    let r0;
+    if (P0 === 'CONT') r0 = { option: 'Continue' };
+    else if (/^C/.test(P0)) r0 = { option: 'Center' };
+    else {
+      const cont = lastEnd();
+      r0 = yield req('point', `Specify start point of arc or [Center${cont ? '/Continue' : ''}]`, { options: cont ? ['Center', 'Continue'] : ['Center'], default: cont ? { option: 'Continue' } : undefined });
+    }
     if (r0 == null) return;
+    if (opt(r0) === 'Continue') {
+      const k = lastEnd();
+      if (!k) { api.log('Draw a line or an arc first: Continue starts at its end.'); return; }
+      show((p) => ArcG.sed(k.p, p, k.t));
+      const e = yield req('point', 'Specify end point of arc (tangent to the last line or arc)', { base: k.p });
+      if (isPt(e)) add(ArcG.sed(k.p, e, k.t));
+      return;
+    }
     if (opt(r0) === 'Center') {
       const c = yield req('point', 'Specify center point of arc');
       if (!isPt(c)) return;
       api.preview = (p) => [{ type: 'line', x1: c.x, y1: c.y, x2: p.x, y2: p.y }];
       const s = yield req('point', 'Specify start point of arc', { base: c });
-      if (!isPt(s)) return;
-      const rad = G.dist(c, s), a1 = G.angle(c, s);
-      api.preview = (p) => [{ type: 'arc', cx: c.x, cy: c.y, r: rad, a1, a2: G.angle(c, p) }];
-      const e = yield req('point', 'Specify end point of arc (counter-clockwise)', { base: c });
-      if (isPt(e) && rad > 1e-9) api.add({ type: 'arc', cx: c.x, cy: c.y, r: rad, a1, a2: G.angle(c, e) });
+      if (!isPt(s) || G.dist(c, s) < 1e-9) return;
+      yield* centreStart(c, s, P0 === 'CSA' ? 'Angle' : P0 === 'CSL' ? 'chord Length' : null);
       return;
     }
-    const a = r0;
-    api.preview = (p) => [{ type: 'line', x1: a.x, y1: a.y, x2: p.x, y2: p.y }];
-    const b = yield req('point', 'Specify second point of arc', { base: a });
+    const s = r0;
+    if (!isPt(s)) return;
+
+    // ---- Start first: second point (3-point arc), Center, or End
+    let r1;
+    if (/^SC/.test(P0)) r1 = { option: 'Center' };
+    else if (/^SE/.test(P0)) r1 = { option: 'End' };
+    else {
+      api.preview = (p) => [{ type: 'line', x1: s.x, y1: s.y, x2: p.x, y2: p.y }];
+      r1 = yield req('point', 'Specify second point of arc or [Center/End]', { base: s, options: ['Center', 'End'] });
+    }
+    if (r1 == null) return;
+    if (opt(r1) === 'Center') {
+      api.preview = (p) => [{ type: 'line', x1: s.x, y1: s.y, x2: p.x, y2: p.y }];
+      const c = yield req('point', 'Specify center point of arc', { base: s });
+      if (!isPt(c) || G.dist(c, s) < 1e-9) return;
+      yield* centreStart(c, s, P0 === 'SCA' ? 'Angle' : P0 === 'SCL' ? 'chord Length' : null);
+      return;
+    }
+    if (opt(r1) === 'End') {
+      api.preview = (p) => [{ type: 'line', x1: s.x, y1: s.y, x2: p.x, y2: p.y }];
+      const e = yield req('point', 'Specify end point of arc', { base: s });
+      if (!isPt(e) || G.dist(s, e) < 1e-9) return;
+      let how = P0 === 'SEA' ? { option: 'Angle' } : P0 === 'SED' ? { option: 'Direction' } : P0 === 'SER' ? { option: 'Radius' } : null;
+      if (!how) {
+        // the arc follows the cursor through the point picked: start, end, and which way it bends
+        show((p) => ArcG.sep(s, e, p));
+        how = yield req('point', 'Specify point on arc or [Angle/Direction/Radius/Center]', { base: e, options: ['Angle', 'Direction', 'Radius', 'Center'] });
+        if (how == null) return;
+        if (isPt(how)) { add(ArcG.sep(s, e, how), 'The point is on the line through the start and end points.'); return; }
+      }
+      if (opt(how) === 'Angle') {
+        show((p) => ArcG.sea(s, e, G.deg(G.normAng(G.angle(s, p)))));
+        const a = yield ang('Specify included angle (counter-clockwise; negative = clockwise)', s);
+        if (typeof a === 'number') add(ArcG.sea(s, e, a), 'The included angle must be between -360 and 360 and not 0.');
+      } else if (opt(how) === 'Direction') {
+        show((p) => ArcG.sed(s, e, G.angle(s, p)));
+        const a = yield ang('Specify tangent direction for the start point of arc', s);
+        if (typeof a === 'number') add(ArcG.sed(s, e, G.rad(a)), 'The direction points straight at the end point.');
+      } else if (opt(how) === 'Radius') {
+        show((p) => ArcG.ser(s, e, G.dist(e, p)));
+        const r = yield req('distance', 'Specify radius of arc (negative = the large arc)', { base: e });
+        if (typeof r === 'number') add(ArcG.ser(s, e, r), 'The radius is smaller than half the distance between the points.');
+      } else if (opt(how) === 'Center') {
+        show((p) => ArcG.cse(p, s, e));
+        const c = yield req('point', 'Specify center point of arc', { base: s });
+        if (isPt(c)) add(ArcG.cse(c, s, e));
+      }
+      return;
+    }
+
+    // ---- 3-point arc
+    const b = r1;
     if (!isPt(b)) return;
-    const mk = (c) => { const g = G.arc3(a, b, c); return g ? { type: 'arc', cx: g.c.x, cy: g.c.y, r: g.r, a1: g.a1, a2: g.a2 } : null; };
-    api.preview = (p) => { const e = mk(p); return e ? [e] : []; };
-    const c = yield req('point', 'Specify end point of arc', { base: b });
-    if (!isPt(c)) return;
-    const e = mk(c);
-    if (e) api.add(e); else api.log('Points are collinear.');
+    show((p) => ArcG.sep(s, p, b));
+    const e = yield req('point', 'Specify end point of arc', { base: b });
+    if (isPt(e)) add(ArcG.sep(s, e, b), 'Points are collinear.');
+
+    // after a centre and a start point: end point, included angle or chord length
+    function* centreStart(c, s, force) {
+      let how = force ? { option: force } : null;
+      if (!how) {
+        show((p) => ArcG.cse(c, s, p));
+        how = yield req('point', 'Specify end point of arc (counter-clockwise) or [Angle/chord Length]', { base: c, options: ['Angle', 'chord Length'] });
+        if (how == null) return;
+        if (isPt(how)) { add(ArcG.cse(c, s, how)); return; }
+      }
+      if (opt(how) === 'Angle') {
+        show((p) => ArcG.csa(c, s, G.deg(G.normAng(G.angle(c, p) - G.angle(c, s)))));
+        const a = yield ang('Specify included angle (counter-clockwise; negative = clockwise)', c);
+        if (typeof a === 'number') add(ArcG.csa(c, s, a), 'The included angle must not be 0.');
+      } else if (opt(how) === 'chord Length') {
+        show((p) => ArcG.csl(c, s, G.dist(s, p)));
+        const L = yield req('distance', 'Specify length of chord (negative = the large arc)', { base: s });
+        if (typeof L === 'number') add(ArcG.csl(c, s, L), 'The chord is longer than the diameter.');
+      }
+    }
   }
 
   function* POLYGON(api) {
@@ -2071,7 +2237,7 @@ const Commands = (() => {
     PLINE: [PLINE, 'Draw a polyline'],
     RECTANG: [RECTANG, 'Draw a rectangle'],
     CIRCLE: [CIRCLE, 'Draw a circle (center/radius, 2P, 3P)'],
-    ARC: [ARC, 'Draw an arc (3 points or center/start/end)'],
+    ARC: [ARC, 'Draw an arc: 3-point, start/end/point, start/center, start/end with angle, direction or radius, center/start, or continue'],
     POLYGON: [POLYGON, 'Draw a regular polygon'],
     ELLIPSE: [ELLIPSE, 'Draw an ellipse'],
     TEXT: [TEXT, 'Place single-line text'],

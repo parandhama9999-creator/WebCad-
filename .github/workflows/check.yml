@@ -94,6 +94,9 @@ jobs:
       - name: Run electrical / mechanical / civil command tests
         run: node webcad/tests/disciplines.test.js
 
+      - name: Every way of drawing an arc
+        run: node webcad/tests/arc-types.test.js
+
       - name: Run imported feature control frame (TOLERANCE) tests (select, edit, save back)
         run: node webcad/tests/tolerance-import.test.js
 

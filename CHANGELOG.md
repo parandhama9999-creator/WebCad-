@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.2.54
+
+- **Every way of drawing an arc.** The ribbon Arc button lists all of them, and `ARC` offers them at its prompts as in AutoCAD:
+  - **Start, End, Point** (new): pick the start and end points, then the arc bends through the cursor and follows it; click to fix it. From the `ARC` prompt: start point, `E` (End), end point, then a point on the arc.
+  - Start, Center, End / Angle / Length.
+  - Start, End, Angle / Direction (tangent at the start) / Radius (negative = the large arc), and Start, End, Center.
+  - Center, Start, End / Angle / Length (chord; negative = the large arc).
+  - **Continue**: a tangent arc from the end of the last line or arc. Press Enter at the first `ARC` prompt, as in AutoCAD.
+  - 3-Point is unchanged. A negative included angle draws clockwise.
+- Impossible input (a point on the line through the start and end points, a chord longer than the diameter, a radius smaller than half the distance) is refused with a message instead of drawing nothing.
+- Tests: `tests/arc-types.test.js` (31 checks, every arc type with exact centers, radii and spans).
+
 ## v1.2.53
 
 - **Double-clicking a drawing opens it in Cadora again, and "Open with" works.** Computers that had WebCAD (the name before 1.2.45) kept it installed next to Cadora, because Windows saw Cadora as a different program. Both use the same program file and the same DXF/DWG file types, so uninstalling WebCAD deleted Cadora's file types and its "Open with" entry. The installer now:

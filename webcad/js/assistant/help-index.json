@@ -108,12 +108,8 @@
     "aliases": [
       "A"
     ],
-    "description": "Draw an arc (3 points or center/start/end)",
-    "options": [
-      "3 points or center",
-      "start",
-      "end"
-    ]
+    "description": "Draw an arc: 3-point, start/end/point, start/center, start/end with angle, direction or radius, center/start, or continue",
+    "options": []
   },
   {
     "name": "AREA",
