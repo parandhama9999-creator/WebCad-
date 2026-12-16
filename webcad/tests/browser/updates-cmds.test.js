@@ -139,7 +139,7 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   const offHit = await probe(lid);
   check('regular mode without AD does not show auto-dim callout', !offHit, JSON.stringify(offHit));
 
-  await page.evaluate((eid) => { window.WebCAD.setSelection([eid]); }, lid);
+  await page.evaluate((eid) => { window.WebCAD.selection.clear(); window.WebCAD.selection.add(eid); }, lid);
   await page.click('#adBtn');
   await page.waitForTimeout(150);
   check('clicking AD turns Auto Editable Dimensions ON', await page.evaluate(() => !!document.querySelector('#adBtn.on')));
