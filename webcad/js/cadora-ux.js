@@ -371,6 +371,7 @@ const CadoraUX = (() => {
   let gripHoverTimer = null, gripCloseTimer = null, activeGripKey = null;
   function hideGripMenu() {
     clearTimeout(gripHoverTimer); gripHoverTimer = null;
+    clearTimeout(gripCloseTimer); gripCloseTimer = null;
     activeGripKey = null;
     const gm = $('#gripMenu');
     if (gm) gm.style.display = 'none';
@@ -460,8 +461,8 @@ const CadoraUX = (() => {
         if (act && act.fn) act.fn();
       };
     });
-    gm.onmouseenter = () => { clearTimeout(gripCloseTimer); };
-    gm.onmouseleave = () => { gripCloseTimer = setTimeout(hideGripMenu, 180); };
+    gm.onmouseenter = () => { clearTimeout(gripCloseTimer); gripCloseTimer = null; };
+    gm.onmouseleave = () => { clearTimeout(gripCloseTimer); gripCloseTimer = setTimeout(hideGripMenu, 180); };
   }
 
   /* ================= COUNT Palette (#palCount) ================= */
@@ -624,7 +625,14 @@ const CadoraUX = (() => {
 
     if (qmActive && st.mouse.inside) {
       const a = st.s2w(0, st.H), b = st.s2w(st.W, 0);
-      lastQM = rayHits(st.cursor, st.ents().filter(st.isVisible), { x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+      const vr = { x1: a.x, y1: a.y, x2: b.x, y2: b.y };
+      const entsArr = st.ents();
+      const qmKey = `${st.cursor.x.toFixed(4)}|${st.cursor.y.toFixed(4)}|${st.MAP.s.toFixed(4)}|${entsArr.length}|${vr.x1.toFixed(2)},${vr.y1.toFixed(2)}`;
+      if (!lastQM || lastQM._key !== qmKey) {
+        const vis = entsArr.filter(st.isVisible);
+        lastQM = rayHits(st.cursor, vis, vr);
+        lastQM._key = qmKey;
+      }
       const drawBadge = (text, sx, sy, bg = 'rgba(24,30,38,0.9)', fg = '#f2c66d') => {
         ctx.font = '600 11.5px "Segoe UI", Arial, sans-serif';
         const tw = ctx.measureText(text).width + 10;
@@ -707,8 +715,7 @@ const CadoraUX = (() => {
       gripHoverTimer = null;
       const gm = $('#gripMenu');
       if (gm && gm.style.display === 'block') {
-        clearTimeout(gripCloseTimer);
-        gripCloseTimer = setTimeout(hideGripMenu, 200);
+        if (!gripCloseTimer) gripCloseTimer = setTimeout(hideGripMenu, 200);
       } else {
         activeGripKey = null;
       }
