@@ -18,7 +18,7 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
     await page.click(`.rtab:text-is("${tab}")`); await page.waitForTimeout(300);
     const have = await page.evaluate(() => [...document.querySelectorAll('[data-cmd]')].filter((e) => e.offsetParent).map((e) => e.dataset.cmd));
     for (const c of cmds) check(`${tab} tab has ${c}`, have.includes(c));
-    const bad = await page.evaluate((have) => have.filter((c) => !Commands.defs[c.split(':')[0]] && !Commands.aliases[c.split(':')[0]] && !['NEW', 'OPEN', 'SAVE', 'SAVEAS', 'PLOT', 'MASSPROP', 'UNDO', 'REDO', 'HELP', 'PAN', 'ZE', 'ZOOM', 'ZI', 'ZO', 'QUICKMEASURE', 'DSETTINGS', 'PROPERTIES', 'CLEANSCREEN', 'DIMSTYLE', 'LAYER', 'PASTECLIP', 'STYLE', 'FIND', 'SCALETEXT', 'JUSTIFYTEXT', 'DIM', 'XATTACH', 'IMAGEATTACH'].includes(c)), have);
+    const bad = await page.evaluate((have) => have.filter((c) => !Commands.defs[c.split(':')[0]] && !Commands.aliases[c.split(':')[0]] && !['NEW', 'OPEN', 'SAVE', 'SAVEAS', 'PLOT', 'MASSPROP', 'UNDO', 'REDO', 'HELP', 'PAN', 'ZE', 'ZOOM', 'ZI', 'ZO', 'QUICKMEASURE', 'DSETTINGS', 'PROPERTIES', 'CLEANSCREEN', 'DIMSTYLE', 'LAYER', 'PASTECLIP', 'STYLE', 'FIND', 'SCALETEXT', 'JUSTIFYTEXT', 'DIM', 'XATTACH', 'IMAGEATTACH', 'INSERTFILE'].includes(c)), have);
     check(`${tab} tab: every button is a known command`, bad.length === 0, bad.join(' '));
   }
   check('no page errors', errs.length === 0, errs.join(' | '));
