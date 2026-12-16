@@ -121,7 +121,7 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   check('Auto Editable Dimensions status toggle (AD) is ON by default', adOn);
   await run('LINE', pt(5, 8), pt(35, 8), null);
   const lid = await page.evaluate(() => window.WebCAD.doc.entities.at(-1).id);
-  await page.evaluate(() => { window.WebCAD.cancelCommand(); window.WebCAD.submit('Z'); window.WebCAD._int.step({ option: 'E' }); });
+  await page.evaluate(() => { window.WebCAD.cancelCommand(); window.WebCAD.submit('Z'); window.WebCAD._int.step({ option: 'Extents' }); });
   await page.waitForTimeout(150);
 
   const clickTarget = await page.evaluate((id) => {
