@@ -107,12 +107,16 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   let rdim = await ent(rdid);
   check('DIMRADIUS auto-associates to circle', !!(rdim.assoc && rdim.assoc.obj && rdim.assoc.obj.id === cid), JSON.stringify(rdim.assoc));
 
+  await run('TEXTEDIT', { id: rdid }, 'R45', null);
+  check('default mode (dimDrive OFF): TEXTEDIT edits dim text without resizing circle', (await ent(cid)).r === 25 && (await ent(rdid)).text === 'R45', JSON.stringify({ cr: (await ent(cid)).r, txt: (await ent(rdid)).text }));
+  await page.evaluate(() => { window.WebCAD.cancelCommand(); window.WebCAD.submit('U'); window.WebCAD.S.dimDrive = true; });
+
   await run('TEXTEDIT', { id: rdid }, 'R60', null);
   const cAfter = await ent(cid);
   rdim = await ent(rdid);
-  check('TEXTEDIT numeric value resizes circle radius and retains assoc', cAfter.r === 60 && rdim.r === 60 && rdim.cx === undefined && !!(rdim.assoc && rdim.assoc.obj), JSON.stringify({ cr: cAfter.r, dr: rdim.r, assoc: rdim.assoc }));
+  check('dimDrive ON: TEXTEDIT numeric value resizes circle radius and retains assoc', cAfter.r === 60 && rdim.r === 60 && rdim.cx === undefined && !!(rdim.assoc && rdim.assoc.obj), JSON.stringify({ cr: cAfter.r, dr: rdim.r, assoc: rdim.assoc }));
 
-  await page.evaluate(() => { window.WebCAD.cancelCommand(); window.WebCAD.submit('U'); });
+  await page.evaluate(() => { window.WebCAD.cancelCommand(); window.WebCAD.submit('U'); window.WebCAD.S.dimDrive = false; });
   const cUndo = await ent(cid);
   check('undo after dim-driven resize restores circle radius', cUndo.r === 25, String(cUndo.r));
 

@@ -182,4 +182,14 @@ test('CadoraUX SolidWorks-style instant dims compute, parse, and resize line/cir
   assert.deepEqual(rectW.pts, [{ x: 0, y: 0 }, { x: 75, y: 0 }, { x: 75, y: 20 }, { x: 0, y: 20 }]);
   const rectWH = UX.resizedEntityForInstantDim(rectW, hBox, 50);
   assert.deepEqual(rectWH.pts, [{ x: 0, y: 0 }, { x: 75, y: 0 }, { x: 75, y: 50 }, { x: 0, y: 50 }]);
+
+  // Disassociated dim (_disassoc) never falls back to resizing geometry
+  const dl = [
+    { id: 1, type: 'circle', cx: 0, cy: 0, r: 20 },
+    { id: 2, type: 'dim', kind: 'rad', x1: 0, y1: 0, r: 20, ox: 30, oy: 0, _disassoc: true },
+  ];
+  const dd = { ...dl[1] };
+  U.driveDimChange(dl, dd, 45);
+  assert.equal(dl[0].r, 20);
+  assert.equal(dd.r, 45);
 });

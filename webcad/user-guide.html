@@ -139,7 +139,7 @@
       <h4>Bidirectional Associative Sync (<code>object &harr; dim</code>)</h4>
       <ul>
         <li><b>Object &rarr; Dimension:</b> Moving or resizing lines, polylines, circles, or arcs automatically updates attached linear, aligned, radial, diameter, and arc-length dimensions.</li>
-        <li><b>Dimension &rarr; Object:</b> Editing a numeric value via <b>double-click</b>, <b><code>TEXTEDIT</code></b>, or <b>Properties</b> (<code>Measurement</code> / <code>Radius</code>) resizes the linked object and cascades updates to sibling dimensions (keeping <code>p1</code>/center anchored and keeping closed rectangles orthogonal). Non-numeric inputs like <code>100 TYP</code> or <code>&lt;&gt;</code> remain text overrides.</li>
+        <li><b>Dimension &rarr; Object (Opt-In):</b> By default (<b>Drafting Settings <code>DS</code> &rarr; Dynamic Input &rarr; Dimensions drive geometry</b> is <b>OFF</b>), editing dimension text keeps geometry unchanged. Enable <b>Dimensions drive geometry</b> or turn <b><code>AD</code></b> ON to resize linked objects via <b>double-click</b>, <b><code>TEXTEDIT</code></b>, or <b>Properties</b> (<code>Measurement</code> / <code>Radius</code>) with full sibling cascade (keeping <code>p1</code>/center anchored and rectangles orthogonal). Non-numeric inputs like <code>100 TYP</code> or <code>&lt;&gt;</code> always remain text overrides.</li>
       </ul>
       <h4>SolidWorks-Style Auto Editable Dimensions (<code>AD</code> Toggle)</h4>
       <div class="note"><b>Opt-In Behaviour:</b> <code>AD</code> is <b>OFF by default</b> so regular CAD drafting stays unchanged. Click <b><code>AD</code></b> in the status bar to turn it ON.</div>

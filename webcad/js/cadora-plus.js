@@ -222,7 +222,7 @@
         if (typeof v === 'string' && v.length) {
           const fmt = fmtTxt(v);
           const U = typeof window !== 'undefined' && window.WebCADUpdates;
-          const nv = U && U.parseDimNumericValue ? U.parseDimNumericValue(e, fmt) : null;
+          const nv = (api.S.dimDrive || api.S.autoDim) && U && U.parseDimNumericValue ? U.parseDimNumericValue(e, fmt) : null;
           if (nv != null && U.driveDimChange && api.visibleEntities) {
             const list = api.visibleEntities();
             const origMap = new Map(list.map((x) => [x.id, x]));

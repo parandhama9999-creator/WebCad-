@@ -3408,6 +3408,7 @@ const Commands = (() => {
       const e = api.get(id);
       if (e && e.type === 'dim' && e.assoc) {
         delete e.assoc;
+        e._disassoc = true;
         api.replace(id, e);
         n++;
       }

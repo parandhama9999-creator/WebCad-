@@ -120,7 +120,7 @@
   /* ================================ State ================================ */
   const DEFAULT_OSNAP = { end: true, mid: true, cen: true, gcen: false, quad: true, int: true, node: true, ins: true, per: true, tan: true, nea: false };
   const S = {
-    grid: true, snap: false, ortho: false, osnap: true, polar: false, lwt: false, dyn: true, autoDim: false,
+    grid: true, snap: false, ortho: false, osnap: true, polar: false, lwt: false, dyn: true, autoDim: false, dimDrive: false,
     ucsIcon: true, viewCube: true, navBar: true, cmdLine: true, cmdAutoHide: true, menuBar: true,
     gridSize: 10, snapSize: 10, precision: 2, polarInc: 45, crossSize: 5, ltScale: 1,
     osnapModes: { ...DEFAULT_OSNAP },
@@ -2375,6 +2375,7 @@
     const names = { grid: 'Grid', snap: 'Snap', ortho: 'Ortho', osnap: 'Osnap', polar: 'Polar', lwt: 'Lineweight display', dyn: 'Dynamic input', otrack: 'Object snap tracking', autoDim: 'Auto editable dimensions' };
     if (names[k]) log(`<${names[k]} ${S[k] ? 'on' : 'off'}>`, 'muted');
     if (k === 'autoDim' && !S.autoDim) { closeQuickDimEditor(false); autoDimIds.clear(); }
+    if (k === 'autoDim') updateProps();
     if (k === 'ortho' && S.ortho) S.polar = false;
     if (k === 'polar' && S.polar) S.ortho = false;
     syncStatus(); autosave(); updateCursor(); render();
@@ -2638,7 +2639,8 @@
     const dmKinds = new Set(entsList.map(dimKindKey));
     const singleKind = dmKinds.size === 1 ? [...dmKinds][0] : null;
     const U = window.WebCADUpdates;
-    const canDrive = (singleKind === 'linear' || singleKind === 'radial' || singleKind === 'arcl') && U && U.driveDimChange;
+    const driveOn = !!(S.dimDrive || S.autoDim);
+    const canDrive = driveOn && (singleKind === 'linear' || singleKind === 'radial' || singleKind === 'arcl') && U && U.driveDimChange;
     const measRow = canDrive
       ? {
         k: 'meas', label: 'Measurement', kind: 'num',
@@ -2651,7 +2653,7 @@
       get: (e) => e.r,
       set: (t, v) => {
         if (v <= 0) return false;
-        if (U && U.driveDimChange) return U.driveDimChange(ents(), t, v, { rawRadius: true }) ? undefined : false;
+        if (driveOn && U && U.driveDimChange) return U.driveDimChange(ents(), t, v, { rawRadius: true }) ? undefined : false;
         t.r = v;
       },
     });
@@ -4370,7 +4372,7 @@
       if (v == null) return;
       recordChange(() => {
         const t = Ent.clone(e);
-        if (e.type === 'dim') {
+        if (e.type === 'dim' && (S.dimDrive || S.autoDim)) {
           const clean = replaceCtrlCodes(v);
           const U = window.WebCADUpdates;
           const nv = U && U.parseDimNumericValue && clean.trim() !== dimDefaultText(e)

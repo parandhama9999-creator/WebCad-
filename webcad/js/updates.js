@@ -697,7 +697,7 @@
       const dcy = dimEnt[cyK] != null ? dimEnt[cyK] : dimEnt.y1;
       const ref = dimEnt.assoc && dimEnt.assoc.obj;
       let src = ref ? list.find((x) => x.id === ref.id) : null;
-      if (!src) {
+      if (!src && !dimEnt._disassoc) {
         src = list.find((x) => (x.type === 'circle' || x.type === 'arc') && sameCurve(x, { cx: dcx, cy: dcy, r: dimEnt.r }));
       }
       if (src && (src.type === 'circle' || src.type === 'arc')) {
@@ -736,7 +736,7 @@
     const delta = G.mul(u, sgn * val - curProj);
     if (Math.hypot(delta.x, delta.y) > 1e-9) {
       let assoc = dimEnt.assoc ? { ...dimEnt.assoc } : null;
-      if (!assoc || (!assoc.p1 && !assoc.p2)) {
+      if ((!assoc || (!assoc.p1 && !assoc.p2)) && !dimEnt._disassoc) {
         const auto = assocForEnds(list, null, p1, p2);
         if (auto) { assoc = auto; dimEnt.assoc = auto; }
       }
@@ -794,6 +794,7 @@
     }
     if (!api.editable(d.id)) { api.log('That dimension is on a locked layer.'); return; }
     const next = { ...d, assoc: { ...(d.assoc || {}) } };
+    delete next._disassoc;
     if (d.kind === 'rad' || d.kind === 'dia' || d.kind === 'arcl') {
       const o = yield req('entity', 'Select arc or circle to associate');
       if (!o || !o.id) return;

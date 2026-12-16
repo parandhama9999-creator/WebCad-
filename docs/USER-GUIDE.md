@@ -132,7 +132,7 @@ Cadora follows standard AutoCAD 2027 drafting ergonomics so existing CAD users f
 ### Bidirectional Associative Dimensions (`object ↔ dim`)
 All newly placed `DIM`, `DIMLINEAR`, `DIMALIGNED`, `DIMRADIUS`, `DIMDIAMETER`, `DIMARC`, and `DIMJOGGED` dimensions automatically associate with their source geometry (use `DIMREASSOC` to link existing ones, or `DIMDISASSOCIATE` to detach):
 - **Object → Dimension:** Moving, stretching, scaling, or modifying a line, polyline vertex/arc, circle, or arc automatically keeps every linked dimension updated. (Moving a dimension alone detaches its association like AutoCAD.)
-- **Dimension → Object:** Editing a pure numeric dimension measurement via:
+- **Dimension → Object (Opt-In Setting):** By default (`Dimensions drive geometry` is **OFF** in **Drafting Settings (`DS`) → Dynamic Input**), editing a dimension changes only the dimension text (regular AutoCAD behavior). When you turn ON **Dimensions drive geometry** in `DSETTINGS` **or** turn ON **`AD`** in the status bar, editing a numeric measurement via:
   1. **Double-click** inline dimension editor (e.g., typing `120`, `R75`, `Ø150`),
   2. **`TEXTEDIT` (`ED`)** command, or
   3. **Properties Palette (`Ctrl+1`)** (`Measurement` or `Radius` fields)
