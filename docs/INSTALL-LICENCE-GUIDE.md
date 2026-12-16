@@ -10,21 +10,21 @@
 
 ### A1. Installer download చేయడం
 
-GitHub release `webcad-v1.2.80` (or latest `webcad-v*`) నుంచి మీ OS కి సరిపోయే ఫైల్ download చేయండి:
+GitHub release `webcad-v1.2.81` (or latest `webcad-v*`) నుంచి మీ OS కి సరిపోయే ఫైల్ download చేయండి:
 
 | OS | File |
 |---|---|
-| Windows (64-bit) | `Cadora_1.2.80_x64-setup.exe` |
-| Linux (Debian/Ubuntu) | `Cadora_1.2.80_amd64.deb` |
-| Linux (Fedora/RHEL) | `Cadora-1.2.80-1.x86_64.rpm` |
-| macOS (Apple Silicon) | `Cadora_1.2.80_aarch64.dmg` |
+| Windows (64-bit) | `Cadora_1.2.81_x64-setup.exe` |
+| Linux (Debian/Ubuntu) | `Cadora_1.2.81_amd64.deb` |
+| Linux (Fedora/RHEL) | `Cadora-1.2.81-1.x86_64.rpm` |
+| macOS (Apple Silicon) | `Cadora_1.2.81_aarch64.dmg` |
 
 ### A2. Install చేయడం
 
 - **Windows:** `.exe` ని double-click చేయండి → wizard లో Next → Install → Finish.
   (Windows “publisher unknown” హెచ్చరిక వస్తే → **More info → Run anyway**.)
-- **Linux (.deb):** `sudo dpkg -i Cadora_1.2.80_amd64.deb` లేదా file manager లో double-click.
-- **Linux (.rpm):** `sudo rpm -i Cadora-1.2.80-1.x86_64.rpm`
+- **Linux (.deb):** `sudo dpkg -i Cadora_1.2.81_amd64.deb` లేదా file manager లో double-click.
+- **Linux (.rpm):** `sudo rpm -i Cadora-1.2.81-1.x86_64.rpm`
 - **macOS:** `.dmg` తెరిచి `Cadora.app` ని **Applications** folder లోకి drag చేయండి.
   (మొదటిసారి “damaged/unidentified developer” అంటే → **right-click → Open** ఒకసారి చేయండి.)
 
