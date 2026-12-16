@@ -2817,6 +2817,14 @@
     "options": []
   },
   {
+    "name": "USERGUIDE",
+    "aliases": [
+      "GUIDE"
+    ],
+    "description": "Open the complete Cadora User Guide",
+    "options": []
+  },
+  {
     "name": "VIEW",
     "aliases": [],
     "description": "Save and restore named views",

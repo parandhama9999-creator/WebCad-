@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cadora — Complete User Guide</title>
+<style>
+  :root {
+    --bg: #11161d; --panel: #19212c; --card: #1f2937; --border: #334155;
+    --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; --accent2: #fbbf24;
+    --code: #0b1017;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font: 14px/1.6 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--text); background: var(--bg); }
+  .layout { display: grid; grid-template-columns: 270px 1fr; min-height: 100vh; }
+  aside { position: sticky; top: 0; height: 100vh; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--border); padding: 16px 14px; }
+  .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .brand-badge { width: 34px; height: 34px; border-radius: 8px; background: linear-gradient(135deg, #1b4fd8, #0e9fb0); display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 18px; }
+  .brand h1 { font-size: 16px; margin: 0; color: #fff; }
+  .brand small { color: var(--accent2); font-size: 11px; display: block; }
+  .search-box { width: 100%; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--code); color: var(--text); font-size: 13px; margin-bottom: 12px; }
+  .search-box:focus { outline: none; border-color: var(--accent); }
+  nav a { display: block; padding: 5px 8px; border-radius: 5px; color: var(--muted); text-decoration: none; font-size: 12.5px; }
+  nav a:hover { background: var(--card); color: #fff; }
+  main { padding: 26px 34px 60px; max-width: 1040px; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+  .topbar h2 { margin: 0; font-size: 24px; color: #fff; }
+  .btn { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 12.5px; }
+  .btn:hover { border-color: var(--accent); color: #fff; }
+  section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px 22px; margin-bottom: 18px; }
+  section.hidden { display: none; }
+  h3 { margin: 0 0 10px; color: var(--accent); font-size: 18px; }
+  h4 { margin: 14px 0 6px; color: #f8fafc; font-size: 14px; }
+  p { margin: 6px 0 10px; }
+  ul { margin: 6px 0 10px 18px; padding: 0; }
+  li { margin: 4px 0; }
+  code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; background: var(--code); color: #93c5fd; padding: 1px 5px; border-radius: 4px; border: 1px solid #1e293b; }
+  .note { background: rgba(56, 189, 248, 0.1); border-left: 3px solid var(--accent); padding: 9px 12px; border-radius: 4px; margin: 10px 0; font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: #f8fafc; background: rgba(15, 23, 42, 0.7); }
+  .cmd-wrap { max-height: 460px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; margin-top: 8px; }
+  .cmd-meta { font-size: 12px; color: var(--muted); }
+  @media (max-width: 820px) { .layout { grid-template-columns: 1fr; } aside { position: static; height: auto; } main { padding: 16px; } }
+  @media print { aside, .no-print { display: none !important; } .layout { grid-template-columns: 1fr; } body { background: #fff; color: #111; } section { border-color: #cbd5e1; background: #fff; break-inside: avoid; } code { background: #f1f5f9; color: #0f172a; } }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="no-print">
+    <div class="brand">
+      <div class="brand-badge">C</div>
+      <div>
+        <h1>Cadora User Guide</h1>
+        <small>by Parandama Systems</small>
+      </div>
+    </div>
+    <input id="guideSearch" class="search-box" type="search" placeholder="Search topics or commands…">
+    <nav id="toc">
+      <a href="#s1">1. Install, Trial & Start Tab</a>
+      <a href="#s2">2. Workspace & Interface</a>
+      <a href="#s3">3. Coordinates, Snaps & Selection</a>
+      <a href="#s4">4. 2D Drawing Commands</a>
+      <a href="#s5">5. 2D Modify & Grip Editing</a>
+      <a href="#s6">6. Dimensions, Bidir & AD</a>
+      <a href="#s7">7. Text, Leaders, Tables & GD&amp;T</a>
+      <a href="#s8">8. Layers, Blocks & Xrefs</a>
+      <a href="#s9">9. Parametric Constraints</a>
+      <a href="#s10">10. Layouts, Plot & File Formats</a>
+      <a href="#s11">11. 3D Solids, Surfaces & Mesh</a>
+      <a href="#s12">12. Fasteners, Gears & Disciplines</a>
+      <a href="#s13">13. Productivity, AI, T2D & LISP</a>
+      <a href="#s14">14. Autosave & Crash Recovery</a>
+      <a href="#s15">15. Shortcuts & Command Index</a>
+    </nav>
+  </aside>
+
+  <main>
+    <div class="topbar">
+      <div>
+        <h2>Cadora Complete User Guide</h2>
+        <div class="cmd-meta">Commercial 2D/3D CAD &amp; Fastener-Tooling Suite · Copyright &copy; 2024–2026 Parandama (Parandama Systems)</div>
+      </div>
+      <div class="no-print">
+        <button class="btn" id="btnPrint">Print / Save PDF</button>
+      </div>
+    </div>
+
+    <section id="s1">
+      <h3>1. Install, Trial, Licensing &amp; Start Tab</h3>
+      <ul>
+        <li><b>Desktop Installers:</b> Windows (<code>.exe</code> setup), macOS Apple Silicon (<code>.dmg</code>), Linux Debian/Ubuntu (<code>.deb</code>) and Fedora/RHEL (<code>.rpm</code>).</li>
+        <li><b>14-Day Trial:</b> Starts automatically on first launch with all features unlocked. Use <b>Help → About Cadora</b> (<code>ABOUT</code>) to inspect or activate your licence key.</li>
+        <li><b>Start Tab (<code>START</code>):</b> Choose ready templates (<i>Metric</i>, <i>Imperial</i>, <i>Architectural</i>, <i>Aerospace/Tooling</i>, <i>3D Modeling</i>), reopen recent files, or launch productivity tools.</li>
+        <li><b>Multi-Document Tabs:</b> Open multiple drawings simultaneously; switch with <code>Ctrl+Tab</code>, create with <code>Ctrl+N</code>, close with <code>Ctrl+W</code> or middle-click.</li>
+      </ul>
+    </section>
+
+    <section id="s2">
+      <h3>2. Workspace, AutoCAD-Style Interface &amp; Navigation</h3>
+      <ul>
+        <li><b>Workspaces:</b> Switch between <b>Drafting &amp; Annotation</b> (2D) and <b>3D Modeling</b> via the status bar gear icon or title-bar workspace menu.</li>
+        <li><b>Ribbon Tabs (2D):</b> <code>Home</code>, <code>Insert</code>, <code>Annotate</code>, <code>Parametric</code>, <code>View</code>, <code>Manage</code>, <code>Output</code>, <code>Collaborate</code>, <code>Layout</code>, <code>Fasteners &amp; Tools</code>, <code>Disciplines</code>, <code>AI &amp; Automation</code>, <code>Reverse Engineering</code>.</li>
+        <li><b>Ribbon Tabs (3D):</b> <code>Home</code> (3D), <code>Solid</code>, <code>Surface</code>, <code>Mesh</code>, <code>Visualize</code> + shared tabs.</li>
+        <li><b>Command Line (<code>Ctrl+9</code>) &amp; History (<code>F2</code>):</b> Auto-minimises when idle (<code>CMDAUTOHIDE</code>). Click bracketed keyword options or press <code>Enter</code>/<code>Space</code>/right-click to confirm or repeat the last command.</li>
+        <li><b>Status Bar Toggles:</b> <code>GRID</code> (<code>F7</code>), <code>SNAP</code> (<code>F9</code>), <code>DYN</code> (<code>F12</code>), <code>ORTHO</code> (<code>F8</code>), <code>POLAR</code> (<code>F10</code>), <code>OTRACK</code> (<code>F11</code>), <code>OSNAP</code> (<code>F3</code>), <code>SC</code> Selection Cycling, <code>QM</code> Quick Measure, <code>AD</code> Auto Editable Dimensions, <code>LWT</code> Lineweight, Annotation Scale, Properties (<code>Ctrl+1</code>), Clean Screen (<code>Ctrl+0</code>).</li>
+      </ul>
+    </section>
+
+    <section id="s3">
+      <h3>3. Coordinates, Object Snaps &amp; Selection</h3>
+      <ul>
+        <li><b>Coordinate Entry:</b> Absolute <code>x,y</code> / <code>x,y,z</code>, relative <code>@dx,dy</code>, polar <code>@dist&lt;angle</code>, or <b>Direct Distance Entry</b> (point cursor and type a distance).</li>
+        <li><b>Object Snaps (<code>F3</code> / <code>DSETTINGS</code>):</b> <code>END</code>, <code>MID</code>, <code>CEN</code>, <code>GCEN</code>, <code>NODE</code>, <code>QUAD</code>, <code>INT</code>, <code>INS</code>, <code>PER</code>, <code>TAN</code>, <code>NEA</code>. Use <code>FROM</code>, <code>M2P</code>, or <code>Ctrl/Shift + Right-click</code> for one-shot snaps.</li>
+        <li><b>Selection Modes:</b> Left-to-right blue Window, right-to-left green Crossing, press-and-drag Lasso, <code>SC</code> Selection Cycling for overlapping objects, <code>QSELECT</code>, <code>FILTER</code>, <code>SELECTSIMILAR</code>, and <code>ADDSELECTED</code>.</li>
+      </ul>
+    </section>
+
+    <section id="s4">
+      <h3>4. 2D Drawing Commands</h3>
+      <p><code>LINE</code> (<code>L</code>), <code>PLINE</code> (<code>PL</code> with arc segments), <code>RECTANG</code> (<code>REC</code> with Chamfer/Fillet/Width/Area/Rotation), <code>CIRCLE</code> (<code>C</code> — CR, CD, 2P, 3P, TTR, TTT), <code>ARC</code> (<code>A</code> — all 11 creation modes &amp; Continue), <code>ELLIPSE</code> (<code>EL</code>), <code>POLYGON</code> (<code>POL</code>), <code>SPLINE</code> (<code>SPL</code>), <code>XLINE</code> (<code>XL</code>), <code>RAY</code>, <code>POINT</code> (<code>PO</code>), <code>DONUT</code>, <code>REVCLOUD</code>, <code>WIPEOUT</code>, <code>3DPOLY</code>, <code>SKETCH</code>, <code>SOLID</code>, <code>TRACE2D</code>, <code>BREAKLINE</code>, <code>BOUNDARY</code>, <code>REGION</code>, and <code>HATCH</code> (<code>H</code> with automatic island detection &amp; gradients).</p>
+    </section>
+
+    <section id="s5">
+      <h3>5. 2D Editing &amp; Grip Editing</h3>
+      <ul>
+        <li><b>Modify:</b> <code>MOVE</code> (<code>M</code>), <code>COPY</code> (<code>CO</code>), <code>ROTATE</code> (<code>RO</code>), <code>SCALE</code> (<code>SC</code>), <code>MIRROR</code> (<code>MI</code>), <code>STRETCH</code> (<code>S</code>), <code>ALIGN</code> (<code>AL</code>), <code>MOCORO</code>, <code>OFFSET</code> (<code>O</code>), <code>TRIM</code> (<code>TR</code>) &amp; <code>EXTEND</code> (<code>EX</code>) with Fence/Crossing/eRase/Undo, <code>FILLET</code> (<code>F</code>), <code>CHAMFER</code> (<code>CHA</code>), <code>BREAK</code> (<code>BR</code>), <code>BREAKATPOINT</code>, <code>JOIN</code> (<code>J</code>), <code>LENGTHEN</code> (<code>LEN</code>).</li>
+        <li><b>Arrays &amp; Cleanup:</b> <code>ARRAYRECT</code>, <code>ARRAYPOLAR</code>, <code>ARRAYPATH</code>, <code>PEDIT</code> (<code>PE</code>), <code>MPEDIT</code>, <code>SPLINEDIT</code> (<code>SPE</code>), <code>MLEDIT</code>, <code>EXPLODE</code> (<code>X</code>), <code>OVERKILL</code>, <code>FLATTEN</code>, <code>PURGE</code> (<code>PU</code>).</li>
+        <li><b>Visibility &amp; Order:</b> <code>DRAWORDER</code>, <code>TEXTTOFRONT</code>, <code>HATCHTOBACK</code>, <code>HIDEOBJECTS</code>, <code>ISOLATEOBJECTS</code>, <code>UNISOLATEOBJECTS</code> (<code>UNHIDE</code>).</li>
+        <li><b>Grips:</b> Select any object and drag blue square/diamond grips (including dimension arrow/leader grips), or hover over a grip for its multi-function menu.</li>
+      </ul>
+    </section>
+
+    <section id="s6">
+      <h3>6. Dimensions, Bidirectional Sync &amp; Auto Editable Dimensions (<code>AD</code>)</h3>
+      <h4>Standard Annotation Dimensions</h4>
+      <p><code>DIM</code> (Smart Dimension), <code>DIMLINEAR</code> (<code>DLI</code>), <code>DIMALIGNED</code> (<code>DAL</code>), <code>DIMANGULAR</code> (<code>DAN</code>), <code>DIMRADIUS</code> (<code>DRA</code>), <code>DIMDIAMETER</code> (<code>DDI</code>), <code>DIMARC</code> (<code>DAR</code>), <code>DIMORDINATE</code> (<code>DOR</code>), <code>DIMBASELINE</code>, <code>DIMCONTINUE</code>, <code>DIMJOGGED</code>, <code>DIMJOGLINE</code>, <code>DIMOVERRIDE</code>, <code>DIMREASSOC</code>, <code>DIMDISASSOCIATE</code>, <code>DIMREGEN</code>, <code>CENTERMARK</code>, <code>CENTERLINE</code>, and <code>DIMSTYLE</code> (<code>D</code>) with tolerances.</p>
+      <h4>Bidirectional Associative Sync (<code>object &harr; dim</code>)</h4>
+      <ul>
+        <li><b>Object &rarr; Dimension:</b> Moving or resizing lines, polylines, circles, or arcs automatically updates attached linear, aligned, radial, diameter, and arc-length dimensions.</li>
+        <li><b>Dimension &rarr; Object:</b> Editing a numeric value via <b>double-click</b>, <b><code>TEXTEDIT</code></b>, or <b>Properties</b> (<code>Measurement</code> / <code>Radius</code>) resizes the linked object and cascades updates to sibling dimensions (keeping <code>p1</code>/center anchored and keeping closed rectangles orthogonal). Non-numeric inputs like <code>100 TYP</code> or <code>&lt;&gt;</code> remain text overrides.</li>
+      </ul>
+      <h4>SolidWorks-Style Auto Editable Dimensions (<code>AD</code> Toggle)</h4>
+      <div class="note"><b>Opt-In Behaviour:</b> <code>AD</code> is <b>OFF by default</b> so regular CAD drafting stays unchanged. Click <b><code>AD</code></b> in the status bar to turn it ON.</div>
+      <ul>
+        <li>Shows live dimension callout pills during drawing previews and on drawn/selected geometry (Line <code>L</code> &amp; <code>∠</code>, Circle/Arc <code>Ø</code> &amp; <code>R</code>, Rectangle <code>W</code> &amp; <code>H</code>, Polyline segments).</li>
+        <li><b>Single-click</b> any dimension callout pill to open the inline spinbox, type a new number, and press <code>Enter</code> to resize immediately (<code>Ctrl+Z</code> undoes cleanly). Overlays never clutter saved DWG/DXF files.</li>
+      </ul>
+    </section>
+
+    <section id="s7">
+      <h3>7. Text, Leaders, Tables, Fields &amp; GD&amp;T</h3>
+      <p><code>MTEXT</code> (<code>T</code>/<code>MT</code>), <code>TEXT</code> (<code>DT</code>), <code>STYLE</code> (<code>ST</code>), <code>TEXTEDIT</code> (<code>ED</code>), <code>TEXTALIGN</code>, <code>TEXTFIT</code>, <code>ARCTEXT</code>, <code>TXT2MTXT</code>, <code>SPELL</code>, <code>FIND</code>, <code>MLEADER</code>, <code>MLEADEREDIT</code>, <code>MLEADERALIGN</code>, <code>MLEADERCOLLECT</code>, <code>LEADER</code>, <code>TABLE</code>, <code>TABLEDIT</code>, <code>TABLEEXPORT</code>, <code>TINSERT</code>, <code>MATCHCELL</code>, <code>FIELD</code>, <code>UPDATEFIELD</code>, <code>TOLERANCE</code> (GD&amp;T feature control frames), and <code>DATUM</code>.</p>
+    </section>
+
+    <section id="s8">
+      <h3>8. Layers, Blocks, Attributes &amp; External References</h3>
+      <ul>
+        <li><b>Layer Properties Manager (<code>LA</code>):</b> On/Off, Freeze, <b>VP Freeze</b>, Lock, Color, Linetype, Lineweight, <b>Transparency</b>, <b>Plot/No-Plot</b>, Description. Layer tools: <code>LAYOFF</code>, <code>LAYISO</code>, <code>LAYON</code>, <code>LAYMCUR</code>, <code>LAYLCK</code>, <code>LAYULK</code>, <code>LAYMCH</code>, <code>LAYMRG</code>, <code>LAYDEL</code>, <code>LAYWALK</code>, <code>LAYTRANSLATOR</code>, <code>VPLAYER</code>, <code>MATCHPROP</code> (<code>MA</code>).</li>
+        <li><b>Blocks &amp; Smart Blocks:</b> <code>BLOCK</code> (<code>B</code>), <code>WBLOCK</code>, <code>INSERT</code> (<code>I</code>), <code>MINSERT</code>, <code>BEDIT</code> (<code>BE</code>), <code>BSAVEAS</code>, <code>BCLOSE</code>, <code>BCONVERT</code>, <code>BREPLACE</code>, <code>BPARAMETER2</code>, <code>RESETBLOCK</code>, <code>BCOUNT</code>, <code>COUNTLIST</code>.</li>
+        <li><b>Attributes &amp; Xrefs:</b> <code>ATTDEF</code>, <code>EATTEDIT</code> (<code>ATE</code>), <code>ATTIPEDIT</code>, <code>BATTMAN</code>, <code>BATTORDER</code>, <code>ATTREDEF</code>, <code>ATTDISP</code>, <code>ATTIN</code>, <code>ATTOUT</code>, <code>ATTEXT</code>, <code>DATAEXTRACTION</code>, <code>XREF</code> (<code>XR</code>), <code>XBIND</code>, <code>BINDXREF</code>, <code>XOPEN</code>, <code>XCLIP</code>, <code>IMAGEATTACH</code>, <code>PDFUNDERLAY</code>.</li>
+      </ul>
+    </section>
+
+    <section id="s9">
+      <h3>9. Parametric Constraints</h3>
+      <p>Use the <b>Parametric</b> tab or command line: <code>AUTOCONSTRAIN</code>, <code>GCCOINCIDENT</code>, <code>GCCOLLINEAR</code>, <code>GCCONCENTRIC</code>, <code>GCFIX</code>, <code>GCPARALLEL</code>, <code>GCPERPENDICULAR</code>, <code>GCHORIZONTAL</code>, <code>GCVERTICAL</code>, <code>GCTANGENT</code>, <code>GCSYMMETRIC</code>, <code>GCEQUAL</code>, <code>CONSTRAINTBAR</code>, <code>DCLINEAR</code>, <code>DCHORIZONTAL</code>, <code>DCVERTICAL</code>, <code>DCALIGNED</code>, <code>DCRADIUS</code>, <code>DCDIAMETER</code>, <code>DCANGULAR</code>, <code>DCDISPLAY</code>, <code>DELCONSTRAINT</code>, and <code>PARAMETERS</code>.</p>
+    </section>
+
+    <section id="s10">
+      <h3>10. Paper Space Layouts, Viewports, Plotting &amp; File Formats</h3>
+      <ul>
+        <li><b>Layouts &amp; Viewports:</b> <code>LAYOUT</code>, <code>MVIEW</code> (<code>MV</code>), <code>VPORTS</code>, <code>VPMAX</code>/<code>VPMIN</code>, <code>VPSYNC</code>, <code>CHSPACE</code>, <code>PAGESETUP</code>, <code>TITLEBLOCK</code>, <code>SHEETSET</code>.</li>
+        <li><b>Plot &amp; Publish:</b> <code>PLOT</code> (<code>Ctrl+P</code>), <code>PLOTSTYLE</code> (<code>.ctb</code>), <code>PLOTSTAMP</code>, <code>EXPORTPDF</code>, <code>PUBLISH</code> (multi-sheet vector PDF).</li>
+        <li><b>Interoperability:</b> Native <code>.wcad.json</code>; built-in DWG R2000–2018+ import &amp; <code>SAVEDWG</code> via <code>acad-ts</code> (plus optional external converter <code>DWGSETUP</code>); AutoCAD 2000 <code>DXFIN</code>/<code>DXFOUT</code> &amp; <code>DXFOUTR12</code>; <code>RECOVER</code>; <code>STEPOUT</code>/<code>STEPIN</code>; <code>IGESOUT</code>; <code>STLOUT</code>; <code>OBJOUT</code>; <code>SVG</code>; <code>PNG</code>; <code>JPGOUT</code>; <code>PDFIMPORT</code>.</li>
+      </ul>
+    </section>
+
+    <section id="s11">
+      <h3>11. 3D Solids, Surfaces &amp; Mesh Modeling</h3>
+      <ul>
+        <li><b>Solids:</b> <code>BOX</code>, <code>WEDGE</code>, <code>CYLINDER</code>, <code>CONE</code>, <code>SPHERE</code>, <code>TORUS</code>, <code>PYRAMID</code>, <code>EXTRUDE</code>, <code>REVOLVE</code>, <code>SWEEP</code>, <code>LOFT</code>, <code>HELIX</code>, <code>UNION</code>, <code>SUBTRACT</code>, <code>INTERSECT</code>, <code>SLICE</code>, <code>SHELL</code>, <code>FILLETEDGE</code>, <code>CHAMFEREDGE</code>, <code>SOLIDEDIT</code>, <code>3DMOVE</code>, <code>3DROTATE</code>, <code>3DSCALE</code>, <code>MIRROR3D</code>, <code>3DARRAY</code>.</li>
+        <li><b>Surfaces &amp; Mesh:</b> <code>PLANESURF</code>, <code>SURFEXTRUDE</code>, <code>SURFREVOLVE</code>, <code>SURFLOFT</code>, <code>SURFOFFSET</code>, <code>CONVTOSURFACE</code>, <code>THICKEN</code>, <code>NURBSSURF</code>, <code>CONVTONURBS</code>, <code>CVEDIT</code>, <code>CVREBUILD</code>, <code>CVSHOW</code>, <code>MESH</code>, <code>MESHSMOOTH</code>, <code>MESHSMOOTHMORE</code>, <code>MESHSMOOTHLESS</code>, <code>MESHREFINE</code>, <code>MESHEXTRUDE</code>, <code>MESHCREASE</code>, <code>MESHMERGE</code>, <code>MESHCOLLAPSE</code>, <code>CONVTOSOLID</code>.</li>
+        <li><b>2D Views, Analysis &amp; Render:</b> <code>FLATSHOT</code>, <code>VIEWBASE</code>, <code>VIEWPROJ</code>, <code>VIEWSECTION</code>, <code>VIEWDETAIL</code>, <code>VIEWUPDATE</code>, <code>MASSPROP</code>, <code>DENSITY</code>, <code>VSCURRENT</code>, <code>3DORBIT</code>, <code>CAMERA</code>, <code>LIGHT</code>, <code>MATERIALS</code>, <code>RENDER</code>.</li>
+      </ul>
+    </section>
+
+    <section id="s12">
+      <h3>12. Fastener &amp; Tool Library, Gear Generator &amp; Disciplines</h3>
+      <p>Run <code>FASTLIB</code> (or use the <b>Fasteners &amp; Tools</b> ribbon tab) to configure and place parametric 2D or 3D solid bolts, screws, nuts, washers, rivets, pins, retaining rings, aerospace fasteners, automotive studs, and cold-forming tooling (<code>HEADDIE</code>, <code>HEADPUNCH</code>, <code>EXTDIE</code>, <code>KOPIN</code>, <code>UPSETPLAN</code>). Use <code>GEAR</code> for spur, helical, internal, rack, bevel, worm, and sprocket profiles, and the <b>Disciplines</b> tab for <code>WELDSYM</code>, <code>WIRE</code>, and <code>WIRENUM</code>.</p>
+    </section>
+
+    <section id="s13">
+      <h3>13. Productivity, Collaboration, AI Assistant, T2D &amp; LISP</h3>
+      <ul>
+        <li><b>Quick Measure (<code>QM</code>):</b> Hover to measure distances, 90° corners, segment lengths/angles, and circle/arc sizes live.</li>
+        <li><b>Review &amp; Standards:</b> <code>DWGCOMPARE</code>, <code>TRACE</code>/<code>TRACECLOSE</code>, <code>ACTIVITYINSIGHTS</code>, <code>STDCHECK</code>, <code>LAYERTRANSLATOR</code>.</li>
+        <li><b>AI &amp; Text to Drawing:</b> <code>TEXT2DWG</code> (<code>T2D</code> — natural language to CAD geometry via deterministic DSL + Rust engine), <code>AI</code> (Assistant with local zero-token command/BOM/selection routing), <code>AISETUP</code>, <code>MARKUPIMPORT</code>.</li>
+        <li><b>LISP &amp; Automation:</b> <code>APPLOAD</code>, <code>VLISP</code> (<code>vl-load-com</code> / <code>vlax</code>), <code>AUTOMATION</code> (<code>.scr</code> &amp; JS <code>cad.*</code> API), <code>SCRIPT</code>, <code>JSRUN</code>, <code>ACTRECORD</code>, <code>ALIASEDIT</code>.</li>
+      </ul>
+    </section>
+
+    <section id="s14">
+      <h3>14. Autosave, Crash Recovery &amp; Storage</h3>
+      <ul>
+        <li><b>Desktop App:</b> Unsaved drawings are backed up every 60 seconds into your app-data recovery folder and restored automatically after unexpected shutdowns. WebView <code>localStorage</code> is kept clean of heavy drawing blobs so storage quota stays free.</li>
+        <li><b>Browser App:</b> Settings persist in <code>localStorage</code>; drawings larger than <code>localStorage</code> quota spill automatically to <code>IndexedDB</code> (<code>webcad_autosave_db</code>) without interrupting work.</li>
+      </ul>
+    </section>
+
+    <section id="s15">
+      <h3>15. Keyboard Shortcuts &amp; Complete Command Index</h3>
+      <table>
+        <thead><tr><th>Shortcut</th><th>Action</th></tr></thead>
+        <tbody>
+          <tr><td><code>F1</code> / <code>F2</code></td><td>Command list (<code>HELP</code>) / Expand command history (<code>TEXTSCR</code>)</td></tr>
+          <tr><td><code>F3</code> / <code>F7</code> / <code>F8</code> / <code>F9</code> / <code>F10</code> / <code>F11</code> / <code>F12</code></td><td>Toggle <code>OSNAP</code> / <code>GRID</code> / <code>ORTHO</code> / <code>SNAP</code> / <code>POLAR</code> / <code>OTRACK</code> / <code>DYN</code></td></tr>
+          <tr><td><code>Ctrl+N</code> / <code>O</code> / <code>S</code> / <code>P</code></td><td>New / Open / Save / Plot</td></tr>
+          <tr><td><code>Ctrl+Z</code> / <code>Ctrl+Y</code></td><td>Undo / Redo</td></tr>
+          <tr><td><code>Ctrl+1</code> / <code>Ctrl+9</code> / <code>Ctrl+0</code></td><td>Properties Palette / Command Line / Clean Screen</td></tr>
+          <tr><td><code>Ctrl+Tab</code> / <code>Ctrl+W</code></td><td>Next Tab / Close Tab</td></tr>
+          <tr><td><code>Shift + Middle Drag</code></td><td>3D Orbit</td></tr>
+        </tbody>
+      </table>
+      <h4>Complete Searchable Command Directory (<span id="cmdCount">loading…</span>)</h4>
+      <div class="cmd-wrap">
+        <table>
+          <thead><tr><th>Command</th><th>Aliases</th><th>Description</th></tr></thead>
+          <tbody id="cmdBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="js/assistant/help-index.js"></script>
+<script>
+(() => {
+  const idx = Array.isArray(window.WebCADHelpIndex) ? window.WebCADHelpIndex : [];
+  const countEl = document.getElementById('cmdCount');
+  const bodyEl = document.getElementById('cmdBody');
+  const searchEl = document.getElementById('guideSearch');
+  const sections = [...document.querySelectorAll('main section')];
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function renderCmds(q) {
+    const term = (q || '').trim().toLowerCase();
+    const list = term
+      ? idx.filter((c) => c.name.toLowerCase().includes(term)
+        || (c.aliases || []).some((a) => a.toLowerCase().includes(term))
+        || (c.description || '').toLowerCase().includes(term))
+      : idx;
+    countEl.textContent = idx.length ? `${list.length} / ${idx.length} commands` : 'Open inside Cadora or run F1 for live list';
+    bodyEl.innerHTML = list.map((c) =>
+      `<tr><td><code>${esc(c.name)}</code></td><td>${(c.aliases || []).map((a) => `<code>${esc(a)}</code>`).join(' ') || '—'}</td><td>${esc(c.description)}</td></tr>`
+    ).join('');
+  }
+
+  function applyFilter() {
+    const q = searchEl.value.trim().toLowerCase();
+    renderCmds(q);
+    for (const sec of sections) {
+      if (!q || sec.id === 's15') { sec.classList.remove('hidden'); continue; }
+      sec.classList.toggle('hidden', !sec.textContent.toLowerCase().includes(q));
+    }
+  }
+
+  searchEl.addEventListener('input', applyFilter);
+  document.getElementById('btnPrint').onclick = () => window.print();
+  renderCmds('');
+})();
+</script>
+</body>
+</html>

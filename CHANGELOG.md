@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.79
+
+- **Complete Packaged User Guide & Documentation Refresh:**
+  - Added comprehensive offline-ready Cadora User Guide in [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and interactive searchable HTML viewer [webcad/user-guide.html](webcad/user-guide.html) (loads all 400+ commands & aliases offline and supports printing to PDF).
+  - Packaged documentation (`docs/USER-GUIDE.md`, `docs/user-guide.html`, `docs/INSTALL-LICENCE-GUIDE.md`, `docs/README.md`) directly into desktop installers via Tauri `bundle.resources` and `dist-web`, and wired `USERGUIDE` (`GUIDE`), **Help → User Guide…**, and the Start Tab button to open it inside Cadora.
+  - Updated `README.md`, `webcad/README.md`, `webcad-desktop/README.md`, and `docs/INSTALL-LICENCE-GUIDE.md` to match current 2D, 3D, Parametric, Bidirectional/Auto Editable Dimensions (`AD`), LISP, and T2D capabilities.
+
 ## v1.2.78
 
 - **Autosave & browser storage quota fix:**

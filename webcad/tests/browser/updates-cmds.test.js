@@ -156,6 +156,12 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
     check('single-click auto-dim inline edit resizes line cleanly', Math.abs((lAfter.x2 - lAfter.x1) - 50) < 1e-6, JSON.stringify(lAfter));
   }
 
+  await page.evaluate(() => { window.WebCAD.cancelCommand(); window.WebCAD.submit('USERGUIDE'); });
+  await page.waitForSelector('#dlgGuide:not([hidden])', { timeout: 2000 });
+  const guideSrc = await page.getAttribute('#guideFrame', 'src');
+  check('USERGUIDE opens packaged User Guide dialog', guideSrc === 'user-guide.html', String(guideSrc));
+  await page.click('#dlgGuide .pal-close');
+
   check('no page errors', !errors.length, errors.join('; '));
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   await b.close(); process.exit(fails ? 1 : 0);

@@ -1,0 +1,257 @@
+# Cadora — Complete User Guide
+
+**Cadora (Commercial Edition)** — *Precision 2D & 3D CAD for Engineering, Architecture, and Manufacturing*  
+**Publisher:** Parandama Systems (`Copyright (C) 2024–2026 Parandama. All Rights Reserved.`)  
+**Supported Platforms:** Windows (64-bit), macOS (Apple Silicon), Linux (`.deb` / `.rpm`), and offline Browser (`webcad/index.html`)
+
+---
+
+## Table of Contents
+
+1. [Getting Started, Installation & Licensing](#1-getting-started-installation--licensing)
+2. [Workspace, AutoCAD-Style Interface & Navigation](#2-workspace-autocad-style-interface--navigation)
+3. [Coordinates, Object Snaps & Selection](#3-coordinates-object-snaps--selection)
+4. [2D Drawing Commands](#4-2d-drawing-commands)
+5. [2D Editing & Modify Tools](#5-2d-editing--modify-tools)
+6. [Dimensions, Bidirectional Sync & Auto Editable Dimensions (`AD`)](#6-dimensions-bidirectional-sync--auto-editable-dimensions-ad)
+7. [Text, Leaders, Tables, Fields & GD&T](#7-text-leaders-tables-fields--gdt)
+8. [Layers, Blocks, Attributes & External References](#8-layers-blocks-attributes--external-references)
+9. [Parametric Constraints & Parameters Manager](#9-parametric-constraints--parameters-manager)
+10. [Paper Space Layouts, Viewports, Plotting & File Formats](#10-paper-space-layouts-viewports-plotting--file-formats)
+11. [3D Solid, Surface & Mesh Modeling](#11-3d-solid-surface--mesh-modeling)
+12. [Fastener & Tool Library, Gear Generator & Disciplines](#12-fastener--tool-library-gear-generator--disciplines)
+13. [Productivity, Collaboration, AI Assistant, T2D & LISP](#13-productivity-collaboration-ai-assistant-t2d--lisp)
+14. [Autosave, Crash Recovery & Storage](#14-autosave-crash-recovery--storage)
+15. [Keyboard Shortcuts & Complete Reference Tips](#15-keyboard-shortcuts--complete-reference-tips)
+
+---
+
+## 1. Getting Started, Installation & Licensing
+
+### Installing Cadora Desktop
+- **Windows (`Cadora_<ver>_x64-setup.exe`):** Double-click the setup executable and follow the wizard. `.dxf`, `.dwg`, and `.wcad.json` file associations are registered automatically.
+- **macOS (`Cadora_<ver>_aarch64.dmg`):** Open the disk image and drag **Cadora.app** to **Applications**. On first launch if macOS Gatekeeper asks, right-click **Cadora.app → Open**.
+- **Linux (`amd64.deb` / `x86_64.rpm`):** Install via `sudo dpkg -i Cadora_*.deb` or `sudo rpm -i Cadora-*.rpm`.
+- **Browser / Portable Mode:** Open `webcad/index.html` directly in Chrome, Edge, Firefox, or Safari (offline-capable).
+
+> **Packaged Documentation:** This guide is bundled directly inside your Cadora installation under `docs/USER-GUIDE.md` and `docs/user-guide.html`, and can also be opened anytime inside Cadora via **Help → User Guide…**, the **USERGUIDE** (`GUIDE`) command, or the **Start Tab**.
+
+### 14-Day Trial & Commercial Activation
+- On first launch, a **14-day full-featured trial** starts automatically without requiring a key.
+- Open **Help → About Cadora** (`ABOUT`) to inspect licence status, serial number, and expiry date, or click **Activate Licence** to enter your commercial key.
+
+### Start Tab & File Tabs
+- Run `START` (`STARTTAB`) or open from the menu to access:
+  - **Templates:** *Metric (mm)*, *Imperial (inches)*, *Architectural (mm)*, *Aerospace / Tooling Drawing*, and *3D Modeling*.
+  - **Recent Documents:** Reopen recent `.dwg`, `.dxf`, or `.wcad.json` files.
+  - **Multi-Tab Documents:** Open multiple drawings simultaneously. Switch with `Ctrl+Tab` / `Ctrl+Shift+Tab`, create with `Ctrl+N` (`NEW`), close with `Ctrl+W` or middle-clicking a file tab.
+
+---
+
+## 2. Workspace, AutoCAD-Style Interface & Navigation
+
+Cadora follows standard AutoCAD 2027 drafting ergonomics so existing CAD users feel at home immediately:
+
+- **Application Menu & Quick Access Toolbar:** Top-left **C** button opens New, Open, Save, Save As, Export, Plot, Drawing Utilities, and Converter setup. Quick Access holds New, Open, Save, Save As, Plot, Undo, Redo, and Help (`F1`).
+- **Workspace Switcher (Status Bar gear / Title Bar dropdown):**
+  - **Drafting & Annotation (2D):** Displays `Home`, `Insert`, `Annotate`, `Parametric`, `View`, `Manage`, `Output`, `Collaborate`, `Layout`, `Fasteners & Tools`, `Disciplines`, `AI & Automation`, and `Reverse Engineering`.
+  - **3D Modeling:** Activates 3D view/style controls and displays `Home` (3D), `Solid`, `Surface`, `Mesh`, `Visualize`, plus shared engineering tabs.
+- **Command Line (`Ctrl+9`) & History (`F2`):**
+  - Type any command or alias (`L`, `C`, `REC`, `M`, `CO`, `TR`, etc.), press `Enter`, `Space`, or right-click to confirm; press `Enter` on an empty line to repeat the last command; `Esc` cancels.
+  - Auto-minimises cleanly when idle (`CMDAUTOHIDE`); click or type anywhere to expand, click bracketed options like `[Undo/Close]`, or press `F2` for full scrollable history.
+- **Properties Palette (`Ctrl+1`):** Live editing of entity geometry, layer, color, linetype, lineweight, transparency, tolerances, and bidirectional dimension measurements.
+- **ViewCube & Navigation Bar:** Pan (`P` / middle mouse drag), Zoom cursor (`mouse wheel`), Zoom Extents (`ZE` / double-click middle button), Zoom Window (`Z`), 3D Orbit (`Shift + middle drag` / `3DORBIT`).
+- **Status Bar Toggles (Bottom Right):**
+  - `MODEL` / `PAPER` switcher + Viewport Scale selector
+  - `GRID` (`F7`), `SNAP` (`F9`), `DYN` Dynamic Input (`F12`), `ORTHO` (`F8`), `POLAR` (`F10`), `OTRACK` (`F11`), `OSNAP` (`F3` + snap menu arrow), `SC` (`SELECTIONCYCLING`), `QM` (`QUICKMEASURE`), **`AD` (Auto Editable Dimensions)**, `LWT` (Lineweight display), Annotation Scale (`1:1`), Workspace (`⚙`), Units, Properties (`Ctrl+1`), Clean Screen (`Ctrl+0`).
+
+---
+
+## 3. Coordinates, Object Snaps & Selection
+
+### Coordinate Input
+- **Absolute Cartesian:** `100,50` (2D) or `100,50,25` (3D)
+- **Relative Cartesian:** `@200,0` or `@50,25,10`
+- **Polar Relative:** `@50<45`
+- **Direct Distance Entry:** Move cursor in target direction (ideal with `ORTHO` or `POLAR`) and type `25` + `Enter`.
+
+### Precision Snaps & Tracking
+- Toggle Object Snaps with `F3` or customize active modes via the `OSNAP` status bar arrow / `DSETTINGS` (`DS`):
+  `Endpoint` (`END`), `Midpoint` (`MID`), `Center` (`CEN`), `Geometric Center` (`GCEN`), `Node` (`NOD`), `Quadrant` (`QUA`), `Intersection` (`INT`), `Insertion` (`INS`), `Perpendicular` (`PER`), `Tangent` (`TAN`), `Nearest` (`NEA`).
+- **One-Shot Snaps & Modifiers:** Type `FROM` (base point + offset), `M2P` / `MTP` (midpoint between two points), or `END`/`MID`/`CEN`/`INT`/`PER`/`TAN`/`QUA` during any point prompt, or `Ctrl`/`Shift` + right-click on the canvas.
+- **Object Snap Tracking (`F11`):** Hover over snap points to acquire tracking markers and intersect horizontal/vertical/polar paths.
+- **ISODRAFT / APERTURE:** Toggle isometric drafting planes (`Left`/`Top`/`Right`) or adjust pick/snap aperture size.
+
+### Selection Methods
+- **Pick:** Left-click an object; `Shift+click` removes from selection.
+- **Window Selection (Blue):** Click left → drag right selects only objects **fully inside** the box.
+- **Crossing Selection (Green):** Click right → drag left selects objects **inside or crossed**.
+- **Lasso Selection:** Click and drag freely.
+- **Selection Cycling (`SC`):** Toggle `SC` on the status bar to pick among overlapping entities cleanly from a popup list.
+- **Advanced Selection:** `QSELECT`, `FILTER` (property filter dialog), `SELECTSIMILAR`, `ADDSELECTED`, `SELECT` (`ALL`, Window, Crossing).
+
+---
+
+## 4. 2D Drawing Commands
+
+- **`LINE` (`L`):** Multi-segment straight lines with `[Close/Undo]`.
+- **`PLINE` (`PL`):** Connected line & arc polyline (`[Arc/Close/Halfwidth/Length/Undo/Width]`).
+- **`RECTANG` (`REC`):** Axis-aligned or rotated rectangles supporting `[Chamfer/Fillet/Width/Area/Dimensions/Rotation]`.
+- **`CIRCLE` (`C`):** Center-Radius, Center-Diameter, `[2P/3P/Ttr (tan-tan-radius)/TTT (tan-tan-tan)]`.
+- **`ARC` (`A`):** All 11 AutoCAD-style arc modes (3-Point, Start-Center-End/Angle/Length, Start-End-Angle/Direction/Radius, Center-Start-End/Angle/Length, Continue tangent from last line/arc).
+- **`ELLIPSE` (`EL`), `POLYGON` (`POL`):** Inscribed / Circumscribed / Edge polygons with optional center marks.
+- **`SPLINE` (`SPL`), `XLINE` (`XL`), `RAY`, `POINT` (`PO`), `DONUT` (`DO`), `REVCLOUD`, `WIPEOUT`, `3DPOLY` (`3DP`), `SKETCH`, `SOLID`, `TRACE2D`, `BREAKLINE`:** Complete construction, spline, revision, and Express-style shapes.
+- **`HATCH` (`H`) & `BOUNDARY` (`BO`):** Patterns (`SOLID`, `ANSI31`–`ANSI37`, `BRICK`, `NET`, `DOTS`, `DASH`, `SQUARE`, custom gradients) with automatic closed-loop and **island detection**, `HATCHEDIT` (`HE`), `HATCHGENERATEBOUNDARY`, `HATCHSETBOUNDARY`, `HATCHSETORIGIN`, and `REGION`.
+
+---
+
+## 5. 2D Editing & Modify Tools
+
+- **Transforms:** `MOVE` (`M` — includes Displacement & Enter-at-2nd-point), `COPY` (`CO`/`CP` — Displacement, Single/Multiple mode, Array/Fit, Undo), `ROTATE` (`RO` — Copy & Reference), `SCALE` (`SC` — Copy & Reference), `MIRROR` (`MI`), `STRETCH` (`S`), `ALIGN` (`AL`), `MOCORO` (interactive Move/Copy/Rotate/Scale), `3DSCALE`.
+- **Trim, Extend, Offset & Corners:**
+  - `OFFSET` (`O` — Through, Erase source, Layer Current/Source, Undo).
+  - `TRIM` (`TR`) and `EXTEND` (`EX`): Drag **Fence** path, **Crossing** window, edge selection, `eRase`, `Undo`, and arc extension.
+  - `FILLET` (`F`) and `CHAMFER` (`CHA`): Trim / No-trim, Polyline (all corners), Multiple, Undo.
+  - `BREAK` (`BR`), `BREAKATPOINT`, `JOIN` (`J`), `LENGTHEN` (`LEN` — Delta, Percent, Total, Dynamic).
+- **Arrays, Polyline/Spline Editing & Cleanup:**
+  - `ARRAYRECT`, `ARRAYPOLAR`, `ARRAYPATH`, `-ARRAY`, `ARRAYCLOSE`.
+  - `PEDIT` (`PE`), `MPEDIT`, `SPLINEDIT` (`SPE`), `MLEDIT`, `EXPLODE` (`X`), `OVERKILL` (remove duplicates & merge collinear segments), `FLATTEN` (`Z=0`), `PURGE` (`PU`).
+- **Visibility & Draw Order:**
+  - `DRAWORDER` (`DR`), `TEXTTOFRONT`, `HATCHTOBACK`, `HIDEOBJECTS`, `ISOLATEOBJECTS`, `UNISOLATEOBJECTS` (`UNHIDE`).
+- **Grips & Hover Grip Menu:** Select any object to drag blue square/diamond grips directly (stretch endpoints, move center, resize radius, adjust dimension line/arrows cleanly); hover over a grip for a quick-action context menu.
+
+---
+
+## 6. Dimensions, Bidirectional Sync & Auto Editable Dimensions (`AD`)
+
+### Annotation Dimension Commands
+- **`DIM` (Smart Dimension):** Automatically detects hovered lines, circles, arcs, or polylines to create linear, aligned, radius, or diameter dimensions (or pick two points).
+- **`DIMLINEAR` (`DLI`), `DIMALIGNED` (`DAL`), `DIMANGULAR` (`DAN`), `DIMRADIUS` (`DRA`), `DIMDIAMETER` (`DDI`), `DIMARC` (`DAR`), `DIMORDINATE` (`DOR`), `DIMBASELINE` (`DBA`), `DIMCONTINUE` (`DCO`), `DIMJOGGED` (`DJO`), `DIMJOGLINE`.**
+- **`DIMSTYLE` (`D`), `DIMOVERRIDE`, `DIMREGEN`, `CENTERMARK` (`CM`), `CENTERLINE` (`CL`):** Full style control (arrowheads, extension offsets, primary/alternate units, zero suppression, symmetric/deviation/limits/basic tolerances with top/middle/bottom justification).
+
+### Bidirectional Associative Dimensions (`object ↔ dim`)
+All newly placed `DIM`, `DIMLINEAR`, `DIMALIGNED`, `DIMRADIUS`, `DIMDIAMETER`, `DIMARC`, and `DIMJOGGED` dimensions automatically associate with their source geometry (use `DIMREASSOC` to link existing ones, or `DIMDISASSOCIATE` to detach):
+- **Object → Dimension:** Moving, stretching, scaling, or modifying a line, polyline vertex/arc, circle, or arc automatically keeps every linked dimension updated. (Moving a dimension alone detaches its association like AutoCAD.)
+- **Dimension → Object:** Editing a pure numeric dimension measurement via:
+  1. **Double-click** inline dimension editor (e.g., typing `120`, `R75`, `Ø150`),
+  2. **`TEXTEDIT` (`ED`)** command, or
+  3. **Properties Palette (`Ctrl+1`)** (`Measurement` or `Radius` fields)
+  automatically **resizes the linked object** and cascades updates to all sibling dimensions attached to that object:
+  - **Lines & Polylines:** Point 1 (`p1`) stays anchored; Point 2 (`p2`) moves along the dimension vector (closed orthogonal rectangles move the opposite edge cleanly so rectangles remain rectangular).
+  - **Circles & Arcs:** Center (`cx, cy`) stays fixed; radius (`r`) updates cleanly.
+  - **Custom Text Overrides:** Typing non-numeric strings such as `100 TYP` or `<> mm` preserves the label as a text override without changing geometry.
+
+### SolidWorks-Style Auto Editable Dimensions (`AD`)
+- **Opt-In by Status Bar (`AD`):** Cadora starts in regular CAD mode (`AD` is **OFF** by default). Click the **`AD`** button in the bottom status bar whenever you want SolidWorks-style automatic editable dimensions.
+- **While Drawing (`AD = ON`):** Live dimension callout pills appear directly alongside preview geometry while drawing `LINE`, `RECTANG`, `CIRCLE`, `ARC`, and `PLINE`.
+- **On Drawn & Selected Objects (`AD = ON`):** Clickable dimension pills with witness lines automatically display on recently drawn and selected geometry:
+  - **Line:** Length (`L …`) and Angle (`…°`)
+  - **Circle & Arc:** Diameter (`Ø…`) and Radius (`R…`)
+  - **Rectangle:** Width (`W …`) and Height (`H …`)
+  - **General Polyline:** Segment lengths
+- **Single-Click Inline Spinbox:** Click any callout pill once on canvas to open an inline input box right over the badge, type the new value, and press `Enter` (`Esc` cancels; `Ctrl+Z` undoes cleanly). All overlays stay outside `doc.entities`, keeping exported `.dwg`/`.dxf` files completely clean.
+
+---
+
+## 7. Text, Leaders, Tables, Fields & GD&T
+
+- **Single & Multiline Text:** `MTEXT` (`T`/`MT`) with rich inline MTEXT editor (alignment, bold/italic, fonts, paragraphs, stacking) and `TEXT` (`DT`). Edit anytime with double-click or `TEXTEDIT` (`ED`).
+- **Text Tools:** `STYLE` (`ST`), `TEXTALIGN`, `TEXTFIT`, `ARCTEXT`, `TXT2MTXT`, `SPELL` (spell checker), `FIND` (find & replace), `SCALETEXT`, `JUSTIFYTEXT`.
+- **Leaders:** `MLEADER` (`MLD`), `MLEADEREDIT`, `MLEADERALIGN`, `MLEADERCOLLECT`, `LEADER` (`LE`), `QLEADER`.
+- **Tables & Fields:** `TABLE` (`TB`), `TABLEDIT`, `TABLEEXPORT` (CSV), `TINSERT`, `MATCHCELL`, `FIELD`, `UPDATEFIELD` (dynamic drawing properties, date, filename, sheet fields).
+- **GD&T:** `TOLERANCE` (`TOL` / feature control frames with symbols, datums, and material modifiers `Ⓜ`/`Ⓛ`/`Ⓡ`) and `DATUM` (`DATUMSYMBOL`).
+
+---
+
+## 8. Layers, Blocks, Attributes & External References
+
+- **Layer Properties Manager (`LAYER` / `LA`):** Create, rename, set current, On/Off, Freeze, **VP Freeze**, Lock, Color (ACI 255 / true color), Linetype, Lineweight, **Transparency**, **Plot / No-Plot**, and Description.
+- **Layer Commands:** `LAYOFF`, `LAYISO`, `LAYON`, `LAYMCUR`, `LAYLCK`, `LAYULK`, `LAYMCH`, `LAYMRG`, `LAYDEL`, `LAYWALK`, `LAYTRANSLATOR`, `VPLAYER`, `SETBYLAYER`, `MATCHPROP` (`MA`).
+- **Blocks & Attributes:**
+  - `BLOCK` (`B`), `WBLOCK` (`W`), `INSERT` (`I`), `MINSERT`, `BEDIT` (`BE` — visual Block Editor tab), `BSAVEAS`, `BCLOSE`, `RESETBLOCK`.
+  - **Smart Blocks & Dynamic Parameters:** `BCONVERT` (detects & converts matching rotated copies), `BREPLACE`, `BPARAMETER2` (Polar/XY/Alignment/Lookup/Scale/Array parameters), `BCOUNT`, `COUNT` / `COUNTLIST`.
+  - **Attributes:** `ATTDEF` (`ATT`), `EATTEDIT` (`ATE`), `ATTIPEDIT`, `BATTMAN` (`BMAN`), `BATTORDER`, `ATTREDEF`, `ATTDISP` (`Normal`/`ON`/`OFF`), `ATTOUT`, `ATTIN`, `ATTEXT`, `DATAEXTRACTION` (`EATTEXT`).
+- **References & Underlays:** `XREF` (`XR`), `XBIND`, `BINDXREF`, `XOPEN`, `XCLIP`, `IMAGEATTACH`, `PDFUNDERLAY` (`PDFATTACH`).
+
+---
+
+## 9. Parametric Constraints & Parameters Manager
+
+Available on the **Parametric** ribbon tab and command line:
+- **Geometric Constraints:** `AUTOCONSTRAIN`, `GCCOINCIDENT`, `GCCOLLINEAR`, `GCCONCENTRIC`, `GCFIX`, `GCPARALLEL`, `GCPERPENDICULAR`, `GCHORIZONTAL`, `GCVERTICAL`, `GCTANGENT`, `GCSYMMETRIC`, `GCEQUAL`, `CONSTRAINTBAR`.
+- **Dimensional Constraints & Equations:** `DCLINEAR`, `DCHORIZONTAL`, `DCVERTICAL`, `DCALIGNED`, `DCRADIUS`, `DCDIAMETER`, `DCANGULAR`, `DCDISPLAY`, `-PARAMETERS` / `PARAMETERS` manager, `DELCONSTRAINT`.
+
+---
+
+## 10. Paper Space Layouts, Viewports, Plotting & File Formats
+
+- **Paper Space & Viewports:** Model & Layout tabs (`LAYOUT`), `MVIEW` (`MV` — move/resize viewports via grips, lock display, set exact scale like `1:10`, `1:100`), `VPORTS`, `VPMAX` / `VPMIN`, `VPLAYER` (per-viewport freeze), `VPSYNC`, `CHSPACE` (move entities between Model Space and active Layout), `PAGESETUP`, `TITLEBLOCK` (ISO A4–A0 title frames with editable attributes), **Sheet Set Manager** (`SHEETSET`).
+- **Plotting & Publishing:** `PLOT` (`Ctrl+P` — ISO A4–A0 & ANSI A–E, Extents/Display/Window, exact scale or Fit, Monochrome & Lineweight toggles, live preview to vector PDF or printer), `PLOTSTYLE` (`.ctb` color-dependent plot styles), `PLOTSTAMP`, `EXPORTPDF`, `PUBLISH` (multi-sheet PDF).
+- **File Formats & DWG Support:**
+  - `.wcad.json`: Cadora native drawing project.
+  - **DWG (`OPEN` / `SAVEDWG`):** Built-in `acad-ts` (MIT) DWG R2000–2018+ import & export works out of the box offline. Optional external converters (ODA File Converter or LibreDWG) can be configured via `DWGSETUP`.
+  - **DXF:** AutoCAD 2000 DXF (`DXFIN`/`DXFOUT`) + legacy `DXFOUTR12`, plus `RECOVER` / damaged DXF/JSON guard rails.
+  - **CAD / Vector / Image Export:** `STEPOUT` / `STEPIN`, `IGESOUT`, `STLOUT`, `OBJOUT`, `SVG`, `PNG`, `JPGOUT`, `PDF` vector import (`PDFIMPORT`).
+
+---
+
+## 11. 3D Solid, Surface & Mesh Modeling
+
+Switch to the **3D Modeling** workspace (or choose a 3D view from the ViewCube / `-VIEW` / `VSCURRENT`):
+- **3D Primitives:** `BOX`, `WEDGE`, `CYLINDER`, `CONE`, `SPHERE`, `TORUS`, `PYRAMID`.
+- **Swept / Profile Solids:** `EXTRUDE` (`EXT`), `REVOLVE` (`REV`), `SWEEP`, `LOFT`, `HELIX`.
+- **Solid Booleans & Editing:** `UNION` (`UNI`), `SUBTRACT` (`SU`), `INTERSECT` (`IN`), `SLICE` (`SL` — executed on Rust worker thread in Desktop), `SHELL`, `FILLETEDGE`, `CHAMFEREDGE`, `SOLIDEDIT`.
+- **3D Transforms:** `3DMOVE` (`3M`), `3DROTATE` (`3R`), `3DSCALE`, `MIRROR3D`, `3DARRAY` (`3A`).
+- **Surfaces & NURBS:** `PLANESURF`, `SURFEXTRUDE`, `SURFREVOLVE`, `SURFLOFT`, `SURFOFFSET`, `CONVTOSURFACE`, `THICKEN`, `NURBSSURF`, `CONVTONURBS`, `CVEDIT`, `CVREBUILD`, `CVSHOW`, `CVHIDE`.
+- **Mesh Modeling:** `MESH`, `MESHSMOOTH`, `MESHSMOOTHMORE`, `MESHSMOOTHLESS`, `MESHREFINE`, `MESHEXTRUDE`, `MESHCREASE`, `MESHUNCREASE`, `MESHMERGE`, `MESHCOLLAPSE`, `CONVTOSOLID`.
+- **Views, Drawing Generation & Analysis:** `VSCURRENT` (`SHADE` — Wireframe, Hidden, Shaded, Shaded with edges, Conceptual, Realistic, Gray, X-Ray), `3DORBIT` (`3DO`), `CAMERA`, `LIGHT`, `MATERIALS`, `RENDER`, `RENDERENVIRONMENT`, `FLATSHOT`, `VIEWBASE`, `VIEWPROJ`, `VIEWSECTION`, `VIEWDETAIL`, `VIEWUPDATE`, `MASSPROP` (volume, mass via `DENSITY`, centroid, inertia), `STLOUT`.
+
+---
+
+## 12. Fastener & Tool Library, Gear Generator & Disciplines
+
+- **Fastener & Tool Library (`FASTLIB`):** Parametric 2D & 3D solid parts for metric (M1.6–M36) & inch UNC/UNF (#4–1"), Bolts & Screws (17 heads, 8 drives), Nuts, Washers, Rivets (ISO & MS forms), Aerospace (Hi-Lok pins, lockbolts, AN/NAS styles), Automotive wheel/banjo/U-bolts, Dowel/Clevis/Cotter/Retaining rings, Coil/Key inserts, plus Cold-Forming Tooling (`HEADDIE`, `HEADPUNCH`, `EXTDIE`, `KOPIN`, `UPSETPLAN`). Supports Batch grid placement, Place on Sheet, editable size tables, and `cad.part(...)` / `cad.part3d(...)` script generation.
+- **Gear Generator (`GEAR`):** Spur, helical, internal, rack, gear pair, bevel, worm, and sprocket profiles.
+- **Disciplines Ribbon Tab:** Quick mechanical (`WELDSYM`, GD&T), electrical (`WIRE`, `WIRENUM`), and civil/survey drafting tools.
+
+---
+
+## 13. Productivity, Collaboration, AI Assistant, T2D & LISP
+
+- **Quick Measure (`QUICKMEASURE` / `QM`):** Hover anywhere to see real-time X/Y distances to nearby geometry, 90° corner indicators, segment lengths/angles, and circle/arc radii/diameters.
+- **DWG Compare (`DWGCOMPARE`):** Visually diffs two open drawings in red/green/gray.
+- **Trace Review (`TRACE` / `TRACECLOSE`):** Draw non-destructive review markups on a translucent overlay layer.
+- **Activity Insights (`ACTIVITYINSIGHTS`):** Filterable log of edits, commands, saves, and sessions.
+- **CAD Standards (`STDCHECK`, `LAYERTRANSLATOR`):** Check drawings against layer/style standards and batch-map layers.
+- **Text to Drawing (`TEXT2DWG` / `T2D`):** Generate geometry, dimensions, hatches, and multi-part assemblies from natural-language descriptions (powered by Cadora's deterministic T2D DSL + Rust engine on desktop) and refine interactively.
+- **AI Assistant (`AI`, `AISETUP`):** Local zero-token command help (`help-index`), BOM/entity queries, selection filters (`SELECT ...`), and optional BYOK / local Ollama/LM Studio assistance (`AI-SETUP.md`).
+- **Markup Import (`MARKUPIMPORT`):** Overlay photographed/scanned redlines onto layer `MARKUP`.
+- **AutoLISP & Scripting:** `APPLOAD`, `VLISP` (`vl-load-com` / `vlax` shims & startup suite), `SCRIPT`, `AUTOMATION` (`.scr` & JavaScript `cad.*` API), `ACTRECORD`/`ACTSTOP`, `ALIASEDIT`, and extensible plugin API (`PLUGINS.md`).
+
+---
+
+## 14. Autosave, Crash Recovery & Storage
+
+- **Desktop App:** Unsaved drawings are automatically backed up every 60 seconds to your native application data folder (`backups/<session>/`) and offered for recovery if the app ever closes unexpectedly. Desktop skips large WebView `localStorage` drawing writes so `localStorage` never fills up.
+- **Browser Mode:** Settings save synchronously to `localStorage`; active drawing recovery debounces to `localStorage` and **automatically spills large drawings (>5 MB) over to `IndexedDB` (`webcad_autosave_db`)** so you never hit `"browser storage is full"` quota errors on big files.
+
+---
+
+## 15. Keyboard Shortcuts & Complete Reference Tips
+
+| Shortcut / Input | Action |
+|---|---|
+| `F1` | Command list in Command History (`HELP`) |
+| `F2` | Expand / collapse Command History (`TEXTSCR` / `GRAPHSCR`) |
+| `F3` / `F7` / `F8` / `F9` / `F10` / `F11` / `F12` | Toggle `OSNAP` / `GRID` / `ORTHO` / `SNAP` / `POLAR` / `OTRACK` / `DYN` |
+| `Ctrl+N` / `Ctrl+O` / `Ctrl+S` / `Ctrl+Shift+S` / `Ctrl+P` | New / Open / Save / Save As / Plot |
+| `Ctrl+Z` / `Ctrl+Y` | Undo (up to 200 steps) / Redo |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` / `Ctrl+A` | Copy / Cut / Paste / Select All |
+| `Ctrl+1` / `Ctrl+9` / `Ctrl+0` | Properties Palette / Command Line / Clean Screen |
+| `Ctrl+Tab` / `Ctrl+W` | Next Drawing Tab / Close Current Tab |
+| `Enter` / `Space` / Right-click | Confirm option or repeat last command |
+| `Esc` | Cancel active command / clear selection or `AD` temporary overlays |
+| `Mouse Wheel` / `Middle Drag` / `Middle Double-Click` | Zoom / Pan / Zoom Extents |
+| `Shift + Middle Drag` | 3D Orbit |
+
+Type **`HELP`** (`?`) in the command line or open the interactive **User Guide (`USERGUIDE`)** in Cadora to search all **400+ commands and aliases** offline.

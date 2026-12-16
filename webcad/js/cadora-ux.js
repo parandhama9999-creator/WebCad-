@@ -288,6 +288,7 @@ const CadoraUX = (() => {
               <button class="btn" data-stcmd="TRACE">Trace Review</button>
               <button class="btn" data-stcmd="TEXT2DWG">Text to Drawing</button>
               <button class="btn" data-stcmd="PROPERTIES">Properties (Ctrl+1)</button>
+              <button class="btn" data-stcmd="USERGUIDE">User Guide (Complete Manual)</button>
             </div>
           </section>
         </div>
@@ -1038,10 +1039,11 @@ const CadoraUX = (() => {
       ACTIVITYINSIGHTS: [function* () { openActivityInsights(); }, 'Open Activity Insights timeline for the drawing'],
       TRACE: [function* () { setTraceMode(true); }, 'Open a translucent Trace overlay to add review markups'],
       TRACECLOSE: [function* () { setTraceMode(false); }, 'Close the Trace overlay'],
+      USERGUIDE: [function* () { W().openUserGuide(); }, 'Open the complete Cadora User Guide'],
     });
     // SC stays SCALE (the standard alias); no alias may replace an existing one.
     Object.assign(Commands.aliases, {
-      QM: 'QUICKMEASURE', ACTINSIGHTS: 'ACTIVITYINSIGHTS', TRCLOSE: 'TRACECLOSE', STARTTAB: 'START',
+      QM: 'QUICKMEASURE', ACTINSIGHTS: 'ACTIVITYINSIGHTS', TRCLOSE: 'TRACECLOSE', STARTTAB: 'START', GUIDE: 'USERGUIDE',
     });
     // DIM is the Smart Dimension command (it was an alias of DIMLINEAR).
     delete Commands.aliases.DIM;

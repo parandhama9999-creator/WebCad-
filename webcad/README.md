@@ -51,11 +51,10 @@ Cadora's screen follows AutoCAD's layout, so AutoCAD users will know where every
 | **Annotation** | **Tables** (double-click a cell to edit it), **baseline, continue, ordinate and arc-length dimensions** |
 | **References** | **Attach images** (PNG/JPG…, which also plot to PDF). **Attach drawings** (DXF/JSON) as a reference block; the referenced drawing is copied into this file, so re-attach it to update. |
 
-### Still out of reach for a browser app
-- **Native DWG read/write in the browser build.** Use the desktop app for built-in DWG support, or an
-  externally installed DWG converter (see below).
-- **Modern DXF entities on export.** DXF export is R12, so dimensions, multiline text, hatches and tables become lines and text.
-- **3D modelling, dynamic blocks, associative (live-updating) dimensions and hatches, and LISP scripting.**
+### Full feature set & browser notes
+- **User Guide:** Open [`user-guide.html`](user-guide.html) or run `USERGUIDE` (`Help -> User Guide...`) inside Cadora for the complete searchable reference (400+ commands & aliases, 2D, 3D, Parametric, Dimensions, LISP, AI/T2D, Fasteners & Tooling). See [`../docs/USER-GUIDE.md`](../docs/USER-GUIDE.md).
+- **Bidirectional & Auto Editable Dimensions:** Associated dimensions update automatically when objects change, editing a numeric dimension measurement resizes the linked object, and clicking the status bar **`AD`** toggle enables SolidWorks-style live editable callouts.
+- **Browser vs Desktop:** Both run the full 2D drafting, 3D solids/surfaces/mesh, Paper Space layouts, Attributes, Parametric Constraints, AutoLISP, and DXF/STEP/SVG/PNG/PDF pipeline. Browser mode stores recovery autosaves in `localStorage` and automatically spills large drawings (>5 MB) to `IndexedDB`. Use Cadora Desktop (`../webcad-desktop/`) for native file dialogs, crash-recovery minute disk backups, Rust 3D booleans/T2D, and zero-setup DWG `OPEN`/`SAVEDWG`.
 
 ### Desktop app and DWG
 The **Rust/Tauri desktop app** in [`../webcad-desktop`](../webcad-desktop/README.md) opens and saves **DWG**
@@ -166,9 +165,9 @@ webcad/
 
 To add a command, write a generator in `commands.js` and register it in `defs` (and in `aliases` if it needs one). To put it on the ribbon, add a button entry to `RIBBON` in `ui.js`.
 
-## Limitations
+## Notes & file format details
 
-Cadora is a 2D drafting tool. It has no 3D, block attributes or dynamic blocks, splines, or associative hatches and dimensions (they don't follow later edits to their geometry). It has no paper-space layouts or table objects, and it can't edit blocks in place (redefine a block with `BLOCK` and the same name). DWG files need the free converter described above. The Layout tabs are shown for familiarity but are disabled: paper space isn't implemented. Cadora uses its own name and logo and isn't affiliated with Autodesk.
-DXF import reads LINE, CIRCLE, ARC, LWPOLYLINE, POLYLINE, ELLIPSE, TEXT, MTEXT and POINT.
-It skips other entity types, and it draws polyline bulges as straight segments.
-Dimensions, leaders and multiline text are exported to DXF as plain lines, arrows and text, and hatches as lines or solid fills, because the R12 DXF format has no entities for them.
+- Cadora uses its own name, icons and original source code (not affiliated with Autodesk).
+- **DXF import** reads LINE, CIRCLE, ARC, LWPOLYLINE, POLYLINE (including bulge arcs), ELLIPSE, SPLINE, TEXT, MTEXT, LEADER, MULTILEADER, TABLE, BLOCK/INSERT with ATTRIBs, DIMENSION, HATCH, SOLID, 3DFACE, and POINT.
+- **DXF export** writes AutoCAD 2000 DXF (`DXFOUT`) with full dimension, MTEXT, hatch, polyline and block attribute support, while `DXFOUTR12` remains available for legacy R12 ASCII compatibility.
+- **Browser Offline Limitations:** Browser builds require an external converter or Desktop Cadora for `.dwg` files (`DWG` native engine runs directly in `webcad-desktop/`).

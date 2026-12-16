@@ -437,6 +437,11 @@ button.rp-title.rp-more:hover { background: #3b4453; color: #fff; }
 #dimQuickEd { width: 82px; border: none; outline: none; background: transparent; color: #111827; font: 600 12px Consolas, "Segoe UI", monospace; padding: 1px 3px; }
 #dimQuickOk { border: none; background: #2b8a3e; color: #fff; border-radius: 3px; font: 700 11px "Segoe UI", Arial, sans-serif; padding: 1px 6px; cursor: pointer; }
 #dimQuickOk:hover { background: #237032; }
+#dlgGuide { top: 24px; left: calc(50% - 540px); width: min(1080px, calc(100vw - 24px)); height: min(760px, calc(100vh - 64px)); display: flex; flex-direction: column; }
+#dlgGuide[hidden] { display: none; }
+.guide-body { flex: 1; padding: 0; overflow: hidden; display: flex; }
+#guideFrame { width: 100%; height: 100%; border: none; background: #11161d; }
+@media (max-width: 1104px) { #dlgGuide { left: 12px; } }
 #dlgPlot { top: 20px; left: calc(50% - 400px); width: 800px; }
 .pal-body.pl { display: grid; grid-template-columns: 300px 1fr; gap: 10px; padding: 10px; }
 .pl-left { display: flex; flex-direction: column; gap: 6px; }

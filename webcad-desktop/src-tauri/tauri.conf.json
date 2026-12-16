@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Cadora",
-  "version": "1.2.78",
+  "version": "1.2.79",
   "identifier": "app.webcad.desktop",
   "build": {
     "frontendDist": "../dist-web"
@@ -48,7 +48,11 @@
       "../../webcad/vendor/occ/LICENSE-replicad.txt": "licenses/replicad/LICENSE-replicad.txt",
       "../../webcad/vendor/acad-ts/LICENSE": "licenses/acad-ts/LICENSE",
       "../../webcad/vendor/pdfjs/LICENSE": "licenses/pdfjs/LICENSE",
-      "../../webcad/vendor/three.LICENSE": "licenses/three/three.LICENSE"
+      "../../webcad/vendor/three.LICENSE": "licenses/three/three.LICENSE",
+      "../../docs/USER-GUIDE.md": "docs/USER-GUIDE.md",
+      "../../docs/INSTALL-LICENCE-GUIDE.md": "docs/INSTALL-LICENCE-GUIDE.md",
+      "../../README.md": "docs/README.md",
+      "../../webcad/user-guide.html": "docs/user-guide.html"
     },
     "shortDescription": "Commercial 2D/3D CAD application with Aerospace Fastener & Tooling Library",
     "longDescription": "Cadora is a commercial 2D/3D CAD desktop application with industry-standard CAD commands, ribbon interface, command line, layers, blocks, hatching, dimensions, 3D solid modeling, layouts, STEP/STL and PDF plotting. Supports DXF and external-converter DWG workflows, plus a parametric fastener and cold-forming tooling library.",

@@ -14,8 +14,8 @@
 | Crash protection | Backs up every unsaved drawing each minute and offers recovery after a crash | Autosave and backup files (.sv$, .bak) |
 | 2D drafting tools | Most everyday tools (see `../webcad/README.md`) | Complete |
 | DWG | Built-in DWG ↔ DXF converter (DWG R2000–2018+, MIT); optional external converter fallback | Native |
-| 3D | **3D solids** (mesh-based): primitives, extrude, revolve, sweep, helix, booleans, slice, views, visual styles, ViewCube, orbit, flatshot, mass properties, STL | Full ACIS solids, surfaces, meshes, rendering, fillet/shell edits |
-| Dynamic blocks, LISP, cloud | **Not available** | Yes |
+| 3D | **3D solids, surfaces & mesh:** primitives, extrude, revolve, sweep, loft, helix, Rust BSP booleans, slice, shell, fillet/chamfer edges, NURBS/mesh, views, visual styles, ViewCube, orbit, `VIEWBASE`/`FLATSHOT`, mass properties, STEP/IGES/STL/OBJ | Full ACIS solids, rendering, assemblies |
+| Automation & Guide | **AutoLISP (`APPLOAD`/`VLISP`), JS `cad.*` scripts, `.scr`, Dynamic params (`BPARAMETER2`), AI/T2D, Packaged User Guide (`USERGUIDE`)** | Full ObjectARX / .NET / cloud |
 
 Cadora is a fast commercial alternative for 2D/3D CAD drafting and fastener engineering. Verify critical production and aerospace geometries against governing specifications.
 
@@ -24,6 +24,7 @@ A small Rust backend adds the things a browser can't do:
 
 | Feature | How |
 |---|---|
+| **Packaged User Guide** | Offline interactive User Guide (`Help -> User Guide...` / `USERGUIDE`) + bundled `docs/USER-GUIDE.md` & `docs/user-guide.html` inside every installer |
 | **Native Open / Save dialogs** | `Ctrl+O`, `Ctrl+S` and Save As save directly to disk, with no browser downloads |
 | **Open DWG** | Built-in `acad-ts` (MIT) converts DWG directly in-app (with optional external converter fallback if configured) |
 | **Save DWG** (`SAVEDWG`, Output tab → *Save DWG*) | Cadora converts AutoCAD 2000 DXF directly to DWG bytes in-app (`AC1015`–`AC1032`, AutoCAD 2000–2018+) |

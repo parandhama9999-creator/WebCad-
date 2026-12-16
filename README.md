@@ -4,41 +4,32 @@ Cadora is a commercial, AutoCAD-style 2D/3D CAD program. It runs as a native des
 with Rust and Tauri 2.
 
 - **Desktop version:** `webcad-desktop/` — native windows, file dialogs, recent files, crash
-  recovery and single-instance file opening.
-- **Version:** 1.2.27
+  recovery, single-instance file opening and Rust 3D CSG / T2D engines.
+- **Version:** 1.2.79
+- **User Guide:** See [docs/USER-GUIDE.md](docs/USER-GUIDE.md) or the packaged interactive guide in [`webcad/user-guide.html`](webcad/user-guide.html) (`Help -> User Guide...` / `USERGUIDE`).
 - **Licence:** Commercial End-User License Agreement (EULA). See `LICENSE`,
   `NOTICE` and `THIRD_PARTY_LICENSES.md`.
 
 ## Features
 
-The ribbon and command line expose the same tools as the desktop version. Highlights from
-`webcad/js/commands.js` and the UI:
+The AutoCAD 2027-aligned ribbon and command line expose 460+ command definitions and 215+ aliases. Highlights:
 
 ### Drawing and editing
 
-- **Draw:** line, polyline (with arc segments), rectangle, circle (centre/radius, centre/
-  diameter, 2P, 3P), arc (3-point, centre/start/end), polygon, ellipse, spline, hatch.
-- **Modify:** move, copy, stretch, rotate, scale (with reference and copy), mirror, offset,
-  trim, extend, fillet, chamfer, break, break at point, join, lengthen, align, explode,
-  erase, match properties, draw order, overkill.
-- **Arrays and groups:** rectangular array, polar array, path array, group/ungroup,
-  select similar.
-- **Precision:** endpoint, midpoint, centre, quadrant, intersection, node, insertion,
-  perpendicular, tangent and nearest object snaps; grid snap, Ortho, polar tracking,
-  object snap tracking, typed coordinates and direct distance entry.
-- **Selection:** pick, window, crossing, lasso, quick select, Ctrl+A and grip editing.
+- **Draw:** line, polyline (with arc segments), rectangle (with Fillet/Chamfer/Width/Area/Rotation), circle (center/radius, center/diameter, 2P, 3P, TTR, TTT), arc (all 11 modes + Continue), polygon, ellipse, spline, construction lines/rays, hatch with automatic island detection, breakline, wipeout, boundary, region.
+- **Modify:** move, copy, stretch, rotate, scale (with reference and copy), mirror, offset, trim, extend (Fence/Crossing/arcs/eRase/Undo), fillet, chamfer, break, break at point, join, lengthen, align, explode, erase, match properties, draw order (`TEXTTOFRONT`, `HATCHTOBACK`), hide/isolate objects, overkill, flatten, multi-edit (`MOCORO`, `MPEDIT`, `PEDIT`, `SPLINEDIT`, `MLEDIT`).
+- **Arrays and groups:** rectangular, polar and path arrays; group/ungroup; select similar; add selected.
+- **Precision:** endpoint, midpoint, center, geometric center, quadrant, intersection, node, insertion, perpendicular, tangent and nearest object snaps (`FROM`, `M2P`); grid snap, Ortho, polar tracking, object snap tracking, selection cycling (`SC`), Quick Measure (`QM`), typed 2D/3D coordinates and direct distance entry.
+- **Selection:** pick, window, crossing, lasso, `FILTER`, `QSELECT`, Ctrl+A and grip editing with multifunction hover grip menu.
 
-### Annotation, blocks and sheets
+### Annotation, dimensions, blocks and sheets
 
-- Linear, aligned, angular, radius, diameter, ordinate, baseline, continue and arc-length
-  dimensions; leaders; single-line and multiline text; tables.
-- Dimension styles, text styles, annotative scaling, centre marks and centre lines.
-- Blocks with attributes, nested blocks, block editing, smart block search/convert,
-  replace, placement and counting.
-- Paper-space layouts, viewports with scales and locking, title blocks, Sheet Set Manager,
-  page setup and multi-sheet publishing.
-- Plotting to vector PDF or a printer, with ISO/ANSI paper sizes, exact scales,
-  monochrome and lineweight options. SVG and PNG export are also available.
+- **Bidirectional Associative Dimensions (`object <-> dim`):** `DIM` (Smart Dimension), `DIMLINEAR`, `DIMALIGNED`, `DIMANGULAR`, `DIMRADIUS`, `DIMDIAMETER`, `DIMORDINATE`, `DIMBASELINE`, `DIMCONTINUE`, `DIMARC`, `DIMJOGGED`, `DIMJOGLINE`, `DIMREASSOC`, `DIMDISASSOCIATE`. Changing geometry updates attached dimensions, and editing a numeric dimension via double-click, `TEXTEDIT` or Properties resizes linked objects.
+- **SolidWorks-Style Auto Editable Dimensions (`AD`):** Opt-in status bar toggle (`AD`, OFF by default). When enabled, shows live dimension callouts while drawing and on selected/drawn objects with single-click inline spinbox editing without cluttering exported DWG/DXF files.
+- **Text, Leaders, Tables & GD&T:** single-line and multiline text (`STYLE`, `TEXTALIGN`, `TEXTFIT`, `ARCTEXT`, `SPELL`, `FIND`), multileaders (`MLEADER`, `MLEADEREDIT`, `MLEADERALIGN`, `MLEADERCOLLECT`), tables (`TABLE`, `TABLEDIT`, `TABLEEXPORT`, `MATCHCELL`), dynamic fields (`FIELD`, `UPDATEFIELD`), GD&T `TOLERANCE` & `DATUM`.
+- **Blocks & Xrefs:** attributes (`ATTDEF`, `EATTEDIT`, `ATTIPEDIT`, `BATTMAN`, `ATTIN`/`ATTOUT`/`ATTEXT`), Block Editor (`BEDIT`), Smart Blocks (`BCONVERT`, `BREPLACE`, `BPARAMETER2` dynamic parameters, `COUNT`), external references (`XREF`, `XBIND`, `BINDXREF`, `XCLIP`, `PDFUNDERLAY`).
+- **Parametric Constraints:** Geometric (`GCCOINCIDENT`..`GCEQUAL`, `AUTOCONSTRAIN`) and Dimensional constraints (`DCLINEAR`..`DCANGULAR`, `PARAMETERS`).
+- **Paper space & Plot:** layouts, grips-editable/locked viewports (`MVIEW`, `VPLAYER`, `CHSPACE`), title blocks, Sheet Set Manager, Page Setup, vector PDF plot (`PLOT`, `PLOTSTYLE` `.ctb`, `PUBLISH`), `STEPOUT`/`STEPIN`, `IGESOUT`, `STLOUT`, `OBJOUT`, SVG and PNG export.
 
 ### Files and interoperability
 
@@ -53,19 +44,14 @@ The ribbon and command line expose the same tools as the desktop version. Highli
 - **STEP** import/export and STL output for 3D solids.
 - Attach raster images and other drawings as references.
 
-### 3D and automation
+### 3D, AI, LISP and automation
 
-- Mesh-based 3D solids: primitives, extrude, revolve, sweep, loft, helix, booleans,
-  slice, 3D move/rotate/mirror, visual styles, ViewCube, orbit and flatshot.
-- Mass properties, density and STL output.
+- Mesh & OpenCascade/replicad 3D modeling: primitives, extrude, revolve, sweep, loft, helix, booleans (Rust BSP CSG on desktop), slice, shell, fillet/chamfer edges, NURBS/mesh surfaces, 3D move/rotate/scale/mirror/array, visual styles, ViewCube, orbit, `VIEWBASE`/`VIEWSECTION`/`VIEWDETAIL`, `FLATSHOT`, mass properties, STEP/IGES/STL/OBJ output.
 - Fastener and tool library with 2D and 3D parts (ISO/DIN families excluded by default pending provenance verification).
   To re-enable them, set `window.WEBCAD_BUILD_CONFIG = { excludeIsoDin: false }` before `js/fastlib.js` loads, or change `excludeIsoDin: true` to `false` in `webcad/js/fastlib.js`.
-- AI Assistant, Text to Drawing and Markup Assist (bring your own API key or local
-  Ollama/LM Studio server — see `AI-SETUP.md`).
-- Automation editor with command scripts (`.scr`) and JavaScript using the `cad` API,
-  plus an action recorder.
-
-Type `HELP` (or press F1) in the app for the full command list and aliases.
+- AI Assistant (`AI`, local zero-token routing + BYOK), Text to Drawing (`TEXT2DWG` with Rust T2D DSL engine) and Markup Assist (`MARKUPIMPORT`).
+- AutoLISP (`APPLOAD`, `VLISP` with `vl-load-com`/`vlax` shims), command scripts (`.scr`), JavaScript `cad.*` automation editor, action recorder (`ACTRECORD`), CAD standards check (`STDCHECK`), and user aliases (`ALIASEDIT`).
+- **Complete User Guide (`USERGUIDE`):** Packaged offline in installers (`docs/USER-GUIDE.md`, `docs/user-guide.html`) and accessible via **Help → User Guide…** or typing `USERGUIDE`. Type `HELP` (`F1`) for the command list.
 
 ## Run the desktop version
 

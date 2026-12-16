@@ -787,7 +787,16 @@
     log('UNDO (U), REDO, NEW, OPEN, SAVE, SAVEAS, DXFOUT, SVG, PNG, PLOT, LAYER (LA), PROPERTIES, DSETTINGS (DS), ZE, ZI, ZO, PURGE', 'mono');
     log('Coordinates: x,y absolute | @dx,dy relative | @dist<angle polar | a number = distance toward cursor', 'mono');
     log('F2 history · F3 OSNAP · F7 GRID · F8 ORTHO · F9 SNAP · F10 POLAR · F12 DYN · Ctrl+1 Properties · Ctrl+9 Cmd line · Ctrl+0 Clean screen', 'mono');
+    log('Run USERGUIDE (or Help -> User Guide) to open the complete packaged User Guide.', 'muted');
     togglePalette('#cmdHistory', true);
+  }
+  function openUserGuide() {
+    const dlg = $('#dlgGuide'), frame = $('#guideFrame');
+    if (!dlg) return;
+    if (frame && (!frame.getAttribute('src') || frame.getAttribute('src') === 'about:blank')) {
+      frame.setAttribute('src', 'user-guide.html');
+    }
+    togglePalette('#dlgGuide', true);
   }
 
   function showAbout() {
@@ -2223,7 +2232,7 @@
         sub('Dimensional Constraints', [c('Linear', 'DCLINEAR'), c('Horizontal', 'DCHORIZONTAL'), c('Vertical', 'DCVERTICAL'), c('Aligned', 'DCALIGNED'), c('Radius', 'DCRADIUS'), c('Diameter', 'DCDIAMETER'), c('Angular', 'DCANGULAR')]),
         c('Dynamic Dimensions', 'DCDISPLAY'), '-', c('Delete Constraints', 'DELCONSTRAINT'), c('Parameters Manager', 'PARAMETERS')]],
       ['Window', null],   // built when opened: the open drawings
-      ['Help', [c('Help (command list)', 'HELP', 'F1'), c('Assistant', 'ASSISTANT'), c('Activity Insights', 'ACTIVITYINSIGHTS'), c('Start Tab', 'START'), '-', c('About Cadora', 'ABOUT')]],
+      ['Help', [c('User Guide…', 'USERGUIDE'), c('Help (command list)', 'HELP', 'F1'), c('Assistant', 'ASSISTANT'), c('Activity Insights', 'ACTIVITYINSIGHTS'), c('Start Tab', 'START'), '-', c('About Cadora', 'ABOUT')]],
     ];
   })();
   function windowMenu() {
@@ -5714,7 +5723,7 @@
   cmdInput.focus();
 
   window.WebCAD = {
-    submit, get doc() { return doc; }, view, S, selection, tabsInfo: () => { stashTab(); return tabs.map((t, i) => ({ index: i, name: t.fileName, active: i === activeTab })); }, docOfTab: (i) => (i === activeTab ? doc : tabs[i] && tabs[i].doc), sheets: { open: () => openSheetSet(), newSheet: (t, n) => { const L = newSheet(t, n); updateTitleBlocks(); refreshLayoutTabs(); return L; }, updateTitleBlocks, sheetListTable }, workAnno, annoModel, ucsToW, wToUcs, blockEditInfo: () => blockEdit(), editBlock, undo, redo, zoomExtents, startCommand, log, loadText, openDWGBytes,
+    submit, get doc() { return doc; }, view, S, selection, openUserGuide, tabsInfo: () => { stashTab(); return tabs.map((t, i) => ({ index: i, name: t.fileName, active: i === activeTab })); }, docOfTab: (i) => (i === activeTab ? doc : tabs[i] && tabs[i].doc), sheets: { open: () => openSheetSet(), newSheet: (t, n) => { const L = newSheet(t, n); updateTitleBlocks(); refreshLayoutTabs(); return L; }, updateTitleBlocks, sheetListTable }, workAnno, annoModel, ucsToW, wToUcs, blockEditInfo: () => blockEdit(), editBlock, undo, redo, zoomExtents, startCommand, log, loadText, openDWGBytes,
     get fileName() { return fileName; },
     json: () => JSON.stringify({ app: 'WebCAD', version: 3, ...doc }, null, 1),
     dxf2000: () => IO.toDXF2000(doc),
