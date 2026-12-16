@@ -153,7 +153,7 @@ function ok(name, cond) {
 /* B13 — normalizeDoc validates layouts and their entity lists. */
 {
   const norm = bodyOf(app, 'function normalizeDoc(');
-  ok('entities are validated', /Array\.isArray\(d\.entities\)/.test(norm) && /d\.entities\.filter/.test(norm));
+  ok('entities are validated', /Array\.isArray\(d\.entities\)/.test(norm) && /d\.entities = keepValid\(d\.entities\)/.test(norm) && /e && typeof e === 'object' && entityValid\(e\)/.test(app));
   ok('block definitions are validated', /delete d\.blocks\[name\]/.test(norm));
   ok('layouts are validated', /filter\(\(L\) => L && typeof L === 'object'\)/.test(norm));
   ok('layout entities are validated', /Array\.isArray\(L\.ents\)/.test(norm));

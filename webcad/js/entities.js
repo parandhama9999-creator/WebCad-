@@ -1428,9 +1428,12 @@ const Ent = (() => {
       return out;
     } finally { annoF = saved; }
   }
+  const badObjs = new WeakSet();
   function prims(e) {
     if (annoF !== 1 && isAnno(e)) e = annoClone(e, annoF);
-    const out = primsRaw(e);
+    let out;
+    /* a damaged object (from a hand-edited or broken file) draws nothing; it must not stop the whole drawing */
+    try { out = primsRaw(e); } catch (err) { if (!badObjs.has(e)) { badObjs.add(e); if (typeof console !== 'undefined') console.warn('Cadora: skipped a damaged ' + (e && e.type) + ' object: ' + err.message); } return []; }
     for (const pr of out) if (pr.k === 'text' && typeof pr.s === 'string' && pr.s.indexOf('%%') >= 0) pr.s = ctrlCodes(pr.s);
     return out;
   }

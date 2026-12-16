@@ -200,6 +200,12 @@ jobs:
       - name: Run real-browser Insert and Annotate ribbon test
         run: node webcad/tests/browser/ribbon-insert-annotate.test.js
 
+      - name: Run real-browser damaged drawing file test
+        run: node webcad/tests/browser/damaged-files.test.js
+
+      - name: Run damaged DXF file test
+        run: node webcad/tests/dxf-damaged.test.js
+
       - name: Run real-browser text fonts test
         run: node webcad/tests/browser/text-fonts.test.js
 

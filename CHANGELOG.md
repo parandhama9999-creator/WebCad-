@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.70
+
+- Audit pass: damaged or hostile files (DXF with NaN/Infinity numbers, JSON with wrong-typed fields) no longer crash the app. Bad objects are left out and the count is reported in the command line.
+- A damaged object can no longer stop the whole drawing from drawing.
+- Big drawings: select-all, scale and erase are fast again (50,000 objects: scale 8.9 s -> 0.25 s, erase 14.6 s -> 0.18 s).
+- New tests for damaged DXF/JSON files.
+
 ## v1.2.69
 
 - **Angular and arc length dimensions stay by their object** too: the dimension arc is kept near the lines or the arc being measured, however far the click is.

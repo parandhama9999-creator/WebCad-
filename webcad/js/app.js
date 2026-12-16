@@ -167,7 +167,22 @@
   const curLayout = () => (space.mode === 'model' ? null : doc.layouts[space.li]);
   const curVport = () => { const L = curLayout(); return L && space.mode === 'mspace' ? L.ents.find((e) => e.id === space.vid) : null; };
   const ents = () => (space.mode === 'paper' ? curLayout().ents : doc.entities);
-  const byId = (id) => ents().find((e) => e.id === id);
+  /* id -> index lookup. A plain find() made every loop over many selected objects quadratic (100 000 objects:
+     select all took a minute). A hit is checked against the list, a miss or a stale entry rebuilds the table, so the
+     answer is always the same as a search of the list. */
+  let idIdx = { arr: null, n: -1, map: null };
+  const byId = (id) => {
+    const arr = ents();
+    if (idIdx.arr === arr && idIdx.map) {
+      const i = idIdx.map.get(id);
+      if (i !== undefined && i < arr.length && arr[i] && arr[i].id === id) return arr[i];
+    }
+    const map = new Map();
+    for (let i = 0; i < arr.length; i++) { const e = arr[i]; if (e && !map.has(e.id)) map.set(e.id, i); }
+    idIdx = { arr, n: arr.length, map };
+    const j = map.get(id);
+    return j === undefined ? undefined : arr[j];
+  };
   const isVisible = (e) => !e._refHidden && layerOf(e.layer).visible !== false;   // a reference open in REFEDIT is hidden
   const isEditable = (e) => isVisible(e) && !layerOf(e.layer).locked;
   const colorIdx = (e) => (e.color != null ? e.color : layerOf(e.layer).color);
@@ -199,17 +214,38 @@
     const vp = curVport();
     MAP = vp ? vpMap(Lm, vp) : Lm;
   }
+  /* An object from a damaged or hand-edited file: missing or non-numeric coordinates, a point list that is
+     not a list, NaN or infinite numbers. Such objects are left out when a drawing loads (and counted), because one
+     of them would otherwise stop zooming, snapping or drawing for the whole drawing. */
+  const ENT_NUM = { line: ['x1', 'y1', 'x2', 'y2'], circle: ['cx', 'cy', 'r'], arc: ['cx', 'cy', 'r', 'a1', 'a2'], point: ['x', 'y'], ellipse: ['cx', 'cy', 'rx', 'ry'] };
+  const ENT_ARR = { pline: 'pts', spline: 'pts', leader: 'pts', poly3d: 'pts', wipeout: 'pts', hatch: 'loops', region: 'loops', table: 'cells' };
+  const loadPtOk = (q) => q && typeof q === 'object' && Number.isFinite(q.x) && Number.isFinite(q.y);
+  function entityValid(e) {
+    const fin = (v) => typeof v === 'number' && Number.isFinite(v);
+    for (const k of Object.keys(e)) if (typeof e[k] === 'number' && !Number.isFinite(e[k])) return false;
+    for (const k of ENT_NUM[e.type] || []) if (!fin(e[k])) return false;
+    const ak = ENT_ARR[e.type];
+    if (ak) {
+      if (!Array.isArray(e[ak])) return false;
+      if (ak === 'pts' && !e.pts.every((q) => loadPtOk(q) || (Array.isArray(q) && q.every(fin)))) return false;
+      if (ak === 'loops' && !e.loops.every((l) => Array.isArray(l) && l.every(loadPtOk))) return false;
+    }
+    if (e.type === 'table' && (!Array.isArray(e.cols) || !Array.isArray(e.rows) || !e.cols.every(fin) || !e.rows.every(fin))) return false;
+    return true;
+  }
+  let droppedBadObjects = 0;
+  const keepValid = (list) => list.filter((e) => { if (e && typeof e === 'object' && entityValid(e)) return true; droppedBadObjects++; return false; });
   function normalizeDoc(d) {
     if (!d || typeof d !== 'object') d = emptyDoc();
     if (!Array.isArray(d.entities)) d.entities = [];
-    d.entities = d.entities.filter((e) => e && typeof e === 'object');
+    d.entities = keepValid(d.entities);
     d.layers = (Array.isArray(d.layers) ? d.layers : []).filter((l) => l && typeof l === 'object').map((l) => ({ ...newLayer(l.name, l.color), ...l }));
     if (!d.layers.some((l) => l.name === '0')) d.layers.unshift(newLayer('0'));
     if (!d.layers.some((l) => l.name === d.currentLayer)) d.currentLayer = '0';
     if (!d.blocks || typeof d.blocks !== 'object' || Array.isArray(d.blocks)) d.blocks = {};
     for (const [name, def] of Object.entries(d.blocks)) {
       if (!def || typeof def !== 'object') delete d.blocks[name];
-      else if (!Array.isArray(def.ents)) def.ents = [];
+      else def.ents = Array.isArray(def.ents) ? keepValid(def.ents) : [];
     }
     d.textStyles = { ...DEFAULT_TEXT_STYLES(), ...(d.textStyles && typeof d.textStyles === 'object' ? d.textStyles : {}) };
     d.dimStyles = { ...DEFAULT_DIM_STYLES(), ...(d.dimStyles && typeof d.dimStyles === 'object' ? d.dimStyles : {}) };
@@ -217,7 +253,7 @@
     if (!Array.isArray(d.layouts) || !d.layouts.length) d.layouts = [newLayout('Layout1'), newLayout('Layout2')];
     d.layouts = d.layouts.filter((L) => L && typeof L === 'object').map((L) => {
       const name = String(L.name == null ? 'Layout' : L.name);
-      return { ...newLayout(name), ...L, name, ents: Array.isArray(L.ents) ? L.ents.filter((e) => e && typeof e === 'object') : [] };
+      return { ...newLayout(name), ...L, name, ents: Array.isArray(L.ents) ? keepValid(L.ents) : [] };
     });
     if (!d.layouts.length) d.layouts = [newLayout('Layout1'), newLayout('Layout2')];
     return d;
@@ -430,9 +466,20 @@
     const i = ents().findIndex((e) => e.id === id);
     if (i >= 0) { ents().splice(i, 1); selection.delete(id); markDirty(); }
   }
+  /* erase many at once: one pass over the list instead of one search per object (50 000 objects: 15 s -> instant) */
+  function removeEntities(ids) {
+    const set = new Set(ids), arr = ents();
+    let w = 0;
+    for (let i = 0; i < arr.length; i++) if (!(arr[i] && set.has(arr[i].id))) arr[w++] = arr[i];
+    const n = arr.length - w;
+    arr.length = w;
+    set.forEach((id) => selection.delete(id));
+    if (n) markDirty();
+  }
   function replaceEntity(id, e) {
-    const i = ents().findIndex((x) => x.id === id);
-    if (i >= 0) { ents()[i] = { ...e, id }; markDirty(); }
+    const arr = ents(), hit = byId(id);
+    const i = hit ? arr.indexOf(hit) : -1;
+    if (i >= 0) { arr[i] = { ...e, id }; markDirty(); }
   }
   function undo() {
     // inside a command that has its own Undo option (LINE, COPY, PLINE ...): take back only its last step
@@ -464,6 +511,7 @@
     highlight: [],
     add: addEntity,
     remove: removeEntity,
+    removeMany: removeEntities,
     replace: replaceEntity,
     get: (id) => { const e = byId(id); return e ? Ent.clone(e) : null; },
     editable: (id) => { const e = byId(id); return !!e && isEditable(e); },
@@ -4345,10 +4393,12 @@
     for (const def of Object.values(nd.blocks || {})) if (def && def.raw) def.raw = take(def.raw, (e) => { (def.ents = def.ents || []).push(e); });
   }
   function loadText(name, text, shownName, path) {
+    droppedBadObjects = 0;
     try {
       let nd, xrefNote = null;
       if (/\.dxf$/i.test(name)) {
         const res = IO.fromDXF(text);
+        if (res.droppedBad) log(`${res.droppedBad} damaged object(s) with invalid numbers were left out of this drawing.`, 'err');
         nd = { layers: res.layers, entities: [], blocks: res.blocks || {}, currentLayer: '0', nextId: 1 };
         if (res.dimStyles && Object.keys(res.dimStyles).length) nd.dimStyles = res.dimStyles;
         if (res.textStyles && Object.keys(res.textStyles).length) nd.textStyles = res.textStyles;
@@ -4378,8 +4428,8 @@
         const j = JSON.parse(text);
         if (!Array.isArray(j.entities) || !Array.isArray(j.layers)) throw new Error('Not a Cadora drawing');
         let maxId = 0;   // a loop: spreading 100 000+ ids into Math.max overflows the call stack
-        for (const e of j.entities) if ((e.id || 0) > maxId) maxId = e.id;
-        for (const L of j.layouts || []) for (const e of L.ents || []) if ((e.id || 0) > maxId) maxId = e.id;
+        for (const e of j.entities) if (e && (e.id || 0) > maxId) maxId = e.id;
+        for (const L of j.layouts || []) for (const e of (L && L.ents) || []) if (e && (e.id || 0) > maxId) maxId = e.id;
         nd = { ...j, blocks: j.blocks || {}, currentLayer: j.currentLayer || '0', nextId: Math.max(j.nextId || 0, maxId + 1) };
         nd.app = undefined; nd.version = undefined;
         adoptRawLeaders(nd);
@@ -4393,6 +4443,7 @@
       }
       log(`Opened ${shownName || name}: ${doc.entities.length} objects, ${doc.layers.length} layers, ${Object.keys(doc.blocks).length} blocks.`);
       if (xrefNote) log(xrefNote, 'err');
+      if (droppedBadObjects) log(`${droppedBadObjects} damaged object(s) (missing or invalid numbers) were left out of this drawing.`, 'err');
     } catch (err) {
       console.error(err); log('Could not open file: ' + err.message, 'err');
     }

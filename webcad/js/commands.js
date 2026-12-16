@@ -1,4 +1,7 @@
 // Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
+/* erase many objects in one pass when the host offers it */
+function removeAll(api, ids) { if (api.removeMany) api.removeMany(ids); else ids.forEach((id) => api.remove(id)); }
+
 /* Cadora — drawing & editing commands.
  *
  * Every interactive command is a generator. It yields "requests" and receives the
@@ -844,7 +847,7 @@ const Commands = (() => {
   function* ERASE(api) {
     const ids = yield* selectObjects(api);
     if (!ids) return;
-    ids.forEach((id) => api.remove(id));
+    removeAll(api, ids);
     api.log(`${ids.length} object(s) erased.`);
   }
 
@@ -1406,7 +1409,7 @@ const Commands = (() => {
     const ids = yield* selectObjects(api);
     if (!ids) return;
     api.setClipboard(ids.map((id) => api.get(id))); clipBase = null;
-    ids.forEach((id) => api.remove(id));
+    removeAll(api, ids);
     api.log(`${ids.length} object(s) cut to clipboard.`);
   }
   function* COPYBASE(api) {
@@ -1623,7 +1626,7 @@ const Commands = (() => {
     const layer = api.get(ids[0]).layer;
     api.defineBlock(nm, { base: P(base.x, base.y), ents });
     if (mode === 'Retain') { api.log(`Block "${nm}" defined with ${ents.length} object(s); the source objects were retained.`); return; }
-    ids.forEach((id) => api.remove(id));
+    removeAll(api, ids);
     if (mode === 'Delete') { api.log(`Block "${nm}" defined with ${ents.length} object(s); the source objects were deleted.`); return; }
     api.add({ type: 'insert', name: nm, x: base.x, y: base.y, sx: 1, sy: 1, rot: 0, layer });
     api.log(`Block "${nm}" defined with ${ents.length} object(s).`);

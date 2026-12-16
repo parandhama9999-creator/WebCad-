@@ -863,8 +863,8 @@ const IO = (() => {
       if (e._rawRec) rawList.push(e._rawRec);
       return false;
     };
-    const allEnts = entities.filter(ok(raw.entities));
-    const paperEnts = paper.filter(ok(raw.paper));
+    let allEnts = entities.filter(ok(raw.entities));
+    let paperEnts = paper.filter(ok(raw.paper));
     for (const [k, list] of paperBy) paperBy.set(k, list.filter((e) => e.type !== 'insert' || blocks[e.name]));
     for (const b of Object.values(blocks)) { const r = b.raw || []; b.ents = b.ents.filter(ok(r)); if (r.length) b.raw = r; }
     /* Attributes keep their own place, size, angle and visibility, stored in block coordinates so they
@@ -938,11 +938,19 @@ const IO = (() => {
       for (const [k, list] of paperBy) if (!byRec[k] && list.length) paperLayouts.push(item(named ? k.replace(/^[*$]/, '') : 'Layout1', 999, k, list));
       paperLayouts.sort((a, b) => a.tab - b.tab);
     }
+    /* A damaged file can carry NaN or infinite numbers; an object with one would break zooming and drawing,
+       so such objects are left out (and counted) instead of being loaded. */
+    const finite = (v, depth = 0) => { if (v == null || depth > 5) return true; if (typeof v === 'number') return isFinite(v); if (typeof v !== 'object') return true; for (const k of Object.keys(v)) if (k !== '_raw' && !finite(v[k], depth + 1)) return false; return true; };
+    let droppedBad = 0;
+    const keepFinite = (list) => list.filter((e) => { if (finite(e)) return true; droppedBad++; return false; });
+    allEnts = keepFinite(allEnts); paperEnts = keepFinite(paperEnts);
+    for (const l of paperLayouts) if (l && Array.isArray(l.ents)) l.ents = keepFinite(l.ents);
+    for (const b of Object.values(keep)) if (b && Array.isArray(b.ents)) b.ents = keepFinite(b.ents);
     const unitsCode = hdr.$INSUNITS != null ? +hdr.$INSUNITS : null;
     const units = unitsCode == null ? null : (({ 1: 'in', 2: 'ft', 4: 'mm', 5: 'cm', 6: 'm' })[unitsCode] || null);
     return {
       layers: [...layers.values()], entities: allEnts, paper: paperEnts, paperLayouts, xrefs: xrefs.filter((x) => keep[x.name]), blocks: keep, dimStyles: styles,
-      textStyles, header: hdr, headerCodes, units, linetypes, tableHandles,
+      textStyles, header: hdr, headerCodes, units, linetypes, tableHandles, droppedBad,
       raw: {
         entities: raw.entities, paper: raw.paper,
         blocks: Object.fromEntries(Object.entries(blocks).filter(([, b]) => b.raw && b.raw.length).map(([n, b]) => [n, b.raw])),
