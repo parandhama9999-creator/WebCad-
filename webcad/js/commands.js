@@ -130,7 +130,7 @@ const Commands = (() => {
     if (modeText()) api.log(`Current rectangle modes: ${modeText()}`);
     let a;
     for (;;) {
-      a = yield req('point', 'Specify first corner point or [Chamfer/Fillet]', { options: ['Chamfer', 'Fillet'] });
+      a = yield req('point', 'Specify first corner point or [Chamfer/Fillet/Width]', { options: ['Chamfer', 'Fillet', 'Width'] });
       if (opt(a) === 'Chamfer') {
         const c1 = yield req('distance', `Specify first chamfer distance for rectangles <${f(S.rectChamfer ? S.rectChamfer[0] : 0)}>`, { default: S.rectChamfer ? S.rectChamfer[0] : 0 });
         if (typeof c1 !== 'number' || c1 < 0) return;
@@ -147,26 +147,64 @@ const Commands = (() => {
         api.log(modeText() ? `Rectangle modes: ${modeText()}` : 'Rectangle corners: square');
         continue;
       }
+      if (opt(a) === 'Width') {
+        const w = yield req('distance', `Specify line width for rectangles <${f(S.rectWidth || 0)}>`, { default: S.rectWidth || 0 });
+        if (typeof w === 'number' && w >= 0) S.rectWidth = w;
+        continue;
+      }
       break;
     }
     if (!isPt(a)) return;
-    const shape = (b) => rectPline(a, b, modeOf()) || rectPline(a, b, null);
-    api.preview = (c) => (Math.abs(c.x - a.x) > 1e-9 && Math.abs(c.y - a.y) > 1e-9 ? [shape(c)] : []);
-    let b = yield req('point', 'Specify other corner point', { base: a, options: ['Dimensions'] });
-    if (opt(b) === 'Dimensions') {
-      const w = yield req('distance', 'Specify length for rectangles', { base: a });
-      if (typeof w !== 'number') return;
-      const h = yield req('distance', 'Specify width for rectangles', { base: a });
-      if (typeof h !== 'number') return;
-      api.preview = (c) => [shape(P(a.x + (c.x >= a.x ? w : -w), a.y + (c.y >= a.y ? h : -h)))];
-      const s2 = yield req('point', 'Specify other corner point (side)', { base: a });
-      if (!isPt(s2)) return;
-      b = P(a.x + (s2.x >= a.x ? w : -w), a.y + (s2.y >= a.y ? h : -h));
+    let rotDeg = S.rectRot || 0;
+    const makeRect = (bPt) => {
+      const m = modeOf();
+      let ent = rectPline(a, bPt, m);
+      if (!ent) ent = rectPline(a, bPt, null);
+      if (S.rectWidth > 0) ent.constWidth = S.rectWidth;
+      if (rotDeg) ent = Ent.transform(ent, G.mRotate(a, G.rad(rotDeg)));
+      return ent;
+    };
+    let b = null;
+    for (;;) {
+      api.preview = (c) => (Math.abs(c.x - a.x) > 1e-9 && Math.abs(c.y - a.y) > 1e-9 ? [makeRect(c)] : []);
+      b = yield req('point', 'Specify other corner point or [Area/Dimensions/Rotation]', { base: a, options: ['Area', 'Dimensions', 'Rotation'] });
+      if (opt(b) === 'Rotation') {
+        const ang = yield req('angle', `Specify rotation angle <${f(rotDeg)}>`, { base: a, default: rotDeg });
+        if (typeof ang === 'number') { rotDeg = ang; S.rectRot = ang; }
+        continue;
+      }
+      if (opt(b) === 'Area') {
+        const areaVal = yield req('distance', 'Enter area of rectangle in current units');
+        if (typeof areaVal !== 'number' || areaVal <= 0) return;
+        const by = yield req('keyword', 'Calculate rectangle dimensions based on [Length/Width] <Length>', { options: ['Length', 'Width'], default: { option: 'Length' } });
+        const useW = opt(by) === 'Width';
+        const sideLen = yield req('distance', useW ? 'Enter rectangle width' : 'Enter rectangle length');
+        if (typeof sideLen !== 'number' || sideLen <= 0) return;
+        const w = useW ? areaVal / sideLen : sideLen;
+        const h = useW ? sideLen : areaVal / sideLen;
+        b = P(a.x + w, a.y + h);
+        break;
+      }
+      if (opt(b) === 'Dimensions') {
+        const w = yield req('distance', 'Specify length for rectangles', { base: a });
+        if (typeof w !== 'number') return;
+        const h = yield req('distance', 'Specify width for rectangles', { base: a });
+        if (typeof h !== 'number') return;
+        api.preview = (c) => [makeRect(P(a.x + (c.x >= a.x ? w : -w), a.y + (c.y >= a.y ? h : -h)))];
+        const s2 = yield req('point', 'Specify other corner point (side)', { base: a });
+        if (!isPt(s2)) return;
+        b = P(a.x + (s2.x >= a.x ? w : -w), a.y + (s2.y >= a.y ? h : -h));
+        break;
+      }
+      break;
     }
     if (!isPt(b) || Math.abs(b.x - a.x) <= 1e-9 || Math.abs(b.y - a.y) <= 1e-9) return;
     const m = modeOf(), e = rectPline(a, b, m);
     if (m && !e) api.log(`The rectangle is too small for ${modeText()}: drawn with square corners.`);
-    api.add(e || rectPline(a, b, null));
+    let out = e || rectPline(a, b, null);
+    if (S.rectWidth > 0) out.constWidth = S.rectWidth;
+    if (rotDeg) out = Ent.transform(out, G.mRotate(a, G.rad(rotDeg)));
+    api.add(out);
   }
 
   /* ---- Circles tangent to objects (Tan Tan Radius, Tan Tan Tan). A tangent object is an infinite
@@ -743,28 +781,97 @@ const Commands = (() => {
   }
 
   function* MOVE(api) {
-    yield* transformCommand(api, 'moved', function* (base, orig) {
+    const ids = yield* selectObjects(api);
+    if (!ids) return;
+    const orig = ids.map((id) => api.get(id));
+    const base = yield req('point', 'Specify base point or [Displacement] <Displacement>', { options: ['Displacement'] });
+    let M = null;
+    if (opt(base) === 'Displacement' || base == null) {
+      const d = yield req('point', 'Specify displacement <0,0,0>', { default: P(0, 0) });
+      if (!isPt(d)) return;
+      M = G.mTranslate(d.x, d.y);
+    } else if (isPt(base)) {
       api.preview = (c) => orig.map((e) => Ent.transform(e, G.mTranslate(c.x - base.x, c.y - base.y)));
       const p = yield req('point', 'Specify second point of displacement or <use first point as displacement>', { base });
-      return isPt(p) ? G.mTranslate(p.x - base.x, p.y - base.y) : null;
-    });
+      api.preview = null;
+      M = isPt(p) ? G.mTranslate(p.x - base.x, p.y - base.y) : G.mTranslate(base.x, base.y);
+    } else return;
+    ids.forEach((id) => api.replace(id, Ent.transform(api.get(id), M)));
+    api.log(`${ids.length} object(s) moved.`);
   }
 
   function* COPY(api) {
     const ids = yield* selectObjects(api);
     if (!ids) return;
-    const base = yield req('point', 'Specify base point');
-    if (!isPt(base)) return;
     const orig = ids.map((id) => api.get(id));
-    let n = 0;
+    let base = null;
+    for (;;) {
+      const r = yield req('point', 'Specify base point or [Displacement/mOde] <Displacement>', { options: ['Displacement', 'mOde'] });
+      if (opt(r) === 'mOde') {
+        const mk = yield req('keyword', `Enter a copy mode option [Single/Multiple] <${api.S.copyMode || 'Multiple'}>`, { options: ['Single', 'Multiple'], default: { option: api.S.copyMode || 'Multiple' } });
+        if (opt(mk)) api.S.copyMode = opt(mk);
+        continue;
+      }
+      if (opt(r) === 'Displacement' || r == null) {
+        const d = yield req('point', 'Specify displacement <0,0,0>', { default: P(0, 0) });
+        if (!isPt(d)) return;
+        orig.forEach((e) => { const t = Ent.transform(e, G.mTranslate(d.x, d.y)); delete t.id; api.add(t); });
+        api.log(`${ids.length} object(s) copied.`);
+        return;
+      }
+      if (isPt(r)) { base = r; break; }
+      return;
+    }
+    const batches = [];
+    let total = 0;
     for (;;) {
       api.preview = (c) => orig.map((e) => Ent.transform(e, G.mTranslate(c.x - base.x, c.y - base.y)));
-      const p = yield req('point', 'Specify second point of displacement or <exit>', { base });
-      if (!isPt(p)) break;
-      orig.forEach((e) => { const t = Ent.transform(e, G.mTranslate(p.x - base.x, p.y - base.y)); delete t.id; api.add(t); });
-      n++;
+      const p = yield req('point', 'Specify second point of displacement or [Array/Exit/Undo] <exit>', { base, options: ['Array', 'Exit', 'Undo'] });
+      if (opt(p) === 'Undo') {
+        const prev = batches.pop();
+        if (prev) { prev.forEach((id) => api.remove(id)); total -= prev.length; }
+        else api.log('Nothing to undo.');
+        continue;
+      }
+      if (opt(p) === 'Array') {
+        const cnt = yield req('number', 'Enter number of items to array');
+        const N = Math.round(+cnt);
+        if (!isFinite(N) || N < 2) { api.log('Need at least 2 items.'); continue; }
+        api.preview = (c) => {
+          const out = [], dx = c.x - base.x, dy = c.y - base.y;
+          for (let i = 1; i < N; i++) for (const e of orig) out.push(Ent.transform(e, G.mTranslate(dx * i, dy * i)));
+          return out;
+        };
+        const sp = yield req('point', 'Specify second point or [Fit]', { base, options: ['Fit'] });
+        let fit = false, endPt = sp;
+        if (opt(sp) === 'Fit') {
+          fit = true;
+          api.preview = (c) => {
+            const out = [], dx = (c.x - base.x) / (N - 1), dy = (c.y - base.y) / (N - 1);
+            for (let i = 1; i < N; i++) for (const e of orig) out.push(Ent.transform(e, G.mTranslate(dx * i, dy * i)));
+            return out;
+          };
+          endPt = yield req('point', 'Specify last point of array', { base });
+        }
+        if (!isPt(endPt)) continue;
+        const stepX = fit ? (endPt.x - base.x) / (N - 1) : (endPt.x - base.x);
+        const stepY = fit ? (endPt.y - base.y) / (N - 1) : (endPt.y - base.y);
+        const added = [];
+        for (let i = 1; i < N; i++) {
+          orig.forEach((e) => { const t = Ent.transform(e, G.mTranslate(stepX * i, stepY * i)); delete t.id; const a = api.add(t); if (a && a.id) added.push(a.id); });
+        }
+        batches.push(added); total += added.length;
+        if (api.S.copyMode === 'Single') break;
+        continue;
+      }
+      if (opt(p) === 'Exit' || !isPt(p)) break;
+      const added = [];
+      orig.forEach((e) => { const t = Ent.transform(e, G.mTranslate(p.x - base.x, p.y - base.y)); delete t.id; const a = api.add(t); if (a && a.id) added.push(a.id); });
+      batches.push(added); total += added.length;
+      if (api.S.copyMode === 'Single') break;
     }
-    if (n) api.log(`${n * ids.length} object(s) copied.`);
+    api.preview = null;
+    if (total) api.log(`${total} object(s) copied.`);
   }
 
   function* ROTATE(api) {
@@ -850,23 +957,62 @@ const Commands = (() => {
     api.log(`${ids.length} object(s) erased.`);
   }
 
+  function throughDist(e, pt) {
+    if (e.type === 'line') {
+      const a = P(e.x1, e.y1), b = P(e.x2, e.y2);
+      return Math.abs(G.dot(G.sub(pt, a), G.perp(G.norm(G.sub(b, a)))));
+    }
+    if (e.type === 'circle' || e.type === 'arc') return Math.abs(G.dist(pt, P(e.cx, e.cy)) - e.r);
+    return Ent.hitDist(e, pt);
+  }
+
   function* OFFSET(api) {
-    const d = yield req('distance', `Specify offset distance <${Ent.fmt(api.S.offsetDist)}>`, { default: api.S.offsetDist });
-    if (typeof d !== 'number' || d <= 0) return;
-    api.S.offsetDist = d;
+    let through = false, eraseSrc = !!api.S.offsetErase, layerOpt = api.S.offsetLayer || 'Source';
+    let d = api.S.offsetDist || 10;
+    for (;;) {
+      const r = yield req('distance', `Specify offset distance or [Through/Erase/Layer] <${Ent.fmt(d)}>`, { default: d, options: ['Through', 'Erase', 'Layer'] });
+      if (opt(r) === 'Through') { through = true; break; }
+      if (opt(r) === 'Erase') {
+        const ek = yield req('keyword', `Erase source object after offsetting? [Yes/No] <${eraseSrc ? 'Yes' : 'No'}>`, { options: ['Yes', 'No'], default: { option: eraseSrc ? 'Yes' : 'No' } });
+        eraseSrc = opt(ek) === 'Yes'; api.S.offsetErase = eraseSrc;
+        continue;
+      }
+      if (opt(r) === 'Layer') {
+        const lk = yield req('keyword', `Enter layer option for offset objects [Current/Source] <${layerOpt}>`, { options: ['Current', 'Source'], default: { option: layerOpt } });
+        if (opt(lk)) { layerOpt = opt(lk); api.S.offsetLayer = layerOpt; }
+        continue;
+      }
+      if (typeof r !== 'number' || r <= 0) return;
+      d = r; api.S.offsetDist = d;
+      break;
+    }
+    const history = [];
     for (;;) {
       api.preview = null;
-      const r = yield req('entity', 'Select object to offset or <exit>');
-      if (!r || !r.id) return;
+      const r = yield req('entity', 'Select object to offset or [Exit/Undo] <Exit>', { options: ['Exit', 'Undo'] });
+      if (opt(r) === 'Undo') {
+        const h = history.pop();
+        if (!h) { api.log('Nothing to undo.'); continue; }
+        if (h.addedId) api.remove(h.addedId);
+        if (h.removed) api.add(h.removed);
+        continue;
+      }
+      if (opt(r) === 'Exit' || !r || !r.id) return;
       const e = api.get(r.id);
       if (!['line', 'circle', 'arc', 'pline'].includes(e.type)) { api.log('Cannot offset that object.'); continue; }
       api.highlight = [e.id];
-      api.preview = (c) => { const t = Ent.offset(e, d, c); return t ? [t] : []; };
-      const side = yield req('point', 'Specify point on side to offset');
+      api.preview = (c) => { const dd = through ? throughDist(e, c) : d; const t = dd > 1e-9 ? Ent.offset(e, dd, c) : null; return t ? [t] : []; };
+      const side = yield req('point', through ? 'Specify through point' : 'Specify point on side to offset');
       api.highlight = [];
       if (!isPt(side)) return;
-      const t = Ent.offset(e, d, side);
-      if (t) api.add(t); else api.log('Offset not possible.');
+      const dd = through ? throughDist(e, side) : d;
+      const t = dd > 1e-9 ? Ent.offset(e, dd, side) : null;
+      if (!t) { api.log('Offset not possible.'); continue; }
+      if (layerOpt === 'Current' && api.currentLayer) t.layer = api.currentLayer();
+      const added = api.add(t);
+      let removed = null;
+      if (eraseSrc && (!api.editable || api.editable(e.id))) { removed = e; api.remove(e.id); }
+      history.push({ addedId: added && added.id, removed });
     }
   }
 
@@ -1060,10 +1206,12 @@ const Commands = (() => {
     const allowWhole = !edgeIds;
     api.highlight = edgeIds || [];
     // trim one object at a point; returns the ids of what is left, or null
+    const undoLog = [];
     const trimAt = (id, pt, quiet) => {
       let e = api.get(id);
       if (!e) return null;
       if (!api.editable(e.id)) { if (!quiet) api.log('Object is on a locked layer.'); return null; }
+      const origSnap = api.get(id);
       let extra = [];
       if (e.type === 'pline') {
         // explode polyline, trim the picked segment
@@ -1078,6 +1226,7 @@ const Commands = (() => {
       if (res === null) { if (!quiet) api.log('Object does not intersect a cutting edge.'); return null; }
       api.remove(id);
       const made = [...extra, ...res].map((x) => { const t = { ...x }; delete t.id; const a = api.add(t); return a && a.id; }).filter(Boolean);
+      undoLog.push({ removed: [origSnap], addedIds: made });
       // a trimmed cutting edge stays a cutting edge: its pieces replace it
       if (edgeIds && edgeIds.includes(id)) { edgeIds = edgeIds.filter((x) => x !== id).concat(made); api.highlight = edgeIds; }
       return made;
@@ -1086,6 +1235,7 @@ const Commands = (() => {
     const trimMany = (picks) => {
       const now = new Map();
       let n = 0;
+      const before = undoLog.length;
       for (const { id, pt } of picks) {
         const cur = now.has(id) ? now.get(id) : [id];
         let best = null, bd = Infinity;
@@ -1096,7 +1246,17 @@ const Commands = (() => {
         n++;
         now.set(id, cur.filter((c) => c !== best).concat(made));
       }
+      if (undoLog.length > before + 1) {
+        const chunk = undoLog.splice(before);
+        undoLog.push({ batch: chunk });
+      }
       api.log(n ? `${n} segment${n > 1 ? 's' : ''} trimmed.` : 'Nothing to trim there.');
+    };
+    const undoOne = (entry) => {
+      if (!entry) return;
+      if (entry.batch) { for (let i = entry.batch.length - 1; i >= 0; i--) undoOne(entry.batch[i]); return; }
+      for (const id of entry.addedIds || []) api.remove(id);
+      for (const ent of entry.removed || []) { const t = { ...ent }; delete t.id; api.add(t); }
     };
     const piecesAt = (he, c, hid) => {
       if (!he) return [];
@@ -1116,7 +1276,22 @@ const Commands = (() => {
           const hid = api.pickAt ? api.pickAt(c, true) : null;
           return hid ? piecesAt(api.get(hid), c, hid) : [];
         };
-        const r = yield req('entity', 'Select object to trim or drag across objects or [Fence/Crossing] <exit>', { options: ['Fence', 'Crossing'], fence: true });
+        const r = yield req('entity', 'Select object to trim or drag across objects or [Fence/Crossing/eRase/Undo] <exit>', { options: ['Fence', 'Crossing', 'eRase', 'Undo'], fence: true });
+        if (opt(r) === 'Undo') {
+          const last = undoLog.pop();
+          if (last) undoOne(last); else api.log('Nothing to undo.');
+          continue;
+        }
+        if (opt(r) === 'eRase') {
+          const eids = yield* selectObjects(api, 'Select objects to erase');
+          if (eids && eids.length) {
+            const snaps = eids.map((id) => api.get(id)).filter(Boolean);
+            eids.forEach((id) => api.remove(id));
+            undoLog.push({ removed: snaps, addedIds: [] });
+            api.log(`${snaps.length} object(s) erased.`);
+          }
+          continue;
+        }
         let area = r && (r.fence || r.rect || r.picks) ? r : null;
         if (opt(r) === 'Fence') area = yield* askFence(api);
         else if (opt(r) === 'Crossing') area = yield* askCrossing(api);
@@ -1125,6 +1300,28 @@ const Commands = (() => {
         trimAt(r.id, r.pt, false);
       }
     } finally { api.preview = null; api.highlight = []; }
+  }
+
+  function extendArcPt(api, edgeIds, e, pt) {
+    if (!e || e.type !== 'arc') return null;
+    const c = P(e.cx, e.cy), span = G.arcSpan(e.a1, e.a2);
+    const ptSpan = G.normAng(G.angle(c, pt) - e.a1);
+    const atEnd = ptSpan >= span / 2;
+    let bestDelta = null;
+    for (const pr of cuttingPrims(api, edgeIds, e.id)) {
+      for (const p of Ent.circleVsPrim(c, e.r, pr)) {
+        const ang = G.normAng(G.angle(c, p));
+        if (atEnd) {
+          const d = G.normAng(ang - e.a2);
+          if (d > 1e-6 && d < G.TAU - span - 1e-6 && (bestDelta == null || d < bestDelta)) bestDelta = d;
+        } else {
+          const d = G.normAng(e.a1 - ang);
+          if (d > 1e-6 && d < G.TAU - span - 1e-6 && (bestDelta == null || d < bestDelta)) bestDelta = d;
+        }
+      }
+    }
+    if (bestDelta == null) return null;
+    return atEnd ? { atEnd: true, a1: e.a1, a2: G.normAng(e.a2 + bestDelta) } : { atEnd: false, a1: G.normAng(e.a1 - bestDelta), a2: e.a2 };
   }
 
   function extendLinePt(api, edgeIds, e, pt) {
@@ -1145,13 +1342,41 @@ const Commands = (() => {
     const ids = yield req('select', 'Select boundary edges or <select all>');
     const edgeIds = ids && ids.length ? ids : null;
     api.highlight = edgeIds || [];
+    const undoLog = [];
+    const extendOne = (e, pt) => {
+      if (!e) return false;
+      if (e.type === 'line') {
+        const ext = extendLinePt(api, edgeIds, e, pt);
+        if (!ext) return false;
+        undoLog.push({ id: e.id, prev: api.get(e.id) });
+        api.replace(e.id, ext.atEnd ? { ...e, x2: ext.p.x, y2: ext.p.y } : { ...e, x1: ext.p.x, y1: ext.p.y });
+        return true;
+      }
+      if (e.type === 'arc') {
+        const ext = extendArcPt(api, edgeIds, e, pt);
+        if (!ext) return false;
+        undoLog.push({ id: e.id, prev: api.get(e.id) });
+        api.replace(e.id, { ...e, a1: ext.a1, a2: ext.a2 });
+        return true;
+      }
+      return false;
+    };
     try {
       for (;;) {
         const extPrev = (he, c) => {
-          const ext = extendLinePt(api, edgeIds, he, c);
-          if (!ext) return [];
-          const q = ext.atEnd ? P(he.x2, he.y2) : P(he.x1, he.y1);
-          return [{ type: 'line', x1: q.x, y1: q.y, x2: ext.p.x, y2: ext.p.y, _color: '#4fc3f7', _dash: [5, 3], _width: 2 }];
+          if (!he) return [];
+          if (he.type === 'line') {
+            const ext = extendLinePt(api, edgeIds, he, c);
+            if (!ext) return [];
+            const q = ext.atEnd ? P(he.x2, he.y2) : P(he.x1, he.y1);
+            return [{ type: 'line', x1: q.x, y1: q.y, x2: ext.p.x, y2: ext.p.y, _color: '#4fc3f7', _dash: [5, 3], _width: 2 }];
+          }
+          if (he.type === 'arc') {
+            const ext = extendArcPt(api, edgeIds, he, c);
+            if (!ext) return [];
+            return [{ type: 'arc', cx: he.cx, cy: he.cy, r: he.r, a1: ext.atEnd ? he.a2 : ext.a1, a2: ext.atEnd ? ext.a2 : he.a1, _color: '#4fc3f7', _dash: [5, 3], _width: 2 }];
+          }
+          return [];
         };
         api.preview = (c) => {
           const dp = dragPicks(api);
@@ -1159,30 +1384,34 @@ const Commands = (() => {
           const hid = api.pickAt ? api.pickAt(c, true) : null;
           return extPrev(hid ? api.get(hid) : null, c);
         };
-        const r = yield req('entity', 'Select line to extend or drag across lines or [Fence/Crossing] <exit>', { options: ['Fence', 'Crossing'], fence: true });
+        const r = yield req('entity', 'Select object to extend or drag across objects or [Fence/Crossing/Undo] <exit>', { options: ['Fence', 'Crossing', 'Undo'], fence: true });
+        if (opt(r) === 'Undo') {
+          const last = undoLog.pop();
+          if (!last) { api.log('Nothing to undo.'); continue; }
+          if (Array.isArray(last)) { for (let i = last.length - 1; i >= 0; i--) api.replace(last[i].id, last[i].prev); }
+          else api.replace(last.id, last.prev);
+          continue;
+        }
         let area = r && (r.fence || r.rect || r.picks) ? r : null;
         if (opt(r) === 'Fence') area = yield* askFence(api);
         else if (opt(r) === 'Crossing') area = yield* askCrossing(api);
         else if (!r || (!r.id && !area)) break;
         if (area) {
           let n = 0;
+          const before = undoLog.length;
           const picks = areaPicks(api, area);
           for (const { id, pt } of picks) {
             const e = api.get(id);
-            const ext = e && api.editable(id) ? extendLinePt(api, edgeIds, e, pt) : null;
-            if (!ext) continue;
-            api.replace(id, ext.atEnd ? { ...e, x2: ext.p.x, y2: ext.p.y } : { ...e, x1: ext.p.x, y1: ext.p.y });
-            n++;
+            if (e && api.editable(id) && extendOne(e, pt)) n++;
           }
+          if (undoLog.length > before + 1) { const ch = undoLog.splice(before); undoLog.push(ch); }
           api.log(n ? `${n} line${n > 1 ? 's' : ''} extended.` : 'Nothing to extend there.');
           continue;
         }
         if (!r.id) continue;
         const e = api.get(r.id);
-        if (e.type !== 'line') { api.log('Only lines can be extended.'); continue; }
-        const ext = extendLinePt(api, edgeIds, e, r.pt);
-        if (!ext) { api.log('No boundary found in that direction.'); continue; }
-        api.replace(e.id, ext.atEnd ? { ...e, x2: ext.p.x, y2: ext.p.y } : { ...e, x1: ext.p.x, y1: ext.p.y });
+        if (e.type !== 'line' && e.type !== 'arc') { api.log('Only lines and arcs can be extended.'); continue; }
+        if (!extendOne(e, r.pt)) { api.log('No boundary found in that direction.'); continue; }
       }
     } finally { api.preview = null; api.highlight = []; }
   }
@@ -1227,49 +1456,125 @@ const Commands = (() => {
     };
   }
 
-  function* corner(api, mode) {
-    const isF = mode === 'fillet';
-    const label = () => (isF ? `radius = ${Ent.fmt(api.S.filletRadius)}` : `distance = ${Ent.fmt(api.S.chamferDist)}`);
-    let first;
-    for (;;) {
-      first = yield req('entity', `Select first line (${label()})`, { options: [isF ? 'Radius' : 'Distance'] });
-      if (opt(first) === 'Radius' || opt(first) === 'Distance') {
-        const r = yield req('distance', isF ? 'Specify fillet radius' : 'Specify chamfer distance', { default: isF ? api.S.filletRadius : api.S.chamferDist });
-        if (typeof r === 'number' && r >= 0) { if (isF) api.S.filletRadius = r; else api.S.chamferDist = r; }
+  function cornerPolyline(e, R, isF) {
+    if (!e || e.type !== 'pline' || !e.pts || e.pts.length < 3 || R <= 1e-9) return null;
+    const pts = e.pts, n = pts.length, closed = !!e.closed;
+    const out = [], bul = [];
+    const cornerCount = closed ? n : n - 2;
+    if (!closed) { out.push(P(pts[0].x, pts[0].y)); bul.push(0); }
+    let changed = 0;
+    for (let k = 0; k < cornerCount; k++) {
+      const i = closed ? k : k + 1;
+      const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n];
+      const u1 = G.norm(G.sub(p0, p1)), u2 = G.norm(G.sub(p2, p1));
+      const th = Math.acos(Math.max(-1, Math.min(1, G.dot(u1, u2))));
+      const d1 = G.dist(p1, p0), d2 = G.dist(p1, p2);
+      const t = isF ? R / Math.tan(th / 2) : R;
+      if (th < 1e-6 || th > Math.PI - 1e-6 || t <= 1e-9 || t >= d1 - 1e-9 || t >= d2 - 1e-9) {
+        out.push(P(p1.x, p1.y)); bul.push(0);
         continue;
       }
-      break;
+      const T1 = G.add(p1, G.mul(u1, t)), T2 = G.add(p1, G.mul(u2, t));
+      const b = isF ? Math.tan((Math.PI - th) / 4) * (G.cross(u1, u2) >= 0 ? -1 : 1) : 0;
+      out.push(T1); bul.push(b);
+      out.push(T2); bul.push(0);
+      changed++;
     }
-    if (!first || !first.id) return;
-    const e1 = api.get(first.id);
-    if (e1.type !== 'line') { api.log(`${mode.toUpperCase()} works on lines.`); return; }
-    const R = isF ? api.S.filletRadius : api.S.chamferDist;
-    api.highlight = [e1.id];
-    api.preview = (c) => {
-      const hid = api.pickAt ? api.pickAt(c, true) : null;
-      if (!hid || hid === e1.id) return [];
-      const e2 = api.get(hid);
-      if (!e2 || e2.type !== 'line') return [];
-      const g = cornerGeom(e1, first.pt, e2, c, R, isF);
-      if (g.err) return [];
-      const out = [
-        { type: 'line', ...g.l1, _color: '#6ec6ff', _dash: [4, 3] },
-        { type: 'line', ...g.l2, _color: '#6ec6ff', _dash: [4, 3] },
-      ];
-      if (g.join) out.push({ ...g.join, _color: '#f2c66d', _width: 2 });
-      return out;
-    };
-    const second = yield req('entity', 'Select second line');
-    api.preview = null;
-    api.highlight = [];
-    if (!second || !second.id || second.id === e1.id) return;
-    const e2 = api.get(second.id);
-    if (e2.type !== 'line') { api.log(`${mode.toUpperCase()} works on lines.`); return; }
-    const g = cornerGeom(e1, first.pt, e2, second.pt, R, isF);
-    if (g.err) { api.log(g.err); return; }
-    api.replace(e1.id, { ...e1, ...g.l1 });
-    api.replace(e2.id, { ...e2, ...g.l2 });
-    if (g.join) api.add({ ...g.join, layer: e1.layer });
+    if (!closed) { out.push(P(pts[n - 1].x, pts[n - 1].y)); bul.push(0); }
+    return changed ? { ...e, pts: out, bulges: isF ? bul : undefined } : null;
+  }
+
+  function* corner(api, mode) {
+    const isF = mode === 'fillet';
+    const dimOpt = isF ? 'Radius' : 'Distance';
+    if (api.S.trimCorner === undefined) api.S.trimCorner = true;
+    const getR = () => (isF ? api.S.filletRadius : api.S.chamferDist);
+    const label = () => `Mode = ${api.S.trimCorner ? 'TRIM' : 'NOTRIM'}, ${isF ? 'Radius' : 'Distance'} = ${Ent.fmt(getR())}`;
+    const undoLog = [];
+    let multi = false;
+    for (;;) {
+      let first;
+      for (;;) {
+        first = yield req('entity', `Select first object or [Undo/Polyline/${dimOpt}/Trim/mUltiple] (${label()})`, { options: ['Undo', 'Polyline', dimOpt, 'Trim', 'mUltiple'] });
+        if (opt(first) === 'Undo') {
+          const u = undoLog.pop();
+          if (!u) { api.log('Nothing to undo.'); continue; }
+          if (u.joinId) api.remove(u.joinId);
+          for (const [id, prev] of u.replaced) api.replace(id, prev);
+          continue;
+        }
+        if (opt(first) === dimOpt) {
+          const r = yield req('distance', isF ? 'Specify fillet radius' : 'Specify chamfer distance', { default: getR() });
+          if (typeof r === 'number' && r >= 0) { if (isF) api.S.filletRadius = r; else api.S.chamferDist = r; }
+          continue;
+        }
+        if (opt(first) === 'Trim') {
+          const tk = yield req('keyword', `Enter Trim mode option [Trim/No trim] <${api.S.trimCorner ? 'Trim' : 'No trim'}>`, { options: ['Trim', 'No trim'], default: { option: api.S.trimCorner ? 'Trim' : 'No trim' } });
+          if (opt(tk)) api.S.trimCorner = opt(tk) === 'Trim';
+          continue;
+        }
+        if (opt(first) === 'mUltiple') { multi = true; continue; }
+        if (opt(first) === 'Polyline') {
+          const pr = yield req('entity', 'Select 2D polyline');
+          if (pr && pr.id) {
+            const pe = api.get(pr.id);
+            const res = cornerPolyline(pe, getR(), isF);
+            if (!res) api.log('Cannot process that polyline with current settings.');
+            else {
+              undoLog.push({ replaced: [[pe.id, pe]], joinId: null });
+              api.replace(pe.id, res);
+            }
+          }
+          if (!multi) return;
+          continue;
+        }
+        break;
+      }
+      if (!first || !first.id) return;
+      const e1 = api.get(first.id);
+      if (e1.type !== 'line') { api.log(`${mode.toUpperCase()} works on lines or polylines.`); if (!multi) return; continue; }
+      api.highlight = [e1.id];
+      api.preview = (c) => {
+        const hid = api.pickAt ? api.pickAt(c, true) : null;
+        if (!hid || hid === e1.id) return [];
+        const e2 = api.get(hid);
+        if (!e2 || e2.type !== 'line') return [];
+        const g = cornerGeom(e1, first.pt, e2, c, getR(), isF);
+        if (g.err) return [];
+        const out = api.S.trimCorner ? [
+          { type: 'line', ...g.l1, _color: '#6ec6ff', _dash: [4, 3] },
+          { type: 'line', ...g.l2, _color: '#6ec6ff', _dash: [4, 3] },
+        ] : [];
+        if (g.join) out.push({ ...g.join, _color: '#f2c66d', _width: 2 });
+        return out;
+      };
+      let second;
+      for (;;) {
+        second = yield req('entity', `Select second object or [${dimOpt}]`, { options: [dimOpt] });
+        if (opt(second) === dimOpt) {
+          const r = yield req('distance', isF ? 'Specify fillet radius' : 'Specify chamfer distance', { default: getR() });
+          if (typeof r === 'number' && r >= 0) { if (isF) api.S.filletRadius = r; else api.S.chamferDist = r; }
+          continue;
+        }
+        break;
+      }
+      api.preview = null;
+      api.highlight = [];
+      if (!second || !second.id || second.id === e1.id) { if (!multi) return; continue; }
+      const e2 = api.get(second.id);
+      if (e2.type !== 'line') { api.log(`${mode.toUpperCase()} works on lines.`); if (!multi) return; continue; }
+      const g = cornerGeom(e1, first.pt, e2, second.pt, getR(), isF);
+      if (g.err) { api.log(g.err); if (!multi) return; continue; }
+      const replaced = [];
+      if (api.S.trimCorner) {
+        replaced.push([e1.id, e1], [e2.id, e2]);
+        api.replace(e1.id, { ...e1, ...g.l1 });
+        api.replace(e2.id, { ...e2, ...g.l2 });
+      }
+      const added = g.join ? api.add({ ...g.join, layer: e1.layer }) : null;
+      undoLog.push({ replaced, joinId: added && added.id });
+      if (!multi) return;
+    }
   }
   function* FILLET(api) { yield* corner(api, 'fillet'); }
   function* CHAMFER(api) { yield* corner(api, 'chamfer'); }
@@ -2730,6 +3035,566 @@ const Commands = (() => {
     api.replace(id, t);
   }
 
+  /* ---- Command-line (-CMD) variants ---- */
+  function* CLI_LAYER(api) {
+    const layers = () => (api.allLayers ? api.allLayers() : []);
+    const findLayer = (nm) => layers().find((l) => l.name.toUpperCase() === String(nm || '').trim().toUpperCase());
+    const ensureLayer = (nm) => {
+      const hit = findLayer(nm);
+      if (hit) return hit;
+      if (api.addLayer) return api.addLayer(nm);
+      const l = { name: nm, color: 7, visible: true, frozen: false, locked: false, plot: true, transp: 0, desc: '', lt: 'CONTINUOUS', lw: 0.25 };
+      layers().push(l);
+      if (api.markDirty) api.markDirty();
+      return l;
+    };
+    const matchLayers = (spec) => {
+      const s = String(spec || '').trim();
+      if (!s) return [];
+      if (s === '*') return layers();
+      const wanted = s.split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
+      return layers().filter((l) => wanted.includes(l.name.toUpperCase()));
+    };
+    const OPTS = ['?', 'Make', 'Set', 'New', 'Rename', 'ON', 'OFF', 'Color', 'Ltype', 'LWeight', 'TRansparency', 'Plot', 'Freeze', 'Thaw', 'LOck', 'Unlock'];
+    for (;;) {
+      const cur = api.currentLayer ? api.currentLayer() : '0';
+      const r = yield req('keyword', `Current layer: "${cur}"  Enter an option [?/Make/Set/New/Rename/ON/OFF/Color/Ltype/LWeight/TRansparency/Plot/Freeze/Thaw/LOck/Unlock]`, { options: OPTS });
+      const o = opt(r);
+      if (!o) return;
+      if (o === '?') {
+        for (const l of layers()) {
+          api.log(`${l.name === cur ? '*' : ' '} ${l.name.padEnd(18)} ${l.visible === false ? 'Off' : 'On '} ${l.frozen ? 'Frozen' : 'Thawed'} ${l.locked ? 'Locked  ' : 'Unlocked'} Color=${l.color} LT=${l.lt || 'CONTINUOUS'} LW=${l.lw ?? 0.25} Plot=${l.plot !== false ? 'Yes' : 'No'} Transp=${l.transp || 0}%`, 'mono');
+        }
+        continue;
+      }
+      if (o === 'Make' || o === 'Set') {
+        const nm = String((yield req('string', o === 'Make' ? `Enter name for new layer (becomes the current layer) <${cur}>` : `Enter layer name to make current <${cur}>`)) || '').trim();
+        if (!nm) continue;
+        const l = o === 'Make' ? ensureLayer(nm) : findLayer(nm);
+        if (!l) { api.log(`Layer "${nm}" not found.`); continue; }
+        if (l.frozen) { api.log(`Layer "${l.name}" is frozen and cannot be made current.`); continue; }
+        api.setCurrentLayer(l.name);
+        if (api.markDirty) api.markDirty();
+        api.log(`Current layer: "${l.name}".`);
+        continue;
+      }
+      if (o === 'New') {
+        const raw = String((yield req('string', 'Enter name list for new layer(s)')) || '').trim();
+        for (const nm of raw.split(',').map((x) => x.trim()).filter(Boolean)) ensureLayer(nm);
+        continue;
+      }
+      if (o === 'Rename') {
+        const oldNm = String((yield req('string', 'Enter layer name to rename')) || '').trim();
+        const l = findLayer(oldNm);
+        if (!l || l.name === '0') { api.log('Layer cannot be renamed.'); continue; }
+        const newNm = String((yield req('string', `Enter new name for layer "${l.name}"`)) || '').trim();
+        if (!newNm || findLayer(newNm)) { api.log('Invalid or duplicate layer name.'); continue; }
+        const prev = l.name;
+        l.name = newNm;
+        if (api.currentLayer && api.currentLayer() === prev) api.setCurrentLayer(newNm);
+        for (const e of (api.allEntities ? api.allEntities() : [])) if (e.layer === prev) api.replace(e.id, { ...e, layer: newNm });
+        if (api.markDirty) api.markDirty();
+        continue;
+      }
+      if (o === 'Color') {
+        const c = yield req('number', 'New color (1-255)');
+        const ci = Math.round(+c);
+        if (!isFinite(ci) || ci < 1 || ci > 255) { api.log('Color must be 1-255.'); continue; }
+        const spec = yield req('string', `Enter name list of layer(s) for color ${ci} <${cur}>`, { default: cur });
+        for (const l of matchLayers(spec || cur)) l.color = ci;
+        if (api.markDirty) api.markDirty();
+        continue;
+      }
+      if (o === 'Ltype') {
+        const lt = String((yield req('string', 'Enter loaded linetype name <CONTINUOUS>', { default: 'CONTINUOUS' })) || 'CONTINUOUS').trim();
+        const spec = yield req('string', `Enter name list of layer(s) for linetype ${lt} <${cur}>`, { default: cur });
+        for (const l of matchLayers(spec || cur)) l.lt = lt;
+        if (api.markDirty) api.markDirty();
+        continue;
+      }
+      if (o === 'LWeight') {
+        const lw = yield req('number', 'Enter lineweight (mm, e.g. 0.25)');
+        if (typeof lw !== 'number' || lw < 0 || lw > 2.11) continue;
+        const spec = yield req('string', `Enter name list of layer(s) for lineweight ${lw} <${cur}>`, { default: cur });
+        for (const l of matchLayers(spec || cur)) l.lw = lw;
+        if (api.markDirty) api.markDirty();
+        continue;
+      }
+      if (o === 'TRansparency') {
+        const tr = yield req('number', 'Enter transparency value (0-90)');
+        if (typeof tr !== 'number' || tr < 0 || tr > 90) continue;
+        const spec = yield req('string', `Enter name list of layer(s) for transparency ${Math.round(tr)}% <${cur}>`, { default: cur });
+        for (const l of matchLayers(spec || cur)) l.transp = Math.round(tr);
+        if (api.markDirty) api.markDirty();
+        continue;
+      }
+      if (o === 'Plot') {
+        const pk = yield req('keyword', 'Enter a plotting preference [Plot/No] <Plot>', { options: ['Plot', 'No'], default: { option: 'Plot' } });
+        const on = opt(pk) !== 'No';
+        const spec = yield req('string', `Enter name list of layer(s) <${cur}>`, { default: cur });
+        for (const l of matchLayers(spec || cur)) l.plot = on;
+        if (api.markDirty) api.markDirty();
+        continue;
+      }
+      const spec = yield req('string', `Enter name list of layer(s) to ${o.toLowerCase()} <${cur}>`, { default: cur });
+      for (const l of matchLayers(spec || cur)) {
+        if (o === 'ON') l.visible = true;
+        else if (o === 'OFF') l.visible = false;
+        else if (o === 'Freeze') {
+          if (l.name === cur) { api.log('The current layer cannot be frozen.'); continue; }
+          l.frozen = true; l.visible = false;
+        } else if (o === 'Thaw') { l.frozen = false; l.visible = true; }
+        else if (o === 'LOck') l.locked = true;
+        else if (o === 'Unlock') l.locked = false;
+      }
+      if (api.markDirty) api.markDirty();
+    }
+  }
+
+  function* CLI_DIMSTYLE(api) {
+    const d = (typeof window !== 'undefined' && window.WebCAD && window.WebCAD.doc) || {};
+    const styles = d.dimStyles || (api.dimStyles && api.dimStyles()) || { Standard: {} };
+    const k = yield req('keyword', `Current dimension style: ${api.S.dimStyle || 'Standard'}  Enter a dimension style option [Save/Restore/Status/Variables/?] <Status>`, { options: ['Save', 'Restore', 'Status', 'Variables', '?'], default: { option: 'Status' } });
+    const o = opt(k) || 'Status';
+    if (o === '?') {
+      for (const n of Object.keys(styles)) api.log(`${n === api.S.dimStyle ? '*' : ' '} ${n}`, 'mono');
+      return;
+    }
+    if (o === 'Status' || o === 'Variables') {
+      const st = styles[api.S.dimStyle] || styles.Standard || {};
+      api.log(`Dimension style "${api.S.dimStyle || 'Standard'}": scale=${st.scale ?? 1}, txt=${st.txt ?? 2.5}, asz=${st.asz ?? 2.5}, dec=${st.dec ?? 2}, exo=${st.exo ?? 1}, exe=${st.exe ?? 2}, tstyle=${st.tstyle || 'Standard'}`);
+      return;
+    }
+    if (o === 'Restore') {
+      const nm = String((yield req('string', 'Enter a dimension style name to restore')) || '').trim();
+      const hit = Object.keys(styles).find((n) => n.toUpperCase() === nm.toUpperCase());
+      if (!hit) { api.log(`Dimension style "${nm}" not found.`); return; }
+      api.S.dimStyle = hit;
+      api.log(`Current dimension style: "${hit}".`);
+      return;
+    }
+    if (o === 'Save') {
+      const nm = String((yield req('string', 'Enter name for new dimension style')) || '').trim();
+      if (!nm) return;
+      styles[nm] = { ...(styles[api.S.dimStyle] || styles.Standard || {}) };
+      api.S.dimStyle = nm;
+      if (api.markDirty) api.markDirty();
+      api.log(`Dimension style "${nm}" saved and set current.`);
+    }
+  }
+
+  function* CLI_STYLE(api) {
+    const d = (typeof window !== 'undefined' && window.WebCAD && window.WebCAD.doc) || {};
+    const styles = d.textStyles || { Standard: { font: 'Arial', height: 0, width: 1 } };
+    const nm = String((yield req('string', `Enter name of text style or [?] <${api.S.textStyle || 'Standard'}>`, { default: api.S.textStyle || 'Standard' })) || '').trim();
+    if (nm === '?') { for (const [k, v] of Object.entries(styles)) api.log(`${k === api.S.textStyle ? '*' : ' '} ${k}: font=${v.font || 'Arial'}, height=${v.height || 0}, width=${v.width || 1}`, 'mono'); return; }
+    if (!nm) return;
+    const hit = Object.keys(styles).find((n) => n.toUpperCase() === nm.toUpperCase()) || nm;
+    const cur = styles[hit] || { font: 'Arial', height: 0, width: 1 };
+    const font = String((yield req('string', `Specify full font name <${cur.font || 'Arial'}>`, { default: cur.font || 'Arial' })) || cur.font || 'Arial').trim();
+    const h = yield req('number', `Specify height of text <${cur.height || 0}>`, { default: cur.height || 0 });
+    const w = yield req('number', `Specify width factor <${cur.width || 1}>`, { default: cur.width || 1 });
+    styles[hit] = { ...cur, font, height: typeof h === 'number' && h >= 0 ? h : (cur.height || 0), width: typeof w === 'number' && w > 0 ? w : (cur.width || 1) };
+    api.S.textStyle = hit;
+    if (api.markDirty) api.markDirty();
+    api.log(`"${hit}" is now the current text style.`);
+  }
+
+  function* CLI_UNITS(api) {
+    const p = yield req('number', `Enter number of digits to right of decimal point (0-8) <${api.S.precision ?? 2}>`, { default: api.S.precision ?? 2 });
+    if (typeof p !== 'number' || !isFinite(p)) return;
+    const prec = Math.max(0, Math.min(8, Math.round(p)));
+    api.S.precision = prec;
+    Ent.precision = prec;
+    api.log(`Units precision set to ${prec} decimal place(s).`);
+  }
+
+  /* ---- 2C: Daily & Productivity Commands ---- */
+  function* HIDEOBJECTS(api) {
+    const ids = yield* selectObjects(api, 'Select objects to hide');
+    if (!ids) return;
+    let n = 0;
+    for (const id of ids) {
+      const e = api.get(id);
+      if (e) { api.replace(id, { ...e, _hidden: true }); n++; }
+    }
+    if (api.setSelection) api.setSelection([]);
+    api.log(`${n} object(s) hidden. Use UNISOLATEOBJECTS to restore.`);
+  }
+
+  function* ISOLATEOBJECTS(api) {
+    const ids = yield* selectObjects(api, 'Select objects to isolate');
+    if (!ids) return;
+    const keep = new Set(ids);
+    let hidden = 0;
+    for (const e of (api.visibleEntities ? api.visibleEntities() : [])) {
+      if (!keep.has(e.id)) {
+        const c = api.get(e.id);
+        if (c) { api.replace(e.id, { ...c, _hidden: true }); hidden++; }
+      }
+    }
+    api.log(`${ids.length} object(s) isolated (${hidden} hidden). Use UNISOLATEOBJECTS to restore.`);
+  }
+
+  function* UNISOLATEOBJECTS(api) {
+    let n = 0;
+    for (const e of (api.allEntities ? api.allEntities() : [])) {
+      if (e._hidden) {
+        const c = api.get(e.id);
+        if (c) { delete c._hidden; api.replace(e.id, c); n++; }
+      }
+    }
+    api.log(n ? `${n} hidden object(s) restored.` : 'No hidden objects found.');
+  }
+
+  function* ADDSELECTED(api) {
+    const r = yield req('entity', 'Select an object to add another of the same type');
+    if (!r || !r.id) return;
+    const e = api.get(r.id);
+    if (!e) return;
+    if (e.layer && api.setCurrentLayer) api.setCurrentLayer(e.layer);
+    const MAP_CMD = {
+      line: 'LINE', pline: 'PLINE', circle: 'CIRCLE', arc: 'ARC', ellipse: 'ELLIPSE',
+      spline: 'SPLINE', text: 'TEXT', mtext: 'MTEXT', hatch: 'HATCH', leader: 'MLEADER',
+      insert: 'INSERT', table: 'TABLE', mline: 'MLINE', wipeout: 'WIPEOUT', point: 'POINT',
+      xline: 'XLINE', ray: 'RAY',
+      dim: e.kind === 'rad' ? 'DIMRADIUS' : e.kind === 'dia' ? 'DIMDIAMETER' : e.kind === 'ang' ? 'DIMANGULAR' : e.kind === 'ord' ? 'DIMORDINATE' : e.kind === 'arcl' ? 'DIMARC' : 'DIMLINEAR',
+    };
+    const target = MAP_CMD[e.type];
+    if (!target) { api.log(`ADDSELECTED: "${e.type}" is not supported.`); return; }
+    if (e.type === 'insert' && e.name) api.S.lastBlock = e.name;
+    if (e.type === 'dim' && e.dimstyle) api.S.dimStyle = e.dimstyle;
+    if ((e.type === 'text' || e.type === 'mtext') && e.style) api.S.textStyle = e.style;
+    api.log(`ADDSELECTED -> ${target} (layer: ${e.layer || '0'})`);
+    if (api.startCommand) api.startCommand(e.type === 'insert' && e.name ? `INSERT:${e.name}` : target);
+  }
+
+  function* FILTER(api) {
+    const by = opt(yield req('keyword', 'Select filter property [Type/Layer/Color/Linetype] <Type>', { options: ['Type', 'Layer', 'Color', 'Linetype'], default: { option: 'Type' } })) || 'Type';
+    const val = String((yield req('string', `Enter ${by.toLowerCase()} value (e.g. ${by === 'Type' ? 'LINE' : by === 'Layer' ? '0' : by === 'Color' ? '1' : 'CONTINUOUS'})`)) || '').trim();
+    if (!val) return;
+    const u = val.toUpperCase();
+    const matches = (api.visibleEntities ? api.visibleEntities() : []).filter((e) => {
+      if (by === 'Type') return e.type.toUpperCase() === u || (u === 'POLYLINE' && e.type === 'pline') || (u === 'DIMENSION' && e.type === 'dim');
+      if (by === 'Layer') return (e.layer || '0').toUpperCase() === u;
+      if (by === 'Color') return String(e.color != null ? e.color : (api.layer ? api.layer(e.layer).color : 7)) === val;
+      if (by === 'Linetype') return (e.lt || (api.layer ? api.layer(e.layer).lt : 'CONTINUOUS') || 'CONTINUOUS').toUpperCase() === u;
+      return false;
+    });
+    if (api.setSelection) api.setSelection(matches.map((e) => e.id));
+    api.log(`${matches.length} object(s) matched (${by} = ${val}).`);
+  }
+
+  function* TEXTTOFRONT(api) {
+    const k = yield req('keyword', 'Bring to front [Text/Dimensions/Leaders/All] <All>', { options: ['Text', 'Dimensions', 'Leaders', 'All'], default: { option: 'All' } });
+    const o = opt(k) || 'All';
+    const want = new Set(o === 'Text' ? ['text', 'mtext'] : o === 'Dimensions' ? ['dim'] : o === 'Leaders' ? ['leader'] : ['text', 'mtext', 'dim', 'leader']);
+    const ids = (api.visibleEntities ? api.visibleEntities() : []).filter((e) => want.has(e.type)).map((e) => e.id);
+    if (!ids.length) { api.log('No matching annotations found.'); return; }
+    if (api.reorder) api.reorder(ids, 'front');
+    api.log(`${ids.length} annotation object(s) brought to front.`);
+  }
+
+  function* HATCHTOBACK(api) {
+    const ids = (api.visibleEntities ? api.visibleEntities() : []).filter((e) => e.type === 'hatch').map((e) => e.id);
+    if (!ids.length) { api.log('No hatches found.'); return; }
+    if (api.reorder) api.reorder(ids, 'back');
+    api.log(`${ids.length} hatch(es) sent to back.`);
+  }
+
+  function* TEXTFIT(api) {
+    const r = yield req('entity', 'Select text to stretch or shrink');
+    if (!r || !r.id) return;
+    const e = api.get(r.id);
+    if (!e || (e.type !== 'text' && e.type !== 'mtext')) { api.log('Select a text or mtext object.'); return; }
+    const pt = yield req('point', 'Specify new ending point (or width)', { base: P(e.x, e.y) });
+    if (!isPt(pt)) return;
+    const targetW = Math.max(0.5, G.dist(P(e.x, e.y), pt));
+    if (e.type === 'mtext') {
+      api.replace(e.id, { ...e, w: targetW });
+      api.log(`MTEXT width set to ${Ent.fmt(targetW)}.`);
+      return;
+    }
+    const baseW = Math.max(0.5, (e.h || 2.5) * 0.62 * Math.max(1, String(e.text || '').length));
+    const wf = Math.max(0.1, Math.min(10, targetW / baseW));
+    api.replace(e.id, { ...e, wf });
+    api.log(`TEXT width factor set to ${wf.toFixed(2)}.`);
+  }
+
+  function* DIMOVERRIDE(api) {
+    const k = yield req('keyword', 'Enter dimension variable to override [Scale/Height/Arrow/Precision/Prefix/Suffix/Clear] <Clear>', { options: ['Scale', 'Height', 'Arrow', 'Precision', 'Prefix', 'Suffix', 'Clear'], default: { option: 'Clear' } });
+    const o = opt(k) || 'Clear';
+    let val = null;
+    if (o === 'Scale' || o === 'Height' || o === 'Arrow' || o === 'Precision') {
+      val = yield req('number', `Enter new ${o.toLowerCase()} value`);
+      if (typeof val !== 'number' || !isFinite(val) || val < 0) return;
+      if (o === 'Precision') val = Math.max(0, Math.min(8, Math.round(val)));
+    } else if (o === 'Prefix' || o === 'Suffix') {
+      val = String((yield req('string', `Enter ${o.toLowerCase()} string`)) || '');
+    }
+    const ids = yield* selectObjects(api, 'Select dimensions');
+    if (!ids) return;
+    const KEY = { Scale: 'scale', Height: 'h', Arrow: 'asz', Precision: 'dec', Prefix: 'prefix', Suffix: 'suffix' };
+    let n = 0;
+    for (const id of ids) {
+      const e = api.get(id);
+      if (!e || e.type !== 'dim') continue;
+      if (o === 'Clear') {
+        for (const fk of Object.values(KEY)) delete e[fk];
+      } else {
+        e[KEY[o]] = val;
+      }
+      api.replace(id, e);
+      n++;
+    }
+    api.log(n ? `DIMOVERRIDE: ${o} applied to ${n} dimension(s).` : 'No dimensions selected.');
+  }
+
+  function* DIMJOGLINE(api) {
+    const r = yield req('entity', 'Select dimension to add or remove jog');
+    if (!r || !r.id) return;
+    const e = api.get(r.id);
+    if (!e || e.type !== 'dim' || (e.kind && e.kind !== 'linear' && e.kind !== 'aligned')) {
+      api.log('Select a linear or aligned dimension.');
+      return;
+    }
+    if (e.jog != null) {
+      const k = yield req('keyword', 'Dimension already has a jog. [Remove/Move] <Remove>', { options: ['Remove', 'Move'], default: { option: 'Remove' } });
+      if (opt(k) !== 'Move') {
+        const c = { ...e }; delete c.jog; api.replace(e.id, c);
+        api.log('Jog removed from dimension.');
+        return;
+      }
+    }
+    const pt = yield req('point', 'Specify jog location (or Enter for default)');
+    let jt = 0.25;
+    if (isPt(pt) && e.x1 != null && e.x2 != null) {
+      const len = Math.hypot(e.x2 - e.x1, e.y2 - e.y1);
+      if (len > 1e-6) jt = Math.max(0.15, Math.min(0.85, G.projT(pt, P(e.x1, e.y1), P(e.x2, e.y2))));
+    }
+    api.replace(e.id, { ...e, jog: jt });
+    api.log('Jog line added to dimension.');
+  }
+
+  function* DIMDISASSOCIATE(api) {
+    const ids = yield* selectObjects(api, 'Select dimensions to disassociate');
+    if (!ids) return;
+    let n = 0;
+    for (const id of ids) {
+      const e = api.get(id);
+      if (e && e.type === 'dim' && e.assoc) {
+        delete e.assoc;
+        api.replace(id, e);
+        n++;
+      }
+    }
+    api.log(`${n} dimension(s) disassociated.`);
+  }
+
+  function* MLEADEREDIT(api) {
+    const k = yield req('keyword', 'Enter an option [Add leader/Remove leader] <Add leader>', { options: ['Add leader', 'Remove leader'], default: { option: 'Add leader' } });
+    const remove = opt(k) === 'Remove leader';
+    const r = yield req('entity', 'Select a multileader');
+    if (!r || !r.id) return;
+    const e = api.get(r.id);
+    if (!e || e.type !== 'leader') { api.log('Select a multileader.'); return; }
+    const branches = Array.isArray(e.branches) ? e.branches.map((b) => b.slice()) : [];
+    if (remove) {
+      if (!branches.length) { api.log('Multileader has no extra leader branches to remove.'); return; }
+      branches.pop();
+      api.replace(e.id, { ...e, branches });
+      api.log(`Removed branch (${branches.length} extra remaining).`);
+      return;
+    }
+    const landing = e.pts[e.pts.length - 1];
+    const head = yield req('point', 'Specify leader arrowhead location', { base: landing });
+    if (!isPt(head)) return;
+    branches.push([head, P(landing.x, landing.y)]);
+    api.replace(e.id, { ...e, branches });
+    api.log(`Added leader branch (${branches.length} extra).`);
+  }
+
+  function* MLEADERALIGN(api) {
+    const ids = yield* selectObjects(api, 'Select multileaders to align');
+    if (!ids) return;
+    const leaders = ids.map((id) => api.get(id)).filter((e) => e && e.type === 'leader' && e.pts && e.pts.length >= 2);
+    if (leaders.length < 2) { api.log('Select at least 2 multileaders.'); return; }
+    const k = yield req('keyword', 'Align multileaders [Vertical/Horizontal] <Vertical>', { options: ['Vertical', 'Horizontal'], default: { option: 'Vertical' } });
+    const horiz = opt(k) === 'Horizontal';
+    const ref = leaders[0].pts[leaders[0].pts.length - 1];
+    for (const l of leaders) {
+      const pts = l.pts.map((p) => P(p.x, p.y));
+      const last = pts[pts.length - 1];
+      if (horiz) last.y = ref.y; else last.x = ref.x;
+      api.replace(l.id, { ...l, pts });
+    }
+    api.log(`${leaders.length} multileader(s) aligned ${horiz ? 'horizontally' : 'vertically'}.`);
+  }
+
+  function* MLEADERCOLLECT(api) {
+    const ids = yield* selectObjects(api, 'Select multileaders to collect');
+    if (!ids) return;
+    const leaders = ids.map((id) => api.get(id)).filter((e) => e && e.type === 'leader');
+    if (leaders.length < 2) { api.log('Select at least 2 multileaders.'); return; }
+    const base = leaders[0];
+    const combinedText = leaders.map((l) => (l.text || '').trim()).filter(Boolean).join('\\P');
+    const branches = Array.isArray(base.branches) ? base.branches.slice() : [];
+    for (let i = 1; i < leaders.length; i++) {
+      if (leaders[i].pts && leaders[i].pts.length) {
+        const last = base.pts[base.pts.length - 1];
+        branches.push([P(leaders[i].pts[0].x, leaders[i].pts[0].y), P(last.x, last.y)]);
+      }
+      api.remove(leaders[i].id);
+    }
+    api.replace(base.id, { ...base, text: combinedText, branches });
+    api.log(`Collected ${leaders.length} multileaders into one.`);
+  }
+
+  function* BCOUNT(api) {
+    const ids = yield req('select', 'Select blocks to count or <all>');
+    const src = ids && ids.length ? ids.map((id) => api.get(id)).filter(Boolean) : (api.allEntities ? api.allEntities() : []);
+    const counts = new Map();
+    for (const e of src) {
+      if (e && e.type === 'insert') counts.set(e.name, (counts.get(e.name) || 0) + 1);
+    }
+    if (!counts.size) { api.log('No block references found.'); return; }
+    api.log('Block                      Count', 'mono');
+    api.log('--------------------------------', 'mono');
+    let total = 0;
+    for (const [nm, cnt] of [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+      api.log(`${nm.padEnd(26)} ${String(cnt).padStart(5)}`, 'mono');
+      total += cnt;
+    }
+    api.log(`Total block references: ${total}`);
+  }
+
+  function* SKETCH(api) {
+    const inc = yield req('distance', `Record increment <${Ent.fmt(api.S.sketchInc || 1)}>`, { default: api.S.sketchInc || 1 });
+    if (typeof inc !== 'number' || inc <= 0) return;
+    api.S.sketchInc = inc;
+    const pts = [];
+    for (;;) {
+      api.preview = (c) => (pts.length ? [{ type: 'pline', pts: [...pts, c], closed: false }] : []);
+      const p = yield req('point', pts.length ? 'Specify next sketch point <finish>' : 'Specify start point of sketch', pts.length ? { base: pts[pts.length - 1], noOrtho: true } : { noOrtho: true });
+      if (!isPt(p)) break;
+      if (!pts.length || G.dist(pts[pts.length - 1], p) >= inc * 0.25) pts.push(P(p.x, p.y));
+    }
+    api.preview = null;
+    if (pts.length >= 2) {
+      api.add({ type: 'pline', pts, closed: false });
+      api.log(`SKETCH: polyline created with ${pts.length} vertices.`);
+    }
+  }
+
+  function* TABLEEXPORT(api) {
+    const r = yield req('entity', 'Select a table object to export');
+    if (!r || !r.id) return;
+    const e = api.get(r.id);
+    if (!e || e.type !== 'table') { api.log('Select a table object.'); return; }
+    const escCsv = (s) => {
+      const t = String(s == null ? '' : s);
+      return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+    };
+    const rows = Array.isArray(e.data) ? e.data : [];
+    const csv = rows.map((row) => (Array.isArray(row) ? row : []).map(escCsv).join(',')).join('\n');
+    const fname = `${(e.title || 'table').replace(/[^\w-]+/g, '_')}.csv`;
+    if (api.download) api.download(fname, csv, 'text/csv');
+    else if (typeof IO !== 'undefined' && IO.download) IO.download(fname, csv, 'text/csv');
+    api.log(`Exported ${rows.length} table row(s) to ${fname}.`);
+  }
+
+  function* LAYWALK(api) {
+    const layers = api.allLayers ? api.allLayers() : [];
+    if (!layers.length) return;
+    const snap = layers.map((l) => [l.name, l.visible]);
+    api.log('Layers: ' + layers.map((l) => l.name).join(', '), 'mono');
+    const raw = String((yield req('string', 'Enter layer name(s) to show (comma-separated, or * for all)')) || '').trim();
+    if (!raw) return;
+    const wanted = new Set(raw.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean));
+    for (const l of layers) l.visible = raw === '*' || wanted.has(l.name.toUpperCase());
+    if (api.markDirty) api.markDirty();
+    const k = yield req('keyword', 'Keep displayed layers or restore previous visibility? [Keep/Restore] <Restore>', { options: ['Keep', 'Restore'], default: { option: 'Restore' } });
+    if (opt(k) !== 'Keep') {
+      for (const [nm, vis] of snap) { const l = layers.find((x) => x.name === nm); if (l) l.visible = vis; }
+      if (api.markDirty) api.markDirty();
+      api.log('Previous layer visibility restored.');
+    } else {
+      api.log('Layer visibility updated.');
+    }
+  }
+
+  function* PASTESPEC(api) {
+    const k = yield req('keyword', 'Paste special format [Entities/Block/Original coordinates] <Entities>', { options: ['Entities', 'Block', 'Original coordinates'], default: { option: 'Entities' } });
+    const o = opt(k) || 'Entities';
+    if (o === 'Block') { yield* PASTEBLOCK(api); return; }
+    if (o === 'Original coordinates') { yield* PASTEORIG(api); return; }
+    yield* PASTECLIP(api);
+  }
+
+  const COMMON_TYPOS = {
+    teh: 'the', recive: 'receive', recieve: 'receive', seperate: 'separate',
+    occured: 'occurred', accomodate: 'accommodate', lenght: 'length', widht: 'width',
+    heigth: 'height', diamter: 'diameter', raduis: 'radius', centerlne: 'centerline',
+    tollerance: 'tolerance', dimmension: 'dimension', materail: 'material',
+    steal: 'steel', alumium: 'aluminum', standardd: 'standard', notez: 'notes',
+    seciton: 'section', detial: 'detail', elevaton: 'elevation',
+  };
+  function* SPELL(api) {
+    const targets = (api.allEntities ? api.allEntities() : []).filter((e) => e && (e.type === 'text' || e.type === 'mtext' || e.type === 'leader'));
+    let checked = 0, fixed = 0;
+    for (const e of targets) {
+      const txt = String(e.text || '');
+      checked++;
+      const hits = [];
+      for (const m of txt.matchAll(/\b([A-Za-z]+)\b/g)) {
+        const w = m[1], lw = w.toLowerCase();
+        if (COMMON_TYPOS[lw]) hits.push([w, COMMON_TYPOS[lw]]);
+      }
+      if (!hits.length) continue;
+      let next = txt;
+      for (const [bad, sug] of hits) {
+        const k = yield req('keyword', `Misspelled "${bad}" -> "${sug}" in "${txt.slice(0, 40)}" [Change/Ignore] <Change>`, { options: ['Change', 'Ignore'], default: { option: 'Change' } });
+        if (opt(k) !== 'Ignore') {
+          const rep = bad[0] === bad[0].toUpperCase() ? (bad === bad.toUpperCase() ? sug.toUpperCase() : sug[0].toUpperCase() + sug.slice(1)) : sug;
+          next = next.replace(new RegExp(`\\b${bad}\\b`, 'g'), rep);
+          fixed++;
+        }
+      }
+      if (next !== txt) api.replace(e.id, { ...api.get(e.id), text: next });
+    }
+    api.log(`SPELL: checked ${checked} text/leader object(s), ${fixed} correction(s) made.`);
+  }
+
+  function* MLSTYLE(api) {
+    const d = (typeof window !== 'undefined' && window.WebCAD && window.WebCAD.doc) || {};
+    d.mlineStyles = d.mlineStyles || { STANDARD: { elements: [{ offset: 10 }, { offset: -10 }] } };
+    const names = Object.keys(d.mlineStyles);
+    const cur = api.S.mlineStyle || 'STANDARD';
+    const k = yield req('keyword', `Current multiline style: ${cur}  [?/New/Set] <?>`, { options: ['?', 'New', 'Set'], default: { option: '?' } });
+    const o = opt(k) || '?';
+    if (o === '?') { for (const n of names) api.log(`${n === cur ? '*' : ' '} ${n}`, 'mono'); return; }
+    if (o === 'Set') {
+      const nm = String((yield req('string', 'Enter multiline style name')) || '').trim().toUpperCase();
+      if (!d.mlineStyles[nm]) { api.log(`Style "${nm}" not found.`); return; }
+      api.S.mlineStyle = nm;
+      api.log(`Current multiline style: ${nm}.`);
+      return;
+    }
+    const nm = String((yield req('string', 'Enter name for new multiline style')) || '').trim().toUpperCase();
+    if (!nm) return;
+    const gap = yield req('distance', 'Total width between outer elements <20>', { default: 20 });
+    const w = typeof gap === 'number' && gap > 0 ? gap / 2 : 10;
+    d.mlineStyles[nm] = { elements: [{ offset: w }, { offset: -w }] };
+    api.S.mlineStyle = nm;
+    if (api.markDirty) api.markDirty();
+    api.log(`Multiline style "${nm}" created (width ${Ent.fmt(w * 2)}).`);
+  }
+
+  function* ARRAYCLOSE(api) {
+    if (api.setSelection) api.setSelection([]);
+    api.log('Array editing closed.');
+  }
+
   /* name -> [generator, description]; aliases map to names */
   const defs = {
     LINE: [LINE, 'Draw straight line segments'],
@@ -2815,6 +3680,36 @@ const Commands = (() => {
     AREA: [AREA, 'Measure area and perimeter'],
     ZOOM: [ZOOM, 'Zoom extents / window / factor'],
     PAN: [PAN, 'Pan the view'],
+    '-LAYER': [CLI_LAYER, 'Manage layers and layer properties from the command line'],
+    '-DIMSTYLE': [CLI_DIMSTYLE, 'Create and modify dimension styles from the command line'],
+    '-STYLE': [CLI_STYLE, 'Create, modify, or specify text styles from the command line'],
+    '-UNITS': [CLI_UNITS, 'Control coordinate and angle display precision from the command line'],
+    '-PURGE': [PURGE, 'Remove unused blocks, layers and styles from the command line'],
+    '-OVERKILL': [OVERKILL, 'Remove duplicate or overlapping objects from the command line'],
+    '-BLOCK': [BLOCK, 'Create a block definition from the command line'],
+    '-INSERT': [INSERT, 'Insert a block from the command line'],
+    HIDEOBJECTS: [HIDEOBJECTS, 'Temporarily hide selected objects'],
+    ISOLATEOBJECTS: [ISOLATEOBJECTS, 'Hide all objects except the selected ones'],
+    UNISOLATEOBJECTS: [UNISOLATEOBJECTS, 'Restore objects hidden by HIDEOBJECTS or ISOLATEOBJECTS'],
+    ADDSELECTED: [ADDSELECTED, 'Create a new object with the same type and properties as a selected object'],
+    FILTER: [FILTER, 'Select objects matching a property filter (Type, Layer, Color, Linetype)'],
+    TEXTTOFRONT: [TEXTTOFRONT, 'Bring text, dimensions and leaders to the front'],
+    HATCHTOBACK: [HATCHTOBACK, 'Send all hatches behind other objects'],
+    TEXTFIT: [TEXTFIT, 'Stretch or shrink text to fit between two points'],
+    DIMOVERRIDE: [DIMOVERRIDE, 'Override or clear dimension style properties on selected dimensions'],
+    DIMJOGLINE: [DIMJOGLINE, 'Add or remove a jog line on a linear or aligned dimension'],
+    DIMDISASSOCIATE: [DIMDISASSOCIATE, 'Remove associativity from selected dimensions'],
+    MLEADEREDIT: [MLEADEREDIT, 'Add or remove leader branches on a multileader'],
+    MLEADERALIGN: [MLEADERALIGN, 'Align selected multileaders vertically or horizontally'],
+    MLEADERCOLLECT: [MLEADERCOLLECT, 'Combine selected multileaders into one'],
+    BCOUNT: [BCOUNT, 'Count block references in the drawing or selection'],
+    SKETCH: [SKETCH, 'Create a freehand polyline sketch'],
+    TABLEEXPORT: [TABLEEXPORT, 'Export a table object to a CSV file'],
+    LAYWALK: [LAYWALK, 'Temporarily view selected layers by name'],
+    PASTESPEC: [PASTESPEC, 'Paste clipboard objects with format choice'],
+    SPELL: [SPELL, 'Check spelling in text and multileader objects'],
+    MLSTYLE: [MLSTYLE, 'Create and manage multiline styles'],
+    ARRAYCLOSE: [ARRAYCLOSE, 'Close array editing state'],
   };
   const aliases = {
     CM: 'CENTERMARK', CL: 'CENTERLINE', DIMCENTER: 'CENTERMARK', DCE: 'CENTERMARK',
@@ -2826,6 +3721,10 @@ const Commands = (() => {
     PU: 'PURGE', SPL: 'SPLINE', PE: 'PEDIT', LEN: 'LENGTHEN', AL: 'ALIGN', OV: 'OVERKILL', DR: 'DRAWORDER',
     G: 'GROUP', TB: 'TABLE', DBA: 'DIMBASELINE', DCO: 'DIMCONTINUE', DOR: 'DIMORDINATE', DAR: 'DIMARC', ATT: 'ATTDEF',
     ATE: 'EATTEDIT', ATTEDIT: 'EATTEDIT', MV: 'MVIEW', TITLE: 'TITLEBLOCK',
+    UNHIDE: 'UNISOLATEOBJECTS', XBIND: 'BINDXREF', LAYTRANS: 'LAYERTRANSLATOR',
+    CHECKSTANDARDS: 'STDCHECK', STANDARDS: 'STDCHECK', EATTEXT: 'DATAEXTRACTION',
+    DIMREASSOCIATE: 'DIMREASSOC', ACTIVITYINSIGHTSOPEN: 'ACTIVITYINSIGHTS',
+    COUNTAREA: 'COUNT', BDETECT: 'BCONVERT',
   };
 
   return { defs, aliases, GRIP, titleBlockDef, SHEETS, selectObjects, findBoundary, hoverBoundary };

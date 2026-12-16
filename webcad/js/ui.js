@@ -510,7 +510,7 @@ const UI = (() => {
         X('BASE', 'Set Base Point', 'point', 'Sets the insertion base point of the drawing or block.'),
         X('TITLEBLOCK', 'Title Block', 'titleblk', 'Inserts an ISO A4–A0 sheet frame with an editable title block.'),
       ] },
-      { name: 'Reference', launch: X('XREF', 'External References', 'xref', 'Opens the External References palette.'), items: [
+      { name: 'Reference', launch: X('XREF', 'External References', 'xref', 'Lists, attaches or detaches external drawing references (XREF).'), items: [
         { t: 'col', items: [S('XATTACH', 'Attach Drawing', 'xref', 'Attaches another DXF/JSON drawing as a reference block.'), S('IMAGEATTACH', 'Attach Image', 'image', 'Attaches a raster image (PNG, JPG…).'), S('PDFUNDERLAY', 'Attach PDF', 'pdfimp', 'Attaches a PDF page as an underlay.')] },
         { t: 'L', label: 'Clip', split: [X('XCLIP', 'Clip Drawing / Block', 'xclip', 'Clips a block or xref insert to a rectangular boundary.'), X('IMAGECLIP', 'Clip Image', 'xclip', 'Clips a raster image to a rectangular boundary.')] },
         { t: 'col', items: [S('XREF', 'External References', 'xref', 'Lists, reloads, detaches and binds attached references.'), S('BINDXREF', 'Bind', 'xref', 'Binds an attached reference into the drawing as a block.')] },
@@ -576,9 +576,10 @@ const UI = (() => {
         L('ZE', 'Extents', 'zoomext', 'Zooms to display the maximum extents of all objects.'),
         { t: 'col', items: [S('ZOOM:W', 'Window', 'zoomwin', 'Zooms to an area specified by a rectangular window.'), S('ZI', 'Zoom In', 'zoomin', 'Zooms in.'), S('ZO', 'Zoom Out', 'zoomout', 'Zooms out.')] },
       ] },
-      { name: 'Named Views', items: [
+      { name: 'Named Views', launch: X('VIEW', 'View Manager', 'v3top', 'Saves, restores or deletes named views (VIEW).'), items: [
         { t: 'custom', html: '<div class="rb-stack"><select id="rbNamedView" class="dd" title="Named Views"><option value="">Unnamed</option><option value="TOP">Top</option><option value="BOTTOM">Bottom</option><option value="LEFT">Left</option><option value="RIGHT">Right</option><option value="FRONT">Front</option><option value="BACK">Back</option></select></div>' },
-        { t: 'col', items: [S('VIEW:TOP', 'Top', 'v3top', 'Top view.'), S('VIEW:FRONT', 'Front', 'v3front', 'Front view.'), S('VIEW:RIGHT', 'Right', 'v3right', 'Right view.')] },
+        { t: 'col', items: [S('VIEW', 'View Manager', 'v3top', 'Saves, restores or deletes named views.'), S('VIEW:TOP', 'Top', 'v3top', 'Top view.'), S('VIEW:FRONT', 'Front', 'v3front', 'Front view.')] },
+        { t: 'col', items: [S('VIEW:RIGHT', 'Right', 'v3right', 'Right view.')] },
       ] },
       { name: 'Coordinates', items: [
         L('UCS', 'UCS', 'ucs', 'Sets a user coordinate system.'),
@@ -600,7 +601,7 @@ const UI = (() => {
       ] },
       { name: 'User Interface', items: [
         L('CLEANSCREEN', 'Clean\nScreen', 'clean', 'Maximizes the drawing area (Ctrl+0).'),
-        { t: 'col', items: [S('START', 'Start Tab', 'model', 'Opens the Start tab with templates and recent files.'), S('TOOLBAR', 'Toolbars', 'gear', 'Shows or hides toolbars.')] },
+        { t: 'col', items: [S('START', 'Start Tab', 'model', 'Opens the Start tab with templates and recent files.'), S('MENUBAR', 'Menu Bar', 'gear', 'Shows or hides the drop-down menu bar.')] },
       ] },
     ] },
     { tab: 'Layout', panels: [

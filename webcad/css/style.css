@@ -350,7 +350,8 @@ button.rp-title.rp-more:hover { background: #3b4453; color: #fff; }
 #layerTable .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #5d6878; }
 #layerTable .dot.used { background: #8fb5e6; }
 #layerTable input.lname { background: transparent; border: 1px solid transparent; width: 150px; padding: 2px 4px; }
-#layerTable input.lname:focus { background: var(--input); border-color: var(--accent); outline: none; }
+#layerTable input.lname:focus, #layerTable input.ltransp:focus, #layerTable input.ldesc:focus { background: var(--input); border-color: var(--accent); outline: none; }
+#layerTable input.ltransp, #layerTable input.ldesc { background: transparent; border: 1px solid transparent; padding: 2px 4px; color: inherit; }
 #layerTable select { background: transparent; border: 1px solid transparent; height: 22px; }
 #layerTable select:hover { border-color: #556073; background: var(--input); }
 #layerTable td .swatch { margin-right: 4px; vertical-align: middle; }

@@ -107,7 +107,7 @@ const RAILS = () => [L(1, 0, 0, 100, 0), L(2, 0, 10, 100, 10), L(3, 0, 20, 100, 
 /* 5. the prompt offers the options and the drag */
 {
   const h = run('TRIM', RAILS(), [null, null]);
-  ok(/drag across objects or \[Fence\/Crossing\]/.test(h.api.prompts[1]), 'prompt: "Select object to trim or drag across objects or [Fence/Crossing]"');
+  ok(/drag across objects or \[Fence\/Crossing\/eRase\/Undo\]/.test(h.api.prompts[1]), 'prompt: "Select object to trim or drag across objects or [Fence/Crossing/eRase/Undo]"');
 }
 
 /* 6. live preview while dragging: the pieces that will go are shown in red */

@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.72
+
+- **Complete 2D AutoCAD command & dialog parity (472 generator defs, 62 primary UI commands, 219 aliases):**
+  - **Dialogs & Layer Properties Manager:** Added `VP Freeze`, `Transparency` (rendered on canvas), `Plot / No Plot` (respected during plotting/export), and `Description` columns to Layer Properties Manager. Split Drafting Settings tabs so `Dynamic Input` has real Dynamic Input options and `Units & Display` has its own tab; `DSETTINGS`, `OPTIONS` (`OP`), and `UNITS` (`UN`) open directly on their respective tabs. Added `Modify…`, `Override…`, and `Compare…` to Dimension Style Manager, and wired `VIEW` on the ribbon.
+  - **2D Command Options & `-CMD` CLI variants:** Expanded `RECTANG` (`Width`, `Rotation`, `Area`), `MOVE` (`Displacement`, Enter-at-2nd-point), `COPY` (`Displacement`, `mOde`, `Array`/`Fit`, `Undo`), `OFFSET` (`Through`, `Erase`, `Layer`, `Undo`), `TRIM` (`eRase`, `Undo`), `EXTEND` (arcs + `Undo`), and `FILLET`/`CHAMFER` (`Polyline`, `Trim`/`No trim`, `mUltiple`, `Undo`). Added `-LAYER`, `-DIMSTYLE`, `-STYLE`, `-UNITS`, and 27 more `-CMD` CLI variants.
+  - **Daily & Productivity 2D Commands:** Added `HIDEOBJECTS`, `ISOLATEOBJECTS`, `UNISOLATEOBJECTS` (`UNHIDE`), `ADDSELECTED`, `FILTER`, `TEXTTOFRONT`, `HATCHTOBACK`, `TEXTFIT`, `DIMOVERRIDE`, `DIMJOGLINE`, `DIMDISASSOCIATE`, `DIMREGEN`, `MLEADEREDIT`, `MLEADERALIGN`, `MLEADERCOLLECT`, `BCOUNT`, `SKETCH`, `TABLEEXPORT`, `TABLEDIT`, `MATCHCELL`, `TINSERT`, `LAYWALK`, `VPLAYER`, `LAYVPI`, `COPYTOLAYER`, `CHSPACE`, `CUTBASE`, `PASTESPEC`, `SELECT`, `ISODRAFT`, `APERTURE`, `TEXTALIGN`, `ARCTEXT`, `UPDATEFIELD`, `HATCHGENERATEBOUNDARY`, `HATCHSETBOUNDARY`, `HATCHSETORIGIN`, `MINSERT`, `ATTREDEF`, `ATTDISP`, `ATTIPEDIT`, `BATTORDER`, `RESETBLOCK`, `XOPEN`, `DCCONVERT`, `DBLIST`, `HYPERLINK`, `DETACHURL`, `GOTOURL`, `SPELL`, `MLSTYLE`, `ARRAYCLOSE`, `JPGOUT`, `COPYHIST`, `MODEL`, `TEXTSCR`, `GRAPHSCR`, `RIBBON`, `RIBBONCLOSE`, `HIDEPALETTES`, and `COMMANDLINEHIDE`.
+
 ## v1.2.71
 
 - **Freeze column in Layer Properties Manager** and in the ribbon layer dropdown, matching AutoCAD. Freezing hides the layer and marks it frozen; thawing restores visibility. The current layer cannot be frozen.

@@ -144,7 +144,7 @@
         </div>
         <div class="lm-table-wrap">
           <table id="layerTable">
-            <thead><tr><th>S.</th><th>Name</th><th>On</th><th>Freeze</th><th>Lock</th><th>Color</th><th>Linetype</th><th>Lineweight</th></tr></thead>
+            <thead><tr><th>S.</th><th>Name</th><th>On</th><th>Freeze</th><th>VP Freeze</th><th>Lock</th><th>Color</th><th>Linetype</th><th>Lineweight</th><th>Transparency</th><th>Plot</th><th>Description</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -161,6 +161,7 @@
           <button type="button" class="stab" role="tab" aria-selected="false" data-stab="1">Object Snap</button>
           <button type="button" class="stab" role="tab" aria-selected="false" data-stab="2">Dynamic Input</button>
           <button type="button" class="stab" role="tab" aria-selected="false" data-stab="3">3D Viewport</button>
+          <button type="button" class="stab" role="tab" aria-selected="false" data-stab="4">Units &amp; Display</button>
         </div>
         <div class="stabpane" role="tabpanel" data-stabpane="0">
           <fieldset><legend>Snap and Grid</legend>
@@ -178,6 +179,7 @@
         <div class="stabpane" role="tabpanel" data-stabpane="1" hidden>
           <fieldset class="osn"><legend>Object Snap</legend>
             <label class="chk"><input type="checkbox" data-set="osnap"> Object Snap On (F3)</label>
+            <label class="chk"><input type="checkbox" data-set="otrack"> Object Snap Tracking On (F11)</label>
             <div class="osnap-grid">
               <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10"/></svg><input type="checkbox" data-osnap="end"> Endpoint</label>
               <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><path d="M10 4l6.5 11h-13z"/></svg><input type="checkbox" data-osnap="mid"> Midpoint</label>
@@ -194,16 +196,11 @@
           </fieldset>
         </div>
         <div class="stabpane" role="tabpanel" data-stabpane="2" hidden>
-          <fieldset><legend>Display &amp; Units</legend>
-            <label>Decimal places <input type="number" min="0" max="8" step="1" data-set="precision"></label>
-            <label>Crosshair size (%) <input type="number" min="1" max="100" step="1" data-set="crossSize"></label>
-            <label>Linetype scale <input type="number" step="any" min="0" data-set="ltScale"></label>
-            <label>Text height <input type="number" step="any" min="0" data-set="textHeight"></label>
-            <label>Dimension text height <input type="number" step="any" min="0" data-set="dimHeight"></label>
-            <label class="chk"><input type="checkbox" data-set="lwt"> Display lineweight</label>
-            <label class="chk"><input type="checkbox" data-set="dyn"> Dynamic input (F12)</label>
-            <label class="chk"><input type="checkbox" data-set="cmdAutoHide"> Auto-minimise command line when idle</label>
-            <label class="chk"><input type="checkbox" data-set="menuBar"> Show menu bar</label>
+          <fieldset><legend>Dynamic Input</legend>
+            <label class="chk"><input type="checkbox" data-set="dyn"> Enable Dynamic Input (F12)</label>
+            <label class="chk"><input type="checkbox" data-set="dynPointer"> Enable Pointer Input (coordinates near cursor)</label>
+            <label class="chk"><input type="checkbox" data-set="dynDim"> Enable Dimension Input where possible</label>
+            <label class="chk"><input type="checkbox" data-set="dynPrompts"> Show command prompting and input near the crosshairs</label>
           </fieldset>
         </div>
         <div class="stabpane" role="tabpanel" data-stabpane="3" hidden>
@@ -212,6 +209,18 @@
             <label>Icon Size <select data-set="iconSize"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
             <label>Color Theme <select data-set="uiMode"><option value="dark">Dark</option><option value="light">Light</option></select></label>
             <label>3D View Quality <select data-set="view3dQuality"><option value="enhanced">Enhanced</option><option value="standard">Standard</option></select></label>
+            <label class="chk"><input type="checkbox" data-set="cmdAutoHide"> Auto-minimise command line when idle</label>
+            <label class="chk"><input type="checkbox" data-set="menuBar"> Show menu bar</label>
+          </fieldset>
+        </div>
+        <div class="stabpane" role="tabpanel" data-stabpane="4" hidden>
+          <fieldset><legend>Units &amp; Drawing Display</legend>
+            <label>Decimal places <input type="number" min="0" max="8" step="1" data-set="precision"></label>
+            <label>Crosshair size (%) <input type="number" min="1" max="100" step="1" data-set="crossSize"></label>
+            <label>Linetype scale <input type="number" step="any" min="0" data-set="ltScale"></label>
+            <label>Text height <input type="number" step="any" min="0" data-set="textHeight"></label>
+            <label>Dimension text height <input type="number" step="any" min="0" data-set="dimHeight"></label>
+            <label class="chk"><input type="checkbox" data-set="lwt"> Display lineweight</label>
           </fieldset>
         </div>
         <div class="dlg-buttons"><button id="dsOk" class="btn primary">OK</button><button id="dsCancel" class="btn">Cancel</button></div>
@@ -309,7 +318,7 @@
         <div class="slist" id="dsList"></div>
         <div class="sform" id="dsFields"></div>
         <div class="dsside"><div class="dspreview-cap" id="dsPreviewCap">Preview</div><canvas id="dsPreview" class="dspreview"></canvas><div id="dsInfo" class="dsinfo"></div></div>
-        <div class="dlg-buttons"><button id="dsCur" class="btn primary">Set Current</button><button id="dsNew" class="btn">New…</button><button id="dsDel" class="btn">Delete</button><button id="dsClose" class="btn">Close</button></div>
+        <div class="dlg-buttons"><button id="dsCur" class="btn primary">Set Current</button><button id="dsNew" class="btn">New…</button><button id="dsMod" class="btn">Modify…</button><button id="dsOvr" class="btn">Override…</button><button id="dsCmp" class="btn">Compare…</button><button id="dsDel" class="btn">Delete</button><button id="dsClose" class="btn">Close</button></div>
       </div>
     </div>
     <!-- Attribute editor -->
@@ -397,7 +406,7 @@
         <div class="about-title" id="aboutTitle">Cadora</div>
         <div class="about-by">by Parandama Systems</div>
         <div class="about-tagline">Precision CAD for engineering and manufacturing</div>
-        <div class="about-sub" id="aboutSub">Version 1.2.69 · Commercial Edition</div>
+        <div class="about-sub" id="aboutSub">Version 1.2.72 · Commercial Edition</div>
       </div></div>
       <button class="about-x" data-about-close aria-label="Close">&times;</button>
     </div>
@@ -531,6 +540,7 @@
 <script src="js/assistant/panel.js"></script>
 <script src="js/text2dwg.js"></script>
 <script src="js/updates.js"></script>
+<script src="js/cadora-2d.js"></script>
 <script src="js/cadora-disciplines.js"></script>
 <script src="js/plugins.js"></script>
 <script src="js/ai.js"></script>

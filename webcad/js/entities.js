@@ -475,7 +475,15 @@ const Ent = (() => {
       if (horiz && Math.abs(Math.cos(g.rot)) < 0.5) txt(G.add(mid, P(gapv, -h / 2)), 0, label, 'left');   // a steep line: the text sits beside it
       else txt(G.add(mid, G.mul(up, side > 0 ? gapv : -gapv - h)), tr, label, 'center');
     }
-    out.push(...dimLine);
+    if (e.jog != null && dimLine.length === 1 && dl > ds.asz * 4) {
+      const s = dimLine[0], jt = Math.max(0.15, Math.min(0.85, +e.jog || 0.25)), jw = Math.min(ds.asz * 0.7, dl * 0.08), jh = ds.asz * 0.6;
+      const jm = G.lerp(s.a, s.b, jt), ju = G.norm(G.sub(s.b, s.a)), jn = G.perp(ju);
+      const ja = G.sub(jm, G.mul(ju, jw)), jb = G.add(jm, G.mul(ju, jw));
+      const j1 = G.add(G.lerp(ja, jb, 0.33), G.mul(jn, jh)), j2 = G.sub(G.lerp(ja, jb, 0.67), G.mul(jn, jh));
+      out.push({ k: 'seg', a: s.a, b: ja }, { k: 'seg', a: ja, b: j1 }, { k: 'seg', a: j1, b: j2 }, { k: 'seg', a: j2, b: jb }, { k: 'seg', a: jb, b: s.b });
+    } else {
+      out.push(...dimLine);
+    }
     if (dl > 1e-9) {
       const w = u0;
       const al = Math.min(ds.asz, dl / 2.5) || ds.asz;
