@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.78
+
+- **Autosave & browser storage quota fix:**
+  - Desktop Cadora now skips redundant WebView `localStorage` drawing writes (and clears stale `webcad.autosave.v1` entries on startup) since native disk backups handle crash recovery, preventing `"browser storage is full"` warnings.
+  - Browser mode automatically spills oversized drawings (>5 MB `localStorage` limit) over to `IndexedDB` (`webcad_autosave_db`) so settings and autosave recovery keep working without errors.
+
 ## v1.2.77
 
 - **Auto Editable Dimensions (`AD`) is now opt-in (OFF by default):**
