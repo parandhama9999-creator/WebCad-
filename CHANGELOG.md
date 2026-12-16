@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.75
+
+- **Bidirectional associative dimensions (`object <-> dim`):**
+  - Moving or resizing objects (`line`, `pline` rectangles/polylines, `circle`, `arc`, `pline` arc segments) automatically keeps linked `linear`, `aligned`, `rad`, `dia`, and `arcl` dimensions updated. Dimensions created via `DIM`, `DIMLINEAR`, `DIMALIGNED`, `DIMRADIUS`, `DIMDIAMETER`, `DIMARC`, and `DIMJOGGED` now auto-associate, and `DIMREASSOC` supports radial/diameter/arc-length dims.
+  - Editing a numeric dimension measurement via double-click, `TEXTEDIT`, or Properties (`Measurement` / `Radius`) resizes the linked object cleanly (`p1` fixed on lines/polylines and opposite rectangle edge shifted; center fixed on circles/arcs) and cascades updates to sibling dimensions, with full undo support; non-numeric text overrides (e.g. `100 TYP`, `<>`) remain text overrides.
+- **Arc & circle dimension arrow grip dragging + responsiveness fixes:**
+  - Dragging arrow/leader grips on radial, diameter, and arc-length dimensions now moves freely in all directions with `_free` grip preservation, and `mouse hangover` / RAF redraw responsiveness improved.
+
 ## v1.2.74
 
 - Audit pass: damaged or hostile files (DXF with NaN/Infinity numbers, JSON with wrong-typed fields) no longer crash the app. Bad objects are left out and the count is reported in the command line.
