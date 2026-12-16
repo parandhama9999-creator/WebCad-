@@ -120,7 +120,7 @@
   /* ================================ State ================================ */
   const DEFAULT_OSNAP = { end: true, mid: true, cen: true, gcen: false, quad: true, int: true, node: true, ins: true, per: true, tan: true, nea: false };
   const S = {
-    grid: true, snap: false, ortho: false, osnap: true, polar: false, lwt: false, dyn: true, autoDim: true,
+    grid: true, snap: false, ortho: false, osnap: true, polar: false, lwt: false, dyn: true, autoDim: false,
     ucsIcon: true, viewCube: true, navBar: true, cmdLine: true, cmdAutoHide: true, menuBar: true,
     gridSize: 10, snapSize: 10, precision: 2, polarInc: 45, crossSize: 5, ltScale: 1,
     osnapModes: { ...DEFAULT_OSNAP },
@@ -2322,7 +2322,7 @@
     S[k] = !S[k];
     const names = { grid: 'Grid', snap: 'Snap', ortho: 'Ortho', osnap: 'Osnap', polar: 'Polar', lwt: 'Lineweight display', dyn: 'Dynamic input', otrack: 'Object snap tracking', autoDim: 'Auto editable dimensions' };
     if (names[k]) log(`<${names[k]} ${S[k] ? 'on' : 'off'}>`, 'muted');
-    if (k === 'autoDim' && !S.autoDim) closeQuickDimEditor(false);
+    if (k === 'autoDim' && !S.autoDim) { closeQuickDimEditor(false); autoDimIds.clear(); }
     if (k === 'ortho' && S.ortho) S.polar = false;
     if (k === 'polar' && S.polar) S.ortho = false;
     syncStatus(); autosave(); updateCursor(); render();
@@ -5624,6 +5624,7 @@
     const s = JSON.parse(localStorage.getItem(STORE_SET) || 'null');
     if (s) { Object.assign(S, s); S.osnapModes = { ...DEFAULT_OSNAP, ...(s.osnapModes || {}) }; }
   } catch (e) { /* ignore */ }
+  S.autoDim = false;   // always start in regular mode; enabled only when the user clicks AD
   applyUiTheme();
   if (menuBarEl) menuBarEl.hidden = S.menuBar === false;
   Ent.precision = S.precision;

@@ -116,26 +116,36 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   const cUndo = await ent(cid);
   check('undo after dim-driven resize restores circle radius', cUndo.r === 25, String(cUndo.r));
 
-  // SolidWorks-style Auto Editable Dimensions (toggle ON by default, shown on draw, single-click inline spinbox resizes object)
-  const adOn = await page.evaluate(() => !!document.querySelector('#adBtn.on'));
-  check('Auto Editable Dimensions status toggle (AD) is ON by default', adOn);
+  // SolidWorks-style Auto Editable Dimensions: OFF by default (regular CAD mode), active only when user clicks AD
+  const adOff = await page.evaluate(() => !document.querySelector('#adBtn.on'));
+  check('Auto Editable Dimensions status toggle (AD) is OFF by default', adOff);
   await run('LINE', pt(5, 8), pt(35, 8), null);
   const lid = await page.evaluate(() => window.WebCAD.doc.entities.at(-1).id);
   await page.evaluate(() => { window.WebCAD.cancelCommand(); window.WebCAD.submit('Z'); window.WebCAD._int.step({ option: 'Extents' }); });
   await page.waitForTimeout(150);
 
-  const clickTarget = await page.evaluate((id) => {
+  const probe = (id) => page.evaluate((eid) => {
     const cv = document.getElementById('cv');
     const r = cv.getBoundingClientRect();
     for (let sx = 10; sx < r.width - 10; sx += 10) {
       for (let sy = 10; sy < r.height - 10; sy += 6) {
         const h = window.CadoraUX.hitInstantDim(sx, sy);
-        if (h && h.id === id && h.kind === 'len') return { x: r.left + h.sx, y: r.top + h.sy };
+        if (h && h.id === eid && h.kind === 'len') return { x: r.left + h.sx, y: r.top + h.sy };
       }
     }
     return null;
-  }, lid);
-  check('drawn line automatically shows clickable length callout', !!clickTarget, JSON.stringify(clickTarget));
+  }, id);
+
+  const offHit = await probe(lid);
+  check('regular mode without AD does not show auto-dim callout', !offHit, JSON.stringify(offHit));
+
+  await page.evaluate((eid) => { window.WebCAD.setSelection([eid]); }, lid);
+  await page.click('#adBtn');
+  await page.waitForTimeout(150);
+  check('clicking AD turns Auto Editable Dimensions ON', await page.evaluate(() => !!document.querySelector('#adBtn.on')));
+
+  const clickTarget = await probe(lid);
+  check('selecting/drawing with AD ON shows clickable length callout', !!clickTarget, JSON.stringify(clickTarget));
   if (clickTarget) {
     await page.mouse.click(clickTarget.x, clickTarget.y);
     await page.waitForSelector('#dimQuickWrap:not([hidden])', { timeout: 2000 });

@@ -920,8 +920,8 @@ const CadoraUX = (() => {
       }
     }
 
-    // SolidWorks-style Auto Editable Dimensions (live while drawing + clickable on selected/drawn entities)
-    if (!qmActive && (!st.S || st.S.autoDim !== false)) {
+    // SolidWorks-style Auto Editable Dimensions (shown only when AD toggle is ON)
+    if (!qmActive && st.S && st.S.autoDim) {
       const boxes = [];
       if (st.cmd && st.mouse.inside && Array.isArray(st.previewEnts) && st.previewEnts.length) {
         const cap = Math.min(st.previewEnts.length, 4);

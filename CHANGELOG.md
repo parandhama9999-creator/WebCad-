@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.77
+
+- **Auto Editable Dimensions (`AD`) is now opt-in (OFF by default):**
+  - Regular CAD drafting runs unchanged unless you click the status bar `AD` button to enable SolidWorks-style automatic editable dimension callouts (starts OFF on launch so prior settings never leave it stuck ON).
+
 ## v1.2.76
 
 - **SolidWorks-style automatic editable dimensions (`AD` toggle):**
