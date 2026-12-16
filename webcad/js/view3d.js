@@ -638,7 +638,7 @@ const View3D = (() => {
     for (const o of gSolids.children) {
       const s = Solid3D.edgeSegs(o.userData.e);
       for (let i = 0; i < s.length && snapPts.length < 60000; i += 6) {
-        snapPts.push([s[i], s[i + 1], s[i + 2], 'end'], [(s[i] + s[i + 3]) / 2, (s[i + 1] + s[i + 4]) / 2, (s[i + 2] + s[i + 5]) / 2, 'mid']);
+        snapPts.push([s[i], s[i + 1], s[i + 2], 'end'], [s[i + 3], s[i + 4], s[i + 5], 'end'], [(s[i] + s[i + 3]) / 2, (s[i + 1] + s[i + 4]) / 2, (s[i + 2] + s[i + 5]) / 2, 'mid']);
       }
       for (const c of Solid3D.centers(o.userData.e)) snapPts.push([c[0], c[1], c[2], 'cen']);
     }
@@ -1075,10 +1075,13 @@ const View3D = (() => {
   function compute3DPoint(cx, cy) {
     snapHit = null;
     const r = canvas.getBoundingClientRect(), sx = cx - r.left, sy = cy - r.top;
-    if (W().S.osnap && snapPts.length) {
+    const one = I().oneShot ? I().oneShot() : null;   // a typed or picked one-time snap (MID, END, NONE ...)
+    if ((W().S.osnap || one) && one !== 'none' && snapPts.length) {
       let best = null, bd = 11;
       const c = cam(), v = new THREE.Vector3();
+      const modes = one ? { [one]: true } : (W().S.osnapModes || {});
       for (const p of snapPts) {
+        if (one ? !modes[p[3]] : modes[p[3]] === false) continue;   // a snap type switched off in Drafting Settings
         v.set(p[0], p[1], p[2]).project(c); if (v.z < -1 || v.z > 1) continue;
         const d = Math.hypot((v.x + 1) / 2 * r.width - sx, (1 - v.y) / 2 * r.height - sy);
         if (d < bd) { bd = d; best = p; }
@@ -1420,6 +1423,7 @@ const View3D = (() => {
     get state() { return { view: st.view, style: st.style, quality: st.quality, persp: st.persp, dir: st.dir ? st.dir.toArray() : [0, 0, 1], up: st.up ? st.up.toArray() : [0, 1, 0], target: st.target ? st.target.toArray() : [0, 0, 0], halfH: st.halfH }; },
     VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
     workingPlane, planeForPoint,
+    snapHit: () => snapHit, snapCount: () => snapPts.length,
     camera: () => (ready ? cam() : null), toScreen, pickEntity, dragPicks, compute3DPoint, nearestPoly, renderer: () => renderer,
   };
   return api;

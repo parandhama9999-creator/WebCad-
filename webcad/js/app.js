@@ -5926,7 +5926,7 @@
     isImmediate: (n) => Object.prototype.hasOwnProperty.call(IMMEDIATE, n),
     get busy() { return !!cmd; }, get prompt() { return cmd && cmd.req ? promptText() : ''; },
     viewRect: () => api.viewRect(), extents: () => extents(), colorOf, layerOf, newLayer,
-    _int: { editorSpecFor, applyTextEdit,
+    _int: { oneShot: () => oneShot, editorSpecFor, applyTextEdit,
       feedPoint, step, req: () => cmd && cmd.req, cmd: () => cmd,
       startGrip: (g) => { if (g) runGen('GRIP', Commands.GRIP(api, g.id, g.index), { silent: true, plane: g.plane !== undefined ? g.plane : null }); },
       refreshSelectionUI, render, groupMembers, editEntityAt, closeTextEditor, showSnapOverrideMenu,

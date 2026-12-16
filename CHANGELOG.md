@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.81
+
+- Object snap in 3D views: every corner of a solid now snaps (before, only the start point of each edge did, so some corners were missed).
+- 3D views now follow the snap types you switched on or off in Drafting Settings, and a one-time override (END, MID, NONE ...) works there too.
+- New 3D snap test.
+
 ## v1.2.80
 
 - **Opt-in setting for Dimension → Object resizing (`dimDrive`):**
