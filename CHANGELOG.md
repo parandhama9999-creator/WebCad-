@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.80
+
+- **Opt-in setting for Dimension → Object resizing (`dimDrive`):**
+  - Editing annotation dimensions via double-click, `TEXTEDIT`, or Properties now leaves geometry unchanged by default (regular AutoCAD behavior; object edits still keep associated dimensions synced).
+  - Enable **Dimensions drive geometry when edited** in **Drafting Settings (`DSETTINGS`) → Dynamic Input**, or turn on the status bar **`AD`** toggle, to resize linked objects directly from dimension edits.
+  - Dimensions explicitly detached with `DIMDISASSOCIATE` stay non-driving even when fallback matching would otherwise apply.
+
 ## v1.2.79
 
 - **Complete Packaged User Guide & Documentation Refresh:**
