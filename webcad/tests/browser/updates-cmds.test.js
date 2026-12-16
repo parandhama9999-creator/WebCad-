@@ -119,28 +119,16 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   // SolidWorks-style Auto Editable Dimensions (toggle ON by default, shown on draw, single-click inline spinbox resizes object)
   const adOn = await page.evaluate(() => !!document.querySelector('#adBtn.on'));
   check('Auto Editable Dimensions status toggle (AD) is ON by default', adOn);
-  await run('LINE', pt(100, 100), pt(160, 100), null);
+  await run('LINE', pt(5, 8), pt(35, 8), null);
   const lid = await page.evaluate(() => window.WebCAD.doc.entities.at(-1).id);
+  await page.evaluate(() => { window.WebCAD.cancelCommand(); window.WebCAD.submit('Z'); window.WebCAD._int.step({ option: 'E' }); });
   await page.waitForTimeout(150);
-  const boxPt = await page.evaluate((id) => {
-    const e = window.WebCAD.doc.entities.find((x) => x.id === id);
-    const st = { w2s: (p) => window.WebCAD._int ? p : p };
-    const hit = window.CadoraUX.hitInstantDim;
-    // Trigger one render so lastInstantBoxes is populated, then read box coords from canvas compute
-    window.WebCAD.cancelCommand();
-    return {
-      // use CadoraUX.hitInstantDim via searching step grid? Better: compute via WebCAD canvas coords by clicking #cv or testing computeInstantDims!
-      exists: !!hit,
-    };
-  }, lid);
-  check('CadoraUX.hitInstantDim API is exposed', boxPt.exists);
 
   const clickTarget = await page.evaluate((id) => {
-    // Wait until frame renders; probe screen coords for len badge via W().doc & canvas center check
     const cv = document.getElementById('cv');
     const r = cv.getBoundingClientRect();
-    for (let sx = 10; sx < r.width - 10; sx += 12) {
-      for (let sy = 10; sy < r.height - 10; sy += 8) {
+    for (let sx = 10; sx < r.width - 10; sx += 10) {
+      for (let sy = 10; sy < r.height - 10; sy += 6) {
         const h = window.CadoraUX.hitInstantDim(sx, sy);
         if (h && h.id === id && h.kind === 'len') return { x: r.left + h.sx, y: r.top + h.sy };
       }
@@ -151,11 +139,11 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   if (clickTarget) {
     await page.mouse.click(clickTarget.x, clickTarget.y);
     await page.waitForSelector('#dimQuickWrap:not([hidden])', { timeout: 2000 });
-    await page.fill('#dimQuickEd', '110');
+    await page.fill('#dimQuickEd', '50');
     await page.keyboard.press('Enter');
     await page.waitForTimeout(100);
     const lAfter = await ent(lid);
-    check('single-click auto-dim inline edit resizes line cleanly', Math.abs((lAfter.x2 - lAfter.x1) - 110) < 1e-6, JSON.stringify(lAfter));
+    check('single-click auto-dim inline edit resizes line cleanly', Math.abs((lAfter.x2 - lAfter.x1) - 50) < 1e-6, JSON.stringify(lAfter));
   }
 
   check('no page errors', !errors.length, errors.join('; '));
