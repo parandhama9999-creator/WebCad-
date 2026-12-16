@@ -178,6 +178,8 @@
   const lwOf = (e) => (e.lw != null ? e.lw : (layerOf(e.layer).lw != null ? layerOf(e.layer).lw : 0.25));
   const bboxCache = new WeakMap();
   const bb = (e) => { const af = Ent.annoFactor(); let c = bboxCache.get(e); if (!c || c.blocks !== doc.blocks || c.sv !== styleVersion || c.af !== af) { c = { b: Ent.bbox(e), blocks: doc.blocks, sv: styleVersion, af }; bboxCache.set(e, c); } return c.b; };
+  const geomPrimCache = new WeakMap();
+  const geomPrimsOf = (e) => { const af = Ent.annoFactor(); let c = geomPrimCache.get(e); if (!c || c.blocks !== doc.blocks || c.sv !== styleVersion || c.af !== af) { c = { p: Ent.geomPrims(e), blocks: doc.blocks, sv: styleVersion, af }; geomPrimCache.set(e, c); } return c.p; };
   const fmt = (n) => Ent.fmt(n);
   const isNum = (s) => /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(s);
   const ltName = (k) => k.charAt(0) + k.slice(1).toLowerCase();
@@ -393,7 +395,7 @@
     pendingDoc = serialized || serialize();
     if (autosaveTimer === null) autosaveTimer = setTimeout(flushAutosave, 300);
   }
-  function markDirty() { if (cmd) cmd.dirty = true; }
+  function markDirty() { docEditTick++; if (cmd) cmd.dirty = true; }
   function recordChange(fn) {
     if (cmd) cancelCommand();
     const snap = serialize();
@@ -1064,7 +1066,7 @@
       for (const e of nearAll) { const q = Ent.nearestOn(e, p); if (q) { const d = G.dist(p, q); if (d < bd) { bd = d; best = { x: q.x, y: q.y, k: 'nea' }; } } }
     }
     if ((modes.int || modes.appint) && near.length > 0) {
-      const prims = near.map((e) => Ent.geomPrims(e));
+      const prims = near.map((e) => geomPrimsOf(e));
       for (let i = 0; i < near.length; i++) for (let j = i; j < near.length; j++) {
         for (const a of prims[i]) for (const b of prims[j]) {
           if (i === j && a === b) continue;
@@ -1085,9 +1087,12 @@
       }
     }
     if (!best && modes.ext) {
+      const tl = s2w(0, 0), br = s2w(W, H);
       for (const e of ents()) {
         if (!isVisible(e)) continue;
-        for (const pr of Ent.geomPrims(e)) {
+        const b = bb(e);
+        if (b.x2 < tl.x || b.x1 > br.x || b.y2 < br.y || b.y1 > tl.y) continue;
+        for (const pr of geomPrimsOf(e)) {
           if (pr.k !== 'seg') continue;
           const L = G.dist(pr.a, pr.b);
           if (L < 1e-9) continue;
@@ -1101,7 +1106,7 @@
     }
     if (!best && modes.par && base) {
       for (const e of nearAll) {
-        for (const pr of Ent.geomPrims(e)) {
+        for (const pr of geomPrimsOf(e)) {
           if (pr.k !== 'seg') continue;
           const L = G.dist(pr.a, pr.b);
           if (L < 1e-9) continue;
@@ -1203,20 +1208,31 @@
   }
 
   /* ================================ Rendering ================================ */
-  let renderQueued = false, fullNeeded = false;
+  let renderQueued = false, fullNeeded = false, cursorDirty = false;
   /* render(): everything may have changed. renderLight(): only the cursor, hover, grips,
-     tracking or command preview moved, so a large drawing can reuse its cached bitmap. */
+     tracking or command preview moved, so a drawing can reuse its cached bitmap. */
   function render() { fullNeeded = true; queueFrame(); }
   function renderLight() { queueFrame(); }
   function queueFrame() {
     if (renderQueued) return;
     renderQueued = true;
-    requestAnimationFrame(() => { renderQueued = false; const light = !fullNeeded; fullNeeded = false; draw(light); });
+    requestAnimationFrame(() => {
+      renderQueued = false;
+      if (cursorDirty) {
+        cursorDirty = false;
+        if (!(window.View3D && View3D.active())) {
+          updateCursor(); updateTooltip();
+          if (window.CadoraUX && CadoraUX.onMove) CadoraUX.onMove(mouse.sx, mouse.sy, hoverGrip, hoverId);
+        }
+      }
+      const light = !fullNeeded; fullNeeded = false;
+      draw(light);
+    });
   }
-  /* bitmap of the model-space drawing (without hover) for big drawings */
-  const STATIC_CACHE_MIN = 4000;
+  /* bitmap of the model-space drawing (without hover) for cached light redraws */
+  const STATIC_CACHE_MIN = 80;
   const staticCache = { cv: null, key: '', t: 0 };
-  let docTick = 0, suppressHover = false, viewMovedAt = 0, settleTimer = null;
+  let docTick = 0, docEditTick = 0, suppressHover = false, viewMovedAt = 0, settleTimer = null;
   /* zoom / pan in progress: big drawings show the cached bitmap scaled, then redraw sharp when the view stops */
   function viewMoving() {
     viewMovedAt = performance.now();
@@ -1227,7 +1243,7 @@
     let sh = selection.size;
     if (sh && sh < 20000) for (const id of selection) sh = (sh * 31 + (+id || 0)) % 1000000007;
     const hl = api.highlight ? api.highlight.length + ':' + (api.highlight[0] || '') : '';
-    return [W, H, DPR, docTick, styleVersion, doc.entities.length, sh, hl, S.lwt ? 1 : 0, S.grid ? 1 : 0, S.ltScale, exportMode ? 1 : 0, cmd ? cmd.name : ''].join('|');
+    return [W, H, DPR, docTick, docEditTick, styleVersion, doc.entities.length, doc.annoScale || 1, S.attDisp || 'Normal', sh, hl, S.lwt ? 1 : 0, S.grid ? 1 : 0, S.ltScale, exportMode ? 1 : 0, cmd ? cmd.name : ''].join('|');
   }
 
   function pathPrim(pr) {
@@ -1576,7 +1592,7 @@
       const key = big ? staticKey() : '';
       const now = performance.now();
       const C = staticCache, sameView = C.map && C.map.s === MAP.s && C.map.tx === MAP.tx && C.map.ty === MAP.ty;
-      if (big && C.cv && C.key === key && sameView && light && now - C.t < 1500) {
+      if (big && C.cv && C.key === key && sameView && light) {
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.drawImage(C.cv, 0, 0);
         ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -1751,6 +1767,7 @@
 
   /* ================================ Dynamic input tooltip ================================ */
   const tip = $('#tooltip');
+  let lastTipHtml = '', lastTipW = 0;
   function updateTooltip() {
     const r = cmd && cmd.req;
     if (!S.dyn || !r || !mouse.inside || panDrag) { tip.style.display = 'none'; return; }
@@ -1764,10 +1781,13 @@
     const typed = $('#cmd').value;
     if (typed && S.dynPrompts !== false) html += ` <span class="dynbox typed">${esc(typed)}</span>`;
     if (!html.trim()) { tip.style.display = 'none'; return; }
-    tip.innerHTML = html;
-    tip.style.display = 'block';
+    if (html !== lastTipHtml || tip.style.display !== 'block') {
+      if (html !== lastTipHtml) { tip.innerHTML = html; lastTipHtml = html; }
+      tip.style.display = 'block';
+      lastTipW = tip.offsetWidth;
+    }
     let x = mouse.sx + 20, y = mouse.sy + 22;
-    const tw = tip.offsetWidth;
+    const tw = lastTipW || tip.offsetWidth;
     if (x + tw > W - 4) x = mouse.sx - tw - 14;
     if (y + 30 > H) y = mouse.sy - 38;
     tip.style.left = x + 'px'; tip.style.top = y + 'px';
@@ -1898,23 +1918,34 @@
   });
   /* a button released outside the window, Alt+Tab or a dialog can swallow pointerup: never stay stuck panning */
   function endPan() { if (!panDrag) return; panDrag = null; canvas.style.cursor = 'none'; render(); }
-  canvas.addEventListener('pointercancel', () => { endPan(); if (win && win.drag) { win = null; render(); } });
+  function clearHoverState() {
+    cursorDirty = false;
+    hoverId = null; hoverGrip = null; snapHit = null; polarHit = null; trackHit = null;
+    clearTimeout(acqTimer); acqKey = '';
+    tip.style.display = 'none';
+    if (window.CadoraUX && CadoraUX.onMove) CadoraUX.onMove(0, 0, null, null);
+  }
+  canvas.addEventListener('pointercancel', () => { endPan(); if (win && win.drag) win = null; clearHoverState(); render(); });
   canvas.addEventListener('lostpointercapture', endPan);
-  window.addEventListener('blur', () => { endPan(); if (win && win.drag) { win = null; render(); } });
+  window.addEventListener('blur', () => { endPan(); if (win && win.drag) win = null; clearHoverState(); render(); });
   canvas.addEventListener('pointermove', (ev) => {
     const [sx, sy] = localXY(ev);
     mouse.sx = sx; mouse.sy = sy; mouse.inside = true;
     if (panDrag && ev.buttons === 0) endPan();
     if (win && win.drag && !(ev.buttons & 1)) { const w = win; finishWindowOrLasso(w, sx, sy, ev.shiftKey); if (win === w) { win = null; render(); } }
-    if (win && (ev.buttons & 1)) { win.path.push([sx, sy]); if (Math.hypot(sx - win.sx, sy - win.sy) > 8) win.drag = true; }
+    if (win && (ev.buttons & 1)) {
+      const last = win.path[win.path.length - 1];
+      if (!last || Math.hypot(sx - last[0], sy - last[1]) >= 3) win.path.push([sx, sy]);
+      if (Math.hypot(sx - win.sx, sy - win.sy) > 8) win.drag = true;
+    }
     if (panDrag) {
       panDrag.tgt.cx = panDrag.cx - (sx - panDrag.sx) / panDrag.s;
       panDrag.tgt.cy = panDrag.cy + (sy - panDrag.sy) / panDrag.s;
       if (space.mode === 'model') viewMoving();
       syncMap();
     }
-    updateCursor(); updateTooltip(); if (panDrag) render(); else renderLight();
-    if (window.CadoraUX && CadoraUX.onMove) CadoraUX.onMove(sx, sy, hoverGrip, hoverId);
+    cursorDirty = true;
+    if (panDrag) render(); else renderLight();
   });
   canvas.addEventListener('pointerup', (ev) => {
     const [sx, sy] = localXY(ev);
@@ -1930,7 +1961,7 @@
     if (w.drag && w.path.length > 4) finishLasso(shift || w.shift);
     else if (Math.hypot(sx - w.sx, sy - w.sy) > 6) finishWindow(sx, sy, shift || w.shift);
   }
-  canvas.addEventListener('pointerleave', () => { mouse.inside = false; tip.style.display = 'none'; render(); });
+  canvas.addEventListener('pointerleave', () => { mouse.inside = false; clearHoverState(); renderLight(); });
   canvas.addEventListener('pointerenter', () => { mouse.inside = true; });
   canvas.addEventListener('wheel', (ev) => {
     ev.preventDefault();
@@ -4644,7 +4675,11 @@
       rich.style.top = Math.min(r.bottom + 6, innerHeight - rich.offsetHeight - 6) + 'px';
     }, 650);
   });
-  document.addEventListener('pointerdown', () => { clearTimeout(richTimer); rich.style.display = 'none'; }, true);
+  const hideRichTip = () => { clearTimeout(richTimer); rich.style.display = 'none'; };
+  document.addEventListener('pointerdown', hideRichTip, true);
+  document.addEventListener('mouseleave', hideRichTip);
+  window.addEventListener('blur', hideRichTip);
+  canvas.addEventListener('pointerenter', hideRichTip);
 
   /* application menu */
   $('#appBtn').onclick = (ev) => {

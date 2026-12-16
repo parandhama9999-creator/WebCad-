@@ -1224,6 +1224,7 @@ const View3D = (() => {
       win = { x: ev.clientX, y: ev.clientY, shift: ev.shiftKey, path: [localXY(ev.clientX, ev.clientY)], drag: false };
       canvas.setPointerCapture(ev.pointerId);
     });
+    let moveRaf3d = 0, lastMoveEv = null;
     canvas.addEventListener('pointermove', (ev) => {
       mouse = { x: ev.clientX, y: ev.clientY, in: true };
       if (orbitDrag) { beginInteract(); orbitBy(ev.clientX - orbitDrag.x, ev.clientY - orbitDrag.y); orbitDrag.x = ev.clientX; orbitDrag.y = ev.clientY; return; }
@@ -1234,20 +1235,31 @@ const View3D = (() => {
         st.target.copy(panDrag.t).addScaledVector(right, -(ev.clientX - panDrag.x) * k).addScaledVector(up, (ev.clientY - panDrag.y) * k);
         I().render(); return;
       }
-      if (win && (ev.buttons & 1) && win.path) { win.path.push(localXY(ev.clientX, ev.clientY)); if (Math.hypot(ev.clientX - win.x, ev.clientY - win.y) > 8) win.drag = true; }
-      const p = compute3DPoint(ev.clientX, ev.clientY);
-      const r = req();
-      if (r && r.zDir && r.base) {
-        const h = heightAt(ev.clientX, ev.clientY, r.base, r.zDir);
-        const d = Array.isArray(r.zDir) ? r.zDir : [0, 0, 1];
-        setCursor({ x: r.base.x + d[0] * h, y: r.base.y + d[1] * h, z: (r.base.z || 0) + d[2] * h });
-        cursor3.h = h;
-      } else setCursor(p);
-      // roll-over highlight when picking objects
-      const wantPick = !r || r.type === 'select' || r.type === 'entity';
-      const hv = wantPick && !win ? pickEntity(ev.clientX, ev.clientY) : null;
-      if (hv !== hoverId) hoverId = hv;
-      I().render();
+      if (win && (ev.buttons & 1) && win.path) {
+        const pt = localXY(ev.clientX, ev.clientY), prev = win.path[win.path.length - 1];
+        if (!prev || Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) >= 3) win.path.push(pt);
+        if (Math.hypot(ev.clientX - win.x, ev.clientY - win.y) > 8) win.drag = true;
+      }
+      lastMoveEv = { clientX: ev.clientX, clientY: ev.clientY };
+      if (!moveRaf3d) {
+        moveRaf3d = requestAnimationFrame(() => {
+          moveRaf3d = 0;
+          if (!lastMoveEv || !mouse.in) return;
+          const { clientX, clientY } = lastMoveEv;
+          const p = compute3DPoint(clientX, clientY);
+          const r = req();
+          if (r && r.zDir && r.base) {
+            const h = heightAt(clientX, clientY, r.base, r.zDir);
+            const d = Array.isArray(r.zDir) ? r.zDir : [0, 0, 1];
+            setCursor({ x: r.base.x + d[0] * h, y: r.base.y + d[1] * h, z: (r.base.z || 0) + d[2] * h });
+            cursor3.h = h;
+          } else setCursor(p);
+          const wantPick = !r || r.type === 'select' || r.type === 'entity';
+          const hv = wantPick && !win ? pickEntity(clientX, clientY) : null;
+          if (hv !== hoverId) hoverId = hv;
+          I().render();
+        });
+      }
     });
     canvas.addEventListener('pointerup', (ev) => {
       if (orbitDrag || panDrag) { orbitDrag = panDrag = null; endInteractSoon(); return; }
