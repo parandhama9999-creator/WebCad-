@@ -99,6 +99,23 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   const lockedIns = await ent(5);
   check('ATTIN leaves a locked reference alone', lockedIns.attribs.TAG === 'keep', JSON.stringify(lockedIns.attribs));
 
+  // Bidirectional associative radial dimension: circle -> dim and dim (TEXTEDIT) -> circle + undo
+  await run('CIRCLE', pt(200, 100), 25);
+  const cid = await page.evaluate(() => window.WebCAD.doc.entities.at(-1).id);
+  await run('DIMRADIUS', { id: cid, pt: pt(225, 100) }, pt(235, 100));
+  const rdid = await page.evaluate(() => window.WebCAD.doc.entities.at(-1).id);
+  let rdim = await ent(rdid);
+  check('DIMRADIUS auto-associates to circle', !!(rdim.assoc && rdim.assoc.obj && rdim.assoc.obj.id === cid), JSON.stringify(rdim.assoc));
+
+  await run('TEXTEDIT', { id: rdid }, 'R60', null);
+  const cAfter = await ent(cid);
+  rdim = await ent(rdid);
+  check('TEXTEDIT numeric value resizes circle radius and retains assoc', cAfter.r === 60 && rdim.r === 60 && rdim.cx === undefined && !!(rdim.assoc && rdim.assoc.obj), JSON.stringify({ cr: cAfter.r, dr: rdim.r, assoc: rdim.assoc }));
+
+  await page.evaluate(() => { window.WebCAD.cancelCommand(); window.WebCAD.submit('U'); });
+  const cUndo = await ent(cid);
+  check('undo after dim-driven resize restores circle radius', cUndo.r === 25, String(cUndo.r));
+
   check('no page errors', !errors.length, errors.join('; '));
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   await b.close(); process.exit(fails ? 1 : 0);

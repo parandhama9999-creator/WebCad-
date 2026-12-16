@@ -217,7 +217,28 @@
       const e = api.get(r.id);
       const fmtTxt = (s) => String(s).replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±');
       if (isText(e)) { const v = yield req('string', `New text <${e.text}>`, { default: '' }); if (typeof v === 'string' && v.length) { e.text = fmtTxt(v); api.replace(e.id, e); } }
-      else if (e.type === 'dim') { const v = yield req('string', `New dimension text, <> = measured value <${e.text || '<>'}>`, { default: '' }); if (typeof v === 'string' && v.length) { e.text = v === '<>' ? '' : fmtTxt(v); api.replace(e.id, e); } }
+      else if (e.type === 'dim') {
+        const v = yield req('string', `New dimension text, <> = measured value <${e.text || '<>'}>`, { default: '' });
+        if (typeof v === 'string' && v.length) {
+          const fmt = fmtTxt(v);
+          const U = typeof window !== 'undefined' && window.WebCADUpdates;
+          const nv = U && U.parseDimNumericValue ? U.parseDimNumericValue(e, fmt) : null;
+          if (nv != null && U.driveDimChange && api.visibleEntities) {
+            const list = api.visibleEntities();
+            const origMap = new Map(list.map((x) => [x.id, x]));
+            e.text = '';
+            if (U.driveDimChange(list, e, nv)) {
+              for (const x of list) {
+                if (x && x.id != null && x.id !== e.id && origMap.get(x.id) !== x) api.replace(x.id, x);
+              }
+              api.replace(e.id, e);
+              continue;
+            }
+          }
+          e.text = v === '<>' ? '' : fmt;
+          api.replace(e.id, e);
+        }
+      }
       else if (e.type === 'attdef') { const v = yield req('string', `New tag <${e.tag}>`, { default: '' }); if (typeof v === 'string' && v.trim()) { e.tag = v.trim().toUpperCase(); api.replace(e.id, e); } }
       else api.log('That object has no text to edit.');
     }
@@ -511,9 +532,13 @@
 
   /* ---------------- dimensions ---------------- */
   function* DIMJOGGED(api) {
-    const r = yield req('entity', 'Select arc or circle'); const e = r && r.id && Ent.segAt(api.get(r.id), r.pt);
+    const r = yield req('entity', 'Select arc or circle');
+    const raw = r && r.id ? api.get(r.id) : null;
+    const e = raw && Ent.segAt(raw, r.pt);
     if (!e || (e.type !== 'circle' && e.type !== 'arc')) { api.log('Select an arc, a circle or an arc segment of a polyline.'); return; }
-    const mk = (c) => ({ type: 'dim', kind: 'rad', x1: e.cx, y1: e.cy, r: e.r, ...(e.type === 'arc' ? { a1: e.a1, a2: e.a2 } : {}), ox: c.x, oy: c.y, dimstyle: api.S.dimStyle });
+    const U = typeof window !== 'undefined' && window.WebCADUpdates;
+    const assoc = U && U.assocForCurve ? U.assocForCurve([raw], raw.id, e) : null;
+    const mk = (c) => ({ type: 'dim', kind: 'rad', x1: e.cx, y1: e.cy, r: e.r, ...(e.type === 'arc' ? { a1: e.a1, a2: e.a2 } : {}), ox: c.x, oy: c.y, ...(assoc ? { assoc } : {}), dimstyle: api.S.dimStyle });
     api.preview = (c) => [mk(c)];
     const p = yield req('point', 'Specify dimension line location', { noSnap: true }); if (isPt(p)) api.add(mk(p));
   }

@@ -706,7 +706,7 @@ const Commands = (() => {
   }
 
   function* dimCommand(api, linear) {
-    let a, b;
+    let a, b, pickedId = null;
     const first = yield req('point', 'Specify first extension line origin or <select object>', { default: { option: 'select' } });
     if (first == null) return;
     if (opt(first) === 'select') {
@@ -717,6 +717,7 @@ const Commands = (() => {
         const ends = dimObjectEnds(api.get(r.id), r.pt);
         if (!ends) { api.log('Select a line, arc, circle or polyline.'); continue; }
         [a, b] = ends;
+        pickedId = r.id;
         break;
       }
       if (G.dist(a, b) < 1e-9) { api.log('The object has no length to dimension.'); return; }
@@ -727,6 +728,9 @@ const Commands = (() => {
       b = yield req('point', 'Specify second extension line origin', { base: a });
       if (!isPt(b) || G.dist(a, b) < 1e-9) return;
     }
+    const U = typeof window !== 'undefined' && window.WebCADUpdates;
+    const list = pickedId != null ? [api.get(pickedId)] : (api.visibleEntities ? api.visibleEntities() : []);
+    const assoc = U && U.assocForEnds ? U.assocForEnds(list, pickedId, a, b) : null;
     // linear: horizontal or vertical follows the mouse (above / below the object = horizontal,
     // left / right of it = vertical) until Horizontal, Vertical or Rotated fixes it
     let fix = null, over = null;
@@ -737,7 +741,7 @@ const Commands = (() => {
       const dy = Math.max(0, Math.min(a.y, b.y) - c.y, c.y - Math.max(a.y, b.y));
       return dy >= dx ? 0 : Math.PI / 2;
     };
-    const mk = (c) => ({ type: 'dim', x1: a.x, y1: a.y, x2: b.x, y2: b.y, ox: c.x, oy: c.y, rot: rotFor(c), ...(over ? { text: over } : {}), dimstyle: api.S.dimStyle });
+    const mk = (c) => ({ type: 'dim', x1: a.x, y1: a.y, x2: b.x, y2: b.y, ox: c.x, oy: c.y, rot: rotFor(c), ...(over ? { text: over } : {}), ...(assoc ? { assoc } : {}), dimstyle: api.S.dimStyle });
     const options = linear ? ['Text', 'Horizontal', 'Vertical', 'Rotated'] : ['Text'];
     for (;;) {
       api.preview = (c) => [mk(c)];
@@ -2206,9 +2210,12 @@ const Commands = (() => {
   function* dimRad(api, kind) {
     const r = yield req('entity', 'Select arc or circle');
     if (!r || !r.id) return;
-    const e = Ent.segAt(api.get(r.id), r.pt);     // a polyline gives its arc segment under the pick
+    const raw = api.get(r.id);
+    const e = Ent.segAt(raw, r.pt);     // a polyline gives its arc segment under the pick
     if (!e || (e.type !== 'circle' && e.type !== 'arc')) { api.log('Select an arc, a circle or an arc segment of a polyline.'); return; }
-    const mk = (c) => ({ type: 'dim', kind, x1: e.cx, y1: e.cy, r: e.r, ...(e.type === 'arc' ? { a1: e.a1, a2: e.a2 } : {}), ox: c.x, oy: c.y, dimstyle: api.S.dimStyle });
+    const U = typeof window !== 'undefined' && window.WebCADUpdates;
+    const assoc = U && U.assocForCurve ? U.assocForCurve([raw], raw.id, e) : null;
+    const mk = (c) => ({ type: 'dim', kind, x1: e.cx, y1: e.cy, r: e.r, ...(e.type === 'arc' ? { a1: e.a1, a2: e.a2 } : {}), ox: c.x, oy: c.y, ...(assoc ? { assoc } : {}), dimstyle: api.S.dimStyle });
     api.preview = (c) => [mk(c)];
     const p = yield req('point', 'Specify dimension line location', { noSnap: true });
     if (isPt(p)) api.add(mk(p));
@@ -3002,9 +3009,12 @@ const Commands = (() => {
   function* DIMARC(api) {
     const r = yield req('entity', 'Select arc or polyline arc segment');
     if (!r || !r.id) return;
-    const e = Ent.segAt(api.get(r.id), r.pt);     // a polyline gives the arc segment under the pick
+    const raw = api.get(r.id);
+    const e = Ent.segAt(raw, r.pt);     // a polyline gives the arc segment under the pick
     if (!e || e.type !== 'arc') { api.log('Select an arc or an arc segment of a polyline.'); return; }
-    const mk = (c) => ({ type: 'dim', kind: 'arcl', cx: e.cx, cy: e.cy, r: e.r, a1: e.a1, a2: e.a2, ox: c.x, oy: c.y, dimstyle: api.S.dimStyle });
+    const U = typeof window !== 'undefined' && window.WebCADUpdates;
+    const assoc = U && U.assocForCurve ? U.assocForCurve([raw], raw.id, e) : null;
+    const mk = (c) => ({ type: 'dim', kind: 'arcl', cx: e.cx, cy: e.cy, r: e.r, a1: e.a1, a2: e.a2, ox: c.x, oy: c.y, ...(assoc ? { assoc } : {}), dimstyle: api.S.dimStyle });
     api.preview = (c) => [mk(c)];
     const p = yield req('point', 'Specify arc length dimension location', { noSnap: true });
     if (isPt(p)) api.add(mk(p));

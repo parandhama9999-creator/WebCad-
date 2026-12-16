@@ -472,11 +472,18 @@
 
   /* ================= DIMREASSOC ================= */
 
-  /* Endpoint i of a line (0 = start, 1 = end) or of an open/closed polyline (0 = first, 1 = last). */
-  function endpointOf(e, i) {
+  /* Endpoint i of a line (0 = start, 1 = end) or polyline vertex (explicit ref.vi, or 0 = first, 1 = last). */
+  function endpointOf(e, refOrIdx) {
     if (!e) return null;
+    const isObj = typeof refOrIdx === 'object' && refOrIdx != null;
+    const i = isObj ? refOrIdx.i : refOrIdx;
+    const vi = isObj ? refOrIdx.vi : null;
     if (e.type === 'line') return i === 0 ? P(e.x1, e.y1) : P(e.x2, e.y2);
-    if (e.type === 'pline' && e.pts && e.pts.length) { const q = e.pts[i === 0 ? 0 : e.pts.length - 1]; return P(q.x, q.y); }
+    if (e.type === 'pline' && e.pts && e.pts.length) {
+      const idx = vi != null && e.pts[vi] ? vi : (i === 0 ? 0 : e.pts.length - 1);
+      const q = e.pts[idx];
+      return q ? P(q.x, q.y) : null;
+    }
     return null;
   }
   /* Index of the endpoint of `e` nearest to point `p`. */
@@ -485,14 +492,86 @@
     if (!a || !b) return null;
     return G.dist(a, p) <= G.dist(b, p) ? 0 : 1;
   }
+  /* Nearest polyline vertex index to `p` within `tol` (null if none). */
+  function nearestPlineVertex(e, p, tol = 1e-4) {
+    if (!e || e.type !== 'pline' || !e.pts || !e.pts.length) return null;
+    let best = null, bd = tol;
+    for (let k = 0; k < e.pts.length; k++) {
+      const d = G.dist(e.pts[k], p);
+      if (d <= bd) { bd = d; best = k; }
+    }
+    return best;
+  }
+  /* Curve descriptor { cx, cy, r, a1?, a2? } for a circle, arc, or polyline arc segment. */
+  function curveOf(e, ref) {
+    if (!e) return null;
+    if (e.type === 'circle') return { cx: e.cx, cy: e.cy, r: e.r };
+    if (e.type === 'arc') return { cx: e.cx, cy: e.cy, r: e.r, a1: e.a1, a2: e.a2 };
+    if (e.type === 'pline' && ref && ref.seg != null && typeof Ent !== 'undefined' && Ent.explode) {
+      const segs = Ent.explode(e);
+      const s = segs && segs[ref.seg];
+      if (s && s.type === 'arc') return { cx: s.cx, cy: s.cy, r: s.r, a1: s.a1, a2: s.a2 };
+    }
+    return null;
+  }
+  const sameCurve = (a, b) => !!a && !!b
+    && Math.abs(a.cx - b.cx) < 1e-6 && Math.abs(a.cy - b.cy) < 1e-6 && Math.abs((a.r || 0) - (b.r || 0)) < 1e-6
+    && (a.a1 == null || b.a1 == null || (Math.abs(a.a1 - b.a1) < 1e-6 && Math.abs(a.a2 - b.a2) < 1e-6));
 
-  /* Keeps associated linear/aligned dimensions on their source endpoints. It runs once after a
-   * change is complete and is idempotent. Each association remembers the endpoint it last saw (`at`):
-   *  - the source endpoint moved: the dimension origin follows it;
-   *  - only the dimension origin moved (grip edit, move/copy of the dimension alone): that
-   *    association is dropped, as in AutoCAD.
-   * A missing source (erased, or not in this space) leaves the dimension alone.
-   * Returns the ids of the dimensions whose geometry it moved. */
+  /* Builds an `assoc` object linking a linear/aligned dim's endpoints p1/p2 to `id` (or matching scene geometry). */
+  function assocForEnds(list, id, a, b) {
+    if (!Array.isArray(list) || !a || !b) return null;
+    const matchEnt = (e, pt) => {
+      if (!e || (e.type !== 'line' && e.type !== 'pline')) return null;
+      if (e.type === 'line') {
+        if (Math.hypot(e.x1 - pt.x, e.y1 - pt.y) < 1e-4) return { id: e.id, i: 0, at: P(e.x1, e.y1) };
+        if (Math.hypot(e.x2 - pt.x, e.y2 - pt.y) < 1e-4) return { id: e.id, i: 1, at: P(e.x2, e.y2) };
+        return null;
+      }
+      const vi = nearestPlineVertex(e, pt, 1e-4);
+      if (vi == null) return null;
+      const q = e.pts[vi];
+      return { id: e.id, i: vi === 0 ? 0 : 1, vi, at: P(q.x, q.y) };
+    };
+    const src = id != null ? list.find((x) => x.id === id) : null;
+    let p1 = src ? matchEnt(src, a) : null;
+    let p2 = src ? matchEnt(src, b) : null;
+    if (!p1 || !p2) {
+      for (const e of list) {
+        if (!p1) p1 = matchEnt(e, a);
+        if (!p2) p2 = matchEnt(e, b);
+        if (p1 && p2) break;
+      }
+    }
+    if (!p1 && !p2) return null;
+    return { ...(p1 ? { p1 } : {}), ...(p2 ? { p2 } : {}) };
+  }
+  /* Builds an `assoc` object linking a radial/diameter/arcl dim to a circle, arc, or pline arc segment. */
+  function assocForCurve(list, id, seg) {
+    if (!Array.isArray(list) || !seg) return null;
+    const c = { cx: seg.cx, cy: seg.cy, r: seg.r, ...(seg.a1 != null ? { a1: seg.a1, a2: seg.a2 } : {}) };
+    const src = id != null ? list.find((x) => x.id === id) : null;
+    if (src && (src.type === 'circle' || src.type === 'arc')) {
+      return { obj: { id: src.id, at: { cx: src.cx, cy: src.cy, r: src.r, ...(src.a1 != null ? { a1: src.a1, a2: src.a2 } : {}) } } };
+    }
+    if (src && src.type === 'pline' && typeof Ent !== 'undefined' && Ent.explode) {
+      const segs = Ent.explode(src) || [];
+      const si = segs.findIndex((s) => s.type === 'arc' && sameCurve(s, c));
+      if (si >= 0) return { obj: { id: src.id, seg: si, at: c } };
+    }
+    if (src == null) {
+      for (const e of list) {
+        if ((e.type === 'circle' || e.type === 'arc') && sameCurve(e, c)) {
+          return { obj: { id: e.id, at: { cx: e.cx, cy: e.cy, r: e.r, ...(e.a1 != null ? { a1: e.a1, a2: e.a2 } : {}) } } };
+        }
+      }
+    }
+    return null;
+  }
+
+  /* Keeps associated dimensions (linear/aligned endpoints and radial/diameter/arcl curves) synced with their
+   * source objects. Runs after edits and is idempotent. If only the dimension itself moved/detached without
+   * its source changing, that association is dropped (like AutoCAD). Missing sources leave the dim alone. */
   function syncDimAssoc(list) {
     if (!list.some((d) => d.type === 'dim' && d.assoc)) return [];
     const byId = new Map(list.map((e) => [e.id, e]));
@@ -505,7 +584,7 @@
       for (const [k, xk, yk] of [['p1', 'x1', 'y1'], ['p2', 'x2', 'y2']]) {
         const ref = d.assoc[k];
         if (!ref) continue;
-        const q = endpointOf(byId.get(ref.id), ref.i);
+        const q = endpointOf(byId.get(ref.id), ref);
         if (!q) { assoc[k] = ref; continue; }
         const anchor = P(d[xk], d[yk]);
         if (!near(anchor, q)) {
@@ -513,37 +592,230 @@
           next[xk] = q.x; next[yk] = q.y; followed = true;
         }
         if (!ref.at || !near(ref.at, q)) edited = true;
-        assoc[k] = { id: ref.id, i: ref.i, at: q };
+        assoc[k] = { id: ref.id, i: ref.i, ...(ref.vi != null ? { vi: ref.vi } : {}), at: q };
       }
-      if (!followed && !edited) return;
       if (followed) {
         /* the dimension line keeps its offset from the midpoint of the two origins */
         next.ox = (d.ox || 0) + (next.x1 + next.x2 - d.x1 - d.x2) / 2;
         next.oy = (d.oy || 0) + (next.y1 + next.y2 - d.y1 - d.y2) / 2;
-        moved.push(d.id);
       }
-      if (assoc.p1 || assoc.p2) next.assoc = assoc; else delete next.assoc;
+      if (d.assoc.obj) {
+        const ref = d.assoc.obj;
+        const cur = curveOf(byId.get(ref.id), ref);
+        if (!cur) {
+          assoc.obj = ref;
+        } else {
+          const isArcL = d.kind === 'arcl';
+          const cxK = isArcL ? 'cx' : 'x1', cyK = isArcL ? 'cy' : 'y1';
+          const dimC = {
+            cx: d[cxK] != null ? d[cxK] : d.x1,
+            cy: d[cyK] != null ? d[cyK] : d.y1,
+            r: d.r,
+            ...(isArcL ? { a1: d.a1, a2: d.a2 } : {}),
+          };
+          const curAt = { cx: cur.cx, cy: cur.cy, r: cur.r, ...(cur.a1 != null ? { a1: cur.a1, a2: cur.a2 } : {}) };
+          if (!sameCurve(dimC, cur)) {
+            if (ref.at && sameCurve(ref.at, cur)) {
+              edited = true;
+            } else {
+              const dx = (d.ox != null ? d.ox : dimC.cx) - dimC.cx;
+              const dy = (d.oy != null ? d.oy : dimC.cy) - dimC.cy;
+              const sc = (d.r || 0) > 1e-9 && Math.hypot(dx, dy) > 1e-9 ? cur.r / d.r : 1;
+              next[cxK] = cur.cx; next[cyK] = cur.cy; next.r = cur.r;
+              if (cur.a1 != null && (isArcL || d.a1 != null)) { next.a1 = cur.a1; next.a2 = cur.a2; }
+              next.ox = cur.cx + dx * sc;
+              next.oy = cur.cy + dy * sc;
+              followed = true;
+              edited = true;
+              assoc.obj = { id: ref.id, ...(ref.seg != null ? { seg: ref.seg } : {}), at: curAt };
+            }
+          } else {
+            if (!ref.at || !sameCurve(ref.at, cur)) edited = true;
+            assoc.obj = { id: ref.id, ...(ref.seg != null ? { seg: ref.seg } : {}), at: curAt };
+          }
+        }
+      }
+      if (!followed && !edited) return;
+      if (followed) moved.push(d.id);
+      if (assoc.p1 || assoc.p2 || assoc.obj) next.assoc = assoc; else delete next.assoc;
       list[j] = next;
     });
     return moved;
   }
 
+  /* Parses a pure numeric dimension edit (e.g. "120", "R75", "Ø150", "180.5"); returns model-space positive
+   * number, or null if the input contains custom text overrides ("100 TYP", "<>", etc.). */
+  function parseDimNumericValue(dimEnt, raw) {
+    if (!dimEnt || raw == null) return null;
+    let s = String(raw).trim();
+    if (!s || s === '<>') return null;
+    if (dimEnt.kind === 'rad') s = s.replace(/^R\s*/i, '');
+    else if (dimEnt.kind === 'dia') s = s.replace(/^(?:%%c|[Ø⌀])\s*/i, '');
+    else if (dimEnt.kind === 'ang') s = s.replace(/\s*°$/, '');
+    s = s.trim();
+    if (!/^[+]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)) return null;
+    const v = parseFloat(s);
+    if (!Number.isFinite(v) || v <= 1e-6) return null;
+    const lfac = (dimEnt.kind !== 'ang' && typeof Ent !== 'undefined' && Ent.dimStyleOf)
+      ? (Ent.dimStyleOf(dimEnt).lfac || 1)
+      : 1;
+    return v / lfac;
+  }
+
+  /* Drives the linked source object(s) when a dimension's numeric value is edited (bidirectional sync).
+   * Anchor rule: lines/polylines fix p1 and move p2 (or opposite rectangle edge); circles/arcs fix center
+   * and update radius. Runs syncDimAssoc(list) afterwards so sibling dims also update. */
+  function driveDimChange(list, dimEnt, val, opts = {}) {
+    if (!Array.isArray(list) || !dimEnt || dimEnt.type !== 'dim' || !Number.isFinite(val) || val <= 1e-6) return false;
+    const cloneEnt = (e) => (typeof Ent !== 'undefined' && Ent.clone ? Ent.clone(e) : JSON.parse(JSON.stringify(e)));
+    const putEnt = (ent) => {
+      if (!ent || ent.id == null) return;
+      const idx = list.findIndex((x) => x.id === ent.id);
+      if (idx >= 0) list[idx] = { ...ent };
+    };
+    const isRectPline = (e) => {
+      if (!e || e.type !== 'pline' || !e.closed || !e.pts || e.pts.length !== 4) return false;
+      for (let k = 0; k < 4; k++) {
+        const a = e.pts[(k + 3) % 4], b = e.pts[k], c = e.pts[(k + 1) % 4];
+        const v1 = G.sub(b, a), v2 = G.sub(c, b);
+        const l1 = Math.hypot(v1.x, v1.y), l2 = Math.hypot(v2.x, v2.y);
+        if (l1 < 1e-6 || l2 < 1e-6) return false;
+        if (Math.abs(G.dot(v1, v2)) > 1e-4 * l1 * l2) return false;
+      }
+      return true;
+    };
+
+    if (dimEnt.kind === 'rad' || dimEnt.kind === 'dia' || dimEnt.kind === 'arcl') {
+      const isArcL = dimEnt.kind === 'arcl';
+      const newR = opts.rawRadius ? val
+        : dimEnt.kind === 'dia' ? val / 2
+          : isArcL ? (val / Math.max(G.arcSpan(dimEnt.a1, dimEnt.a2), 1e-9))
+            : val;
+      if (!Number.isFinite(newR) || newR <= 1e-6) return false;
+      const cxK = isArcL ? 'cx' : 'x1', cyK = isArcL ? 'cy' : 'y1';
+      const dcx = dimEnt[cxK] != null ? dimEnt[cxK] : dimEnt.x1;
+      const dcy = dimEnt[cyK] != null ? dimEnt[cyK] : dimEnt.y1;
+      const ref = dimEnt.assoc && dimEnt.assoc.obj;
+      let src = ref ? list.find((x) => x.id === ref.id) : null;
+      if (!src) {
+        src = list.find((x) => (x.type === 'circle' || x.type === 'arc') && sameCurve(x, { cx: dcx, cy: dcy, r: dimEnt.r }));
+      }
+      if (src && (src.type === 'circle' || src.type === 'arc')) {
+        const upd = cloneEnt(src);
+        upd.r = newR;
+        putEnt(upd);
+      }
+      const oldR = dimEnt.r || newR;
+      const sc = oldR > 1e-9 ? newR / oldR : 1;
+      const dx = (dimEnt.ox != null ? dimEnt.ox : dcx) - dcx;
+      const dy = (dimEnt.oy != null ? dimEnt.oy : dcy) - dcy;
+      dimEnt.r = newR;
+      dimEnt.ox = dcx + dx * sc;
+      dimEnt.oy = dcy + dy * sc;
+      if (src && (src.type === 'circle' || src.type === 'arc')) {
+        dimEnt.assoc = {
+          ...(dimEnt.assoc || {}),
+          obj: { id: src.id, at: { cx: src.cx, cy: src.cy, r: newR, ...(src.a1 != null ? { a1: src.a1, a2: src.a2 } : {}) } },
+        };
+      }
+      putEnt(dimEnt);
+      syncDimAssoc(list);
+      const synced = list.find((x) => x.id === dimEnt.id);
+      if (synced && synced !== dimEnt) Object.assign(dimEnt, synced);
+      return true;
+    }
+
+    if (dimEnt.kind) return false;
+
+    const dg = typeof Ent !== 'undefined' && Ent.dimGeom ? Ent.dimGeom(dimEnt) : null;
+    const p1 = P(dimEnt.x1, dimEnt.y1), p2 = P(dimEnt.x2, dimEnt.y2);
+    const u = dg ? dg.u : G.norm(G.sub(p2, p1));
+    if (!u || Math.hypot(u.x, u.y) < 1e-9) return false;
+    const curProj = G.dot(G.sub(p2, p1), u);
+    const sgn = curProj >= -1e-9 ? 1 : -1;
+    const delta = G.mul(u, sgn * val - curProj);
+    if (Math.hypot(delta.x, delta.y) > 1e-9) {
+      let assoc = dimEnt.assoc ? { ...dimEnt.assoc } : null;
+      if (!assoc || (!assoc.p1 && !assoc.p2)) {
+        const auto = assocForEnds(list, null, p1, p2);
+        if (auto) { assoc = auto; dimEnt.assoc = auto; }
+      }
+      const ref1 = assoc && assoc.p1, ref2 = assoc && assoc.p2;
+      const src2 = ref2 ? list.find((x) => x.id === ref2.id) : null;
+      if (src2 && src2.type === 'line') {
+        if (!ref1 || ref1.id !== ref2.id || ref1.i !== ref2.i) {
+          const upd = cloneEnt(src2);
+          if (ref2.i === 0) { upd.x1 += delta.x; upd.y1 += delta.y; }
+          else { upd.x2 += delta.x; upd.y2 += delta.y; }
+          putEnt(upd);
+        }
+      } else if (src2 && src2.type === 'pline' && src2.pts && src2.pts.length) {
+        const vi2 = ref2.vi != null && src2.pts[ref2.vi] ? ref2.vi : (ref2.i === 0 ? 0 : src2.pts.length - 1);
+        const vi1 = ref1 && ref1.id === src2.id
+          ? (ref1.vi != null && src2.pts[ref1.vi] ? ref1.vi : (ref1.i === 0 ? 0 : src2.pts.length - 1))
+          : null;
+        if (vi1 == null || vi1 !== vi2) {
+          const upd = cloneEnt(src2);
+          const idxs = new Set([vi2]);
+          if (isRectPline(upd)) {
+            for (const nb of [(vi2 + 1) % 4, (vi2 + 3) % 4]) {
+              if (nb === vi1) continue;
+              const edge = G.sub(upd.pts[nb], upd.pts[vi2]);
+              const elen = Math.hypot(edge.x, edge.y);
+              if (elen > 1e-6 && Math.abs(G.dot(edge, u)) < 1e-4 * elen) idxs.add(nb);
+            }
+          }
+          for (const k of idxs) { upd.pts[k].x += delta.x; upd.pts[k].y += delta.y; }
+          putEnt(upd);
+        }
+      }
+      dimEnt.x2 = p2.x + delta.x;
+      dimEnt.y2 = p2.y + delta.y;
+      dimEnt.ox = (dimEnt.ox || 0) + delta.x / 2;
+      dimEnt.oy = (dimEnt.oy || 0) + delta.y / 2;
+      if (dimEnt.assoc && dimEnt.assoc.p2) {
+        dimEnt.assoc = { ...dimEnt.assoc, p2: { ...dimEnt.assoc.p2, at: P(dimEnt.x2, dimEnt.y2) } };
+      }
+    }
+    putEnt(dimEnt);
+    syncDimAssoc(list);
+    const synced = list.find((x) => x.id === dimEnt.id);
+    if (synced && synced !== dimEnt) Object.assign(dimEnt, synced);
+    return true;
+  }
+
   function* DIMREASSOC(api) {
-    const r = yield req('entity', 'Select a linear or aligned dimension to re-associate');
+    const r = yield req('entity', 'Select a dimension to re-associate');
     if (!r || !r.id) return;
     const d = api.get(r.id);
-    if (!d || d.type !== 'dim' || d.kind) { api.log('DIMREASSOC works on linear and aligned dimensions.'); return; }
+    if (!d || d.type !== 'dim' || (d.kind && d.kind !== 'rad' && d.kind !== 'dia' && d.kind !== 'arcl')) {
+      api.log('DIMREASSOC works on linear, aligned, radial, diameter, and arc length dimensions.');
+      return;
+    }
     if (!api.editable(d.id)) { api.log('That dimension is on a locked layer.'); return; }
     const next = { ...d, assoc: { ...(d.assoc || {}) } };
+    if (d.kind === 'rad' || d.kind === 'dia' || d.kind === 'arcl') {
+      const o = yield req('entity', 'Select arc or circle to associate');
+      if (!o || !o.id) return;
+      const tgt = api.get(o.id);
+      const hit = assocForCurve(tgt ? [tgt] : [], tgt && tgt.id, Ent.segAt(tgt, o.pt || P(d.x1, d.y1)));
+      if (!hit) { api.log('Select a circle, arc, or polyline arc segment.'); return; }
+      next.assoc = { ...next.assoc, ...hit };
+      api.replace(d.id, next);
+      api.log('Dimension re-associated with curve.');
+      return;
+    }
     const origins = [['p1', 'first', d.x1, d.y1], ['p2', 'second', d.x2, d.y2]];
     for (const [key, label] of origins) {
       const o = yield req('entity', `Select object for the ${label} extension line origin`);
       if (!o || !o.id) continue;
       const tgt = api.get(o.id);
       if (!tgt || tgt.id === d.id) continue;
-      const i = nearestEndIndex(tgt, P(key === 'p1' ? d.x1 : d.x2, key === 'p1' ? d.y1 : d.y2));
+      const pt = P(key === 'p1' ? d.x1 : d.x2, key === 'p1' ? d.y1 : d.y2);
+      const vi = tgt.type === 'pline' ? nearestPlineVertex(tgt, pt, 1e9) : null;
+      const i = tgt.type === 'pline' ? (vi === 0 ? 0 : 1) : nearestEndIndex(tgt, pt);
       if (i == null) { api.log(`The ${label} origin needs a line or polyline.`); continue; }
-      next.assoc[key] = { id: tgt.id, i };
+      next.assoc[key] = { id: tgt.id, i, ...(vi != null ? { vi } : {}) };
     }
     if (!next.assoc.p1 && !next.assoc.p2) { api.log('No dimension origin was associated.'); return; }
     api.replace(d.id, next);
@@ -844,5 +1116,8 @@
   const saved = readUserAliases();
   for (const [a, c] of Object.entries(saved)) if (!has(Commands.aliases, a) && !has(Commands.defs, a) && has(Commands.defs, c)) Commands.aliases[a] = c;
 
-  window.WebCADUpdates = { scaleEntityZ, syncDimAssoc, parseCsv, groupAttRows, toPolyline, alignedView, aliasProblem };
+  window.WebCADUpdates = {
+    scaleEntityZ, syncDimAssoc, parseCsv, groupAttRows, toPolyline, alignedView, aliasProblem,
+    assocForEnds, assocForCurve, parseDimNumericValue, driveDimChange,
+  };
 })();

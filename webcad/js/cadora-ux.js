@@ -103,8 +103,10 @@ const CadoraUX = (() => {
     let dimMode = null; // null = auto, 'hor', 'ver', 'ali'
     const hoverTarget = (c) => {
       const hid = api.pickAt ? api.pickAt(c, true) : null;
-      return hid ? Ent.segAt(api.get(hid), c) : null;   // a polyline gives the segment under the cursor
+      const seg = hid ? Ent.segAt(api.get(hid), c) : null;   // a polyline gives the segment under the cursor
+      return seg ? { ...seg, _hid: hid } : null;
     };
+    const U = typeof window !== 'undefined' && window.WebCADUpdates;
     for (;;) {
       api.preview = (c) => {
         const he = hoverTarget(c);
@@ -136,13 +138,15 @@ const CadoraUX = (() => {
       const hit = hoverTarget(first);
       if (hit && hit.type === 'line') {
         const a = P(hit.x1, hit.y1), b = P(hit.x2, hit.y2);
+        const src = hit._hid != null ? api.get(hit._hid) : null;
+        const assoc = U && U.assocForEnds ? U.assocForEnds(src ? [src] : [], hit._hid, a, b) : null;
         const mkLine = (c, m) => {
           const horiz = m === 'hor' || (m == null && Math.abs(c.y - a.y) >= Math.abs(c.x - a.x) && Math.abs(c.y - b.y) >= Math.abs(c.x - b.x));
           const vert = m === 'ver' || (m == null && !horiz && Math.abs(a.x - b.x) > 1e-6 && Math.abs(a.y - b.y) > 1e-6);
           let rot = m === 'ali' ? null : (horiz ? 0 : vert ? Math.PI / 2 : null);
           if (Math.abs(a.y - b.y) < 1e-9 && m == null) rot = 0;
           else if (Math.abs(a.x - b.x) < 1e-9 && m == null) rot = Math.PI / 2;
-          return { type: 'dim', x1: a.x, y1: a.y, x2: b.x, y2: b.y, ox: c.x, oy: c.y, rot, dimstyle: api.S.dimStyle };
+          return { type: 'dim', x1: a.x, y1: a.y, x2: b.x, y2: b.y, ox: c.x, oy: c.y, rot, ...(assoc ? { assoc } : {}), dimstyle: api.S.dimStyle };
         };
         let mode = null;
         for (;;) {
@@ -159,7 +163,9 @@ const CadoraUX = (() => {
       }
       if (hit && (hit.type === 'circle' || hit.type === 'arc')) {
         let kind = hit.type === 'circle' ? 'dia' : 'rad';
-        const mkRad = (c) => ({ type: 'dim', kind, x1: hit.cx, y1: hit.cy, r: hit.r, ...(hit.type === 'arc' ? { a1: hit.a1, a2: hit.a2 } : {}), ox: c.x, oy: c.y, dimstyle: api.S.dimStyle });
+        const src = hit._hid != null ? api.get(hit._hid) : null;
+        const assoc = U && U.assocForCurve ? U.assocForCurve(src ? [src] : [], hit._hid, hit) : null;
+        const mkRad = (c) => ({ type: 'dim', kind, x1: hit.cx, y1: hit.cy, r: hit.r, ...(hit.type === 'arc' ? { a1: hit.a1, a2: hit.a2 } : {}), ox: c.x, oy: c.y, ...(assoc ? { assoc } : {}), dimstyle: api.S.dimStyle });
         for (;;) {
           api.preview = (c) => [mkRad(c)];
           const p = yield req('point', 'Specify dimension line location', { options: [kind === 'dia' ? 'Radius' : 'Diameter'], noSnap: true });
@@ -175,6 +181,7 @@ const CadoraUX = (() => {
       const second = yield req('point', 'Specify second extension line origin', { base: first });
       if (!isPt(second)) continue;
       let mode = null;
+      const assoc2 = U && U.assocForEnds && api.visibleEntities ? U.assocForEnds(api.visibleEntities(), null, first, second) : null;
       const mk2 = (c) => {
         let rot = null;
         if (mode === 'hor') rot = 0;
@@ -186,7 +193,7 @@ const CadoraUX = (() => {
           else if (Math.abs(c.y - (first.y + second.y) / 2) > Math.abs(c.x - (first.x + second.x) / 2)) rot = 0;
           else rot = Math.PI / 2;
         }
-        return { type: 'dim', x1: first.x, y1: first.y, x2: second.x, y2: second.y, ox: c.x, oy: c.y, rot, dimstyle: api.S.dimStyle };
+        return { type: 'dim', x1: first.x, y1: first.y, x2: second.x, y2: second.y, ox: c.x, oy: c.y, rot, ...(assoc2 ? { assoc: assoc2 } : {}), dimstyle: api.S.dimStyle };
       };
       for (;;) {
         api.preview = (c) => [mk2(c)];

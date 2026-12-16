@@ -2564,10 +2564,28 @@
     out = out.trim();
     t.text = out === '<>' ? '' : out;
   }
-  function dimSections(ents) {
-    const dmKinds = new Set(ents.map(dimKindKey));
+  function dimSections(entsList) {
+    const dmKinds = new Set(entsList.map(dimKindKey));
     const singleKind = dmKinds.size === 1 ? [...dmKinds][0] : null;
-    const geom = [roF('Measurement', (e) => (e.kind === 'ang' ? fmt(Ent.dimValue(e)) + '°' : fmt(Ent.dimValue(e))))];
+    const U = window.WebCADUpdates;
+    const canDrive = (singleKind === 'linear' || singleKind === 'radial' || singleKind === 'arcl') && U && U.driveDimChange;
+    const measRow = canDrive
+      ? {
+        k: 'meas', label: 'Measurement', kind: 'num',
+        get: (e) => Ent.dimValue(e),
+        set: (t, v) => (v > 1e-6 && U.driveDimChange(ents(), t, v) ? undefined : false),
+      }
+      : roF('Measurement', (e) => (e.kind === 'ang' ? fmt(Ent.dimValue(e)) + '°' : fmt(Ent.dimValue(e))));
+    const dimRadF = () => ({
+      k: 'r', label: 'Radius', kind: 'num',
+      get: (e) => e.r,
+      set: (t, v) => {
+        if (v <= 0) return false;
+        if (U && U.driveDimChange) return U.driveDimChange(ents(), t, v, { rawRadius: true }) ? undefined : false;
+        t.r = v;
+      },
+    });
+    const geom = [measRow];
     if (singleKind === 'linear') {
       geom.push(
         numF('x1', 'Def point 1 X'), numF('y1', 'Def point 1 Y'),
@@ -2576,13 +2594,13 @@
         { k: 'rot', label: 'Dim line rotation', kind: 'deg', get: (e) => G.deg(G.normAng(Ent.dimGeom(e).rot)), set: (t, v) => { t.rot = G.rad(v); } }
       );
     } else if (singleKind === 'radial') {
-      geom.push(numF('x1', 'Center X'), numF('y1', 'Center Y'), numF('r', 'Radius', 0, true), numF('ox', 'Leader pt X'), numF('oy', 'Leader pt Y'));
+      geom.push(numF('x1', 'Center X'), numF('y1', 'Center Y'), dimRadF(), numF('ox', 'Leader pt X'), numF('oy', 'Leader pt Y'));
     } else if (singleKind === 'ang') {
       geom.push(numF('vx', 'Vertex X'), numF('vy', 'Vertex Y'), numF('x1', 'Point 1 X'), numF('y1', 'Point 1 Y'), numF('x2', 'Point 2 X'), numF('y2', 'Point 2 Y'), numF('ox', 'Arc pos X'), numF('oy', 'Arc pos Y'));
     } else if (singleKind === 'ord') {
       geom.push(enumF('axis', 'Axis', [{ v: 'x', l: 'X ordinate' }, { v: 'y', l: 'Y ordinate' }], 'x'), numF('x1', 'Feature X'), numF('y1', 'Feature Y'), numF('ox', 'Leader end X'), numF('oy', 'Leader end Y'), numF('bx', 'Datum X'), numF('by', 'Datum Y'));
     } else if (singleKind === 'arcl') {
-      geom.push(numF('cx', 'Center X'), numF('cy', 'Center Y'), numF('r', 'Radius', 0, true), numF('ox', 'Arc pos X'), numF('oy', 'Arc pos Y'));
+      geom.push(numF('cx', 'Center X'), numF('cy', 'Center Y'), dimRadF(), numF('ox', 'Arc pos X'), numF('oy', 'Arc pos Y'));
     }
     return [
       {
@@ -4231,6 +4249,17 @@
       if (v == null) return;
       recordChange(() => {
         const t = Ent.clone(e);
+        if (e.type === 'dim') {
+          const clean = replaceCtrlCodes(v);
+          const U = window.WebCADUpdates;
+          const nv = U && U.parseDimNumericValue && clean.trim() !== dimDefaultText(e)
+            ? U.parseDimNumericValue(e, clean)
+            : null;
+          if (nv != null && U.driveDimChange) {
+            t.text = '';
+            if (U.driveDimChange(ents(), t, nv)) { replaceEntity(e.id, t); return; }
+          }
+        }
         applyTextEdit(t, v, meta);
         if ((e.type === 'text' || e.type === 'mtext') && !t.text.trim()) { removeEntity(e.id); return; }
         replaceEntity(e.id, t);
