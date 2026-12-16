@@ -162,4 +162,14 @@ function ok(name, cond) {
   ok('empty layouts fall back to defaults', /if \(!d\.layouts\.length\) d\.layouts = \[newLayout\('Layout1'\), newLayout\('Layout2'\)\]/.test(norm));
 }
 
+/* B14 — mouse hover / picking performance caches and spatial index stay active. */
+{
+  const entities = read('entities.js');
+  ok('snap and viewPrim caches present', /snapCache = new WeakMap/.test(app) && /viewPrimCache = new WeakMap/.test(app));
+  ok('spatial grid indexes entity picking', /function ensureSpatialGrid\(/.test(app) && /function queryIndices\(/.test(app));
+  ok('paper space bitmap cache active', /paperCache = \{ cv: null/.test(app) && /const samePView =/.test(app));
+  ok('heavy hover uses bbox fast path', /function drawHoverFast\(/.test(app));
+  ok('insert hitDist culls children via bbox', /const childMayHit = \(k, lim\)/.test(entities) && /if \(!childMayHit\(k, lim\)\) continue/.test(entities));
+}
+
 console.log(`app-robustness: ${checks} assertions passed`);

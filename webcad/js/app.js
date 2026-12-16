@@ -196,6 +196,10 @@
   const bb = (e) => { const af = Ent.annoFactor(); let c = bboxCache.get(e); if (!c || c.blocks !== doc.blocks || c.sv !== styleVersion || c.af !== af) { c = { b: Ent.bbox(e), blocks: doc.blocks, sv: styleVersion, af }; bboxCache.set(e, c); } return c.b; };
   const geomPrimCache = new WeakMap();
   const geomPrimsOf = (e) => { const af = Ent.annoFactor(); let c = geomPrimCache.get(e); if (!c || c.blocks !== doc.blocks || c.sv !== styleVersion || c.af !== af) { c = { p: Ent.geomPrims(e), blocks: doc.blocks, sv: styleVersion, af }; geomPrimCache.set(e, c); } return c.p; };
+  const snapCache = new WeakMap();
+  const snapsOf = (e) => { const af = Ent.annoFactor(); let c = snapCache.get(e); if (!c || c.blocks !== doc.blocks || c.sv !== styleVersion || c.af !== af) { c = { s: Ent.snaps(e), blocks: doc.blocks, sv: styleVersion, af }; snapCache.set(e, c); } return c.s; };
+  const viewPrimCache = new WeakMap();
+  const viewPrimsOf = (e) => { const af = Ent.annoFactor(); let c = viewPrimCache.get(e); if (!c || c.blocks !== doc.blocks || c.sv !== styleVersion || c.af !== af) { c = { p: Ent.viewPrims(e), blocks: doc.blocks, sv: styleVersion, af }; viewPrimCache.set(e, c); } return c.p; };
   const fmt = (n) => Ent.fmt(n);
   const isNum = (s) => /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(s);
   const ltName = (k) => k.charAt(0) + k.slice(1).toLowerCase();
@@ -1078,24 +1082,135 @@
   const parseScale = (s) => { const m = String(s).match(/^\s*([\d.]+)\s*:\s*([\d.]+)\s*$/); return m && +m[2] > 0 ? +m[1] / +m[2] : null; };
 
   /* ================================ Picking & snapping ================================ */
+  /* Lazy 32x32 spatial hash grid for large drawings so pointermove pick/snap is O(1) instead of O(N). */
+  const GRID_N = 32;
+  let spIdx = { arr: null, n: -1, dt: -1, et: -1, sv: -1, bl: null, af: 0, grid: null };
+  function ensureSpatialGrid() {
+    const arr = ents(), n = arr.length;
+    if (n < 80) return null;
+    const af = Ent.annoFactor();
+    if (spIdx.arr === arr && spIdx.n === n && spIdx.dt === docTick && spIdx.et === docEditTick && spIdx.sv === styleVersion && spIdx.bl === doc.blocks && spIdx.af === af && spIdx.grid) {
+      return spIdx.grid;
+    }
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    const boxes = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const e = arr[i];
+      if (!e || e.type === 'xline' || e.type === 'ray') continue;
+      const b = bb(e);
+      if (!b || !Number.isFinite(b.x1) || !Number.isFinite(b.x2) || !Number.isFinite(b.y1) || !Number.isFinite(b.y2)) continue;
+      boxes[i] = b;
+      if (b.x1 < minX) minX = b.x1;
+      if (b.y1 < minY) minY = b.y1;
+      if (b.x2 > maxX) maxX = b.x2;
+      if (b.y2 > maxY) maxY = b.y2;
+    }
+    if (!Number.isFinite(minX) || maxX <= minX || maxY <= minY) return null;
+    const cw = (maxX - minX) / GRID_N || 1, ch = (maxY - minY) / GRID_N || 1;
+    const cells = new Array(GRID_N * GRID_N);
+    const large = [];
+    const clamp = (v, hi) => (v < 0 ? 0 : v > hi ? hi : v);
+    for (let i = 0; i < n; i++) {
+      const b = boxes[i];
+      if (!b) { large.push(i); continue; }
+      const x0 = clamp(Math.floor((b.x1 - minX) / cw), GRID_N - 1);
+      const x1 = clamp(Math.floor((b.x2 - minX) / cw), GRID_N - 1);
+      const y0 = clamp(Math.floor((b.y1 - minY) / ch), GRID_N - 1);
+      const y1 = clamp(Math.floor((b.y2 - minY) / ch), GRID_N - 1);
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) > 24) { large.push(i); continue; }
+      for (let y = y0; y <= y1; y++) {
+        const row = y * GRID_N;
+        for (let x = x0; x <= x1; x++) {
+          const ci = row + x;
+          (cells[ci] || (cells[ci] = [])).push(i);
+        }
+      }
+    }
+    const grid = { minX, minY, maxX, maxY, cw, ch, cells, large, stamps: new Int32Array(n), stamp: 0 };
+    spIdx = { arr, n, dt: docTick, et: docEditTick, sv: styleVersion, bl: doc.blocks, af, grid };
+    return grid;
+  }
+  function queryIndices(p, pad) {
+    const g = ensureSpatialGrid();
+    if (!g) return null;
+    const clamp = (v, hi) => (v < 0 ? 0 : v > hi ? hi : v);
+    const x0 = clamp(Math.floor((p.x - pad - g.minX) / g.cw), GRID_N - 1);
+    const x1 = clamp(Math.floor((p.x + pad - g.minX) / g.cw), GRID_N - 1);
+    const y0 = clamp(Math.floor((p.y - pad - g.minY) / g.ch), GRID_N - 1);
+    const y1 = clamp(Math.floor((p.y + pad - g.minY) / g.ch), GRID_N - 1);
+    if (++g.stamp > 0x7ffffff0) { g.stamps.fill(0); g.stamp = 1; }
+    const st = g.stamp, out = [];
+    for (let y = y0; y <= y1; y++) {
+      const row = y * GRID_N;
+      for (let x = x0; x <= x1; x++) {
+        const bucket = g.cells[row + x];
+        if (!bucket) continue;
+        for (let k = 0; k < bucket.length; k++) {
+          const idx = bucket[k];
+          if (g.stamps[idx] !== st) { g.stamps[idx] = st; out.push(idx); }
+        }
+      }
+    }
+    for (let k = 0; k < g.large.length; k++) {
+      const idx = g.large[k];
+      if (g.stamps[idx] !== st) { g.stamps[idx] = st; out.push(idx); }
+    }
+    return out;
+  }
+
   function pickAllAt(p, editableOnly) {
     const tol = 6 / MAP.s;
     const geomHits = [], hatchHits = [];
-    for (let i = ents().length - 1; i >= 0; i--) {
-      const e = ents()[i];
-      if (editableOnly ? !isEditable(e) : !isVisible(e)) continue;
-      const b = bb(e);
-      if (p.x < b.x1 - tol || p.x > b.x2 + tol || p.y < b.y1 - tol || p.y > b.y2 + tol) continue;
-      const d = Ent.hitDist(e, p, tol);
-      if (d < tol) (e.type === 'hatch' ? hatchHits : geomHits).push({ id: e.id, e, d });
+    const arr = ents();
+    const idxs = queryIndices(p, tol);
+    if (idxs) {
+      idxs.sort((a, b) => b - a);
+      for (let k = 0; k < idxs.length; k++) {
+        const e = arr[idxs[k]];
+        if (!e || (editableOnly ? !isEditable(e) : !isVisible(e))) continue;
+        const b = bb(e);
+        if (p.x < b.x1 - tol || p.x > b.x2 + tol || p.y < b.y1 - tol || p.y > b.y2 + tol) continue;
+        const d = Ent.hitDist(e, p, tol);
+        if (d < tol) (e.type === 'hatch' ? hatchHits : geomHits).push({ id: e.id, e, d });
+      }
+    } else {
+      for (let i = arr.length - 1; i >= 0; i--) {
+        const e = arr[i];
+        if (editableOnly ? !isEditable(e) : !isVisible(e)) continue;
+        const b = bb(e);
+        if (p.x < b.x1 - tol || p.x > b.x2 + tol || p.y < b.y1 - tol || p.y > b.y2 + tol) continue;
+        const d = Ent.hitDist(e, p, tol);
+        if (d < tol) (e.type === 'hatch' ? hatchHits : geomHits).push({ id: e.id, e, d });
+      }
     }
     geomHits.sort((a, b) => a.d - b.d);
     hatchHits.sort((a, b) => a.d - b.d);
     return [...geomHits, ...hatchHits];
   }
   function pickAt(p, editableOnly) {
-    const hits = pickAllAt(p, editableOnly);
-    return hits.length ? hits[0].id : null;
+    const tol = 6 / MAP.s;
+    const arr = ents();
+    const idxs = queryIndices(p, tol);
+    let bestGeom = null, bestGeomD = tol, bestGeomIdx = -1;
+    let bestHatch = null, bestHatchD = tol, bestHatchIdx = -1;
+    const checkEnt = (e, idx) => {
+      if (!e || (editableOnly ? !isEditable(e) : !isVisible(e))) return;
+      const b = bb(e);
+      if (p.x < b.x1 - tol || p.x > b.x2 + tol || p.y < b.y1 - tol || p.y > b.y2 + tol) return;
+      const d = Ent.hitDist(e, p, tol);
+      if (d >= tol) return;
+      if (e.type === 'hatch') {
+        if (d < bestHatchD - 1e-12 || (Math.abs(d - bestHatchD) <= 1e-12 && idx > bestHatchIdx)) { bestHatchD = d; bestHatch = e.id; bestHatchIdx = idx; }
+      } else {
+        if (d < bestGeomD - 1e-12 || (Math.abs(d - bestGeomD) <= 1e-12 && idx > bestGeomIdx)) { bestGeomD = d; bestGeom = e.id; bestGeomIdx = idx; }
+      }
+    };
+    if (idxs) {
+      for (let k = 0; k < idxs.length; k++) checkEnt(arr[idxs[k]], idxs[k]);
+    } else {
+      for (let i = arr.length - 1; i >= 0; i--) checkEnt(arr[i], i);
+    }
+    return bestGeom != null ? bestGeom : bestHatch;
   }
   function gripAt(sx, sy) {
     if (selection.size > 200) return null;
@@ -1150,11 +1265,15 @@
     const modes = oneShot ? { [oneShot]: true } : S.osnapModes;
     const near = [];
     const nearAll = [];
-    for (const e of ents()) {
-      if (!isVisible(e)) continue;
+    const arr = ents();
+    const idxs = queryIndices(p, ap);
+    const count = idxs ? idxs.length : arr.length;
+    for (let ii = 0; ii < count; ii++) {
+      const e = idxs ? arr[idxs[ii]] : arr[ii];
+      if (!e || !isVisible(e)) continue;
       const b = bb(e);
       if (p.x < b.x1 - ap || p.x > b.x2 + ap || p.y < b.y1 - ap || p.y > b.y2 + ap) continue;
-      for (const s of Ent.snaps(e)) {
+      for (const s of snapsOf(e)) {
         if (!modes[s.k]) continue;
         if (ignoreId != null && e.id === ignoreId && s.k === 'node') continue;
         const d = G.dist(p, s);
@@ -1172,7 +1291,15 @@
       for (const e of nearAll) { const q = Ent.nearestOn(e, p); if (q) { const d = G.dist(p, q); if (d < bd) { bd = d; best = { x: q.x, y: q.y, k: 'nea' }; } } }
     }
     if ((modes.int || modes.appint) && near.length > 0) {
-      const prims = near.map((e) => geomPrimsOf(e));
+      const pad3 = ap * 3;
+      const primNear = (pr) => {
+        if (pr.k === 'seg') {
+          return !(Math.max(pr.a.x, pr.b.x) < p.x - pad3 || Math.min(pr.a.x, pr.b.x) > p.x + pad3
+            || Math.max(pr.a.y, pr.b.y) < p.y - pad3 || Math.min(pr.a.y, pr.b.y) > p.y + pad3);
+        }
+        return !(Math.abs(p.x - pr.c.x) > pr.r + pad3 || Math.abs(p.y - pr.c.y) > pr.r + pad3);
+      };
+      const prims = near.map((e) => geomPrimsOf(e).filter(primNear).slice(0, 60));
       for (let i = 0; i < near.length; i++) for (let j = i; j < near.length; j++) {
         for (const a of prims[i]) for (const b of prims[j]) {
           if (i === j && a === b) continue;
@@ -1335,9 +1462,10 @@
       draw(light);
     });
   }
-  /* bitmap of the model-space drawing (without hover) for cached light redraws */
-  const STATIC_CACHE_MIN = 80;
+  /* bitmap of the model-space / paper-space drawing (without hover) for cached light redraws */
+  const STATIC_CACHE_MIN = 8;
   const staticCache = { cv: null, key: '', t: 0 };
+  const paperCache = { cv: null, key: '', map: null };
   let docTick = 0, docEditTick = 0, suppressHover = false, viewMovedAt = 0, settleTimer = null;
   /* zoom / pan in progress: big drawings show the cached bitmap scaled, then redraw sharp when the view stops */
   function viewMoving() {
@@ -1421,7 +1549,7 @@
       }
       return;
     }
-    const prims = Ent.viewPrims(e);
+    const prims = viewPrimsOf(e);
     const prevAlpha = ctx.globalAlpha;
     const tr = Math.max(0, Math.min(90, +(layerOf(e.layer).transp) || 0));
     const baseAlpha = tr ? (1 - tr / 100) : 1;
@@ -1689,12 +1817,31 @@
     if (window.View3D && View3D.active()) { View3D.draw(); if (window.Dim3DOverlay) Dim3DOverlay.sync(); return; }
     try { drawInner(!!light); } finally { workAnno(); if (window.Dim3DOverlay) Dim3DOverlay.sync(); }
   }
+  function drawHoverFast(e) {
+    if (!e || !isVisible(e) || e.type === 'vport') return;
+    const heavy = (e.type === 'insert' && Ent.children(e).length > 200) || (e.type === 'hatch' && viewPrimsOf(e).length > 200);
+    if (heavy) {
+      const b = bb(e);
+      if (b) {
+        const p1 = w2s(P(b.x1, b.y2)), p2 = w2s(P(b.x2, b.y1));
+        ctx.save();
+        ctx.strokeStyle = colorOf(e);
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y);
+        ctx.restore();
+        return;
+      }
+    }
+    drawEntity(e, colorOf(e), { width: 2.6 });
+  }
+
   function drawInner(light) {
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     Ent.setAnnoFactor(annoModel());
     if (space.mode === 'model') {
       syncMap();
-      const big = !exportMode && doc.entities.length >= STATIC_CACHE_MIN;
+      const big = !exportMode && (doc.entities.length >= STATIC_CACHE_MIN || doc.entities.some((e) => e && (e.type === 'insert' || e.type === 'hatch' || e.type === 'spline' || e.type === 'table' || e.type === 'dim')));
       const key = big ? staticKey() : '';
       const now = performance.now();
       const C = staticCache, sameView = C.map && C.map.s === MAP.s && C.map.tx === MAP.tx && C.map.ty === MAP.ty;
@@ -1726,37 +1873,71 @@
           staticCache.key = key; staticCache.t = now; staticCache.map = { s: MAP.s, tx: MAP.tx, ty: MAP.ty };
         } else if (staticCache.cv) { staticCache.cv = null; staticCache.key = ''; }
       }
-      if (big && hoverId != null && !selection.has(hoverId)) {   // hover drawn over the cached bitmap
-        const e = byId(hoverId);
-        if (e && isVisible(e) && e.type !== 'vport') drawEntity(e, colorOf(e), { width: 2.6 });
-      }
+      if (big && hoverId != null && !selection.has(hoverId)) drawHoverFast(byId(hoverId));   // hover drawn over the cached bitmap
     } else {
       const L = curLayout(), [pw, ph] = paperSize(L);
       syncMap();
       const Lm = mapFor(L.view);
       MAP = Lm;
-      ctx.fillStyle = '#3b414b'; ctx.fillRect(0, 0, W, H);
-      const a = w2s(P(0, ph)), b = w2s(P(pw, 0));
-      ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(a.x + 5, a.y + 5, b.x - a.x, b.y - a.y);
-      ctx.fillStyle = '#ffffff'; ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
-      const m1 = w2s(P(5, ph - 5)), m2 = w2s(P(pw - 5, 5));
-      ctx.strokeStyle = '#9aa3af'; ctx.setLineDash([4, 4]); ctx.lineWidth = 1; ctx.strokeRect(m1.x + 0.5, m1.y + 0.5, m2.x - m1.x, m2.y - m1.y); ctx.setLineDash([]);
-      for (const vp of L.ents) {
-        if (vp.type !== 'vport' || !isVisible(vp)) continue;
-        const p1 = w2s(P(vp.x1, vp.y2)), p2 = w2s(P(vp.x2, vp.y1));
-        ctx.save(); ctx.beginPath(); ctx.rect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y); ctx.clip();
-        MAP = vpMap(Lm, vp);
-        Ent.setAnnoFactor(vp.k > 0 ? 1 / vp.k : 1);   // annotative objects follow each viewport's scale
-        drawImages(doc.entities);
-        drawProxies(undefined, true);
-        drawList(doc.entities, true, space.mode === 'mspace' && space.vid === vp.id);
-        ctx.restore();
-        MAP = Lm;
+      const P0 = paperCache;
+      const pk = !exportMode ? [W, H, DPR, docTick, docEditTick, styleVersion, space.mode, space.li, space.vid || '', doc.entities.length, L.ents.length, doc.annoScale || 1, S.lwt ? 1 : 0, selection.size, cmd ? cmd.name : ''].join('|') : '';
+      const samePView = P0.map && P0.map.s === Lm.s && P0.map.tx === Lm.tx && P0.map.ty === Lm.ty;
+      if (!exportMode && light && P0.cv && P0.key === pk && samePView) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(P0.cv, 0, 0);
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      } else {
+        suppressHover = !exportMode;
+        try {
+          ctx.fillStyle = '#3b414b'; ctx.fillRect(0, 0, W, H);
+          const a = w2s(P(0, ph)), b = w2s(P(pw, 0));
+          ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(a.x + 5, a.y + 5, b.x - a.x, b.y - a.y);
+          ctx.fillStyle = '#ffffff'; ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
+          const m1 = w2s(P(5, ph - 5)), m2 = w2s(P(pw - 5, 5));
+          ctx.strokeStyle = '#9aa3af'; ctx.setLineDash([4, 4]); ctx.lineWidth = 1; ctx.strokeRect(m1.x + 0.5, m1.y + 0.5, m2.x - m1.x, m2.y - m1.y); ctx.setLineDash([]);
+          for (const vp of L.ents) {
+            if (vp.type !== 'vport' || !isVisible(vp)) continue;
+            const p1 = w2s(P(vp.x1, vp.y2)), p2 = w2s(P(vp.x2, vp.y1));
+            ctx.save(); ctx.beginPath(); ctx.rect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y); ctx.clip();
+            MAP = vpMap(Lm, vp);
+            Ent.setAnnoFactor(vp.k > 0 ? 1 / vp.k : 1);   // annotative objects follow each viewport's scale
+            drawImages(doc.entities);
+            drawProxies(undefined, true);
+            drawList(doc.entities, true, space.mode === 'mspace' && space.vid === vp.id);
+            ctx.restore();
+            MAP = Lm;
+          }
+          Ent.setAnnoFactor(1);
+          drawImages(L.ents);
+          drawProxies(layoutRaw(L), true);
+          drawList(L.ents, true, space.mode === 'paper');
+        } finally { suppressHover = false; }
+        if (!exportMode) {
+          const c = P0.cv || (P0.cv = document.createElement('canvas'));
+          if (c.width !== canvas.width || c.height !== canvas.height) { c.width = canvas.width; c.height = canvas.height; }
+          const cx = c.getContext('2d');
+          cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, c.width, c.height); cx.drawImage(canvas, 0, 0);
+          P0.key = pk; P0.map = { s: Lm.s, tx: Lm.tx, ty: Lm.ty };
+        }
       }
-      Ent.setAnnoFactor(1);
-      drawImages(L.ents);
-      drawProxies(layoutRaw(L), true);
-      drawList(L.ents, true, space.mode === 'paper');
+      if (!exportMode && hoverId != null && !selection.has(hoverId)) {
+        if (space.mode === 'paper') {
+          drawHoverFast(L.ents.find((x) => x.id === hoverId));
+        } else if (space.mode === 'mspace') {
+          const vp = L.ents.find((x) => x.type === 'vport' && x.id === space.vid);
+          const e = byId(hoverId);
+          if (vp && isVisible(vp) && e && isVisible(e)) {
+            const p1 = w2s(P(vp.x1, vp.y2)), p2 = w2s(P(vp.x2, vp.y1));
+            ctx.save(); ctx.beginPath(); ctx.rect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y); ctx.clip();
+            MAP = vpMap(Lm, vp);
+            Ent.setAnnoFactor(vp.k > 0 ? 1 / vp.k : 1);
+            drawHoverFast(e);
+            ctx.restore();
+            MAP = Lm;
+            Ent.setAnnoFactor(1);
+          }
+        }
+      }
       for (const vp of L.ents) {
         if (vp.type !== 'vport' || !isVisible(vp)) continue;
         const p1 = w2s(P(vp.x1, vp.y2)), p2 = w2s(P(vp.x2, vp.y1));

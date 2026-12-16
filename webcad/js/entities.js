@@ -1736,19 +1736,44 @@ const Ent = (() => {
       return edge;
     }
     if (e.type === 'insert') {
+      const childMayHit = (k, lim) => {
+        if (lim <= 0) return true;
+        if (k.type === 'line') {
+          return !(Math.max(k.x1, k.x2) < p.x - lim || Math.min(k.x1, k.x2) > p.x + lim
+            || Math.max(k.y1, k.y2) < p.y - lim || Math.min(k.y1, k.y2) > p.y + lim);
+        }
+        if (k.type === 'circle' || k.type === 'arc') {
+          return !(Math.abs(p.x - k.cx) > k.r + lim || Math.abs(p.y - k.cy) > k.r + lim);
+        }
+        if (k.type === 'insert' || k.type === 'hatch' || k.type === 'pline' || k.type === 'spline') {
+          const kb = bbox(k);
+          return !(p.x < kb.x1 - lim || p.x > kb.x2 + lim || p.y < kb.y1 - lim || p.y > kb.y2 + lim);
+        }
+        return true;
+      };
       if (e.clip && !e.clip.off && e.clip.pts && e.clip.pts.length >= 3) {
         const edge = loopsEdgeDist([e.clip.pts], p);
         if (!pointInLoops(p, [e.clip.pts])) return edge;
         let m = edge;
-        for (const k of children(e)) m = Math.min(m, hitDist(k, p, tol));
+        for (const k of children(e)) {
+          const lim = tol > 0 ? Math.min(tol, m) : 0;
+          if (!childMayHit(k, lim)) continue;
+          const d = hitDist(k, p, tol);
+          if (d < m) { m = d; if (m === 0) break; }
+        }
         return m;
       }
       let m = Infinity;
-      for (const k of children(e)) m = Math.min(m, hitDist(k, p, tol));
+      for (const k of children(e)) {
+        const lim = tol > 0 ? (m < tol ? m : tol) : 0;
+        if (!childMayHit(k, lim)) continue;
+        const d = hitDist(k, p, tol);
+        if (d < m) { m = d; if (m === 0) break; }
+      }
       return m;
     }
     let m = Infinity;
-    for (const pr of viewPrims(e)) { const d = primDist(pr, p); if (d < m) m = d; }
+    for (const pr of viewPrims(e)) { const d = primDist(pr, p); if (d < m) { m = d; if (m === 0) break; } }
     return m;
   }
 
