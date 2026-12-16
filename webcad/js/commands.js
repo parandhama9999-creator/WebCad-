@@ -3093,6 +3093,16 @@ const Commands = (() => {
         l.name = newNm;
         if (api.currentLayer && api.currentLayer() === prev) api.setCurrentLayer(newNm);
         for (const e of (api.allEntities ? api.allEntities() : [])) if (e.layer === prev) api.replace(e.id, { ...e, layer: newNm });
+        const doc = typeof window !== 'undefined' && window.WebCAD && window.WebCAD.doc;
+        if (doc) {
+          for (const e of (doc.entities || [])) if (e.layer === prev) e.layer = newNm;
+          for (const L of (doc.layouts || [])) {
+            for (const e of (L.ents || [])) {
+              if (e.layer === prev) e.layer = newNm;
+              if (e.type === 'vport' && Array.isArray(e.vpFrozen)) e.vpFrozen = e.vpFrozen.map((x) => (x === prev ? newNm : x));
+            }
+          }
+        }
         if (api.markDirty) api.markDirty();
         continue;
       }
@@ -3275,10 +3285,11 @@ const Commands = (() => {
     if (!val) return;
     const u = val.toUpperCase();
     const matches = (api.visibleEntities ? api.visibleEntities() : []).filter((e) => {
+      const lr = api.layer ? api.layer(e.layer) : null;
       if (by === 'Type') return e.type.toUpperCase() === u || (u === 'POLYLINE' && e.type === 'pline') || (u === 'DIMENSION' && e.type === 'dim');
       if (by === 'Layer') return (e.layer || '0').toUpperCase() === u;
-      if (by === 'Color') return String(e.color != null ? e.color : (api.layer ? api.layer(e.layer).color : 7)) === val;
-      if (by === 'Linetype') return (e.lt || (api.layer ? api.layer(e.layer).lt : 'CONTINUOUS') || 'CONTINUOUS').toUpperCase() === u;
+      if (by === 'Color') return String(e.color != null ? e.color : (lr && lr.color != null ? lr.color : 7)) === val;
+      if (by === 'Linetype') return (e.lt || (lr && lr.lt) || 'CONTINUOUS').toUpperCase() === u;
       return false;
     });
     if (api.setSelection) api.setSelection(matches.map((e) => e.id));
@@ -3536,7 +3547,7 @@ const Commands = (() => {
     occured: 'occurred', accomodate: 'accommodate', lenght: 'length', widht: 'width',
     heigth: 'height', diamter: 'diameter', raduis: 'radius', centerlne: 'centerline',
     tollerance: 'tolerance', dimmension: 'dimension', materail: 'material',
-    steal: 'steel', alumium: 'aluminum', standardd: 'standard', notez: 'notes',
+    alumium: 'aluminum', standardd: 'standard', notez: 'notes',
     seciton: 'section', detial: 'detail', elevaton: 'elevation',
   };
   function* SPELL(api) {
@@ -3545,10 +3556,10 @@ const Commands = (() => {
     for (const e of targets) {
       const txt = String(e.text || '');
       checked++;
-      const hits = [];
+      const hits = [], seen = new Set();
       for (const m of txt.matchAll(/\b([A-Za-z]+)\b/g)) {
         const w = m[1], lw = w.toLowerCase();
-        if (COMMON_TYPOS[lw]) hits.push([w, COMMON_TYPOS[lw]]);
+        if (COMMON_TYPOS[lw] && !seen.has(w)) { seen.add(w); hits.push([w, COMMON_TYPOS[lw]]); }
       }
       if (!hits.length) continue;
       let next = txt;
@@ -3646,7 +3657,7 @@ const Commands = (() => {
       const v = (opt(a) || 'Single').toUpperCase();
       api.log(`Viewport configuration: ${named[v] || v} (single model-space viewport).`);
     }, 'Model space viewport configuration'],
-    COUNTLIST: [function*(api){ const n=(api.doc?.entities||[]).filter(e=>e.type==='insert').length; api.log('Block references: '+n); }, 'Counts block references'],
+    COUNTLIST: [function*(api){ const n=(api.allEntities ? api.allEntities() : []).filter(e=>e.type==='insert').length; api.log('Block references: '+n); }, 'Counts block references'],
     ACTIVITYINSIGHTS: [function*(api){ api.log('Activity Insights: command history is shown in the command line.'); }, 'Shows drawing activity history'],
     MVIEW: [MVIEW, 'Create a layout viewport'],
     DIMLINEAR: [DIMLINEAR, 'Horizontal / vertical dimension'],

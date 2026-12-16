@@ -482,7 +482,6 @@ struct State {
     expected: Vec<Value>,
     last_profile: Option<usize>,
     warnings: Vec<String>,
-    hole_count: usize,
 }
 
 impl State {
@@ -497,7 +496,6 @@ impl State {
             expected: Vec::new(),
             last_profile: None,
             warnings: Vec::new(),
-            hole_count: 0,
         }
     }
 

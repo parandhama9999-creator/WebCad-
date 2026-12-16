@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.73
+
+- **Bug fixes & quality pass across 2D commands and T2D Rust engine:**
+  - `VPLAYER` `Freeze` now stores the canonical layer name casing so viewport freezes match case-insensitively with layer visibility checks.
+  - `CHSPACE` now moves objects between Model space and the active layout / viewport's owning layout instead of always targeting the first layout.
+  - `ATTDISP` (`Normal`, `ON`, `OFF`) now controls live block attribute visibility in rendering.
+  - `FILTER` safely handles entities whose layer definition is missing; `-LAYER` (`Rename`) also updates layout entities and viewport freeze lists; `SPELL` avoids false-positives on `"steal"` and deduplicates repeated misspellings per text object; status bar `Object Snap Settings…` opens directly on the Object Snap tab.
+  - Cleaned all compiler warnings in `webcad-desktop/t2d`.
+
 ## v1.2.72
 
 - **Complete 2D AutoCAD command & dialog parity (472 generator defs, 62 primary UI commands, 219 aliases):**

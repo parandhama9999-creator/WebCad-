@@ -436,7 +436,6 @@ pub fn mirror_profile(p: &Profile, axis: &str) -> Profile {
                     *v = -*v;
                 }
             }
-            _ => {}
         }
         if let Profile::Slot { a, .. } = &mut q {
             *a = -*a;
@@ -454,7 +453,6 @@ pub fn mirror_profile(p: &Profile, axis: &str) -> Profile {
                     *v = -*v;
                 }
             }
-            _ => {}
         }
         if let Profile::Slot { a, .. } = &mut q {
             *a = PI - *a;

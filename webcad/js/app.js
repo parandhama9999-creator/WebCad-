@@ -519,6 +519,7 @@
       zoomExtents();
     },
     inLayout: () => space.mode === 'paper',
+    currentLayout: () => curLayout(),
     layoutPrintable: () => { const [pw, ph] = paperSize(curLayout()); return { x1: 10, y1: 10, x2: pw - 10, y2: ph - 10 }; },
     addViewport: (r) => { addViewportTo(curLayout(), r); markDirty(); },
   };
@@ -3285,7 +3286,7 @@
   };
   $('#osnapArrow').onclick = (ev) => {
     const items = OSNAP_ITEMS.map(([k, n]) => ({ label: `${S.osnapModes[k] ? '✓' : ' '}  ${n}`, fn: () => { S.osnapModes[k] = !S.osnapModes[k]; if (S.osnapModes[k]) S.osnap = true; syncStatus(); autosave(); log(`<${n} snap ${S.osnapModes[k] ? 'on' : 'off'}>`, 'muted'); } }));
-    items.push('-', { label: 'Object Snap Settings…', fn: () => togglePalette('#dlgSettings', true) });
+    items.push('-', { label: 'Object Snap Settings…', fn: () => openSettingsTab(1) });
     menuAbove(ev.currentTarget, items);
   };
   /* workspaces: Drafting & Annotation (2D) / 3D Modeling, from the status bar gear or the title bar */

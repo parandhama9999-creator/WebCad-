@@ -140,11 +140,16 @@ test('2C: ADDSELECTED and FILTER', () => {
 
   runCmd('FILTER', api, [K('Layer'), 'WALLS']);
   assert.deepEqual(api.selection, [1]);
+
+  const orphanApi = makeApi([{ id: 5, type: 'line', layer: 'MISSING_LAYER', x1: 0, y1: 0, x2: 1, y2: 0 }]);
+  orphanApi.layer = () => null;
+  runCmd('FILTER', orphanApi, [K('Color'), '7']);
+  assert.deepEqual(orphanApi.selection, [5]);
 });
 
 test('2C: TEXTTOFRONT, HATCHTOBACK, TEXTFIT, SPELL', () => {
   const api = makeApi([
-    { id: 1, type: 'text', x: 0, y: 0, h: 2.5, text: 'teh lenght' },
+    { id: 1, type: 'text', x: 0, y: 0, h: 2.5, text: 'teh lenght teh steal' },
     { id: 2, type: 'hatch', loops: [[P(0, 0), P(10, 0), P(10, 10)]], pattern: 'SOLID' },
     { id: 3, type: 'line', x1: 0, y1: 0, x2: 5, y2: 0 },
   ]);
@@ -152,10 +157,10 @@ test('2C: TEXTTOFRONT, HATCHTOBACK, TEXTFIT, SPELL', () => {
   assert.equal(api.ents[0].id, 2);
   runCmd('TEXTTOFRONT', api, [K('Text')]);
   assert.equal(api.ents[api.ents.length - 1].id, 1);
-  runCmd('TEXTFIT', api, [{ id: 1, pt: P(0, 0) }, P(30, 0)]);
+  runCmd('TEXTFIT', api, [{ id: 1, pt: P(0, 0) }, P(50, 0)]);
   assert.ok(api.ents.find((e) => e.id === 1).wf > 1);
   runCmd('SPELL', api, [K('Change'), K('Change')]);
-  assert.equal(api.ents.find((e) => e.id === 1).text, 'the length');
+  assert.equal(api.ents.find((e) => e.id === 1).text, 'the length the steal');
 });
 
 test('2C: DIMOVERRIDE, DIMJOGLINE (+ jog prims), DIMDISASSOCIATE', () => {

@@ -251,3 +251,36 @@ test('2D complete: all remaining -CMD variants, aliases, and IMMEDIATE UI comman
     assert.ok(appSrc.includes(`${im}:`), `IMMEDIATE ${im} registered in app.js`);
   }
 });
+
+test('2D fixes: VPLAYER case-insensitive freeze, CHSPACE active layout, and ATTDISP rendering', () => {
+  const api = makeApi([
+    { id: 1, type: 'line', x1: 0, y1: 0, x2: 5, y2: 0 },
+  ]);
+  api.addLayer('Walls');
+  const vp2 = { id: 99, type: 'vport', x1: 0, y1: 0, x2: 100, y2: 100, cx: 0, cy: 0, k: 1, vpFrozen: [] };
+  api.layouts.push({ name: 'Layout2', ents: [vp2] });
+  api.setActiveVp(vp2);
+  runCmd('VPLAYER', api, [K('Freeze'), 'walls']);
+  assert.ok(vp2.vpFrozen.includes('Walls'), 'VPLAYER canonicalizes layer name casing');
+
+  runCmd('CHSPACE', api, [[1]]);
+  assert.equal(api.layouts[1].ents.length, 2, 'CHSPACE places objects on Layout2 owning the active viewport');
+  assert.equal(api.layouts[0].ents.length, 2, 'CHSPACE leaves Layout1 untouched');
+
+  Ent.setBlockSource(() => global.WebCAD.doc.blocks);
+  global.WebCAD.doc.blocks.ATTB = {
+    base: { x: 0, y: 0 },
+    ents: [
+      { type: 'attdef', tag: 'VIS', x: 0, y: 0, h: 2.5, def: 'V' },
+      { type: 'attdef', tag: 'HID', x: 0, y: 5, h: 2.5, def: 'H', invisible: true },
+    ],
+  };
+  const ins = { id: 10, type: 'insert', name: 'ATTB', x: 0, y: 0, sx: 1, sy: 1, rot: 0, attribs: { VIS: 'ShowMe', HID: 'Secret' } };
+  global.WebCAD.S.attDisp = 'Normal';
+  assert.deepEqual(Ent.prims(ins).filter((p) => p.k === 'text').map((p) => p.s), ['ShowMe']);
+  global.WebCAD.S.attDisp = 'ON';
+  assert.deepEqual(Ent.prims(ins).filter((p) => p.k === 'text').map((p) => p.s), ['ShowMe', 'Secret']);
+  global.WebCAD.S.attDisp = 'OFF';
+  assert.deepEqual(Ent.prims(ins).filter((p) => p.k === 'text').map((p) => p.s), []);
+  global.WebCAD.S.attDisp = 'Normal';
+});

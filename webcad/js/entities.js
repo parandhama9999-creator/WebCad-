@@ -1320,11 +1320,13 @@ const Ent = (() => {
     const blocks = blockSource();
     const def = blocks[e.name];
     if (!def || depth > 8) return [];
+    const attDisp = (typeof window !== 'undefined' && window.WebCAD && window.WebCAD.S && window.WebCAD.S.attDisp) || 'Normal';
     const c = kidCache.get(e);
-    if (c && c.blocks === blocks) return c.kids;
+    if (c && c.blocks === blocks && c.attDisp === attDisp) return c.kids;
     depth++;
     const m0 = insertMatrix(e, def.base || P(0, 0));
     const kids = [];
+    const showAtt = (a) => attDisp !== 'OFF' && (attDisp === 'ON' || !a.inv) && !!a.value;
     try {
       const atts = attribItems(e, def), byTag = new Map(atts.map((a) => [a.tag, a]));
       for (const Mi of (e.arr ? arrMatrices(e.arr) : [null])) {
@@ -1343,18 +1345,18 @@ const Ent = (() => {
           const a = byTag.get(k.tag);
           if (!a || done.has(k.tag)) continue;
           done.add(k.tag);
-          if (a.inv || !a.value) continue;
+          if (!showAtt(a)) continue;
           // own placement from the file, else the (possibly dynamic-block adjusted) ATTDEF
           k = e.attribGeo && e.attribGeo[k.tag] ? attribText(a) : attribText({ ...a, x: k0.x, y: k0.y, h: k0.h, rot: k0.rot || 0, align: k0.align || 'left', style: k0.style, wf: k0.wf, layer: k0.layer, color: k0.color });
         }
         put(k);
       }
-      for (const a of atts) if (!a.attdef && !a.inv && a.value) put(attribText(a));   // attributes the block no longer defines
+      for (const a of atts) if (!a.attdef && showAtt(a)) put(attribText(a));   // attributes the block no longer defines
       // objects kept verbatim from DXF/DWG inside the block (tables, wipeouts, multileaders ...) are drawn too
       if (def.raw && def.raw.length && typeof window !== 'undefined' && window.DxfProxy) for (const k of window.DxfProxy.ents(def.raw, { blocks })) put(k);
       }
     } finally { depth--; }
-    kidCache.set(e, { blocks, kids });
+    kidCache.set(e, { blocks, attDisp, kids });
     return kids;
   }
   function usesBlock(e, name, seen = new Set()) {

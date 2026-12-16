@@ -85,7 +85,7 @@
     const ids = yield* sel(api, 'Select objects to move between model space and paper space');
     if (!ids) return;
     const layouts = api.allLayouts ? api.allLayouts() : (d.layouts || []);
-    const L = layouts[0];
+    const L = (api.currentLayout && api.currentLayout()) || (vp && layouts.find((l) => (l.ents || []).some((e) => e.id === vp.id))) || layouts[0];
     if (!vp && (!L || !Array.isArray(L.ents))) { api.log('No paper-space layout available.'); return; }
     let moved = 0;
     if (api.inLayout()) {
@@ -353,9 +353,12 @@
     const raw = String((yield req('string', `Enter layer name(s) to ${o.toLowerCase()} in active viewport`)) || '').trim();
     if (!raw) return;
     const names = raw.split(',').map((s) => s.trim()).filter(Boolean);
+    const layers = api.allLayers ? api.allLayers() : [];
     for (const nm of names) {
-      if (o === 'Freeze' && !vp.vpFrozen.includes(nm)) vp.vpFrozen.push(nm);
-      if (o === 'Thaw') vp.vpFrozen = vp.vpFrozen.filter((x) => x.toUpperCase() !== nm.toUpperCase());
+      const hit = layers.find((l) => l.name.toUpperCase() === nm.toUpperCase());
+      const canon = hit ? hit.name : nm;
+      if (o === 'Freeze' && !vp.vpFrozen.some((x) => x.toUpperCase() === canon.toUpperCase())) vp.vpFrozen.push(canon);
+      if (o === 'Thaw') vp.vpFrozen = vp.vpFrozen.filter((x) => x.toUpperCase() !== canon.toUpperCase());
     }
     if (api.markDirty) api.markDirty();
     api.log(`VPLAYER ${o}: ${names.join(', ')}.`);
@@ -427,6 +430,7 @@
     const k = yield req('keyword', `Enter attribute visibility setting [Normal/ON/OFF] <${cur}>`, { options: ['Normal', 'ON', 'OFF'], default: { option: cur } });
     const o = opt(k) || cur;
     api.S.attDisp = o;
+    if (api.markDirty) api.markDirty();
     api.log(`Attribute display: ${o}.`);
   }
 
