@@ -397,6 +397,31 @@
      storage area is reported instead of being swallowed, because the recovery copy then stops
      updating and the user must save manually. */
   let autosaveTimer = null, pendingDoc = null, lastSavedDoc = null, autosaveOk = true, autosaveWarned = false;
+  function idbDocOp(mode, val) {
+    return new Promise((resolve) => {
+      if (typeof indexedDB === 'undefined') { resolve(mode === 'get' ? null : false); return; }
+      try {
+        const req = indexedDB.open('webcad_autosave_db', 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains('docs')) db.createObjectStore('docs');
+        };
+        req.onerror = () => resolve(mode === 'get' ? null : false);
+        req.onsuccess = () => {
+          try {
+            const db = req.result;
+            const tx = db.transaction('docs', mode === 'put' ? 'readwrite' : 'readonly');
+            const st = tx.objectStore('docs');
+            const op = mode === 'put' ? st.put(val, STORE_DOC) : st.get(STORE_DOC);
+            op.onerror = () => { db.close(); resolve(mode === 'get' ? null : false); };
+            op.onsuccess = () => { const res = op.result; db.close(); resolve(mode === 'put' ? true : (typeof res === 'string' ? res : null)); };
+          } catch (e) { resolve(mode === 'get' ? null : false); }
+        };
+      } catch (e) { resolve(mode === 'get' ? null : false); }
+    });
+  }
+  const idbDocPut = (json) => idbDocOp('put', json);
+  const idbDocGet = () => idbDocOp('get');
   function noteStorageError(err) {
     autosaveOk = false;
     if (autosaveWarned) return;
@@ -421,13 +446,31 @@
     if (autosaveTimer !== null) { clearTimeout(autosaveTimer); autosaveTimer = null; }
     const json = pendingDoc; pendingDoc = null;
     if (json == null) return;
+    if (window.WebCADDesktop) {
+      try { localStorage.removeItem(STORE_DOC); } catch (e) { /* ignore */ }
+      lastSavedDoc = json;
+      if (!autosaveOk) clearStorageWarning();
+      return;
+    }
     try {
       if (json !== lastSavedDoc) { localStorage.setItem(STORE_DOC, json); lastSavedDoc = json; }
       if (!autosaveOk) { clearStorageWarning(); log('Autosave is working again.', 'muted'); }
-    } catch (err) { noteStorageError(err); }
+    } catch (err) {
+      try { localStorage.removeItem(STORE_DOC); } catch (e2) { /* ignore */ }
+      idbDocPut(json).then((ok) => {
+        if (ok) {
+          lastSavedDoc = json;
+          if (!autosaveOk) { clearStorageWarning(); log('Autosave is working again.', 'muted'); }
+        } else noteStorageError(err);
+      });
+    }
   }
   function autosave(serialized) {
-    try { localStorage.setItem(STORE_SET, JSON.stringify(S)); } catch (err) { noteStorageError(err); }
+    try { localStorage.setItem(STORE_SET, JSON.stringify(S)); }
+    catch (err) {
+      try { localStorage.removeItem(STORE_DOC); localStorage.setItem(STORE_SET, JSON.stringify(S)); }
+      catch (err2) { noteStorageError(err2); }
+    }
     if (!serialized && blockEdit()) return;
     pendingDoc = serialized || serialize();
     if (autosaveTimer === null) autosaveTimer = setTimeout(flushAutosave, 300);
@@ -5629,10 +5672,15 @@
   if (menuBarEl) menuBarEl.hidden = S.menuBar === false;
   Ent.precision = S.precision;
   let restored = false;
-  try {
-    const d = window.WebCADDesktop ? null : localStorage.getItem(STORE_DOC);
-    if (d) { const j = JSON.parse(d); if (Array.isArray(j.entities) && Array.isArray(j.layers) && j.layers.length) { doc = normalizeDoc(j); restored = j.entities.length > 0; } }
-  } catch (e) { /* ignore */ }
+  if (window.WebCADDesktop) {
+    // Desktop stores session backups natively on disk; clear any stale WebView localStorage copy so it never fills quota.
+    try { localStorage.removeItem(STORE_DOC); } catch (e) { /* ignore */ }
+  } else {
+    try {
+      const d = localStorage.getItem(STORE_DOC);
+      if (d) { const j = JSON.parse(d); if (Array.isArray(j.entities) && Array.isArray(j.layers) && j.layers.length) { doc = normalizeDoc(j); restored = j.entities.length > 0; } }
+    } catch (e) { /* ignore */ }
+  }
 
   refreshStyleControls();
   refreshLayoutTabs();
@@ -5648,6 +5696,21 @@
   zoomExtents();
   log('Cadora ready. Type a command (e.g. LINE or L), or click a tool on the ribbon. F1 = command list.', 'echo');
   if (restored) log(`Restored your previous session (${doc.entities.length} objects).`, 'muted');
+  else if (!window.WebCADDesktop) {
+    idbDocGet().then((d) => {
+      if (!d || modified || doc.entities.length || undoStack.length || tabs.length > 1) return;
+      try {
+        const j = JSON.parse(d);
+        if (Array.isArray(j.entities) && Array.isArray(j.layers) && j.layers.length && j.entities.length > 0) {
+          doc = normalizeDoc(j);
+          tabs[0].doc = doc;
+          styleVersion++;
+          syncMap(); refreshLayoutTabs(); refreshAll(); zoomExtents();
+          log(`Restored your previous session (${doc.entities.length} objects).`, 'muted');
+        }
+      } catch (e) { /* ignore */ }
+    });
+  }
   cmdInput.focus();
 
   window.WebCAD = {

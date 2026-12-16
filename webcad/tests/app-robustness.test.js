@@ -44,6 +44,8 @@ function ok(name, cond) {
   const flush = bodyOf(app, 'function flushAutosave(');
   ok('flush writes the pending drawing', /localStorage\.setItem\(STORE_DOC, json\)/.test(flush));
   ok('flush clears the debounce timer', /clearTimeout\(autosaveTimer\)/.test(flush));
+  ok('flush skips WebView localStorage doc write in desktop mode', /window\.WebCADDesktop[\s\S]{0,160}localStorage\.removeItem\(STORE_DOC\)/.test(flush));
+  ok('flush spills large browser drawings over to IndexedDB', /idbDocPut\(json\)/.test(flush));
 
   ok('quota errors are recognised', /QuotaExceededError/.test(app));
   ok('storage failure is surfaced in the status bar', /autosave-warn/.test(app));
