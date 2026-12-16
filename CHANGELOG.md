@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.76
+
+- **SolidWorks-style automatic editable dimensions (`AD` toggle):**
+  - Automatically displays live dimension callout badges while drawing (`LINE`, `RECTANG`, `CIRCLE`, `ARC`, `PLINE` previews) and interactive clickable callouts on newly drawn or selected objects (`L`/`∠` on lines, `Ø`/`R` on circles & arcs, `W`/`H` on rectangles, segment lengths on polylines).
+  - Single-clicking any dimension callout opens an inline spinbox right on canvas to resize the geometry immediately with full undo/redo and `syncDimAssoc` cascade.
+  - Added status bar `AD` toggle (default `ON`) so overlays keep DWG/DXF exports clean when toggled off.
+
 ## v1.2.75
 
 - **Bidirectional associative dimensions (`object <-> dim`):**
