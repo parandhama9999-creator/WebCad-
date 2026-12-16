@@ -126,6 +126,7 @@
     osnapModes: { ...DEFAULT_OSNAP },
     textHeight: 2.5, dimHeight: 2.5, offsetDist: 10, filletRadius: 0, chamferDist: 5, polySides: 6, lastRadius: undefined,
     hatchPattern: 'ANSI31', hatchScale: 1, hatchAngle: 0, lastBlock: null, textStyle: 'Standard', dimStyle: 'ISO-25', otrack: true, selCycling: false, t2dEngine: 'rust',
+    dynPointer: true, dynDim: true, dynPrompts: true, aperture: 12, isoplane: null,
     uiStyle: 'depth', uiMode: 'dark', view3dQuality: 'enhanced', iconSize: 'large',
     plot: { paper: 'ISO A4', orient: 'landscape', area: 'extents', fit: true, scale: '1:1', custom: 1, center: true, mono: false, plotLw: true },
   };
@@ -137,7 +138,7 @@
     root.classList.toggle('icons-l', S.iconSize === 'large');
     if (window.View3D && View3D.setQuality) View3D.setQuality(S.view3dQuality === 'standard' ? 'standard' : 'enhanced', true);
   }
-  const newLayer = (name, color = 7) => ({ name, color, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 });
+  const newLayer = (name, color = 7) => ({ name, color, visible: true, frozen: false, locked: false, plot: true, transp: 0, desc: '', lt: 'CONTINUOUS', lw: 0.25 });
   const newLayout = (name) => ({ name, paper: 'ISO A3', orient: 'landscape', ents: [], view: null, init: false });
   const emptyDoc = () => ({ layers: [newLayer('0')], entities: [], blocks: {}, currentLayer: '0', nextId: 1 });
   let doc = normalizeDoc0(emptyDoc());
@@ -183,7 +184,8 @@
     const j = map.get(id);
     return j === undefined ? undefined : arr[j];
   };
-  const isVisible = (e) => !e._refHidden && layerOf(e.layer).visible !== false;   // a reference open in REFEDIT is hidden
+  const isVpFrozen = (layerName) => { const vp = curVport(); return !!(vp && Array.isArray(vp.vpFrozen) && vp.vpFrozen.includes(layerName)); };
+  const isVisible = (e) => { const l = layerOf(e.layer); return !e._refHidden && !e._hidden && l.visible !== false && !l.frozen && !isVpFrozen(e.layer); };   // a reference open in REFEDIT or HIDEOBJECTS is hidden
   const isEditable = (e) => isVisible(e) && !layerOf(e.layer).locked;
   const colorIdx = (e) => (e.color != null ? e.color : layerOf(e.layer).color);
   const colorOf = (e) => ACI[colorIdx(e)] || '#ffffff';
@@ -317,11 +319,11 @@
     }
     if (best) {
       const used = new Set(best.words.map((w) => find(w)).filter(Boolean));
-      const inner = best.words.map((w) => { const o = find(w); return o ? link(o, w.trim()) : esc(w); }).join(' ');
-      const extra = opts.filter((o) => !used.has(o)).map((o) => link(o, o)).join(' ');
-      return esc(text.slice(0, best.at)) + '[' + inner + (extra ? ' ' + extra : '') + ']' + esc(text.slice(best.at + best.m[0].length));
+      const inner = best.words.map((w) => { const o = find(w); return o ? link(o, w.trim()) : esc(w); }).join('/');
+      const extra = opts.filter((o) => !used.has(o)).map((o) => link(o, o)).join('/');
+      return esc(text.slice(0, best.at)) + '[' + inner + (extra ? '/' + extra : '') + ']' + esc(text.slice(best.at + best.m[0].length));
     }
-    return `${esc(text)} [${opts.map((o) => link(o, o)).join(' ')}]`;
+    return `${esc(text)} [${opts.map((o) => link(o, o)).join('/')}]`;
   }
   function updatePrompt() {
     const el = $('#prompt');
@@ -520,6 +522,7 @@
     allLayers: () => doc.layers,
     layer: (n) => layerOf(n),
     layerExists: (n) => doc.layers.some((l) => l.name === n),
+    addLayer: (n, color = 7) => { const l = newLayer(n, color); doc.layers.push(l); markDirty(); return l; },
     currentLayer: () => doc.currentLayer,
     setCurrentLayer: (n) => { doc.currentLayer = n; },
     removeLayers: (names) => { doc.layers = doc.layers.filter((l) => !names.includes(l.name)); },
@@ -553,7 +556,18 @@
     groups: () => doc.groups,
     setGroup: (name, ids) => { const g = { ...doc.groups }; if (ids) g[name] = ids.slice(); else delete g[name]; doc.groups = g; markDirty(); },
     setSelection: (ids) => { selection.clear(); ids.forEach((id) => selection.add(id)); },
+    download: (name, data, mime) => IO.download(name, data, mime),
+    startCommand: (name) => setTimeout(() => startCommand(name), 0),
+    switchToModel: () => setSpace({ mode: 'model' }),
+    currentViewport: () => curVport(),
+    allLayouts: () => doc.layouts,
+    openXrefTab: (name, entsList) => {
+      const idx = addTab(name, { ...emptyDoc(), entities: entsList.map((e, i) => ({ ...Ent.clone(e), id: i + 1 })), nextId: entsList.length + 1 });
+      switchTab(idx);
+      zoomExtents();
+    },
     inLayout: () => space.mode === 'paper',
+    currentLayout: () => curLayout(),
     layoutPrintable: () => { const [pw, ph] = paperSize(curLayout()); return { x1: 10, y1: 10, x2: pw - 10, y2: ph - 10 }; },
     addViewport: (r) => { addViewportTo(curLayout(), r); markDirty(); },
   };
@@ -636,14 +650,18 @@
     ABOUT: [showAbout, 'About Cadora, licences and third-party notices'],
     LAYER: [() => togglePalette('#palLayers', true), 'Layer Properties Manager'], LA: [() => togglePalette('#palLayers', true), 'Layer Properties Manager'],
     PROPERTIES: [() => togglePalette('#palProps'), 'Properties palette'], PR: [() => togglePalette('#palProps', true), 'Properties palette'], CH: [() => togglePalette('#palProps', true), 'Properties palette'],
-    DSETTINGS: [() => togglePalette('#dlgSettings', true), 'Drafting Settings'], DS: [() => togglePalette('#dlgSettings', true), 'Drafting Settings'],
-    OPTIONS: [() => togglePalette('#dlgSettings', true), 'Drafting Settings'], UNITS: [() => togglePalette('#dlgSettings', true), 'Units and precision'], UN: [() => togglePalette('#dlgSettings', true), 'Units'],
+    DSETTINGS: [() => openSettingsTab(0), 'Drafting Settings'], DS: [() => openSettingsTab(0), 'Drafting Settings'],
+    OPTIONS: [() => openSettingsTab(3), 'Options & Appearance'], OP: [() => openSettingsTab(3), 'Options & Appearance'],
+    UNITS: [() => openSettingsTab(4), 'Units and precision'], UN: [() => openSettingsTab(4), 'Units'],
     GRID: [() => toggle('grid'), 'Toggles grid'], SNAP: [() => toggle('snap'), 'Toggles snap'], ORTHO: [() => toggle('ortho'), 'Toggles ortho'],
     OSNAP: [() => toggle('osnap'), 'Toggles object snap'], POLAR: [() => toggle('polar'), 'Toggles polar tracking'],
     ZE: [zoomExtents, 'Zoom extents'], ZI: [() => zoomAt(W / 2, H / 2, 1.5), 'Zoom in'], ZO: [() => zoomAt(W / 2, H / 2, 1 / 1.5), 'Zoom out'],
     SELECTALL: [selectAll, 'Selects all objects'], AI_SELALL: [selectAll, 'Selects all objects'],
-    UCSICON: [() => toggle('ucsIcon'), 'Shows/hides the UCS icon'], NAVVCUBE: [() => toggle('viewCube'), 'Shows/hides the view cube'],
-    NAVBAR: [() => toggle('navBar'), 'Shows/hides the navigation bar'], COMMANDLINE: [() => toggle('cmdLine'), 'Shows/hides the command line'],
+    UCSICON: [() => toggle('ucsIcon'), 'Shows/hides the UCS icon'],
+    NAVVCUBE: [() => { if (window.View3D && View3D.toggleCube) View3D.toggleCube(); else toggle('viewCube'); }, 'Shows/hides the ViewCube'],
+    NAVBAR: [() => toggle('navBar'), 'Shows/hides the navigation bar'],
+    COMMANDLINE: [() => toggle('cmdLine'), 'Shows/hides the command line (Ctrl+9)'],
+    TOOLBAR: [() => { setMenuBar(!S.menuBar); log(`<Menu bar ${S.menuBar ? 'on' : 'off'}>`, 'muted'); }, 'Shows or hides the menu bar'],
     MENUBAR: [() => { setMenuBar(!S.menuBar); log(`<Menu bar ${S.menuBar ? 'on' : 'off'}>`, 'muted'); }, 'Shows or hides the drop-down menu bar above the ribbon'],
     CMDAUTOHIDE: [() => { S.cmdAutoHide = !S.cmdAutoHide; log(`<Auto-minimise command line ${S.cmdAutoHide ? 'on' : 'off'}>`, 'muted'); autosave(); syncCmdMini(); }, 'Turns auto-minimising of the idle command line on or off'],
     CLEANSCREEN: [() => $('#app').classList.toggle('clean'), 'Clean screen'],
@@ -658,11 +676,31 @@
     MSPACE: [() => { if (space.mode === 'paper') { const v = curLayout().ents.find((e) => e.type === 'vport'); if (v) setSpace({ mode: 'mspace', li: space.li, vid: v.id }); } }, 'Work in model space through a viewport'],
     MS: [() => IMMEDIATE.MSPACE[0](), 'Model space in viewport'],
     PSPACE: [() => { if (space.mode === 'mspace') setSpace({ mode: 'paper', li: space.li }); }, 'Return to paper space'], PS: [() => IMMEDIATE.PSPACE[0](), 'Paper space'],
-    PAGESETUP: [() => runGen('PAGESETUP', PAGESETUP()), 'Paper size and orientation of the layout'],
+    PAGESETUP: [() => { lastCmd = 'PAGESETUP'; const i = recentCmds.indexOf('PAGESETUP'); if (i >= 0) recentCmds.splice(i, 1); recentCmds.unshift('PAGESETUP'); if (recentCmds.length > 8) recentCmds.pop(); runGen('PAGESETUP', PAGESETUP()); }, 'Paper size and orientation of the layout'],
     LAYOUT: [() => newLayoutCmd(), 'Create a new layout'],
+    /* Commands with real generators live in Commands.defs. They are intentionally not repeated
+       here: an IMMEDIATE entry would shadow the generator (and its options/presets) entirely. */
     OTRACK: [() => toggle('otrack'), 'Toggles object snap tracking'],
+    LAYERPALETTE: [() => togglePalette('#palLayers', true), 'Opens the Layer Properties Manager'],
+    CLASSICLAYER: [() => togglePalette('#palLayers', true), 'Opens the Layer Properties Manager'],
+    LAYERCLOSE: [() => togglePalette('#palLayers', false), 'Closes the Layer Properties Manager'],
+    CLASSICINSERT: [() => insertBlockFromFile(), 'Inserts a block from a drawing file'],
+    COMMANDLINEHIDE: [() => { if (S.cmdLine !== false) toggle('cmdLine'); }, 'Hides the command line window'],
+    TEXTSCR: [() => togglePalette('#cmdHistory', true), 'Opens the expanded command history window'],
+    GRAPHSCR: [() => { $('#cmdHistory').classList.remove('expanded'); syncCmdMini(); }, 'Switches from the text window to the drawing area'],
+    HIDEPALETTES: [() => { ['#palProps', '#palLayers', '#palHatch'].forEach((s) => togglePalette(s, false)); }, 'Hides all currently displayed palettes'],
+    MODEL: [() => { if (space.mode !== 'model') setSpace({ mode: 'model' }); }, 'Switches from a layout tab to the Model tab'],
+    RIBBON: [() => { const rb = $('#ribbon'); if (rb) rb.hidden = false; }, 'Shows the ribbon'],
+    RIBBONCLOSE: [() => { const rb = $('#ribbon'); if (rb) rb.hidden = true; }, 'Hides the ribbon'],
+    JPGOUT: [() => exportJPG(), 'Saves the current view as a JPEG image'],
+    COPYHIST: [() => { const txt = [...$$('#cmdHistory div')].map((d) => d.textContent).join('\n'); if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt); log('Command history copied to clipboard.'); }, 'Copies the command history text to the clipboard'],
   };
   function startCommand(text) {
+    if (typeof text === 'string' && text.toUpperCase().startsWith('VIEW:')) {
+      const v = text.split(':')[1].toUpperCase();
+      const map = { TOP:'Top', BOTTOM:'Bottom', FRONT:'Front', BACK:'Back', LEFT:'Left', RIGHT:'Right' };
+      if (map[v] && window.View3D && View3D.setView) { View3D.setView(map[v], { fit: false }); log('View: '+v); return; }
+    }
     const raw = text.trim().toUpperCase();
     if (!raw) return;
     const k = raw.indexOf(':');
@@ -685,7 +723,7 @@
       return;
     }
     const def = Commands.defs[full];
-    if (!def) { log(`Unknown command "${name}".  Press F1 or type HELP for a list of commands.`, 'err'); return; }
+    if (!def) { log(`Command "${name}" is not available yet.`, 'err'); return; }
     lastCmd = preset ? `${full}:${preset}` : full;
     const i = recentCmds.indexOf(full); if (i >= 0) recentCmds.splice(i, 1);
     recentCmds.unshift(full); if (recentCmds.length > 8) recentCmds.pop();
@@ -1048,7 +1086,7 @@
     step(p);
   }
   function findSnap(p, base) {
-    const ap = 12 / MAP.s;
+    const ap = (S.aperture || 12) / MAP.s;
     let best = null, bd = ap;
     const modes = oneShot ? { [oneShot]: true } : S.osnapModes;
     const near = [];
@@ -1176,9 +1214,21 @@
       else {
         if (S.snap) { const q = wToUcs(p); p = ucsToW(P(Math.round(q.x / S.snapSize) * S.snapSize, Math.round(q.y / S.snapSize) * S.snapSize)); }
         if (r.base && !r.noOrtho) {
-          if (S.ortho) {   // along the UCS axes
-            const d = G.rot(G.sub(p, r.base), -ucsAng());
-            p = G.add(r.base, ucsVec(Math.abs(d.x) >= Math.abs(d.y) ? P(d.x, 0) : P(0, d.y)));
+          if (S.ortho) {   // along the UCS or active ISODRAFT axes
+            if (S.isoplane) {
+              const isoAxes = S.isoplane === 'left' ? [Math.PI / 2, G.rad(150)] : S.isoplane === 'right' ? [Math.PI / 2, G.rad(30)] : [G.rad(30), G.rad(150)];
+              const v = G.sub(p, r.base);
+              let bestP = p, bestDist = Infinity;
+              for (const an of isoAxes) {
+                const u = P(Math.cos(an), Math.sin(an)), q = G.add(r.base, G.mul(u, G.dot(v, u)));
+                const d = G.dist(p, q);
+                if (d < bestDist) { bestDist = d; bestP = q; }
+              }
+              p = bestP;
+            } else {
+              const d = G.rot(G.sub(p, r.base), -ucsAng());
+              p = G.add(r.base, ucsVec(Math.abs(d.x) >= Math.abs(d.y) ? P(d.x, 0) : P(0, d.y)));
+            }
           } else if (S.polar && G.dist(raw, r.base) * MAP.s > 10) {
             const ang = G.angle(r.base, p), inc = G.rad(S.polarInc), ua = ucsAng();
             const k = Math.round((ang - ua) / inc) * inc + ua;
@@ -1298,6 +1348,10 @@
       return;
     }
     const prims = Ent.viewPrims(e);
+    const prevAlpha = ctx.globalAlpha;
+    const tr = Math.max(0, Math.min(90, +(layerOf(e.layer).transp) || 0));
+    const baseAlpha = tr ? (1 - tr / 100) : 1;
+    ctx.globalAlpha = prevAlpha * baseAlpha;
     ctx.strokeStyle = color; ctx.fillStyle = color;
     let lw = opt.width || 1;
     if (S.lwt && !opt.noLw) lw = Math.max(lw, Math.min(12, lwOf(e) * 4));
@@ -1331,12 +1385,12 @@
         ctx.beginPath();
         for (const l of pr.loops) l.forEach((q, i) => { const s = w2s(q); i ? ctx.lineTo(s.x, s.y) : ctx.moveTo(s.x, s.y); });
         ctx.closePath();
-        if (opt.dash) ctx.globalAlpha = 0.55;
+        if (opt.dash) ctx.globalAlpha = prevAlpha * baseAlpha * 0.55;
         if (pr.mask) ctx.fillStyle = (exportMode || paperMode()) ? '#ffffff' : '#212830';
         else if (pr.grad && !opt.forceColor && !opt.dash) ctx.fillStyle = gradFill(pr);
         ctx.fill('evenodd');
         ctx.fillStyle = color;
-        ctx.globalAlpha = 1;
+        ctx.globalAlpha = prevAlpha * baseAlpha;
         if (opt.dash) { ctx.setLineDash(opt.dash); ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]); }
       } else if (pr.k === 'tri') {
         ctx.beginPath();
@@ -1346,7 +1400,7 @@
         const px = pr.h * MAP.s, s = w2s(pr.p);
         if (px < 2.5) {
           const e2 = w2s(G.polar(pr.p, pr.rot, pr.h * 0.62 * String(pr.s).length));
-          ctx.globalAlpha = 0.5; ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(e2.x, e2.y); ctx.stroke(); ctx.globalAlpha = 1;
+          ctx.globalAlpha = prevAlpha * baseAlpha * 0.5; ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(e2.x, e2.y); ctx.stroke(); ctx.globalAlpha = prevAlpha * baseAlpha;
           continue;
         }
         ctx.save();
@@ -1360,6 +1414,7 @@
         ctx.restore();
       }
     }
+    ctx.globalAlpha = prevAlpha;
   }
 
   function drawGrid() {
@@ -1505,7 +1560,7 @@
       if (b.x2 < vr.x1 || b.x1 > vr.x2 || b.y2 < vr.y1 || b.y1 > vr.y2) continue;
       let col = colorOf(e);
       if (exportMode || onPaper) { if (col === '#ffffff') col = '#000000'; else if (col === '#ffff00') col = '#a89200'; }
-      const special = current && !exportMode && (selection.has(e.id) || hl.has(e.id) || (e.id === hoverId && !suppressHover));
+      const special = current && !exportMode && (selection.has(e.id) || hl.has(e.id) || (e.id === hoverId && !suppressHover) || +(layerOf(e.layer).transp) > 0);
       if (!special && BATCH_TYPES.has(e.type)) {
         if ((b.x2 - b.x1) * MAP.s < 0.4 && (b.y2 - b.y1) * MAP.s < 0.4) continue;      // sub-pixel: skip
         const dash = dashFor(e);
@@ -1747,15 +1802,16 @@
   function updateTooltip() {
     const r = cmd && cmd.req;
     if (!S.dyn || !r || !mouse.inside || panDrag) { tip.style.display = 'none'; return; }
-    let html = esc(r.prompt);
-    if (r.base && wantsPointReq(r)) {
+    let html = S.dynPrompts !== false ? esc(r.prompt) : '';
+    if (S.dynDim !== false && r.base && wantsPointReq(r)) {
       const d = G.dist(r.base, cursor), a = G.deg(G.normAng(G.angle(r.base, cursor)));
       html += ` <span class="dynbox">${fmt(d)}</span> <span class="dynbox">${a.toFixed(0)}°</span>`;
-    } else if (wantsPointReq(r) && r.type === 'point') {
+    } else if (S.dynPointer !== false && wantsPointReq(r) && r.type === 'point') {
       html += ` <span class="dynbox">${fmt(cursor.x)}</span> <span class="dynbox">${fmt(cursor.y)}</span>`;
     }
     const typed = $('#cmd').value;
-    if (typed) html += ` <span class="dynbox typed">${esc(typed)}</span>`;
+    if (typed && S.dynPrompts !== false) html += ` <span class="dynbox typed">${esc(typed)}</span>`;
+    if (!html.trim()) { tip.style.display = 'none'; return; }
     tip.innerHTML = html;
     tip.style.display = 'block';
     let x = mouse.sx + 20, y = mouse.sy + 22;
@@ -2027,6 +2083,7 @@
           c('List', 'LIST'), c('ID Point', 'ID'), c('Time', 'TIME'), c('Status', 'STATUS'), c('Quick Measure', 'QUICKMEASURE')]), '-',
         c('Load Application...', 'APPLOAD'), c('Run Script...', 'SCRIPT'), c('Visual LISP Editor', 'VLISP'), c('Plugins...', 'PLUGINS'), c('Action Recorder', 'ACTRECORD'), '-',
         c('Data Extraction...', 'DATAEXTRACTION'), c('Count', 'COUNTLIST'), c('Compare Drawings', 'DWGCOMPARE'), c('Check Standards', 'STDCHECK'), c('Layer Translator', 'LAYERTRANSLATOR'), c('QuickCalc', 'QUICKCALC'), '-',
+        c('Rebuild 3D from Views...', 'REBUILD'), '-',
         c('AI Assistant', 'ASSISTANT'), '-', c('Drafting Settings...', 'DSETTINGS'), c('System Variables...', 'SYSVDLG'), c('Options...', 'OPTIONS')]],
       ['Draw', [c('Line', 'LINE'), c('Ray', 'RAY'), c('Construction Line', 'XLINE'), c('Multiline', 'MLINE'), '-', c('Polyline', 'PLINE'), c('3D Polyline', 'POLY3D'), c('Polygon', 'POLYGON'), c('Rectangle', 'RECTANG'), c('Helix', 'HELIX'), '-',
         c('Arc', 'ARC'), c('Circle', 'CIRCLE'), c('Donut', 'DONUT'), c('Spline', 'SPLINE'), c('Ellipse', 'ELLIPSE'), '-',
@@ -3061,6 +3118,8 @@
   /* ---------- Layers: ribbon dropdown + Layer Properties Manager ---------- */
   const eyeIcon = (on) => `<svg class="ico" viewBox="0 0 20 20">${on ? '<path class="fy" d="M10 3a5 5 0 00-3 9v2h6v-2a5 5 0 00-3-9z"/><path d="M8 16.5h4"/>' : '<path d="M10 3a5 5 0 00-3 9v2h6v-2a5 5 0 00-3-9z" opacity=".5"/><path d="M8 16.5h4"/>'}</svg>`;
   const lockIcon = (on) => `<svg class="ico" viewBox="0 0 20 20">${on ? '<rect class="y" x="4.5" y="9" width="11" height="8" rx="1.3"/><path class="y" d="M7 9V6.5a3 3 0 016 0V9"/>' : '<rect x="4.5" y="9" width="11" height="8" rx="1.3" opacity=".6"/><path d="M7 9V6.5a3 3 0 015.8-1" opacity=".6"/>'}</svg>`;
+  const freezeIcon = (on) => `<svg class="ico" viewBox="0 0 20 20"><path class="${on ? 'a' : ''}" d="M10 2v16M3 6l14 8M17 6L3 14"${on ? '' : ' opacity=".45"'}/><path class="${on ? 'a' : ''}" d="M7 4l3 2 3-2M7 16l3-2 3 2"${on ? '' : ' opacity=".45"'}/></svg>`;
+  const plotIcon = (on) => `<svg class="ico" viewBox="0 0 20 20"><path d="M5 7V3h10v4"/><rect x="2.5" y="7" width="15" height="6.5" rx="1"/><path d="M5.5 11.5h9v5.5h-9z"/>${on ? '' : '<path class="r" d="M3 17L17 3"/>'}</svg>`;
 
   function refreshLayerDD() {
     const dd = $('#rbLayerDD');
@@ -3074,7 +3133,7 @@
       const m = $('#layerMenu');
       if (m.style.display === 'block') { m.style.display = 'none'; return; }
       m.innerHTML = doc.layers.map((l, i) => `<div class="lrow ${l.name === doc.currentLayer ? 'cur' : ''}" data-i="${i}">
-        <button class="ib" data-act="vis">${eyeIcon(l.visible !== false)}</button><button class="ib" data-act="lock">${lockIcon(l.locked)}</button>
+        <button class="ib" data-act="vis" title="On/Off">${eyeIcon(l.visible !== false)}</button><button class="ib" data-act="frz" title="Freeze/Thaw">${freezeIcon(l.frozen)}</button><button class="ib" data-act="lock" title="Lock/Unlock">${lockIcon(l.locked)}</button>
         <span class="swatch" style="background:${ACI[l.color]}"></span><span class="lname">${esc(l.name)}</span></div>`).join('');
       const r = dd.getBoundingClientRect();
       m.style.left = r.left + 'px'; m.style.top = r.bottom + 2 + 'px'; m.style.minWidth = r.width + 'px';
@@ -3084,7 +3143,13 @@
         const l = doc.layers[+rowEl.dataset.i];
         const act = e2.target.closest('[data-act]');
         if (act) {
-          recordChange(() => { if (act.dataset.act === 'vis') l.visible = l.visible === false; else l.locked = !l.locked; });
+          const a = act.dataset.act;
+          if (a === 'frz' && l.name === doc.currentLayer) log('The current layer cannot be frozen.', 'err');
+          else recordChange(() => {
+            if (a === 'vis') l.visible = l.visible === false;
+            else if (a === 'frz') { l.frozen = !l.frozen; l.visible = !l.frozen; }
+            else l.locked = !l.locked;
+          });
           m.style.display = 'none'; dd.querySelector('.dd-cur').click();
           return;
         }
@@ -3101,15 +3166,24 @@
     const tb = $('#layerTable tbody');
     if (!tb) return;
     const used = new Set([...doc.entities, ...doc.layouts.flatMap((L) => L.ents)].map((e) => e.layer));
-    tb.innerHTML = doc.layers.map((l, i) => `<tr class="${lmSel === l.name ? 'sel' : ''}" data-i="${i}">
+    const vp = curVport();
+    tb.innerHTML = doc.layers.map((l, i) => {
+      const vpFrz = isVpFrozen(l.name);
+      return `<tr class="${lmSel === l.name ? 'sel' : ''}" data-i="${i}">
       <td class="st">${l.name === doc.currentLayer ? '<span class="curmark">✔</span>' : `<span class="dot ${used.has(l.name) ? 'used' : ''}"></span>`}</td>
       <td><input class="lname" value="${esc(l.name)}" ${l.name === '0' ? 'readonly' : ''}></td>
       <td><button class="ib" data-act="vis" title="On/Off">${eyeIcon(l.visible !== false)}</button></td>
+      <td><button class="ib" data-act="frz" title="Freeze/Thaw">${freezeIcon(l.frozen)}</button></td>
+      <td><button class="ib" data-act="vpfrz" title="${vp ? 'VP Freeze/Thaw in active viewport' : 'Switch into a layout viewport (MSPACE) to freeze per viewport'}">${freezeIcon(vpFrz)}</button></td>
       <td><button class="ib" data-act="lock" title="Lock/Unlock">${lockIcon(l.locked)}</button></td>
       <td><span class="swatch" style="background:${ACI[l.color]}"></span><select data-act="color">${colorOptions(l.color, false)}</select></td>
       <td><select data-act="lt">${ltOptions(l.lt, false)}</select></td>
       <td><select data-act="lw">${lwOptions(l.lw, false)}</select></td>
-    </tr>`).join('');
+      <td><input class="ltransp" data-act="transp" type="number" min="0" max="90" step="5" value="${l.transp || 0}" title="Transparency (0-90%)" style="width:52px"></td>
+      <td><button class="ib" data-act="plot" title="Plot / No Plot">${plotIcon(l.plot !== false)}</button></td>
+      <td><input class="ldesc" data-act="desc" value="${esc(l.desc || '')}" placeholder="—" style="width:120px"></td>
+    </tr>`;
+    }).join('');
     $('#lmCount').textContent = `All: ${doc.layers.length} layers displayed of ${doc.layers.length} total layers`;
     tb.querySelectorAll('tr').forEach((tr) => {
       const l = doc.layers[+tr.dataset.i];
@@ -3128,7 +3202,27 @@
         });
       };
       tr.querySelector('[data-act=vis]').onclick = () => recordChange(() => { l.visible = l.visible === false; if (!l.visible) ents().forEach((e) => { if (e.layer === l.name) selection.delete(e.id); }); });
+      tr.querySelector('[data-act=frz]').onclick = () => {
+        if (l.name === doc.currentLayer) { log('The current layer cannot be frozen.', 'err'); return; }
+        recordChange(() => { l.frozen = !l.frozen; l.visible = !l.frozen; if (l.frozen) ents().forEach((e) => { if (e.layer === l.name) selection.delete(e.id); }); });
+      };
+      tr.querySelector('[data-act=vpfrz]').onclick = () => {
+        const v = curVport();
+        if (!v) { log('VP Freeze requires an active layout viewport (double-click inside a viewport or run MSPACE).', 'muted'); return; }
+        recordChange(() => {
+          v.vpFrozen = Array.isArray(v.vpFrozen) ? v.vpFrozen.slice() : [];
+          const idx = v.vpFrozen.indexOf(l.name);
+          if (idx >= 0) v.vpFrozen.splice(idx, 1); else v.vpFrozen.push(l.name);
+        });
+      };
       tr.querySelector('[data-act=lock]').onclick = () => recordChange(() => { l.locked = !l.locked; });
+      tr.querySelector('[data-act=plot]').onclick = () => recordChange(() => { l.plot = l.plot === false; });
+      tr.querySelector('[data-act=transp]').onchange = (ev) => {
+        const v = Math.max(0, Math.min(90, Math.round(+ev.target.value || 0)));
+        ev.target.value = v;
+        recordChange(() => { l.transp = v; });
+      };
+      tr.querySelector('[data-act=desc]').onchange = (ev) => recordChange(() => { l.desc = ev.target.value; });
       tr.querySelector('[data-act=color]').onchange = (ev) => {
         if (ev.target.value === 'more') { openAciPicker(ev.target, (c) => recordChange(() => { l.color = c; })); refreshLayers(); return; }
         recordChange(() => { l.color = +ev.target.value; });
@@ -3158,11 +3252,25 @@
   };
 
   /* ---------- Drafting settings dialog ---------- */
+  function selectSettingsTab(tabIdx) {
+    const idx = String(tabIdx == null ? 0 : tabIdx);
+    $$('#dlgSettings [data-stab]').forEach((x) => { const on = x.dataset.stab === idx; x.classList.toggle('on', on); x.setAttribute('aria-selected', on ? 'true' : 'false'); });
+    $$('#dlgSettings [data-stabpane]').forEach((p) => { p.hidden = p.dataset.stabpane !== idx; });
+  }
+  function openSettingsTab(tabIdx) {
+    selectSettingsTab(tabIdx);
+    togglePalette('#dlgSettings', true);
+  }
+  $$('#dlgSettings [data-stab]').forEach((b) => {
+    b.onclick = () => selectSettingsTab(b.dataset.stab);
+  });
   const STR_SETTINGS = new Set(['uiStyle', 'uiMode', 'view3dQuality', 'iconSize']);
+  const DEFAULT_TRUE_BOOL = new Set(['dynPointer', 'dynDim', 'dynPrompts', 'menuBar']);
   function loadSettingsDialog() {
     $$('#dlgSettings [data-set]').forEach((el) => {
       const k = el.dataset.set;
-      if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = S[k];
+      if (el.type === 'checkbox') el.checked = DEFAULT_TRUE_BOOL.has(k) ? S[k] !== false : !!S[k];
+      else el.value = S[k];
     });
     $$('#dlgSettings [data-osnap]').forEach((cb) => { cb.checked = !!S.osnapModes[cb.dataset.osnap]; });
   }
@@ -3226,7 +3334,7 @@
   };
   $('#osnapArrow').onclick = (ev) => {
     const items = OSNAP_ITEMS.map(([k, n]) => ({ label: `${S.osnapModes[k] ? '✓' : ' '}  ${n}`, fn: () => { S.osnapModes[k] = !S.osnapModes[k]; if (S.osnapModes[k]) S.osnap = true; syncStatus(); autosave(); log(`<${n} snap ${S.osnapModes[k] ? 'on' : 'off'}>`, 'muted'); } }));
-    items.push('-', { label: 'Object Snap Settings…', fn: () => togglePalette('#dlgSettings', true) });
+    items.push('-', { label: 'Object Snap Settings…', fn: () => openSettingsTab(1) });
     menuAbove(ev.currentTarget, items);
   };
   /* workspaces: Drafting & Annotation (2D) / 3D Modeling, from the status bar gear or the title bar */
@@ -3707,7 +3815,8 @@
   function plotItems(list) {
     const out = [];
     const push = (e) => {
-      if (layerOf(e.layer).visible === false) return;
+      const l = layerOf(e.layer);
+      if (l.visible === false || l.frozen || l.plot === false) return;
       if (e.type === 'insert') { for (const k of Ent.children(e)) push(k); return; }
       if (e._refHidden) return;
       const it = { e, color: colorOf(e), lt: ltOf(e), lw: lwOf(e), aci: colorIdx(e) };
@@ -3757,6 +3866,10 @@
   function exportPNG() {
     exportMode = true; draw();
     canvas.toBlob((b) => { IO.download(`${fileName}.png`, b, 'image/png'); exportMode = false; render(); log(`Exported ${fileName}.png (current view).`); });
+  }
+  function exportJPG() {
+    exportMode = true; draw();
+    canvas.toBlob((b) => { IO.download(`${fileName}.jpg`, b, 'image/jpeg'); exportMode = false; render(); log(`Exported ${fileName}.jpg (current view).`); }, 'image/jpeg', 0.92);
   }
 
   /* ---------- Plot dialog ---------- */
@@ -4622,7 +4735,6 @@
 
   /* ViewCube & nav bar */
   $('#viewcube').addEventListener('click', (ev) => { if (ev.target.closest('.vc-face, .vc-home')) zoomExtents(); });
-  $$('.ltab[disabled]').forEach((b) => { b.title = 'Paper space layouts are not available in Cadora'; });
   $('#cmdHistToggle').onclick = () => { histEl.classList.toggle('expanded'); histEl.classList.remove('faded', 'peek'); if (!histEl.classList.contains('expanded')) histEl.classList.add('faded'); histEl.scrollTop = histEl.scrollHeight; syncCmdMini(); };
   $('#cmdBar').addEventListener('click', (ev) => {
     if (ev.target.closest('button, #prompt a')) return;
@@ -5011,6 +5123,7 @@
   document.addEventListener('change', (ev) => {
     if (ev.target.id === 'rbTextStyle') { S.textStyle = ev.target.value; autosave(); }
     if (ev.target.id === 'rbDimStyle') { S.dimStyle = ev.target.value; autosave(); }
+    if (ev.target.id === 'rbNamedView') { const v = ev.target.value; if (v) startCommand('VIEW:' + v); }
   });
   let tsSel = 'Standard';
   /* ---- fonts: the built-in list plus every font installed on this computer ---- */
@@ -5115,6 +5228,7 @@
     }
     if (!doc.dimStyles[dsSel]) dsSel = S.dimStyle in doc.dimStyles ? S.dimStyle : 'Standard';
     const st = { ...doc.dimStyles[dsSel], ...Ent.dimExtra(doc.dimStyles[dsSel]) };   // settings an older drawing lacks show their defaults
+    $('#dsPreviewCap').textContent = 'Preview of: ' + dsSel;
     $('#dsList').innerHTML = Object.keys(doc.dimStyles).map((n) => `<div class="sitem ${n === dsSel ? 'on' : ''}" data-n="${esc(n)}">${n === S.dimStyle ? '▶ ' : ''}${esc(n)}</div>`).join('');
     const sel = (k, opts, cur) => `<select data-k="${k}">${opts.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${String(cur == null ? '' : cur) === String(v) ? 'selected' : ''}>${esc(l)}</option>`; }).join('')}</select>`;
     const ARR = ['closed', 'open', 'oblique', 'dot', 'none'];
@@ -5128,11 +5242,11 @@
     };
     const TABS = [
       ['Lines', [['clrD', 'Dimension line colour', 'clr'], ['clrE', 'Extension line colour', 'clr'], ['exe', 'Extension beyond dimension line'], ['exo', 'Offset from origin point'], ['bsp', 'Baseline spacing (0 = automatic)'], ['sd1', 'Hide dimension line, first half', 'chk'], ['sd2', 'Hide dimension line, second half', 'chk'], ['se1', 'Hide extension line 1', 'chk'], ['se2', 'Hide extension line 2', 'chk']]],
-      ['Symbols', [['arrow', 'First arrowhead', 'sel', ARR], ['arrow2', 'Second arrowhead', 'sel', [['', '(same as first)'], ...ARR]], ['asz', 'Arrow size'], ['cen', 'Centre mark size (+ mark, - lines, 0 none)'], ['arcSym', 'Arc length symbol', 'sel', [['above', 'Above the text'], ['preceding', 'Before the text'], ['none', 'None']]]]],
+      ['Symbols and Arrows', [['arrow', 'First arrowhead', 'sel', ARR], ['arrow2', 'Second arrowhead', 'sel', [['', '(same as first)'], ...ARR]], ['asz', 'Arrow size'], ['cen', 'Centre mark size (+ mark, - lines, 0 none)'], ['arcSym', 'Arc length symbol', 'sel', [['above', 'Above the text'], ['preceding', 'Before the text'], ['none', 'None']]]]],
       ['Text', [['tstyle', 'Text style', 'tsty'], ['clrT', 'Text colour', 'clr'], ['txt', 'Text height'], ['tad', 'Vertical position', 'sel', [['above', 'Above the line'], ['centered', 'Centred (line broken)'], ['below', 'Below the line']]], ['gap', 'Distance from dimension line (blank = automatic)'], ['talign', 'Text direction', 'sel', [['aligned', 'Along the dimension line'], ['horizontal', 'Always horizontal'], ['iso', 'Along the line (ISO style)']]], ['frame', 'Draw a frame around the text', 'chk']]],
       ['Fit', [['scale', 'Overall scale (all sizes above)'], ['anno', 'Follow the annotation scale', 'chk']]],
-      ['Primary units', [['ufmt', 'Unit format', 'sel', [['decimal', 'Decimal'], ['scientific', 'Scientific'], ['fractional', 'Fractional'], ['engineering', 'Engineering (ft-in)'], ['architectural', 'Architectural (ft-in, fractions)']]], ['dec', 'Precision (decimals, or fraction 1/2^n)'], ['dsep', 'Decimal separator', 'sel', [['.', 'Period (.)'], [',', 'Comma (,)'], [' ', 'Space']]], ['rnd', 'Round off to (0 = none)'], ['prefix', 'Prefix', 's'], ['suffix', 'Suffix', 's'], ['lfac', 'Measurement scale factor'], ['zsup', 'Zero suppression', 'sel', [['', 'None'], ['lead', 'Leading zeros'], ['trail', 'Trailing zeros'], ['both', 'Both']]], ['afmt', 'Angle format', 'sel', [['deg', 'Decimal degrees'], ['dms', 'Degrees, minutes, seconds'], ['grad', 'Gradians'], ['rad', 'Radians']]], ['adec', 'Angle precision (blank = same)']]],
-      ['Alternate units', [['alt', 'Show alternate units [in brackets]', 'chk'], ['altf', 'Multiplier (0.03937 = mm to inch)'], ['altd', 'Precision'], ['altPre', 'Prefix', 's'], ['altSuf', 'Suffix', 's']]],
+      ['Primary Units', [['ufmt', 'Unit format', 'sel', [['decimal', 'Decimal'], ['scientific', 'Scientific'], ['fractional', 'Fractional'], ['engineering', 'Engineering (ft-in)'], ['architectural', 'Architectural (ft-in, fractions)']]], ['dec', 'Precision (decimals, or fraction 1/2^n)'], ['dsep', 'Decimal separator', 'sel', [['.', 'Period (.)'], [',', 'Comma (,)'], [' ', 'Space']]], ['rnd', 'Round off to (0 = none)'], ['prefix', 'Prefix', 's'], ['suffix', 'Suffix', 's'], ['lfac', 'Measurement scale factor'], ['zsup', 'Zero suppression', 'sel', [['', 'None'], ['lead', 'Leading zeros'], ['trail', 'Trailing zeros'], ['both', 'Both']]], ['afmt', 'Angle format', 'sel', [['deg', 'Decimal degrees'], ['dms', 'Degrees, minutes, seconds'], ['grad', 'Gradians'], ['rad', 'Radians']]], ['adec', 'Angle precision (blank = same)']]],
+      ['Alternate Units', [['alt', 'Show alternate units [in brackets]', 'chk'], ['altf', 'Multiplier (0.03937 = mm to inch)'], ['altd', 'Precision'], ['altPre', 'Prefix', 's'], ['altSuf', 'Suffix', 's']]],
       ['Tolerances', [['tolMode', 'Method', 'sel', [['', 'None'], ['symmetric', 'Symmetric (+/-)'], ['deviation', 'Deviation (+upper/-lower)'], ['limits', 'Limits (max/min)'], ['basic', 'Basic (parenthesised)']]], ['tolJust', 'Position beside the value', 'sel', [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']]], ['tolUpper', 'Upper value'], ['tolLower', 'Lower value'], ['tolFac', 'Height factor'], ['tolDec', 'Precision (blank = same)'], ['tolZsup', 'Zero suppression of the tolerance values', 'sel', [['', 'None'], ['lead', 'Leading zeros'], ['trail', 'Trailing zeros'], ['both', 'Both']]]]],
     ];
     const tabNow = dsTab < TABS.length ? dsTab : 0;
@@ -5182,6 +5296,37 @@
   }
   $('#dsList').addEventListener('click', (ev) => { const it = ev.target.closest('.sitem'); if (it) { dsSel = it.dataset.n; openDimStyleDlg(); } });
   $('#dsNew').onclick = async () => { const n = await askText('New dimension style name (copy of the selected style):', 'Copy of ' + dsSel); if (!n || doc.dimStyles[n]) return; recordChange(() => { doc.dimStyles = { ...doc.dimStyles, [n]: { ...doc.dimStyles[dsSel] } }; }); dsSel = n; openDimStyleDlg(); refreshStyleControls(); };
+  $('#dsMod').onclick = () => { const inp = $('#dsFields .dspane:not([hidden]) input, #dsFields .dspane:not([hidden]) select'); if (inp) inp.focus(); log(`Modifying dimension style "${dsSel}".`, 'muted'); };
+  $('#dsOvr').onclick = async () => {
+    const selDims = [...selection].map(byId).filter((e) => e && e.type === 'dim');
+    const curScale = doc.dimStyles[dsSel] && doc.dimStyles[dsSel].scale != null ? doc.dimStyles[dsSel].scale : 1;
+    const v = await askText(`Override overall scale for ${selDims.length ? selDims.length + ' selected dimension(s)' : 'style "' + dsSel + '"'} (blank to cancel):`, String(curScale));
+    if (v == null || !String(v).trim()) return;
+    const num = parseFloat(v);
+    if (!isFinite(num) || num <= 0) { log('Invalid scale value.', 'err'); return; }
+    recordChange(() => {
+      if (selDims.length) { for (const e of selDims) replaceEntity(e.id, { ...Ent.clone(e), scale: num }); }
+      else { doc.dimStyles = { ...doc.dimStyles, [dsSel]: { ...doc.dimStyles[dsSel], scale: num } }; }
+      styleVersion++;
+    });
+    drawDimPreview(); dimStyleInfo(); render();
+    log(selDims.length ? `Applied scale override (${num}) to ${selDims.length} dimension(s).` : `Updated "${dsSel}" overall scale to ${num}.`);
+  };
+  $('#dsCmp').onclick = () => {
+    const others = Object.keys(doc.dimStyles).filter((n) => n !== dsSel);
+    if (!others.length) { log('Only one dimension style exists to compare.', 'muted'); return; }
+    const other = others.includes('Standard') ? 'Standard' : others[0];
+    const a = { ...Ent.dimExtra(doc.dimStyles[dsSel]), ...doc.dimStyles[dsSel] };
+    const b = { ...Ent.dimExtra(doc.dimStyles[other]), ...doc.dimStyles[other] };
+    const diffs = [];
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (k.startsWith('_')) continue;
+      if (String(a[k] ?? '') !== String(b[k] ?? '')) diffs.push(`${k}: ${a[k] ?? '(default)'} vs ${b[k] ?? '(default)'}`);
+    }
+    const box = $('#dsInfo');
+    if (box) box.innerHTML = `<div><b>Compare "${esc(dsSel)}" vs "${esc(other)}"</b></div>`
+      + (diffs.length ? `<div class="small muted">${diffs.slice(0, 12).map(esc).join('<br>')}</div>` : '<div class="small muted">No differences.</div>');
+  };
   $('#dsDel').onclick = () => { if (dsSel === 'Standard') { log('Standard cannot be deleted.', 'err'); return; } if ([...doc.entities, ...doc.layouts.flatMap((L) => L.ents)].some((e) => e.dimstyle === dsSel)) { log('Style is in use.', 'err'); return; } recordChange(() => { const t = { ...doc.dimStyles }; delete t[dsSel]; doc.dimStyles = t; }); if (S.dimStyle === dsSel) S.dimStyle = 'Standard'; dsSel = 'Standard'; openDimStyleDlg(); refreshStyleControls(); };
   $('#dsCur').onclick = () => { S.dimStyle = dsSel; autosave(); openDimStyleDlg(); refreshStyleControls(); };
   $('#dsClose').onclick = () => { $('#dlgDimStyle').hidden = true; refreshStyleControls(); };

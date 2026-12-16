@@ -1,11 +1,37 @@
 # Changelog
 
-## v1.2.70
+## v1.2.74
 
 - Audit pass: damaged or hostile files (DXF with NaN/Infinity numbers, JSON with wrong-typed fields) no longer crash the app. Bad objects are left out and the count is reported in the command line.
 - A damaged object can no longer stop the whole drawing from drawing.
 - Big drawings: select-all, scale and erase are fast again (50,000 objects: scale 8.9 s -> 0.25 s, erase 14.6 s -> 0.18 s).
 - New tests for damaged DXF/JSON files.
+
+## v1.2.73
+
+- **Bug fixes & quality pass across 2D commands and T2D Rust engine:**
+  - `VPLAYER` `Freeze` now stores the canonical layer name casing so viewport freezes match case-insensitively with layer visibility checks.
+  - `CHSPACE` now moves objects between Model space and the active layout / viewport's owning layout instead of always targeting the first layout.
+  - `ATTDISP` (`Normal`, `ON`, `OFF`) now controls live block attribute visibility in rendering.
+  - `FILTER` safely handles entities whose layer definition is missing; `-LAYER` (`Rename`) also updates layout entities and viewport freeze lists; `SPELL` avoids false-positives on `"steal"` and deduplicates repeated misspellings per text object; status bar `Object Snap Settings…` opens directly on the Object Snap tab.
+  - Cleaned all compiler warnings in `webcad-desktop/t2d`.
+
+## v1.2.72
+
+- **Complete 2D AutoCAD command & dialog parity (472 generator defs, 62 primary UI commands, 219 aliases):**
+  - **Dialogs & Layer Properties Manager:** Added `VP Freeze`, `Transparency` (rendered on canvas), `Plot / No Plot` (respected during plotting/export), and `Description` columns to Layer Properties Manager. Split Drafting Settings tabs so `Dynamic Input` has real Dynamic Input options and `Units & Display` has its own tab; `DSETTINGS`, `OPTIONS` (`OP`), and `UNITS` (`UN`) open directly on their respective tabs. Added `Modify…`, `Override…`, and `Compare…` to Dimension Style Manager, and wired `VIEW` on the ribbon.
+  - **2D Command Options & `-CMD` CLI variants:** Expanded `RECTANG` (`Width`, `Rotation`, `Area`), `MOVE` (`Displacement`, Enter-at-2nd-point), `COPY` (`Displacement`, `mOde`, `Array`/`Fit`, `Undo`), `OFFSET` (`Through`, `Erase`, `Layer`, `Undo`), `TRIM` (`eRase`, `Undo`), `EXTEND` (arcs + `Undo`), and `FILLET`/`CHAMFER` (`Polyline`, `Trim`/`No trim`, `mUltiple`, `Undo`). Added `-LAYER`, `-DIMSTYLE`, `-STYLE`, `-UNITS`, and 27 more `-CMD` CLI variants.
+  - **Daily & Productivity 2D Commands:** Added `HIDEOBJECTS`, `ISOLATEOBJECTS`, `UNISOLATEOBJECTS` (`UNHIDE`), `ADDSELECTED`, `FILTER`, `TEXTTOFRONT`, `HATCHTOBACK`, `TEXTFIT`, `DIMOVERRIDE`, `DIMJOGLINE`, `DIMDISASSOCIATE`, `DIMREGEN`, `MLEADEREDIT`, `MLEADERALIGN`, `MLEADERCOLLECT`, `BCOUNT`, `SKETCH`, `TABLEEXPORT`, `TABLEDIT`, `MATCHCELL`, `TINSERT`, `LAYWALK`, `VPLAYER`, `LAYVPI`, `COPYTOLAYER`, `CHSPACE`, `CUTBASE`, `PASTESPEC`, `SELECT`, `ISODRAFT`, `APERTURE`, `TEXTALIGN`, `ARCTEXT`, `UPDATEFIELD`, `HATCHGENERATEBOUNDARY`, `HATCHSETBOUNDARY`, `HATCHSETORIGIN`, `MINSERT`, `ATTREDEF`, `ATTDISP`, `ATTIPEDIT`, `BATTORDER`, `RESETBLOCK`, `XOPEN`, `DCCONVERT`, `DBLIST`, `HYPERLINK`, `DETACHURL`, `GOTOURL`, `SPELL`, `MLSTYLE`, `ARRAYCLOSE`, `JPGOUT`, `COPYHIST`, `MODEL`, `TEXTSCR`, `GRAPHSCR`, `RIBBON`, `RIBBONCLOSE`, `HIDEPALETTES`, and `COMMANDLINEHIDE`.
+
+## v1.2.71
+
+- **Freeze column in Layer Properties Manager** and in the ribbon layer dropdown, matching AutoCAD. Freezing hides the layer and marks it frozen; thawing restores visibility. The current layer cannot be frozen.
+
+## v1.2.70
+
+- **AutoCAD 2027 ribbon, prompts and dialogs alignment.** UI stubs no longer shadow real command generators, so commands such as `DIMSTYLE`, `XREF`, `SPLINEDIT`, `FIELD` and `VIEW` keep their real prompts and options. Core ribbon tabs stay in AutoCAD order before Cadora tabs, with panel launch buttons.
+- **AutoCAD-style prompts:** `LINE`, `PLINE`, `MOVE` and `COPY` show their options in brackets, command-line options use `/` separators, and `VPORTS` accepts its ribbon presets directly.
+- **Dialog fixes:** Drafting Settings is now tabbed (Snap and Grid, Object Snap, Dynamic Input, 3D Viewport). Dimension Style Manager uses the AutoCAD tab names and button order, with a labelled preview. New test `autocad-parity.test.js` checks the wiring.
 
 ## v1.2.69
 

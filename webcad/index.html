@@ -144,7 +144,7 @@
         </div>
         <div class="lm-table-wrap">
           <table id="layerTable">
-            <thead><tr><th>S.</th><th>Name</th><th>On</th><th>Lock</th><th>Color</th><th>Linetype</th><th>Lineweight</th></tr></thead>
+            <thead><tr><th>S.</th><th>Name</th><th>On</th><th>Freeze</th><th>VP Freeze</th><th>Lock</th><th>Color</th><th>Linetype</th><th>Lineweight</th><th>Transparency</th><th>Plot</th><th>Description</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -156,50 +156,73 @@
     <div id="dlgSettings" class="palette dialog" hidden>
       <div class="pal-head"><span>Drafting Settings</span><button class="pal-close" title="Close">×</button></div>
       <div class="pal-body ds">
-        <fieldset><legend>Snap and Grid</legend>
-          <label class="chk"><input type="checkbox" data-set="snap"> Snap On (F9)</label>
-          <label>Snap spacing <input type="number" step="any" min="0" data-set="snapSize"></label>
-          <label class="chk"><input type="checkbox" data-set="grid"> Grid On (F7)</label>
-          <label>Grid spacing <input type="number" step="any" min="0" data-set="gridSize"></label>
-        </fieldset>
-        <fieldset><legend>Polar Tracking</legend>
-          <label class="chk"><input type="checkbox" data-set="polar"> Polar Tracking On (F10)</label>
-          <label>Increment angle <select data-set="polarInc"><option>90</option><option>45</option><option>30</option><option>22.5</option><option>18</option><option>15</option><option>10</option><option>5</option></select></label>
-          <label class="chk"><input type="checkbox" data-set="ortho"> Ortho Mode (F8)</label>
-        </fieldset>
-        <fieldset class="osn"><legend>Object Snap</legend>
-          <label class="chk"><input type="checkbox" data-set="osnap"> Object Snap On (F3)</label>
-          <div class="osnap-grid">
-            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10"/></svg><input type="checkbox" data-osnap="end"> Endpoint</label>
-            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><path d="M10 4l6.5 11h-13z"/></svg><input type="checkbox" data-osnap="mid"> Midpoint</label>
-            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><circle cx="10" cy="10" r="5.5"/></svg><input type="checkbox" data-osnap="cen"> Center</label>
-            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><path d="M10 3.5l6.5 6.5-6.5 6.5L3.5 10z"/></svg><input type="checkbox" data-osnap="quad"> Quadrant</label>
-            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg><input type="checkbox" data-osnap="int"> Intersection</label>
-            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><circle cx="10" cy="10" r="5.5"/><path d="M6 6l8 8M14 6l-8 8"/></svg><input type="checkbox" data-osnap="node"> Node</label>
-            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><rect x="4" y="4" width="6" height="6"/><rect x="10" y="10" width="6" height="6"/></svg><input type="checkbox" data-osnap="ins"> Insertion</label>
-            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><path d="M4 4v12h12M4 10h6v6"/></svg><input type="checkbox" data-osnap="per"> Perpendicular</label>
-            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><circle cx="10" cy="11" r="5"/><path d="M4 6h12"/></svg><input type="checkbox" data-osnap="tan"> Tangent</label>
-            <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><path d="M4 4h12L4 16h12z"/></svg><input type="checkbox" data-osnap="nea"> Nearest</label>
-          </div>
-          <div class="row-btns"><button id="dsAll" class="btn">Select All</button><button id="dsNone" class="btn">Clear All</button></div>
-        </fieldset>
-        <fieldset><legend>Display &amp; Units</legend>
-          <label>Decimal places <input type="number" min="0" max="8" step="1" data-set="precision"></label>
-          <label>Crosshair size (%) <input type="number" min="1" max="100" step="1" data-set="crossSize"></label>
-          <label>Linetype scale <input type="number" step="any" min="0" data-set="ltScale"></label>
-          <label>Text height <input type="number" step="any" min="0" data-set="textHeight"></label>
-          <label>Dimension text height <input type="number" step="any" min="0" data-set="dimHeight"></label>
-          <label class="chk"><input type="checkbox" data-set="lwt"> Display lineweight</label>
-          <label class="chk"><input type="checkbox" data-set="dyn"> Dynamic input (F12)</label>
-          <label class="chk"><input type="checkbox" data-set="cmdAutoHide"> Auto-minimise command line when idle</label>
-          <label class="chk"><input type="checkbox" data-set="menuBar"> Show menu bar</label>
-        </fieldset>
-        <fieldset><legend>Appearance &amp; 3D Viewport</legend>
-          <label>UI Style <select data-set="uiStyle"><option value="depth">Depth</option><option value="flat">Flat</option></select></label>
-          <label>Icon Size <select data-set="iconSize"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
-          <label>Color Theme <select data-set="uiMode"><option value="dark">Dark</option><option value="light">Light</option></select></label>
-          <label>3D View Quality <select data-set="view3dQuality"><option value="enhanced">Enhanced</option><option value="standard">Standard</option></select></label>
-        </fieldset>
+        <div class="stabbar" role="tablist" aria-label="Drafting Settings">
+          <button type="button" class="stab on" role="tab" aria-selected="true" data-stab="0">Snap and Grid</button>
+          <button type="button" class="stab" role="tab" aria-selected="false" data-stab="1">Object Snap</button>
+          <button type="button" class="stab" role="tab" aria-selected="false" data-stab="2">Dynamic Input</button>
+          <button type="button" class="stab" role="tab" aria-selected="false" data-stab="3">3D Viewport</button>
+          <button type="button" class="stab" role="tab" aria-selected="false" data-stab="4">Units &amp; Display</button>
+        </div>
+        <div class="stabpane" role="tabpanel" data-stabpane="0">
+          <fieldset><legend>Snap and Grid</legend>
+            <label class="chk"><input type="checkbox" data-set="snap"> Snap On (F9)</label>
+            <label>Snap spacing <input type="number" step="any" min="0" data-set="snapSize"></label>
+            <label class="chk"><input type="checkbox" data-set="grid"> Grid On (F7)</label>
+            <label>Grid spacing <input type="number" step="any" min="0" data-set="gridSize"></label>
+          </fieldset>
+          <fieldset><legend>Polar Tracking</legend>
+            <label class="chk"><input type="checkbox" data-set="polar"> Polar Tracking On (F10)</label>
+            <label>Increment angle <select data-set="polarInc"><option>90</option><option>45</option><option>30</option><option>22.5</option><option>18</option><option>15</option><option>10</option><option>5</option></select></label>
+            <label class="chk"><input type="checkbox" data-set="ortho"> Ortho Mode (F8)</label>
+          </fieldset>
+        </div>
+        <div class="stabpane" role="tabpanel" data-stabpane="1" hidden>
+          <fieldset class="osn"><legend>Object Snap</legend>
+            <label class="chk"><input type="checkbox" data-set="osnap"> Object Snap On (F3)</label>
+            <label class="chk"><input type="checkbox" data-set="otrack"> Object Snap Tracking On (F11)</label>
+            <div class="osnap-grid">
+              <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10"/></svg><input type="checkbox" data-osnap="end"> Endpoint</label>
+              <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><path d="M10 4l6.5 11h-13z"/></svg><input type="checkbox" data-osnap="mid"> Midpoint</label>
+              <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><circle cx="10" cy="10" r="5.5"/></svg><input type="checkbox" data-osnap="cen"> Center</label>
+              <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><path d="M10 3.5l6.5 6.5-6.5 6.5L3.5 10z"/></svg><input type="checkbox" data-osnap="quad"> Quadrant</label>
+              <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg><input type="checkbox" data-osnap="int"> Intersection</label>
+              <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><circle cx="10" cy="10" r="5.5"/><path d="M6 6l8 8M14 6l-8 8"/></svg><input type="checkbox" data-osnap="node"> Node</label>
+              <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><rect x="4" y="4" width="6" height="6"/><rect x="10" y="10" width="6" height="6"/></svg><input type="checkbox" data-osnap="ins"> Insertion</label>
+              <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><path d="M4 4v12h12M4 10h6v6"/></svg><input type="checkbox" data-osnap="per"> Perpendicular</label>
+              <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><circle cx="10" cy="11" r="5"/><path d="M4 6h12"/></svg><input type="checkbox" data-osnap="tan"> Tangent</label>
+              <label class="chk"><svg class="ico osm" viewBox="0 0 20 20"><path d="M4 4h12L4 16h12z"/></svg><input type="checkbox" data-osnap="nea"> Nearest</label>
+            </div>
+            <div class="row-btns"><button id="dsAll" class="btn">Select All</button><button id="dsNone" class="btn">Clear All</button></div>
+          </fieldset>
+        </div>
+        <div class="stabpane" role="tabpanel" data-stabpane="2" hidden>
+          <fieldset><legend>Dynamic Input</legend>
+            <label class="chk"><input type="checkbox" data-set="dyn"> Enable Dynamic Input (F12)</label>
+            <label class="chk"><input type="checkbox" data-set="dynPointer"> Enable Pointer Input (coordinates near cursor)</label>
+            <label class="chk"><input type="checkbox" data-set="dynDim"> Enable Dimension Input where possible</label>
+            <label class="chk"><input type="checkbox" data-set="dynPrompts"> Show command prompting and input near the crosshairs</label>
+          </fieldset>
+        </div>
+        <div class="stabpane" role="tabpanel" data-stabpane="3" hidden>
+          <fieldset><legend>Appearance &amp; 3D Viewport</legend>
+            <label>UI Style <select data-set="uiStyle"><option value="depth">Depth</option><option value="flat">Flat</option></select></label>
+            <label>Icon Size <select data-set="iconSize"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
+            <label>Color Theme <select data-set="uiMode"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+            <label>3D View Quality <select data-set="view3dQuality"><option value="enhanced">Enhanced</option><option value="standard">Standard</option></select></label>
+            <label class="chk"><input type="checkbox" data-set="cmdAutoHide"> Auto-minimise command line when idle</label>
+            <label class="chk"><input type="checkbox" data-set="menuBar"> Show menu bar</label>
+          </fieldset>
+        </div>
+        <div class="stabpane" role="tabpanel" data-stabpane="4" hidden>
+          <fieldset><legend>Units &amp; Drawing Display</legend>
+            <label>Decimal places <input type="number" min="0" max="8" step="1" data-set="precision"></label>
+            <label>Crosshair size (%) <input type="number" min="1" max="100" step="1" data-set="crossSize"></label>
+            <label>Linetype scale <input type="number" step="any" min="0" data-set="ltScale"></label>
+            <label>Text height <input type="number" step="any" min="0" data-set="textHeight"></label>
+            <label>Dimension text height <input type="number" step="any" min="0" data-set="dimHeight"></label>
+            <label class="chk"><input type="checkbox" data-set="lwt"> Display lineweight</label>
+          </fieldset>
+        </div>
         <div class="dlg-buttons"><button id="dsOk" class="btn primary">OK</button><button id="dsCancel" class="btn">Cancel</button></div>
       </div>
     </div>
@@ -294,8 +317,8 @@
       <div class="pal-body sd">
         <div class="slist" id="dsList"></div>
         <div class="sform" id="dsFields"></div>
-        <div class="dsside"><canvas id="dsPreview" class="dspreview"></canvas><div id="dsInfo" class="dsinfo"></div></div>
-        <div class="dlg-buttons"><button id="dsNew" class="btn">New…</button><button id="dsDel" class="btn">Delete</button><button id="dsCur" class="btn">Set Current</button><button id="dsClose" class="btn primary">Close</button></div>
+        <div class="dsside"><div class="dspreview-cap" id="dsPreviewCap">Preview</div><canvas id="dsPreview" class="dspreview"></canvas><div id="dsInfo" class="dsinfo"></div></div>
+        <div class="dlg-buttons"><button id="dsCur" class="btn primary">Set Current</button><button id="dsNew" class="btn">New…</button><button id="dsMod" class="btn">Modify…</button><button id="dsOvr" class="btn">Override…</button><button id="dsCmp" class="btn">Compare…</button><button id="dsDel" class="btn">Delete</button><button id="dsClose" class="btn">Close</button></div>
       </div>
     </div>
     <!-- Attribute editor -->
@@ -383,7 +406,7 @@
         <div class="about-title" id="aboutTitle">Cadora</div>
         <div class="about-by">by Parandama Systems</div>
         <div class="about-tagline">Precision CAD for engineering and manufacturing</div>
-        <div class="about-sub" id="aboutSub">Version 1.2.70 · Commercial Edition</div>
+        <div class="about-sub" id="aboutSub">Version 1.2.74 · Commercial Edition</div>
       </div></div>
       <button class="about-x" data-about-close aria-label="Close">&times;</button>
     </div>
@@ -478,6 +501,7 @@
 <script src="js/app.js"></script>
 <script src="js/kernel.js"></script>
 <script src="js/solids.js"></script>
+<script src="js/reverse.js"></script>
 <script src="js/view3d.js"></script>
 <script src="js/3d-dimensions-fix.js"></script>
 <script src="js/automation.js"></script>
@@ -516,6 +540,7 @@
 <script src="js/assistant/panel.js"></script>
 <script src="js/text2dwg.js"></script>
 <script src="js/updates.js"></script>
+<script src="js/cadora-2d.js"></script>
 <script src="js/cadora-disciplines.js"></script>
 <script src="js/plugins.js"></script>
 <script src="js/ai.js"></script>
