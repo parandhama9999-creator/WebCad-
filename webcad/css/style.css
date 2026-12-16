@@ -431,6 +431,12 @@ button.rp-title.rp-more:hover { background: #3b4453; color: #fff; }
 .mt-bar .muted { color: #5b6574; margin-right: auto; }
 .mt-bar .btn { padding: 2px 10px; color: #1d232b; background: #f6f7f9; border-color: #aab3c0; }
 .mt-bar .btn.primary { color: #fff; background: #1f6fd1; border-color: #1f6fd1; }
+#dimQuickWrap { position: absolute; z-index: 42; display: flex; align-items: center; gap: 3px; padding: 2px 4px; background: #ffffff; border: 2px solid #2b8a3e; border-radius: 4px; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+#dimQuickWrap[hidden] { display: none; }
+#dimQuickTag { font: 700 11px "Segoe UI", Arial, sans-serif; color: #1971c2; padding: 0 2px; user-select: none; }
+#dimQuickEd { width: 82px; border: none; outline: none; background: transparent; color: #111827; font: 600 12px Consolas, "Segoe UI", monospace; padding: 1px 3px; }
+#dimQuickOk { border: none; background: #2b8a3e; color: #fff; border-radius: 3px; font: 700 11px "Segoe UI", Arial, sans-serif; padding: 1px 6px; cursor: pointer; }
+#dimQuickOk:hover { background: #237032; }
 #dlgPlot { top: 20px; left: calc(50% - 400px); width: 800px; }
 .pal-body.pl { display: grid; grid-template-columns: 300px 1fr; gap: 10px; padding: 10px; }
 .pl-left { display: flex; flex-direction: column; gap: 6px; }

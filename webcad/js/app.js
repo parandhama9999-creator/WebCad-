@@ -120,7 +120,7 @@
   /* ================================ State ================================ */
   const DEFAULT_OSNAP = { end: true, mid: true, cen: true, gcen: false, quad: true, int: true, node: true, ins: true, per: true, tan: true, nea: false };
   const S = {
-    grid: true, snap: false, ortho: false, osnap: true, polar: false, lwt: false, dyn: true,
+    grid: true, snap: false, ortho: false, osnap: true, polar: false, lwt: false, dyn: true, autoDim: true,
     ucsIcon: true, viewCube: true, navBar: true, cmdLine: true, cmdAutoHide: true, menuBar: true,
     gridSize: 10, snapSize: 10, precision: 2, polarInc: 45, crossSize: 5, ltScale: 1,
     osnapModes: { ...DEFAULT_OSNAP },
@@ -147,6 +147,7 @@
   let fileName = 'Drawing1', modified = false;
   const view = { cx: 150, cy: 100, scale: 3 };
   const selection = new Set();
+  const autoDimIds = new Set();
   let undoStack = [], redoStack = [];
   let cmd = null, lastCmd = null, lastPoint = null;
   const recentCmds = [];
@@ -463,6 +464,10 @@
     if (t.lw === undefined && doc.curLw != null) t.lw = doc.curLw;
     for (const k of ['color', 'lt', 'lw']) if (t[k] === undefined || t[k] === null) delete t[k];
     ents().push(t);
+    if (S.autoDim && cmd && cmd.name !== 'GRIP' && (t.type === 'line' || t.type === 'circle' || t.type === 'arc' || t.type === 'pline')) {
+      autoDimIds.add(t.id);
+      if (autoDimIds.size > 12) autoDimIds.delete(autoDimIds.values().next().value);
+    }
     markDirty();
     return t;
   }
@@ -1753,9 +1758,11 @@
         ctx.setLineDash([]);
       }
     }
+    let previewEnts = [];
     if (cmd && api.preview && mouse.inside) {
       let temp = [];
       try { temp = api.preview(cursor) || []; } catch (err) { console.error(err); }
+      previewEnts = temp;
       for (const t of temp) drawEntity({ ...t, layer: t.layer || doc.currentLayer }, t._color || '#f2c66d', { noLw: true, dash: t._dash, width: t._width, forceColor: !!t._color });
     }
     if (r && r.base && mouse.inside && wantsPointReq(r)) {
@@ -1810,7 +1817,7 @@
       }
     }
     if (window.CadoraUX && CadoraUX.drawOverlay) {
-      CadoraUX.drawOverlay(ctx, { w2s, s2w, cursor, mouse, MAP, W, H, cmd, selection, ents, isVisible, colorOf });
+      CadoraUX.drawOverlay(ctx, { w2s, s2w, cursor, mouse, MAP, W, H, cmd, selection, ents, isVisible, colorOf, S, previewEnts, autoDimIds });
     }
   }
 
@@ -1901,6 +1908,7 @@
     const [sx, sy] = localXY(ev);
     mouse.sx = sx; mouse.sy = sy; mouse.inside = true;
     hideMenus();
+    if (quickDimState) { closeQuickDimEditor(true); return; }
     if (textEd) { closeTextEditor(true); return; }
     const r = cmd && cmd.req;
     if (ev.button === 1 || (ev.button === 0 && r && r.type === 'pan')) {
@@ -1946,6 +1954,14 @@
     }
     if (win) { finishWindow(sx, sy, ev.shiftKey); return; }
     if (!cmd) {
+      if (S.autoDim && window.CadoraUX && CadoraUX.hitInstantDim) {
+        const hitDim = CadoraUX.hitInstantDim(sx, sy);
+        if (hitDim) {
+          ev.preventDefault();
+          openQuickDimEditor(hitDim);
+          return;
+        }
+      }
       const g = gripAt(sx, sy);
       if (g) {
         gripDrag = { sx, sy, moved: false };
@@ -2304,8 +2320,9 @@
   const cmdInput = $('#cmd');
   function toggle(k) {
     S[k] = !S[k];
-    const names = { grid: 'Grid', snap: 'Snap', ortho: 'Ortho', osnap: 'Osnap', polar: 'Polar', lwt: 'Lineweight display', dyn: 'Dynamic input', otrack: 'Object snap tracking' };
+    const names = { grid: 'Grid', snap: 'Snap', ortho: 'Ortho', osnap: 'Osnap', polar: 'Polar', lwt: 'Lineweight display', dyn: 'Dynamic input', otrack: 'Object snap tracking', autoDim: 'Auto editable dimensions' };
     if (names[k]) log(`<${names[k]} ${S[k] ? 'on' : 'off'}>`, 'muted');
+    if (k === 'autoDim' && !S.autoDim) closeQuickDimEditor(false);
     if (k === 'ortho' && S.ortho) S.polar = false;
     if (k === 'polar' && S.polar) S.ortho = false;
     syncStatus(); autosave(); updateCursor(); render();
@@ -2392,6 +2409,7 @@
       if (cmd) cancelCommand();
       else if (win) { win = null; render(); }
       else if (selection.size) { selection.clear(); refreshSelectionUI(); render(); }
+      else if (autoDimIds.size) { autoDimIds.clear(); render(); }
       return;
     }
     if (inField) return;
@@ -3455,6 +3473,8 @@
   function showTab(i) {
     if (cmd) cancelCommand();
     closeTextEditor(false, true);
+    closeQuickDimEditor(false);
+    autoDimIds.clear();
     activeTab = i;
     const t = tabs[i];
     doc = t.doc; fileName = t.fileName; undoStack = t.undo; redoStack = t.redo; space = t.space || { mode: 'model' };
@@ -3754,6 +3774,7 @@
   }
 
   function newDrawing() {
+    autoDimIds.clear();
     stashTab();
     tabs.push(blankTab());
     showTab(tabs.length - 1);
@@ -4062,6 +4083,54 @@
     .replace(/%%[cC]/g, 'Ø')
     .replace(/%%[dD]/g, '°')
     .replace(/%%[pP]/g, '±');
+  const qdWrap = $('#dimQuickWrap'), qdTag = $('#dimQuickTag'), qdEd = $('#dimQuickEd'), qdOk = $('#dimQuickOk');
+  let quickDimState = null;
+  function closeQuickDimEditor(commit) {
+    if (!quickDimState) return false;
+    const st = quickDimState;
+    quickDimState = null;
+    if (qdWrap) qdWrap.hidden = true;
+    const raw = qdEd ? qdEd.value : '';
+    if (commit && window.CadoraUX && CadoraUX.parseInstantDimInput && CadoraUX.resizedEntityForInstantDim && raw.trim() !== st.initStr) {
+      const nv = CadoraUX.parseInstantDimInput(st.hit, raw);
+      const cur = byId(st.hit.id);
+      if (nv != null && cur && isEditable(cur)) {
+        recordChange(() => {
+          const upd = CadoraUX.resizedEntityForInstantDim(cur, st.hit, nv);
+          if (upd) replaceEntity(cur.id, upd);
+        });
+      }
+    }
+    cmdInput.focus({ preventScroll: true });
+    render();
+    return true;
+  }
+  function openQuickDimEditor(hit) {
+    if (!qdWrap || !qdEd || !hit) return;
+    closeTextEditor(false, true);
+    closeQuickDimEditor(false);
+    const initStr = hit.kind === 'ang' ? Number(hit.rawVal).toFixed(1) : Ent.fmt(hit.rawVal);
+    if (qdTag) qdTag.textContent = hit.tag || '';
+    qdEd.value = initStr;
+    qdWrap.hidden = false;
+    const ew = qdWrap.offsetWidth || 120, eh = qdWrap.offsetHeight || 28;
+    const x = Math.max(4, Math.min(W - ew - 4, hit.sx - ew / 2));
+    const y = Math.max(4, Math.min(H - eh - 4, hit.sy - eh / 2));
+    qdWrap.style.left = x + 'px';
+    qdWrap.style.top = y + 'px';
+    quickDimState = { hit, initStr };
+    qdEd.focus();
+    qdEd.select();
+  }
+  if (qdOk) qdOk.onclick = () => closeQuickDimEditor(true);
+  if (qdEd) {
+    qdEd.addEventListener('keydown', (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Enter') { ev.preventDefault(); closeQuickDimEditor(true); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); closeQuickDimEditor(false); }
+    });
+  }
+
   function syncEditorAlign(align) {
     edTa.style.textAlign = align;
     if (edFmt) edFmt.querySelectorAll('.mt-align').forEach((b) => b.classList.toggle('on', b.dataset.align === align));

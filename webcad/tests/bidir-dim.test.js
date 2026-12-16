@@ -10,7 +10,7 @@ const vm = require('vm');
 
 global.window = global;
 global.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-for (const rel of ['geometry.js', 'mtext.js', 'entities.js', 'commands.js', 'updates.js']) {
+for (const rel of ['geometry.js', 'mtext.js', 'entities.js', 'commands.js', 'updates.js', 'cadora-ux.js']) {
   const full = path.join(__dirname, '..', 'js', rel);
   vm.runInThisContext(fs.readFileSync(full, 'utf8'), { filename: full });
 }
@@ -139,4 +139,47 @@ test('driveDimChange resizes circle/arc from center and cascades to sibling radi
   assert.equal(list[0].r, 50);
   assert.equal(list[2].r, 50);
   assert.equal(Ent.dimValue(list[2]), 50);
+});
+
+test('CadoraUX SolidWorks-style instant dims compute, parse, and resize line/circle/arc/rect cleanly', () => {
+  const UX = window.CadoraUX;
+  const st = { w2s: (p) => ({ x: 400 + p.x * 2, y: 300 - p.y * 2 }), MAP: { s: 2 } };
+
+  // Line -> len & ang callouts and resizes
+  const line = { id: 10, type: 'line', x1: 0, y1: 0, x2: 50, y2: 0 };
+  const lBoxes = UX.computeInstantDims(line, st, false);
+  assert.equal(lBoxes.length, 2);
+  assert.equal(lBoxes[0].kind, 'len');
+  assert.equal(lBoxes[1].kind, 'ang');
+  assert.equal(UX.parseInstantDimInput(lBoxes[0], 'L 120'), 120);
+  assert.equal(UX.parseInstantDimInput(lBoxes[1], '45°'), 45);
+  const lLenUpd = UX.resizedEntityForInstantDim(line, lBoxes[0], 120);
+  assert.equal(lLenUpd.x1, 0);
+  assert.equal(lLenUpd.x2, 120);
+  const lAngUpd = UX.resizedEntityForInstantDim(lLenUpd, lBoxes[1], 90);
+  assert.ok(Math.abs(lAngUpd.x2) < 1e-6 && Math.abs(lAngUpd.y2 - 120) < 1e-6);
+
+  // Circle & Arc -> rad & dia callouts and resizes
+  const circ = { id: 11, type: 'circle', cx: 10, cy: 20, r: 25 };
+  const cBoxes = UX.computeInstantDims(circ, st, false);
+  const diaBox = cBoxes.find((b) => b.kind === 'dia');
+  const radBox = cBoxes.find((b) => b.kind === 'rad');
+  assert.ok(diaBox && radBox);
+  assert.equal(UX.parseInstantDimInput(diaBox, 'Ø90'), 90);
+  assert.equal(UX.resizedEntityForInstantDim(circ, diaBox, 90).r, 45);
+  assert.equal(UX.resizedEntityForInstantDim(circ, radBox, 30).r, 30);
+
+  // Rectangle -> width & height callouts and orthogonal resize
+  const rect = {
+    id: 12, type: 'pline', closed: true,
+    pts: [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 20 }, { x: 0, y: 20 }],
+  };
+  const rBoxes = UX.computeInstantDims(rect, st, false);
+  const wBox = rBoxes.find((b) => b.kind === 'rectW');
+  const hBox = rBoxes.find((b) => b.kind === 'rectH');
+  assert.ok(wBox && hBox);
+  const rectW = UX.resizedEntityForInstantDim(rect, wBox, 75);
+  assert.deepEqual(rectW.pts, [{ x: 0, y: 0 }, { x: 75, y: 0 }, { x: 75, y: 20 }, { x: 0, y: 20 }]);
+  const rectWH = UX.resizedEntityForInstantDim(rectW, hBox, 50);
+  assert.deepEqual(rectWH.pts, [{ x: 0, y: 0 }, { x: 75, y: 0 }, { x: 75, y: 50 }, { x: 0, y: 50 }]);
 });

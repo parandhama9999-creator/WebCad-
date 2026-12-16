@@ -619,7 +619,236 @@ const CadoraUX = (() => {
     TRIM: 'TRIM', EXTEND: 'EXT', OFFSET: 'OFF', FILLET: 'FILLET', CHAMFER: 'CHAM',
     QUICKMEASURE: 'MEAS', DIM: 'DIM', LINE: 'LINE', CIRCLE: 'CIR', ARC: 'ARC', RECTANG: 'REC',
   };
+
+  /* ================= SolidWorks-style Auto Editable Dimensions ================= */
+  let lastInstantBoxes = [];
+
+  function isOrthoRect(e) {
+    if (!e || e.type !== 'pline' || !e.closed || !e.pts || e.pts.length !== 4) return false;
+    for (let k = 0; k < 4; k++) {
+      const a = e.pts[(k + 3) % 4], b = e.pts[k], c = e.pts[(k + 1) % 4];
+      const v1x = b.x - a.x, v1y = b.y - a.y, v2x = c.x - b.x, v2y = c.y - b.y;
+      const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+      if (l1 < 1e-6 || l2 < 1e-6) return false;
+      if (Math.abs(v1x * v2x + v1y * v2y) > 1e-4 * l1 * l2) return false;
+    }
+    return true;
+  }
+
+  function computeInstantDims(e, st, isPreview) {
+    if (!e || e.type === 'dim') return [];
+    const fmt = (v) => (typeof Ent !== 'undefined' && Ent.fmt ? Ent.fmt(v) : Number(v).toFixed(2));
+    const w2s = st.w2s;
+    const out = [];
+
+    if (e.type === 'line') {
+      const len = Math.hypot(e.x2 - e.x1, e.y2 - e.y1);
+      if (len < 1e-7) return [];
+      const sa = w2s(P(e.x1, e.y1)), sb = w2s(P(e.x2, e.y2));
+      const sd = Math.hypot(sb.x - sa.x, sb.y - sa.y);
+      const ux = sd > 1 ? (sb.x - sa.x) / sd : 1, uy = sd > 1 ? (sb.y - sa.y) / sd : 0;
+      let nx = -uy, ny = ux;
+      if (ny > 0.25) { nx = -nx; ny = -ny; }
+      const off = 24;
+      const a2 = { x: sa.x + nx * off, y: sa.y + ny * off };
+      const b2 = { x: sb.x + nx * off, y: sb.y + ny * off };
+      out.push({
+        id: e.id, kind: 'len', tag: 'L', text: `L ${fmt(len)}`, rawVal: len,
+        sx: (a2.x + b2.x) / 2, sy: (a2.y + b2.y) / 2,
+        lines: [[sa, a2], [sb, b2], [a2, b2]], isPreview,
+      });
+      const ang = ((G.deg(Math.atan2(e.y2 - e.y1, e.x2 - e.x1)) % 360) + 360) % 360;
+      const along = Math.min(34, Math.max(18, sd * 0.4));
+      out.push({
+        id: e.id, kind: 'ang', tag: '∠', text: `${ang.toFixed(1)}°`, rawVal: ang,
+        sx: sa.x + ux * along - nx * 20, sy: sa.y + uy * along - ny * 20,
+        lines: [[sa, { x: sa.x + 26, y: sa.y }]], isPreview,
+      });
+      return out;
+    }
+
+    if (e.type === 'circle') {
+      if (!(e.r > 1e-7)) return [];
+      const sc = w2s(P(e.cx, e.cy)), sr = e.r * st.MAP.s;
+      const dist = Math.max(sr + 22, 34), k = 0.70710678;
+      out.push({
+        id: e.id, kind: 'dia', tag: 'Ø', text: `Ø${fmt(e.r * 2)}`, rawVal: e.r * 2,
+        sx: sc.x + dist * k, sy: sc.y - dist * k,
+        lines: [[{ x: sc.x + sr * k, y: sc.y - sr * k }, { x: sc.x + dist * k, y: sc.y - dist * k }]], isPreview,
+      });
+      out.push({
+        id: e.id, kind: 'rad', tag: 'R', text: `R${fmt(e.r)}`, rawVal: e.r,
+        sx: sc.x + dist * k, sy: sc.y + dist * k,
+        lines: [[sc, { x: sc.x + dist * k, y: sc.y + dist * k }]], isPreview,
+      });
+      return out;
+    }
+
+    if (e.type === 'arc') {
+      if (!(e.r > 1e-7)) return [];
+      const am = e.a1 + G.arcSpan(e.a1, e.a2) / 2;
+      const ep = G.polar(P(e.cx, e.cy), am, e.r);
+      const sc = w2s(P(e.cx, e.cy)), sep = w2s(ep);
+      const sd = Math.hypot(sep.x - sc.x, sep.y - sc.y);
+      const ux = sd > 1 ? (sep.x - sc.x) / sd : 1, uy = sd > 1 ? (sep.y - sc.y) / sd : 0;
+      const rx = sep.x + ux * 26, ry = sep.y + uy * 26;
+      out.push({
+        id: e.id, kind: 'rad', tag: 'R', text: `R${fmt(e.r)}`, rawVal: e.r,
+        sx: rx, sy: ry, lines: [[sc, { x: rx, y: ry }]], isPreview,
+      });
+      out.push({
+        id: e.id, kind: 'dia', tag: 'Ø', text: `Ø${fmt(e.r * 2)}`, rawVal: e.r * 2,
+        sx: rx, sy: ry + (uy >= 0 ? 22 : -22), lines: [], isPreview,
+      });
+      return out;
+    }
+
+    if (e.type === 'pline' && e.pts && e.pts.length >= 2) {
+      if (isOrthoRect(e)) {
+        const pts = e.pts;
+        const rc = {
+          x: (pts[0].x + pts[2].x) / 2,
+          y: (pts[0].y + pts[2].y) / 2,
+        };
+        const rcs = w2s(rc);
+        const wVal = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const hVal = Math.hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y);
+        const placeEdge = (pA, pB, kind, tag, val) => {
+          const sa = w2s(pA), sb = w2s(pB);
+          const midx = (sa.x + sb.x) / 2, midy = (sa.y + sb.y) / 2;
+          const dx = sb.x - sa.x, dy = sb.y - sa.y, sd = Math.hypot(dx, dy);
+          if (sd < 1e-3) return;
+          let nx = -dy / sd, ny = dx / sd;
+          if (nx * (midx - rcs.x) + ny * (midy - rcs.y) < 0) { nx = -nx; ny = -ny; }
+          const off = 24;
+          const a2 = { x: sa.x + nx * off, y: sa.y + ny * off };
+          const b2 = { x: sb.x + nx * off, y: sb.y + ny * off };
+          out.push({
+            id: e.id, kind, tag, text: `${tag} ${fmt(val)}`, rawVal: val,
+            sx: (a2.x + b2.x) / 2, sy: (a2.y + b2.y) / 2,
+            lines: [[sa, a2], [sb, b2], [a2, b2]], isPreview,
+          });
+        };
+        // Pick visually lower horizontal-pair edge for Width, visually right vertical-pair edge for Height
+        const s01y = (w2s(pts[0]).y + w2s(pts[1]).y) / 2;
+        const s23y = (w2s(pts[2]).y + w2s(pts[3]).y) / 2;
+        if (s01y >= s23y) placeEdge(pts[0], pts[1], 'rectW', 'W', wVal);
+        else placeEdge(pts[2], pts[3], 'rectW', 'W', wVal);
+
+        const s12x = (w2s(pts[1]).x + w2s(pts[2]).x) / 2;
+        const s30x = (w2s(pts[3]).x + w2s(pts[0]).x) / 2;
+        if (s12x >= s30x) placeEdge(pts[1], pts[2], 'rectH', 'H', hVal);
+        else placeEdge(pts[3], pts[0], 'rectH', 'H', hVal);
+        return out;
+      }
+
+      const n = e.closed ? e.pts.length : e.pts.length - 1;
+      const limit = Math.min(n, 10);
+      for (let i = 0; i < limit; i++) {
+        const a = e.pts[i], b = e.pts[(i + 1) % e.pts.length];
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        if (len < 1e-7) continue;
+        const sa = w2s(a), sb = w2s(b), sd = Math.hypot(sb.x - sa.x, sb.y - sa.y);
+        if (sd < 18) continue;
+        const ux = (sb.x - sa.x) / sd, uy = (sb.y - sa.y) / sd;
+        let nx = -uy, ny = ux;
+        if (ny > 0.25) { nx = -nx; ny = -ny; }
+        const off = 20;
+        const a2 = { x: sa.x + nx * off, y: sa.y + ny * off };
+        const b2 = { x: sb.x + nx * off, y: sb.y + ny * off };
+        out.push({
+          id: e.id, kind: 'segLen', segIdx: i, tag: 'L', text: fmt(len), rawVal: len,
+          sx: (a2.x + b2.x) / 2, sy: (a2.y + b2.y) / 2,
+          lines: [[sa, a2], [sb, b2], [a2, b2]], isPreview,
+        });
+      }
+      return out;
+    }
+    return out;
+  }
+
+  function parseInstantDimInput(hit, raw) {
+    if (!hit || raw == null) return null;
+    let s = String(raw).trim();
+    if (!s) return null;
+    if (hit.kind === 'rad') s = s.replace(/^R\s*/i, '');
+    else if (hit.kind === 'dia') s = s.replace(/^(?:%%c|[Ø⌀])\s*/i, '');
+    else if (hit.kind === 'ang') s = s.replace(/\s*°$/, '');
+    else s = s.replace(/^[LWH]\s*/i, '');
+    s = s.trim();
+    const re = hit.kind === 'ang' ? /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/ : /^[+]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+    if (!re.test(s)) return null;
+    const v = parseFloat(s);
+    if (!Number.isFinite(v)) return null;
+    if (hit.kind !== 'ang' && v <= 1e-6) return null;
+    return v;
+  }
+
+  function resizedEntityForInstantDim(e, hit, val) {
+    if (!e || !hit || !Number.isFinite(val)) return null;
+    if (hit.kind !== 'ang' && val <= 1e-6) return null;
+    const next = typeof Ent !== 'undefined' && Ent.clone ? Ent.clone(e) : JSON.parse(JSON.stringify(e));
+    if (next.type === 'line') {
+      const dx = next.x2 - next.x1, dy = next.y2 - next.y1;
+      const curLen = Math.hypot(dx, dy);
+      if (hit.kind === 'len') {
+        const ux = curLen > 1e-9 ? dx / curLen : 1, uy = curLen > 1e-9 ? dy / curLen : 0;
+        next.x2 = next.x1 + ux * val;
+        next.y2 = next.y1 + uy * val;
+        return next;
+      }
+      if (hit.kind === 'ang') {
+        const r = G.rad(val);
+        next.x2 = next.x1 + Math.cos(r) * curLen;
+        next.y2 = next.y1 + Math.sin(r) * curLen;
+        return next;
+      }
+    }
+    if ((next.type === 'circle' || next.type === 'arc') && (hit.kind === 'rad' || hit.kind === 'dia')) {
+      next.r = hit.kind === 'dia' ? val / 2 : val;
+      return next;
+    }
+    if (next.type === 'pline' && next.pts && next.pts.length >= 2) {
+      if (hit.kind === 'rectW' && next.pts.length === 4) {
+        const p0 = next.pts[0], p1 = next.pts[1];
+        const cur = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+        if (cur < 1e-9) return null;
+        const dx = ((p1.x - p0.x) / cur) * (val - cur), dy = ((p1.y - p0.y) / cur) * (val - cur);
+        next.pts[1].x += dx; next.pts[1].y += dy;
+        next.pts[2].x += dx; next.pts[2].y += dy;
+        return next;
+      }
+      if (hit.kind === 'rectH' && next.pts.length === 4) {
+        const p0 = next.pts[0], p3 = next.pts[3];
+        const cur = Math.hypot(p3.x - p0.x, p3.y - p0.y);
+        if (cur < 1e-9) return null;
+        const dx = ((p3.x - p0.x) / cur) * (val - cur), dy = ((p3.y - p0.y) / cur) * (val - cur);
+        next.pts[2].x += dx; next.pts[2].y += dy;
+        next.pts[3].x += dx; next.pts[3].y += dy;
+        return next;
+      }
+      if (hit.kind === 'segLen' && hit.segIdx != null && next.pts[hit.segIdx]) {
+        const a = next.pts[hit.segIdx], b = next.pts[(hit.segIdx + 1) % next.pts.length];
+        const cur = Math.hypot(b.x - a.x, b.y - a.y);
+        const ux = cur > 1e-9 ? (b.x - a.x) / cur : 1, uy = cur > 1e-9 ? (b.y - a.y) / cur : 0;
+        b.x = a.x + ux * val;
+        b.y = a.y + uy * val;
+        return next;
+      }
+    }
+    return null;
+  }
+
+  function hitInstantDim(sx, sy) {
+    for (let i = lastInstantBoxes.length - 1; i >= 0; i--) {
+      const b = lastInstantBoxes[i];
+      if (!b.isPreview && Math.abs(sx - b.sx) <= b.w / 2 + 3 && Math.abs(sy - b.sy) <= b.h / 2 + 3) return b;
+    }
+    return null;
+  }
+
   function drawOverlay(ctx, st) {
+    lastInstantBoxes = [];
     if (traceActive) {
       ctx.save();
       ctx.fillStyle = 'rgba(38, 128, 235, 0.06)';
@@ -688,6 +917,72 @@ const CadoraUX = (() => {
           const sc = st.w2s(P(n.cx, n.cy));
           drawBadge(`R ${Ent.fmt(n.r)}  (Ø ${Ent.fmt(n.r * 2)})`, sc.x, sc.y - 16, 'rgba(20,30,44,0.92)', '#6ec6ff');
         }
+      }
+    }
+
+    // SolidWorks-style Auto Editable Dimensions (live while drawing + clickable on selected/drawn entities)
+    if (!qmActive && (!st.S || st.S.autoDim !== false)) {
+      const boxes = [];
+      if (st.cmd && st.mouse.inside && Array.isArray(st.previewEnts) && st.previewEnts.length) {
+        const cap = Math.min(st.previewEnts.length, 4);
+        for (let i = 0; i < cap; i++) boxes.push(...computeInstantDims(st.previewEnts[i], st, true));
+      } else if (!st.cmd) {
+        const all = typeof st.ents === 'function' ? st.ents() : [];
+        const idOrder = [];
+        const seen = new Set();
+        if (st.selection && st.selection.size <= 20) {
+          for (const id of st.selection) if (!seen.has(id)) { seen.add(id); idOrder.push(id); }
+        }
+        if (st.autoDimIds) {
+          for (const id of st.autoDimIds) if (!seen.has(id)) { seen.add(id); idOrder.push(id); }
+        }
+        if (idOrder.length) {
+          const want = new Set(idOrder.slice(0, 12));
+          for (const e of all) {
+            if (e && want.has(e.id) && (!st.isVisible || st.isVisible(e))) {
+              boxes.push(...computeInstantDims(e, st, false));
+            }
+          }
+        }
+      }
+
+      if (boxes.length) {
+        const light = st.S && st.S.uiMode === 'light';
+        ctx.save();
+        ctx.font = '600 11px "Segoe UI", Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const rr = (x, y, w, h, r) => {
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(x, y, w, h, r);
+          else ctx.rect(x, y, w, h);
+        };
+        for (const b of boxes) {
+          b.w = Math.ceil(ctx.measureText(b.text).width) + 12;
+          b.h = 19;
+          const hover = !b.isPreview && st.mouse && st.mouse.inside
+            && Math.abs(st.mouse.sx - b.sx) <= b.w / 2 + 3 && Math.abs(st.mouse.sy - b.sy) <= b.h / 2 + 3;
+          if (b.lines && b.lines.length) {
+            ctx.strokeStyle = hover ? '#ffd43b' : (b.isPreview ? 'rgba(116, 192, 252, 0.55)' : 'rgba(77, 171, 247, 0.65)');
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (const [p1, p2] of b.lines) { ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); }
+            ctx.stroke();
+          }
+          const bx = b.sx - b.w / 2, by = b.sy - b.h / 2;
+          rr(bx, by, b.w, b.h, 4);
+          ctx.fillStyle = hover
+            ? 'rgba(25, 113, 194, 0.96)'
+            : (light ? 'rgba(255, 255, 255, 0.95)' : (b.isPreview ? 'rgba(22, 33, 48, 0.88)' : 'rgba(20, 32, 49, 0.94)'));
+          ctx.fill();
+          ctx.strokeStyle = hover ? '#ffd43b' : (light ? '#1971c2' : '#4dabf7');
+          ctx.lineWidth = hover ? 1.6 : 1;
+          ctx.stroke();
+          ctx.fillStyle = hover ? '#ffffff' : (light ? '#0f172a' : '#e7f5ff');
+          ctx.fillText(b.text, b.sx, b.sy + 0.5);
+          if (!b.isPreview) lastInstantBoxes.push(b);
+        }
+        ctx.restore();
       }
     }
 
@@ -772,6 +1067,7 @@ const CadoraUX = (() => {
     openCountPalette, refreshCountPalette,
     openActivityInsights, logActivity,
     setTraceMode, drawOverlay,
+    hitInstantDim, parseInstantDimInput, resizedEntityForInstantDim, computeInstantDims,
   };
 })();
 
