@@ -60,6 +60,23 @@ const near = (a, b, t = 1e-6) => Math.abs(a - b) < t;
   const rot = await page.evaluate((e) => Ent.transform(e, G.mRotate({ x: 10, y: 10 }, Math.PI / 2)), dim).catch((err) => ({ err: err.message }));
   check('rotate keeps the arc span (turned by 90°)', rot && !rot.err && near(G_norm(rot.a1), Math.PI) && near(G_norm(rot.a2), 3 * Math.PI / 2), JSON.stringify(rot));
 
+  // real mouse press-drag-release on the arrow grip rotates the radius dimension on canvas
+  const ang0 = Math.atan2(dim.oy - 10, dim.ox - 10);
+  await page.evaluate((id) => { window.WebCAD.api.setSelection([id]); window.WebCAD._int.refreshAll && window.WebCAD._int.refreshAll(); }, dim.id);
+  await page.waitForTimeout(120);
+  const g0s = await I('w2s', { x: 10 + 9 * Math.cos(ang0), y: 10 + 9 * Math.sin(ang0) });
+  const dstS = await I('w2s', { x: 10 - 14, y: 10 + 14 });
+  await page.mouse.move(r.x + g0s.x, r.y + g0s.y);
+  await page.mouse.down();
+  await page.mouse.move(r.x + dstS.x, r.y + dstS.y, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+  const dragged = await page.evaluate((id) => window.WebCAD.doc.entities.find((e) => e.id === id), dim.id);
+  const angDragged = Math.atan2(dragged.oy - 10, dragged.ox - 10);
+  check('mouse press-drag-release on arrow grip turns the radius dimension', near(angDragged, 3 * Math.PI / 4, 0.15), `ang=${angDragged.toFixed(3)}`);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.WebCAD.api.setSelection([]));
+
   // diameter: 4 grips
   const dia = await page.evaluate(() => Ent.grips({ type: 'dim', kind: 'dia', x1: 0, y1: 0, r: 5, ox: 10, oy: 0 }).map((q) => [q.x, q.y]));
   check('diameter dimension has 4 grips (two arrows, text, centre)', dia.length === 4 && near(dia[0][0], 5) && near(dia[1][0], -5), JSON.stringify(dia));

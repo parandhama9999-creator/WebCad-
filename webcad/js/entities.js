@@ -334,14 +334,7 @@ const Ent = (() => {
     const arrow = (tip, dir, size, which) => out.push(...arrowShape(tip, dir, size, (which === 1 ? ds.arrow1 : which === 2 ? ds.arrow2 : which === 3 ? ds.arrowL : '') || ds.arrow));
     const label = dimLabel(e, ds, true), plain = dimLabel(e, ds);
     if (e.kind === 'rad' || e.kind === 'dia') {
-      const c = P(e.x1, e.y1);
-      let o = P(e.ox, e.oy);
-      let dir = G.norm(G.sub(o, c));
-      if (G.len(dir) < 0.5) dir = P(1, 0);
-      /* The dimension belongs to its circle or arc: wherever the click is, the line stays on the object and the
-         text sits just outside it, never a long line out to the click. */
-      const maxOut = e.r + Math.max(2 * ds.asz, 2.5 * h);
-      if (G.dist(o, c) > maxOut) o = G.add(c, G.mul(dir, maxOut));
+      const { c, o, dir } = radVisualOut(e, ds);
       const pa = G.add(c, G.mul(dir, e.r)), pb = G.sub(c, G.mul(dir, e.r));
       const outside = G.dist(o, c) > e.r;
       const al = Math.min(ds.asz, e.r * 0.8);
@@ -1932,6 +1925,17 @@ const Ent = (() => {
   }
 
   /* ================= Grips ================= */
+  /* Visual landing point for rad/dia dimensions: clamps initial/un-moved clicks near the arc unless user dragged it freely (_free). */
+  function radVisualOut(e, ds) {
+    ds = ds || dimStyleOf(e);
+    const c = P(e.x1, e.y1);
+    let o = P(e.ox, e.oy);
+    let dir = G.norm(G.sub(o, c));
+    if (G.len(dir) < 0.5) dir = P(1, 0);
+    const maxOut = e.r + Math.max(2 * ds.asz, 2.5 * ds.txt);
+    if (!e._free && G.dist(o, c) > maxOut) o = G.add(c, G.mul(dir, maxOut));
+    return { c, o, dir };
+  }
   function grips(e) {
     const g = [];
     const tr = (gx, gy, fn, shape) => g.push(shape ? { x: gx, y: gy, move: fn, shape } : { x: gx, y: gy, move: fn });
@@ -1998,15 +2002,15 @@ const Ent = (() => {
       }
       case 'dim':
         if (e.kind === 'rad' || e.kind === 'dia') {
-          const c = P(e.x1, e.y1), o = P(e.ox, e.oy);
-          let dir = G.norm(G.sub(o, c)); if (G.len(dir) < 0.5) dir = P(1, 0);
-          const dist = G.dist(c, o);
+          const { c, o, dir } = radVisualOut(e, dimStyleOf(e));
+          const rawDist = G.dist(c, P(e.ox, e.oy));
+          const dist = rawDist > 1e-6 ? rawDist : e.r * 0.6;
           // arrow point(s) on the circle: drag around the centre, the text keeps its distance
           const turn = (sgn) => (t, p) => { let u = G.norm(G.sub(p, c)); if (G.len(u) < 0.5) return; u = G.mul(u, sgn); t.ox = c.x + u.x * dist; t.oy = c.y + u.y * dist; };
           tr(c.x + dir.x * e.r, c.y + dir.y * e.r, turn(1));
           if (e.kind === 'dia') tr(c.x - dir.x * e.r, c.y - dir.y * e.r, turn(-1));
-          tr(e.ox, e.oy, (t, p) => { t.ox = p.x; t.oy = p.y; });     // text
-          mover(c.x, c.y);                                             // centre: moves the whole dimension
+          tr(o.x, o.y, (t, p) => { t.ox = p.x; t.oy = p.y; t._free = true; });   // text/landing bend
+          mover(c.x, c.y);                                                        // centre: moves the whole dimension
         } else if (e.kind === 'arcl') {
           const c = P(e.cx, e.cy);
           // arc ends: slide along the arc

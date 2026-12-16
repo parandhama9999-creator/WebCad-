@@ -283,4 +283,18 @@ test('2D fixes: VPLAYER case-insensitive freeze, CHSPACE active layout, and ATTD
   global.WebCAD.S.attDisp = 'OFF';
   assert.deepEqual(Ent.prims(ins).filter((p) => p.k === 'text').map((p) => p.s), []);
   global.WebCAD.S.attDisp = 'Normal';
+
+  const radDim = { id: 11, type: 'dim', kind: 'rad', x1: 0, y1: 0, r: 50, ox: 150, oy: 0, dimstyle: 'Standard' };
+  const rg = Ent.grips(radDim);
+  assert.ok(rg[1].x < 70 && rg[1].x > 50, 'text grip sits at the clamped visible landing point');
+  const movedFree = JSON.parse(JSON.stringify(radDim));
+  rg[1].move(movedFree, { x: 160, y: 20 });
+  assert.equal(movedFree._free, true);
+  assert.ok(Ent.prims(movedFree).some((p) => p.k === 'seg' && p.b.x > 140), 'free-dragged rad text moves leader outward');
+
+  const cenDim = { id: 12, type: 'dim', kind: 'rad', x1: 10, y1: 10, r: 20, ox: 10, oy: 10, dimstyle: 'Standard' };
+  const cg = Ent.grips(cenDim);
+  const turned = JSON.parse(JSON.stringify(cenDim));
+  cg[0].move(turned, { x: 10, y: 40 });
+  assert.ok(turned.oy > 15, 'arrow grip still rotates even when o initially coincided with centre');
 });

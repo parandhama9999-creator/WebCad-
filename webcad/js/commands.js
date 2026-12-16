@@ -3032,7 +3032,7 @@ const Commands = (() => {
     const orig = Ent.clone(api.get(id));
     const g = Ent.grips(orig)[gi];
     api.preview = (c) => { const t = Ent.clone(orig); g.move(t, c); return [t]; };
-    const p = yield req('point', '** STRETCH **  Specify stretch point', { base: P(g.x, g.y) });
+    const p = yield req('point', '** STRETCH **  Specify stretch point', { base: P(g.x, g.y), ignoreId: id });
     if (!isPt(p)) return;
     const t = Ent.clone(orig); g.move(t, p);
     api.replace(id, t);

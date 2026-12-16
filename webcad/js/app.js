@@ -154,7 +154,7 @@
 
   const mouse = { sx: -1, sy: -1, inside: false, raw: P(0, 0) };
   let cursor = P(0, 0), snapHit = null, polarHit = null, hoverId = null, hoverGrip = null;
-  let win = null, panDrag = null, exportMode = false;
+  let win = null, panDrag = null, gripDrag = null, exportMode = false;
 
   UI.build($('#ribbonTabs'), $('#ribbonBody'));
   Ent.setBlockSource(() => doc.blocks);
@@ -1087,7 +1087,7 @@
     lastPoint = p;
     step(p);
   }
-  function findSnap(p, base) {
+  function findSnap(p, base, ignoreId) {
     const ap = (S.aperture || 12) / MAP.s;
     let best = null, bd = ap;
     const modes = oneShot ? { [oneShot]: true } : S.osnapModes;
@@ -1099,6 +1099,7 @@
       if (p.x < b.x1 - ap || p.x > b.x2 + ap || p.y < b.y1 - ap || p.y > b.y2 + ap) continue;
       for (const s of Ent.snaps(e)) {
         if (!modes[s.k]) continue;
+        if (ignoreId != null && e.id === ignoreId && s.k === 'node') continue;
         const d = G.dist(p, s);
         if (d < bd) { bd = d; best = s; }
       }
@@ -1178,7 +1179,7 @@
     snapHit = null; polarHit = null; hoverGrip = null; hoverId = null;
     let p = raw;
     if (wantsPointReq(r)) {
-      if ((S.osnap || oneShot) && oneShot !== 'none' && !r.noSnap) snapHit = findSnap(raw, r.base || (ptMod && ptMod.base) || null);
+      if ((S.osnap || oneShot) && oneShot !== 'none' && !r.noSnap) snapHit = findSnap(raw, r.base || (ptMod && ptMod.base) || null, r.ignoreId);
       if (S.otrack && snapHit) {
         const key = snapHit.x.toFixed(9) + ',' + snapHit.y.toFixed(9);
         if (key !== acqKey) {
@@ -1946,7 +1947,12 @@
     if (win) { finishWindow(sx, sy, ev.shiftKey); return; }
     if (!cmd) {
       const g = gripAt(sx, sy);
-      if (g) { runGen('GRIP', Commands.GRIP(api, g.id, g.index), { silent: true }); return; }
+      if (g) {
+        gripDrag = { sx, sy, moved: false };
+        canvas.setPointerCapture(ev.pointerId);
+        runGen('GRIP', Commands.GRIP(api, g.id, g.index), { silent: true });
+        return;
+      }
     }
     const hits = pickAllAt(mouse.raw, true);
     if (hits.length > 1 && S.selCycling && !r && window.CadoraUX && CadoraUX.pickCycle(hits, ev.clientX, ev.clientY, ev.shiftKey)) return;
@@ -1968,6 +1974,7 @@
   function endPan() { if (!panDrag) return; panDrag = null; canvas.style.cursor = 'none'; render(); }
   function clearHoverState() {
     cursorDirty = false;
+    gripDrag = null;
     hoverId = null; hoverGrip = null; snapHit = null; polarHit = null; trackHit = null;
     clearTimeout(acqTimer); acqKey = '';
     tip.style.display = 'none';
@@ -1980,6 +1987,10 @@
     const [sx, sy] = localXY(ev);
     mouse.sx = sx; mouse.sy = sy; mouse.inside = true;
     if (panDrag && ev.buttons === 0) endPan();
+    if (gripDrag) {
+      if (!(ev.buttons & 1)) gripDrag = null;
+      else if (Math.hypot(sx - gripDrag.sx, sy - gripDrag.sy) > 6) gripDrag.moved = true;
+    }
     if (win && win.drag && !(ev.buttons & 1)) { const w = win; finishWindowOrLasso(w, sx, sy, ev.shiftKey); if (win === w) { win = null; render(); } }
     if (win && (ev.buttons & 1)) {
       const last = win.path[win.path.length - 1];
@@ -1998,6 +2009,15 @@
   canvas.addEventListener('pointerup', (ev) => {
     const [sx, sy] = localXY(ev);
     if (panDrag) { endPan(); return; }
+    if (gripDrag) {
+      const gd = gripDrag; gripDrag = null;
+      if (gd.moved && cmd && cmd.name === 'GRIP') {
+        mouse.sx = sx; mouse.sy = sy; updateCursor();
+        const r = cmd && cmd.req;
+        if (wantsPointReq(r) && r.type === 'point') { feedPoint(P(cursor.x, cursor.y)); return; }
+      }
+      return;
+    }
     if (win) finishWindowOrLasso(win, sx, sy, ev.shiftKey);
   });
   function finishWindowOrLasso(w, sx, sy, shift) {
