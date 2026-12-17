@@ -50,16 +50,23 @@ function startServer() {
     assert.strictEqual(hasDepthInit, true, 'Default UI should have .ui-depth');
     await page.screenshot({ path: path.join(SHOT_DIR, 'ui-dark-depth.png') });
 
-    /* 2. Switch to Flat + Dark via Settings dialog */
+    /* 2. Switch to Flat + Dark via Settings dialog & verify dialog stays white/black */
     await page.evaluate(() => window.WebCAD.submit('OPTIONS'));
     await page.waitForSelector('#dlgSettings', { state: 'visible', timeout: 10000 });
+    const darkDlg = await page.evaluate(() => {
+      const dlg = document.getElementById('dlgSettings');
+      const s = getComputedStyle(dlg);
+      return { bg: s.backgroundColor, color: s.color };
+    });
+    assert.strictEqual(darkDlg.bg, 'rgb(255, 255, 255)', 'Dialogs must have white background even in dark mode');
+    assert.strictEqual(darkDlg.color, 'rgb(0, 0, 0)', 'Dialogs must have black text even in dark mode');
     await page.selectOption('#dlgSettings [data-set="uiStyle"]', 'flat');
     await page.click('#dsOk');
     const hasDepthFlat = await page.evaluate(() => document.documentElement.classList.contains('ui-depth'));
     assert.strictEqual(hasDepthFlat, false, 'Flat UI must remove .ui-depth');
     await page.screenshot({ path: path.join(SHOT_DIR, 'ui-dark-flat.png') });
 
-    /* 3. Switch to Depth + Light via Settings dialog */
+    /* 3. Switch to Depth + Light via Settings dialog & verify command + chrome text is black */
     await page.evaluate(() => window.WebCAD.submit('OPTIONS'));
     await page.waitForSelector('#dlgSettings', { state: 'visible', timeout: 10000 });
     await page.selectOption('#dlgSettings [data-set="uiStyle"]', 'depth');
@@ -69,11 +76,19 @@ function startServer() {
       depth: document.documentElement.classList.contains('ui-depth'),
       light: document.documentElement.classList.contains('ui-light'),
       saved: JSON.parse(localStorage.getItem('webcad.settings.v2') || '{}'),
+      cmdHistColor: getComputedStyle(document.getElementById('cmdHistory')).color,
+      cmdColor: getComputedStyle(document.getElementById('cmd')).color,
+      cmdMiniColor: getComputedStyle(document.getElementById('cmdMini')).color,
+      coordsColor: getComputedStyle(document.getElementById('coords')).color,
     }));
     assert.strictEqual(lightDepth.depth, true);
     assert.strictEqual(lightDepth.light, true);
     assert.strictEqual(lightDepth.saved.uiStyle, 'depth');
     assert.strictEqual(lightDepth.saved.uiMode, 'light');
+    assert.strictEqual(lightDepth.cmdHistColor, 'rgb(0, 0, 0)', 'Command history text must be black in light mode');
+    assert.strictEqual(lightDepth.cmdColor, 'rgb(0, 0, 0)', 'Command input text must be black in light mode');
+    assert.strictEqual(lightDepth.cmdMiniColor, 'rgb(0, 0, 0)', 'Mini command bar text must be black in light mode');
+    assert.strictEqual(lightDepth.coordsColor, 'rgb(0, 0, 0)', 'Status bar coordinates text must be black in light mode');
     await page.screenshot({ path: path.join(SHOT_DIR, 'ui-light-depth.png') });
 
     /* 4. Light + Flat */

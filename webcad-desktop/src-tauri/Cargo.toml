@@ -1,6 +1,6 @@
 [package]
 name = "webcad-desktop"
-version = "1.2.81"
+version = "1.2.82"
 description = "Cadora by Parandama Systems — 2D/3D CAD desktop application"
 edition = "2021"
 license = "LicenseRef-Proprietary"

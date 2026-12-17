@@ -23,6 +23,8 @@ assert.ok(!html.includes('ViewCube'), 'UI text must not contain third-party trad
 
 assert.ok(css.includes('html.ui-depth'), 'style.css must define html.ui-depth');
 assert.ok(css.includes('html.ui-light'), 'style.css must define html.ui-light');
+assert.ok(css.includes('.palette, .askbox, .about-box, #massReport'), 'style.css must style all dialog boxes with white background and black text');
+assert.ok(css.includes('html.ui-light #cmdHistory') && css.includes('html.ui-light #cmdMini') && css.includes('html.ui-light .ac b'), 'style.css must style command history, mini bar, and autocomplete text black in light mode');
 assert.ok(css.includes('prefers-reduced-motion: reduce'), 'style.css must respect prefers-reduced-motion');
 assert.ok(!css.includes('backdrop-filter'), 'style.css must not use backdrop-filter on UI surfaces');
 

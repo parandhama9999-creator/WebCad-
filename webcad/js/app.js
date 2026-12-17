@@ -2684,9 +2684,10 @@
 
   /* ---------- Properties palette ---------- */
   const colorOptions = (val, withByLayer) => {
+    const optClr = (hex) => (hex && hex.toLowerCase() === '#ffffff' ? '#111111' : hex);
     let h = withByLayer ? `<option value="" ${val == null ? 'selected' : ''}>■ ByLayer</option>` : '';
-    h += Object.keys(ACI_NAMES).map((k) => `<option value="${k}" ${+val === +k ? 'selected' : ''} style="color:${ACI[k]}">■ ${ACI_NAMES[k]}</option>`).join('');
-    if (val != null && val !== '' && !ACI_NAMES[val] && ACI[val]) h += `<option value="${val}" selected style="color:${ACI[val]}">■ Color ${val}</option>`;
+    h += Object.keys(ACI_NAMES).map((k) => `<option value="${k}" ${+val === +k ? 'selected' : ''} style="color:${optClr(ACI[k])}">■ ${ACI_NAMES[k]}</option>`).join('');
+    if (val != null && val !== '' && !ACI_NAMES[val] && ACI[val]) h += `<option value="${val}" selected style="color:${optClr(ACI[val])}">■ Color ${val}</option>`;
     h += '<option value="more">Select Colors…</option>';
     return h;
   };

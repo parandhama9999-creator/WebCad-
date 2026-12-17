@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.82
+
+- **White dialog boxes with black text & full Light Mode black-text fix:**
+  - Styled all dialog boxes and floating palettes (`.palette`, `.askbox`, `.about-box`, `#massReport`, plus User Guide viewer) with clean `#ffffff` white backgrounds and crisp `#000000` black text, labels, inputs, tabs, icons, and tables across both Dark and Light modes.
+  - Fixed Light Mode (`html.ui-light`) so command history (`#cmdHistory`), command input/prompt, minimized command bar (`#cmdMini`), autocomplete (`#acList`), tooltips, menu/ribbon/file-tab/status-bar controls, and icons inside `#viewport` switch cleanly to black text instead of staying light/white.
+  - Fixed white (`ACI 7`) dropdown color option labels (`■ White`) so they remain readable dark text on white backgrounds.
+
 ## v1.2.81
 
 - **Heavy-drawing hover, snap, and rendering performance fixes:**
