@@ -343,6 +343,8 @@ const Solid3D = (() => {
     const L = Math.hypot(nx, ny, nz) || 1;
     return [nx / L, ny / L, nz / L];
   };
+  /* 4x4 (column-major) placing a solid built in sketch coordinates onto the sketch plane */
+  const planeMat = (pl) => { const n = planeNormal3(pl); return [pl.x.x, pl.x.y, pl.x.z || 0, 0, pl.y.x, pl.y.y, pl.y.z || 0, 0, n[0], n[1], n[2], 0, pl.o.x, pl.o.y, pl.o.z || 0, 1]; };
   const meshOnPlane = (m, pl) => {
     if (!pl) return m;
     const [nx, ny, nz] = planeNormal3(pl);
@@ -390,16 +392,49 @@ const Solid3D = (() => {
       }
       if (typeof h !== 'number' || Math.abs(h) < 1e-9) return;
       W().S.lastHeight = h;
-      for (const p of profs) {
+      const nested = nestProfiles(profs);
+      for (const grp of nested) {
+        const p = grp.outer;
         const pl = Ent.hasPlane && Ent.hasPlane(p.e) ? p.e.plane : null;
-        const ex = (taper || pl) ? null : feat(exact('Extrusion', () => (p.e.type === 'region' ? Kernel.extrudeRegion({ pts: p.e.loops[0] }, p.e.loops.slice(1).map((l) => ({ pts: l })), h) : Kernel.extrude(profileFace(p.e), h))),
+        if (grp.holes.length) {   // a sketch with closed shapes inside another one: the inner shapes are holes
+          const hs = grp.holes;
+          let hx = taper ? null : feat(exact('Extrusion', () => Kernel.extrudeRegion({ ent: p.e }, hs.map((q) => ({ ent: q.e })), h)), { op: 'extrude', prof: Features.profileCopy(p.e), holes: hs.map((q) => Features.profileCopy(q.e)), h });
+          if (hx && pl) hx = { ...hx, m: planeMat(pl) };
+          if (!hx) {
+            let m = CSG3.extrude(p.loop, h >= 0 ? 0 : h, Math.abs(h), taper);
+            for (const q of hs) m = CSG3.boolean('subtract', m, CSG3.extrude(q.loop, (h >= 0 ? 0 : h) - Math.abs(h) * 0.01, Math.abs(h) * 1.02, taper));
+            hx = solidEnt(meshOnPlane(m, pl), 'Extrusion');
+          }
+          api.add({ ...hx, ...keepProps(p.e) });
+          continue;
+        }
+        const ex0 = taper ? null : feat(exact('Extrusion', () => (p.e.type === 'region' ? Kernel.extrudeRegion({ pts: p.e.loops[0] }, p.e.loops.slice(1).map((l) => ({ pts: l })), h) : Kernel.extrude(profileFace(p.e), h))),
           p.e.type === 'region' ? { op: 'extrude', loops: JSON.parse(JSON.stringify(p.e.loops)), h } : { op: 'extrude', prof: Features.profileCopy(p.e), h });
+        const ex = ex0 && pl ? { ...ex0, m: planeMat(pl) } : ex0;   // an exact solid built in sketch coordinates, placed on the sketch plane
         api.add({ ...(ex || solidEnt(meshOnPlane(CSG3.extrude(p.loop, h >= 0 ? 0 : h, Math.abs(h), taper), pl), 'Extrusion')), ...keepProps(p.e) });
       }
       removeProfiles(api, profs);
       api.log(`${profs.length} solid(s) extruded.`);
       return;
     }
+  }
+  /* closed shapes of one sketch that lie inside another become holes of it (the nearest outer one) */
+  function nestProfiles(profs) {
+    const sk = profs.every((p) => p.e.sk != null && p.e.sk === profs[0].e.sk && (!Ent.hasPlane || !Ent.hasPlane(p.e) === !Ent.hasPlane(profs[0].e)));
+    if (!sk || profs.length < 2) return profs.map((p) => ({ outer: p, holes: [] }));
+    const poly = profs.map((p) => p.loop.map(([x, y]) => ({ x, y })));
+    const area = poly.map((q) => Math.abs(G.polyArea(q)));
+    const inside = (i, j) => i !== j && area[j] > area[i] && G.pointInPoly(poly[i][0], poly[j]) && G.pointInPoly(poly[i][Math.floor(poly[i].length / 2)], poly[j]);
+    const parents = profs.map((_, i) => profs.map((__, j) => j).filter((j) => inside(i, j)));
+    const depth = parents.map((a) => a.length);
+    const groups = new Map();
+    profs.forEach((p, i) => { if (depth[i] % 2 === 0) groups.set(i, { outer: p, holes: [] }); });
+    profs.forEach((p, i) => {
+      if (depth[i] % 2 === 0) return;
+      const par = parents[i].filter((j) => depth[j] === depth[i] - 1).sort((a, b) => area[a] - area[b])[0];
+      if (par != null && groups.has(par)) groups.get(par).holes.push(p);
+    });
+    return [...groups.values()];
   }
   function sweepStraight(loop, d) {
     const r0 = loop.map(([x, y]) => [x, y, 0]), r1 = loop.map(([x, y]) => [x + d[0], y + d[1], d[2]]);

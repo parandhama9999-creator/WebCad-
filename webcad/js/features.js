@@ -90,7 +90,7 @@ const Features = (() => {
       case 'torus': s = P.torus(n.cx, n.cy, n.cz, n.R, n.r); break;
       case 'pyramid': s = P.pyramid(n.cx, n.cy, n.z, n.R, Math.round(n.sides), n.h, n.rt || 0); break;
       case 'extrude':
-        s = n.loops ? Kn.extrudeRegion({ pts: n.loops[0] }, n.loops.slice(1).map((l) => ({ pts: l })), n.h) : Kn.extrude(face(n.prof), n.h);
+        s = n.holes && n.holes.length ? Kn.extrudeRegion({ ent: n.prof }, n.holes.map((q) => ({ ent: q })), n.h) : n.loops ? Kn.extrudeRegion({ pts: n.loops[0] }, n.loops.slice(1).map((l) => ({ pts: l })), n.h) : Kn.extrude(face(n.prof), n.h);
         break;
       case 'revolve': s = Kn.revolve(face(n.prof), n.A, n.U, Math.max(-360, Math.min(360, n.deg))); break;
       case 'union': case 'subtract': case 'intersect': {
@@ -120,7 +120,7 @@ const Features = (() => {
   function regenerate(e, root) {
     const shape = build(root);
     const ent = K().toEnt(shape, e.kind || 'Solid');
-    for (const k of ['id', 'layer', 'color', 'trueColor', 'lt', 'lw', 'material', 'mat', 'name']) if (e[k] != null) ent[k] = e[k];
+    for (const k of ['id', 'layer', 'color', 'trueColor', 'lt', 'lw', 'material', 'mat', 'name', 'srcSketch']) if (e[k] != null) ent[k] = e[k];
     if (!isI(e.m)) ent.m = e.m.slice();
     return stamp(ent, root);
   }

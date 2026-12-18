@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.83
+
+- **Feature Manager** (command `FEATUREMGR`, Solid tab): a docked tree of the origin planes, sketches and solid bodies. Each solid shows its features; click a feature, change a value and the solid is rebuilt (one undo step); tick a feature off and on; rename or delete bodies; double-click a plane to start a sketch.
+- **Sketch mode** (`SKETCHMODE`): pick the Front, Top or Right plane (with an offset), draw with the normal 2D commands on that plane using the sketch toolbar, then **Finish Sketch**. Sketches are kept in the drawing and listed in the tree; edit, hide, rename or delete them, or Extrude / Revolve straight from the tree. `EDITSKETCH`, `FINISHSKETCH`, `DISCARDSKETCH`.
+- Extruding a sketch now makes an exact solid with feature history, also on the Front and Right planes (before, solids on those planes were plain meshes). Closed shapes inside another closed shape of the same sketch become **holes**. The sketch survives the extrusion (hidden) and can be edited or reused.
+- **Appearance panel** (`APPEARANCE`): a material swatch library, plus colour, metalness, roughness and opacity for the selected solids, shown live in the 3D view.
+- New real-browser test for all of the above.
+
 ## v1.2.82
 
 - **White dialog boxes with black text & full Light Mode black-text fix:**

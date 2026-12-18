@@ -629,7 +629,7 @@
   /* ================================ Command engine ================================ */
   function runGen(name, gen, opts = {}) {
     if (cmd) cancelCommand();
-    cmd = { name, gen, req: null, snapshot: serialize(), dirty: false, steps: 0, plane: opts.plane !== undefined ? opts.plane : undefined };
+    cmd = { name, gen, req: null, snapshot: serialize(), dirty: false, steps: 0, plane: opts.plane !== undefined ? opts.plane : (window.FeatureMgr ? FeatureMgr.activePlane(name) : undefined) };   // inside a sketch the drawing commands work on its plane
     api.preview = null; api.highlight = []; api.previewHide = null; api.gripIds = null; if (win && win.fence) win = null;
     if (!opts.silent) log(`Command: ${name}`, 'echo');
     step(undefined);

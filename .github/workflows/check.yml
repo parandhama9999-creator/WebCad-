@@ -185,6 +185,9 @@ jobs:
       - name: Run real-browser 3D object snap test
         run: node webcad/tests/browser/snap-3d.test.js
 
+      - name: Run real-browser Feature Manager and sketch mode test
+        run: node webcad/tests/browser/feature-manager.test.js
+
       - name: Run real-browser licence gate test
         run: node webcad/tests/browser/licence-gate.test.js
 

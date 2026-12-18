@@ -649,6 +649,12 @@ const UI = (() => {
         X('LOFT', 'Loft', 'm3ext', 'Lofts across cross-section profiles.'),
         X('HELIX', 'Helix', 'm3helix', 'Creates a 3D spiral path.'),
       ] },
+      { name: 'Sketch & Features', items: [
+        L('SKETCHMODE', 'Sketch', 'line', 'Starts a sketch on the Front, Top or Right plane. Draw with the 2D commands, then Finish Sketch.'),
+        { t: 'col', items: [S('FINISHSKETCH', 'Finish Sketch', 'region', 'Finishes the sketch and keeps it in the Feature Manager.'), S('EDITSKETCH', 'Edit Sketch', 'pedit', 'Reopens a finished sketch.'), S('DISCARDSKETCH', 'Discard', 'erase', 'Throws away the sketch in progress.')] },
+        L('FEATUREMGR', 'Feature\nManager', 'props', 'Shows the tree of planes, sketches and solid bodies with their features. Change a value there and the solid is rebuilt.'),
+        L('APPEARANCE', 'Appearance', 'm3mass', 'Opens the material library: pick a material, colour and finish for the selected solids.'),
+      ] },
       { name: 'Solid Editing', items: [
         L('UNION', 'Union', 'm3uni', 'Combines solids into one.'),
         { t: 'col', items: [S('SOLIDEDIT', 'Solid Edit', 'm3ext', 'Edits faces (extrude, move, offset, taper) and bodies (separate, clean, check) of solids. Click faces in a 3D view.'), S('INTERFERE', 'Interfere', 'm3int', 'Finds where solids overlap, reports the volume and creates red interference solids.')] },
