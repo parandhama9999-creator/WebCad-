@@ -47,6 +47,8 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   check('changing the height in the tree rebuilds the solid', (await doc()).solid.h === 50 && Math.abs(b2[0] + 50) < 1e-3, JSON.stringify(b2));
   await ev(() => window.WebCAD.submit('UNDO')); await page.waitForTimeout(500);
   check('the rebuild is one undo step', (await doc()).solid.h === 25);
+  await page.waitForTimeout(1200);
+  check('the undone height stays undone', (await doc()).solid.h === 25, String((await doc()).solid.h));
 
   await page.click('#palFeat .fm-tabs button[data-t=appearance]'); await page.waitForTimeout(200);
   await ev(() => { const e = window.WebCAD.doc.entities.find((x) => x.type === 'solid'); window.WebCAD.api.setSelection([e.id]); }); await page.waitForTimeout(600);
@@ -57,6 +59,21 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   check('Brass itself is unchanged', await ev(() => { const m = window.WebCAD.doc.materials; return !m || !m.Brass; }));
 
   await page.click('#palFeat .fm-tabs button[data-t=features]'); await page.waitForTimeout(300);
+  /* sketch <-> feature link: change the circle in the sketch, finish, the solid follows */
+  const holeR = () => ev(() => { const e = window.WebCAD.doc.entities.find((x) => x.type === 'solid'); const f = e.feat; return f && f.holes && f.holes[0] ? f.holes[0].r : null; });
+  const vol = () => ev(() => { const e = window.WebCAD.doc.entities.find((x) => x.type === 'solid'); const v = e.mesh.v, t = e.mesh.t; let s = 0; for (let i = 0; i < t.length; i += 3) { const a = t[i] * 3, b = t[i + 1] * 3, c = t[i + 2] * 3; s += (v[a] * (v[b + 1] * v[c + 2] - v[b + 2] * v[c + 1]) - v[a + 1] * (v[b] * v[c + 2] - v[b + 2] * v[c]) + v[a + 2] * (v[b] * v[c + 1] - v[b + 1] * v[c])) / 6; } return Math.abs(s); });
+  const v0 = await vol();
+  check('the extrusion is linked to its sketch', await ev(() => { const e = window.WebCAD.doc.entities.find((x) => x.type === 'solid'); return e.feat.sk === window.WebCAD.doc.sketches[0].id && e.feat.gi === 0; }), await ev(() => JSON.stringify(Object.keys(window.WebCAD.doc.entities.find((x) => x.type === 'solid').feat))));
+  await S('EDITSKETCH'); await S('Sketch1');
+  await ev(() => { const c = window.WebCAD.doc.entities.find((e) => e.type === 'circle'); window.WebCAD.api.setSelection([c.id]); window.WebCAD._int.refreshSelectionUI(); }); await S('ERASE'); await page.waitForTimeout(200);
+  await S('CIRCLE'); await S('30,20'); await S('14');
+  await S('FINISHSKETCH'); await page.waitForTimeout(1500);
+  const v1 = await vol();
+  check('editing the sketch rebuilds the solid (bigger hole, smaller volume)', (await holeR()) === 14 && v1 < v0 - 100, `r=${await holeR()} v0=${Math.round(v0)} v1=${Math.round(v1)}`);
+  { const bb = await bbox(); check('the solid keeps its height and placement', (await doc()).solid.h === 25 && Math.abs(bb[0] + 25) < 1e-3 && Math.abs(bb[1]) < 1e-3, JSON.stringify([(await doc()).solid.h, bb])); }
+  check('the sketch is hidden again after the update', await ev(() => window.WebCAD.doc.sketches[0].hidden === true));
+  await ev(() => window.WebCAD.submit('UNDO')); await page.waitForTimeout(500);
+  check('one undo takes back the sketch edit and the rebuild together', (await holeR()) === 8);
   await S('EDITSKETCH'); await S('Sketch1');
   check('Edit Sketch reopens the sketch and brings back its objects', await ev(() => FeatureMgr.isActive() && window.WebCAD.doc.entities.filter((e) => e.sk).length === 2));
   await S('LINE'); await S('5,5'); await S('20,5'); await S('');

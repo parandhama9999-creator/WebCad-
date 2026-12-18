@@ -20,7 +20,7 @@ const FeatureMgr = (() => {
   const V = (x, y, z) => ({ x, y, z });
   const req = (type, prompt, o = {}) => ({ type, prompt, ...o });
   const opt = (r) => (r && r.option) || null;
-  const fmt = (v) => (window.Ent && Ent.fmt ? Ent.fmt(v) : String(Math.round(v * 1e4) / 1e4));
+  const fmt = (v) => (typeof Ent !== 'undefined' && Ent.fmt ? Ent.fmt(v) : String(Math.round(v * 1e4) / 1e4));
 
   /* ---------------- sketch planes ---------------- */
   const PLANE_BASE = {
@@ -81,13 +81,20 @@ const FeatureMgr = (() => {
     const ids = [...(a.editing ? live(a.editing) : []), ...newEntIds()];
     active = null; hideBar();
     if (!ids.length) { W().api.log(`${a.name} is empty and was not kept.`, 'muted'); refresh(true); return true; }
+    let upd = { n: 0, failed: [], used: false };
     W().recordChange(() => {
       const list = sketches().filter((s) => s.id !== a.id);
       const rec = { id: a.id, name: a.name, planeName: a.planeName, off: a.off || 0, plane: a.plane ? clone(a.plane) : null, ents: ids, hidden: false, geom: ids.map(geomOf) };
       if (a.editing && a.editing.hidden) rec.hidden = false;
       d.sketches = [...list, rec].sort((p, q) => parseInt(String(p.name).replace(/\D/g, ''), 10) - parseInt(String(q.name).replace(/\D/g, ''), 10) || (p.name > q.name ? 1 : -1));
       for (const e of d.entities) if (ids.includes(e.id)) e.sk = a.id;
+      if (a.editing) {   // solids made from this sketch follow the change
+        upd = updateLinked(rec);
+        if (upd.used) { rec.hidden = true; for (const id of ids) { const e = d.entities.find((q) => q.id === id); if (e) e._hidden = true; } }
+      }
     });
+    if (upd.n) W().api.log(`${upd.n} solid(s) rebuilt from ${a.name}.`, 'muted');
+    for (const f of upd.failed) W().api.log(`Not updated: ${f}. The solid keeps its old shape.`, 'err');
     W().api.log(`${a.name} finished (${ids.length} object(s)).`, 'muted');
     refresh(true);
     return true;
@@ -121,6 +128,53 @@ const FeatureMgr = (() => {
       const t = W().api.add({ ...clone(sk.geom[i]), sk: sk.id }); n++; return t.id;
     });
     return n;
+  }
+  /* ---------------- sketch <-> feature link ----------------
+   * An Extrude / Revolve made from a sketch stores the sketch id and the number of the profile group it used
+   * (a group = an outer closed shape with the closed shapes inside it as holes). When the sketch is edited and
+   * finished, those profile copies are replaced by the new ones and the solids are rebuilt. */
+  function groupsOf(ents) {
+    const cl = ents.map((e) => ({ e, poly: typeof Ent !== 'undefined' && Ent.closedPolygon ? Ent.closedPolygon(e) : null })).filter((c) => c.poly && c.poly.length > 2);
+    const area = cl.map((c) => Math.abs(G.polyArea(c.poly)));
+    const mid = (poly) => poly[Math.floor(poly.length / 2)];
+    const inside = (i, j) => i !== j && area[j] > area[i] && G.pointInPoly(cl[i].poly[0], cl[j].poly) && G.pointInPoly(mid(cl[i].poly), cl[j].poly);
+    const parents = cl.map((_, i) => cl.map((__, j) => j).filter((j) => inside(i, j)));
+    const depth = parents.map((a) => a.length), groups = new Map();
+    cl.forEach((c, i) => { if (depth[i] % 2 === 0) groups.set(i, { outer: c.e, holes: [] }); });
+    cl.forEach((c, i) => {
+      if (depth[i] % 2 === 0) return;
+      const par = parents[i].filter((j) => depth[j] === depth[i] - 1).sort((a, b) => area[a] - area[b])[0];
+      if (par != null && groups.has(par)) groups.get(par).holes.push(c.e);
+    });
+    return [...groups.values()];
+  }
+  function linkInfo(e) {
+    try {
+      const sk = e && e.sk ? sketches().find((s) => s.id === e.sk) : null; if (!sk) return {};
+      const gi = groupsOf(live(sk).map(byId).filter(Boolean)).findIndex((g) => g.outer.id === e.id);
+      return gi >= 0 ? { sk: sk.id, gi } : {};
+    } catch (x) { console.warn("linkInfo", x); return {}; }
+  }
+  /* inside a recordChange: refresh every solid built from sketch `sk`; returns { n, failed } */
+  function updateLinked(sk) {
+    const d = W().doc, groups = groupsOf(live(sk).map(byId).filter(Boolean)), res = { n: 0, failed: [], used: false };
+    d.entities.forEach((cur, idx) => {
+      if (!cur || cur.type !== 'solid' || !Features.valid(cur)) return;
+      const root = clone(cur.feat); let changed = false, uses = false;
+      for (const row of Features.flatten(root)) {
+        const n = row.node; if (n.sk !== sk.id || n.gi == null || (n.op !== 'extrude' && n.op !== 'revolve')) continue;
+        uses = true;
+        const g = groups[n.gi]; if (!g) { res.failed.push(`${solidName(cur)}: the profile ${n.gi + 1} of ${sk.name} no longer exists`); continue; }
+        n.prof = Features.profileCopy(g.outer);
+        if (n.op === 'extrude') { if (g.holes.length) n.holes = g.holes.map((q) => Features.profileCopy(q)); else delete n.holes; }
+        changed = true;
+      }
+      if (uses) res.used = true;
+      if (!changed) return;
+      try { const ent = Features.regenerate(cur, root); if (cur.srcSketch != null) ent.srcSketch = cur.srcSketch; d.entities[idx] = ent; res.n++; }
+      catch (x) { res.failed.push(`${solidName(cur)}: ${errText(x)}`); }
+    });
+    return res;
   }
   let pendingSolidFrom = null;
   function useSketch(sk, command) {
@@ -310,7 +364,7 @@ const FeatureMgr = (() => {
         const v = parseFloat(inp.value);
         if (!isFinite(v) || (POS.has(k) && v <= 0 && !(k === 'h')) || (k === 'sides' && v < 3)) { inp.value = String(n[k]); return; }
         const cur = byId(solid.id); if (!cur || !Features.valid(cur)) return;
-        if (v === n[k]) return;
+        if (v === atPath(cur.feat, rowInfo.path)[k]) return;   // compare with the solid as it is now (the row may be out of date)
         rebuild(solid.id, Features.setParam(cur.feat, rowInfo.path, k, v));
       };
       inp.onchange = apply; inp.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') { ev.preventDefault(); apply(); } };
@@ -434,7 +488,6 @@ const FeatureMgr = (() => {
     if (!pal || pal.hidden) return;
     const s = signature();
     if (!force && s === sig) return;
-    if (!force && pal.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') { sig = s; return; }
     sig = s;
     const top = $('.fm-body', pal).scrollTop;
     if (tab === 'features') renderTree(); else renderAppearance();
@@ -487,6 +540,6 @@ const FeatureMgr = (() => {
     Object.assign(Commands.aliases, { FM: 'FEATUREMGR', FEATURETREE: 'FEATUREMGR', FEATUREMANAGER: 'FEATUREMGR', SM: 'SKETCHMODE', NEWSKETCH: 'SKETCHMODE', ENDSKETCH: 'FINISHSKETCH', EXITSKETCH: 'FINISHSKETCH', ES: 'EDITSKETCH', APP: 'APPEARANCE' });
   }
 
-  return { toggle, startSketch, finishSketch, discardSketch, isActive, activePlane, useSketch, refresh, setTab, assignMaterial, tweakMaterial, current: () => active, planeFor, normalOf };
+  return { toggle, startSketch, finishSketch, discardSketch, isActive, activePlane, useSketch, refresh, setTab, assignMaterial, tweakMaterial, current: () => active, linkInfo, planeFor, normalOf };
 })();
 window.FeatureMgr = FeatureMgr;

@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.84
+
+- **Sketch linked to features:** an Extrude or Revolve made from a sketch remembers the sketch and which profile it used. Edit the sketch (`EDITSKETCH`, or double-click it in the Feature Manager), change the shapes, **Finish Sketch**, and every solid made from it is rebuilt with the new profile and holes, keeping its height, placement, material and name. The edit and the rebuild are one undo step. If a profile no longer exists the solid keeps its old shape and a message says so.
+- Fixed: a value typed in the Feature Manager could be applied again after an Undo; the tree is now always redrawn from the solid as it is.
+- The Feature Manager test covers the sketch link.
+
 ## v1.2.83
 
 - **Feature Manager** (command `FEATUREMGR`, Solid tab): a docked tree of the origin planes, sketches and solid bodies. Each solid shows its features; click a feature, change a value and the solid is rebuilt (one undo step); tick a feature off and on; rename or delete bodies; double-click a plane to start a sketch.

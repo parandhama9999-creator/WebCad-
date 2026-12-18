@@ -215,6 +215,8 @@ const Solid3D = (() => {
   const keepProps = (src) => { const o = {}; for (const k of ['layer', 'color', 'lt', 'lw']) if (src[k] != null) o[k] = src[k]; return o; };
 
   /* ---------------- modeling commands ---------------- */
+  /* a feature made from a sketch remembers which sketch and which profile group, so editing the sketch can rebuild it */
+  const sketchLink = (e) => (window.FeatureMgr && FeatureMgr.linkInfo ? FeatureMgr.linkInfo(e) : {});
   const lastH = () => (W().S.lastHeight != null ? W().S.lastHeight : 10);
   function* heightPrompt(api, base, mkPreview, label = 'Specify height') {
     api.preview = (c) => { const h = c.h != null ? c.h : G.dist(base, c); return mkPreview(h || 1e-6); };
@@ -398,7 +400,7 @@ const Solid3D = (() => {
         const pl = Ent.hasPlane && Ent.hasPlane(p.e) ? p.e.plane : null;
         if (grp.holes.length) {   // a sketch with closed shapes inside another one: the inner shapes are holes
           const hs = grp.holes;
-          let hx = taper ? null : feat(exact('Extrusion', () => Kernel.extrudeRegion({ ent: p.e }, hs.map((q) => ({ ent: q.e })), h)), { op: 'extrude', prof: Features.profileCopy(p.e), holes: hs.map((q) => Features.profileCopy(q.e)), h });
+          let hx = taper ? null : feat(exact('Extrusion', () => Kernel.extrudeRegion({ ent: p.e }, hs.map((q) => ({ ent: q.e })), h)), { op: 'extrude', prof: Features.profileCopy(p.e), holes: hs.map((q) => Features.profileCopy(q.e)), h, ...sketchLink(p.e) });
           if (hx && pl) hx = { ...hx, m: planeMat(pl) };
           if (!hx) {
             let m = CSG3.extrude(p.loop, h >= 0 ? 0 : h, Math.abs(h), taper);
@@ -409,7 +411,7 @@ const Solid3D = (() => {
           continue;
         }
         const ex0 = taper ? null : feat(exact('Extrusion', () => (p.e.type === 'region' ? Kernel.extrudeRegion({ pts: p.e.loops[0] }, p.e.loops.slice(1).map((l) => ({ pts: l })), h) : Kernel.extrude(profileFace(p.e), h))),
-          p.e.type === 'region' ? { op: 'extrude', loops: JSON.parse(JSON.stringify(p.e.loops)), h } : { op: 'extrude', prof: Features.profileCopy(p.e), h });
+          p.e.type === 'region' ? { op: 'extrude', loops: JSON.parse(JSON.stringify(p.e.loops)), h } : { op: 'extrude', prof: Features.profileCopy(p.e), h, ...sketchLink(p.e) });
         const ex = ex0 && pl ? { ...ex0, m: planeMat(pl) } : ex0;   // an exact solid built in sketch coordinates, placed on the sketch plane
         api.add({ ...(ex || solidEnt(meshOnPlane(CSG3.extrude(p.loop, h >= 0 ? 0 : h, Math.abs(h), taper), pl), 'Extrusion')), ...keepProps(p.e) });
       }
@@ -499,7 +501,7 @@ const Solid3D = (() => {
     for (const p of profs) {
       const side = p.loop.map(([x, y]) => (x - A[0]) * n[0] + (y - A[1]) * n[1]);
       if (side.some((v) => v < -1e-6) && side.some((v) => v > 1e-6)) { api.log('A profile crosses the axis of revolution; it was skipped.'); continue; }
-      const ex = feat(exact('Revolve', () => Kernel.revolve(profileFace(p.e), A, U, Math.max(-360, Math.min(360, deg)))), { op: 'revolve', prof: Features.profileCopy(p.e), A: [...A], U: [...U], deg: Math.max(-360, Math.min(360, deg)) });
+      const ex = feat(exact('Revolve', () => Kernel.revolve(profileFace(p.e), A, U, Math.max(-360, Math.min(360, deg)))), { op: 'revolve', prof: Features.profileCopy(p.e), ...sketchLink(p.e), A: [...A], U: [...U], deg: Math.max(-360, Math.min(360, deg)) });
       api.add({ ...(ex || solidEnt(CSG3.revolve(p.loop, A, U, deg * Math.PI / 180 * (Math.abs(deg) >= 360 ? Math.sign(deg) : 1), Math.max(24, SEG())), 'Revolve')), ...keepProps(p.e) });
     }
     removeProfiles(api, profs);
