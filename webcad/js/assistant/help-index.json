@@ -239,6 +239,16 @@
     "options": []
   },
   {
+    "name": "3DPOLY",
+    "aliases": [],
+    "description": "3D polyline through 3D points (x,y,z)",
+    "options": [
+      "x",
+      "y",
+      "z"
+    ]
+  },
+  {
     "name": "3DROTATE",
     "aliases": [
       "3R"
@@ -1497,6 +1507,12 @@
     "options": []
   },
   {
+    "name": "IMPRINT",
+    "aliases": [],
+    "description": "Imprints geometry onto a 3D solid",
+    "options": []
+  },
+  {
     "name": "INSERT",
     "aliases": [
       "I"
@@ -1889,7 +1905,9 @@
   },
   {
     "name": "MIRROR3D",
-    "aliases": [],
+    "aliases": [
+      "3DMIRROR"
+    ],
     "description": "Mirrors objects about the XY, YZ or ZX plane",
     "options": []
   },

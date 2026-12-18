@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.86
+
+- **Comprehensive 3D commands & 3D viewport reliability fixes:**
+  - **3D Viewport & Input:** Fixed active `PAN` left-drag, right-click context menu & window cancel, `pointercancel`/`blur` cleanup, `NAVVCUBE` (`View3D.toggleCube`), `ZOOM` (`Zoom Extents` / `In` / `Out` / `Window` / `W`), Layout switching (`setSpace` / `inLayout` hiding `#cv3d`/`#vc3d`/`#cv3dov` when entering Paper Space or `MSPACE`), `GRIP` preview planes (`plane: null`), Dynamic Input tooltip & Direct Distance Entry (`sync3dCursor`), `double-click` Properties fallback, locked-layer checks, behind-camera & true depth `pick2D`/`pickSolid` raycasting, `webglcontextrestored` cache reset, `#dim3dOverlay` z-index, and `SOLID_CMDS` coverage across all 3D tools.
+  - **3D Solids & Primitives:** Fixed TypedArray mesh serialization corruption in `Solid3D.solidEnt`, `meshOnPlane`, and `CSG3.chamfer`; added active working-plane (`Front`/`Right`/`Left`/`Back`) support for `BOX`, `WEDGE`, `CYLINDER`, `CONE`, `TORUS`, `PYRAMID`, `REVOLVE`, `SWEEP`, and `LOFT`; fixed inverted `PYRAMID` Inscribed/Circumscribed radius, `WEDGE` negative `L`/height, `TORUS` `r < R` validation, `VSCURRENT` multi-word style keywords, `3DORBIT` Esc exit (`try/finally`), `PRESSPULL` ghost preview clear, and `Kernel.halfSpaceCut` distance calculation far from origin.
+  - **3D Editing, Mesh, NURBS, Parametric & Inquiry:** Fixed `SOLIDEDIT` `Shell` command cancellation & face null check, `SCALE3D`/`3DSCALE` (`ZOnly` and `UniformZ`), `OBJOUT` 3D triangle/pmesh export, `3DMOVE`/`3DROTATE`/`MIRROR3D`/`3DARRAY` for `poly3d`/`helix`/sketch-plane objects, `MESH*`/`CVEDIT`/`CVREBUILD`/`THICKEN`/`CONVTOSOLID` `e.m` transform handling, `ID`/`DIST`/`M2P` Z coordinates, `CAMERA` target/zoom restore, missing `3DPOLY`/`3DMIRROR`/`IMPRINT` registration, `keepProps` preservation (`material`, `trueColor`, `name`), and `Features`/`FeatureMgr` validation & undo consistency.
+
 ## v1.2.85
 
 - **Sketch on a solid face** (`SKETCHFACE`, Solid tab ▸ Sketch on Face, or right-click a body in the Feature Manager): click a flat face of an exact solid in a 3D view and sketch on it. The view turns to look straight at the face, typed points are measured on the face, and Extrude pushes material outwards from it. Curved faces, meshes and empty space are refused with a message. `SKETCHMODE` also offers a Face option.

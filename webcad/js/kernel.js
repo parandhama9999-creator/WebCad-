@@ -143,6 +143,14 @@ const Kernel = (() => {
         break;
       }
       case 'spline': for (const s of Ent.splineBeziers(e)) out.push(R.makeBezierCurve(s.map((q) => [q.x, q.y, 0]))); break;
+      case 'poly3d': {
+        const P3p = e.pts || [], n = P3p.length, cnt = e.closed ? n : n - 1;
+        for (let i = 0; i < cnt; i++) {
+          const a = P3p[i], b = P3p[(i + 1) % n];
+          if (Math.hypot(b.x - a.x, b.y - a.y, (b.z || 0) - (a.z || 0)) > 1e-9) out.push(R.makeLine([a.x, a.y, a.z || 0], [b.x, b.y, b.z || 0]));
+        }
+        break;
+      }
       default: return null;
     }
     return out.length ? out : null;
@@ -176,7 +184,14 @@ const Kernel = (() => {
       return R.assembleWire([R.makeBSplineApproximation(Solid3D.helixPath(e).map(P3), { tolerance: 1e-4 })]);
     }
     const ed = edgesOf(e);
-    return ed ? R.assembleWire(ed) : null;
+    if (!ed) return null;
+    const w = R.assembleWire(ed);
+    return Ent.hasPlane && Ent.hasPlane(e) ? transformed(w, planeMat3(e.plane)) : w;
+  }
+  function planeMat3(pl) {
+    const nx = pl.x.y * pl.y.z - pl.x.z * pl.y.y, ny = pl.x.z * pl.y.x - pl.x.x * pl.y.z, nz = pl.x.x * pl.y.y - pl.x.y * pl.y.x;
+    const L = Math.hypot(nx, ny, nz) || 1;
+    return [pl.x.x, pl.x.y, pl.x.z || 0, 0, pl.y.x, pl.y.y, pl.y.z || 0, 0, nx / L, ny / L, nz / L, 0, pl.o.x, pl.o.y, pl.o.z || 0, 1];
   }
 
   /* ---------------- operations ---------------- */
@@ -343,8 +358,17 @@ const Kernel = (() => {
   }
 
   /* ---------------- surfaces ---------------- */
-  const wireOfEnt = (e) => { const ed = edgesOf(e); if (!ed) throw new Error('this object cannot be used for a surface'); return R.assembleWire(ed); };
-  function planarSurface(e) { const f = faceOf(e); if (!f) throw new Error('select a closed planar object'); return f; }
+  const wireOfEnt = (e) => {
+    const ed = edgesOf(e);
+    if (!ed) throw new Error('this object cannot be used for a surface');
+    const w = R.assembleWire(ed);
+    return Ent.hasPlane && Ent.hasPlane(e) ? transformed(w, planeMat3(e.plane)) : w;
+  };
+  function planarSurface(e) {
+    const f = faceOf(e);
+    if (!f) throw new Error('select a closed planar object');
+    return Ent.hasPlane && Ent.hasPlane(e) ? transformed(f, planeMat3(e.plane)) : f;
+  }
   function rectSurface(a, b) { return R.makePolygon([[a.x, a.y, 0], [b.x, a.y, 0], [b.x, b.y, 0], [a.x, b.y, 0]]); }
   function extrudeSurface(e, dir) {
     const w = wireOfEnt(e), v = new oc.gp_Vec(dir[0], dir[1], dir[2]);
@@ -406,7 +430,9 @@ const Kernel = (() => {
 
   /* keep the side of the plane (point p, normal n) where n points */
   function halfSpaceCut(shape, p, n) {
-    const L = sizeOf(shape) * 4 + Math.hypot(...p);
+    const b = shape.boundingBox.bounds;
+    const cx = (b[0][0] + b[1][0]) / 2, cy = (b[0][1] + b[1][1]) / 2, cz = (b[0][2] + b[1][2]) / 2;
+    const L = sizeOf(shape) * 4 + Math.hypot(cx - p[0], cy - p[1], cz - (p[2] || 0));
     const N = norm(n), t1 = norm(Math.abs(N[2]) < 0.9 ? cross(N, [0, 0, 1]) : cross(N, [1, 0, 0])), t2 = cross(N, t1);
     const box = transformed(R.makeBox([-L, -L, 0], [L, L, L]), [t1[0], t1[1], t1[2], 0, t2[0], t2[1], t2[2], 0, N[0], N[1], N[2], 0, p[0], p[1], p[2], 1]);
     return shape.intersect(box);

@@ -872,7 +872,7 @@ const CSG3 = (() => {
       if (dot(cn, od) < 0) pts.reverse();
       const v0 = av(pts[0]); for (let j = 1; j < pts.length - 1; j++) at(v0, av(pts[j]), av(pts[j + 1]));
     }
-    return { v: new Float64Array(oV), t: new Uint32Array(oT) };
+    return { v: oV, t: oT };
   }
 
   /* ---------- shell (hollow a solid) ---------- */

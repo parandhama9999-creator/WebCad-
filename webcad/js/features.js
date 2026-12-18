@@ -141,6 +141,7 @@ const Features = (() => {
     chamfer: [['d1', 'Distance 1'], ['d2', 'Distance 2']],
   };
   const POSITIVE = new Set(['L', 'W', 'H', 'r', 'r1', 'R', 'sides', 'd1', 'd2']);
+  const isPos = (op, k) => POSITIVE.has(k) || (k === 'h' && op !== 'extrude');
   /* depth-first list: [{ node, depth, path, canOff }] — path is the array of child keys from the root */
   function flatten(root) {
     const out = [];
@@ -227,7 +228,7 @@ const Features = (() => {
           const l = document.createElement('label'); l.textContent = lab + ' ';
           const inp = document.createElement('input'); inp.type = 'number'; inp.step = 'any'; inp.value = String(Math.round(n[k] * 1e6) / 1e6);
           inp.dataset.k = k;
-          inp.onchange = () => { const v = parseFloat(inp.value); if (!isFinite(v) || (POSITIVE.has(k) && v <= 0) || (k === 'sides' && v < 3)) { inp.value = String(at(root, row.path)[k]); return; } root = setParam(root, row.path, k, v); };
+          inp.onchange = () => { const v = parseFloat(inp.value); if (!isFinite(v) || (isPos(n.op, k) && v <= 0) || (k === 'sides' && v < 3)) { inp.value = String(at(root, row.path)[k]); return; } root = setParam(root, row.path, k, v); };
           l.appendChild(inp); ps.appendChild(l);
         }
         if (n.op === 'fillet' || n.op === 'chamfer') { const s = document.createElement('span'); s.className = 'feat-note'; s.textContent = `${n.edges.length} edge(s)`; ps.appendChild(s); }
@@ -302,7 +303,7 @@ const Features = (() => {
       else {
         const [key, lab] = ps.find(([, l]) => l.replace(/\s+/g, '') === o);
         const v = yield req('number', `New ${lab.toLowerCase()} <${fmt(row.node[key])}>`, { default: row.node[key] });
-        if (typeof v !== 'number' || !isFinite(v) || (POSITIVE.has(key) && v <= 0)) { api.log('Value not changed.'); continue; }
+        if (typeof v !== 'number' || !isFinite(v) || (isPos(row.node.op, key) && v <= 0) || (key === 'sides' && v < 3)) { api.log('Value not changed.'); continue; }
         next = setParam(root, row.path, key, v);
       }
       let ent;

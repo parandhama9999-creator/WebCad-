@@ -53,7 +53,8 @@
     const a = yield req('point', 'Specify first corner'); if (!isPt(a)) return;
     api.preview = (c) => [{ type: 'pline', closed: true, pts: [a, P(c.x, a.y), c, P(a.x, c.y)] }];
     const b = yield req('point', 'Specify other corner', { base: a, noOrtho: true }); api.preview = null; if (!isPt(b)) return;
-    const nu = yield req('number', 'Number of control vertices in U <4>', { default: 4 }); const nv = yield req('number', 'Number of control vertices in V <4>', { default: 4 });
+    const nu = yield req('number', 'Number of control vertices in U <4>', { default: 4 }); if (nu == null) return;
+    const nv = yield req('number', 'Number of control vertices in V <4>', { default: 4 }); if (nv == null) return;
     const U = Math.max(2, Math.min(20, Math.round(typeof nu === 'number' ? nu : 4))), V = Math.max(2, Math.min(20, Math.round(typeof nv === 'number' ? nv : 4)));
     const pts = []; for (let j = 0; j < V; j++) for (let i = 0; i < U; i++) pts.push([a.x + (b.x - a.x) * i / (U - 1), a.y + (b.y - a.y) * j / (V - 1), a.z || 0]);
     api.add(cvEntity({ nu: U, nv: V, pts }, true));
@@ -107,38 +108,54 @@
     const e = api.get(r.id); if (!e || !e.cv) { api.log('Select a NURBS surface (NURBSSURF, CONVTONURBS).'); return null; }
     return e;
   }
-  const nearestCV = (cv, p) => { let bi = 0, bd = Infinity; cv.pts.forEach((q, i) => { const d = p.z != null ? Math.hypot(q[0] - p.x, q[1] - p.y, q[2] - p.z) : Math.hypot(q[0] - p.x, q[1] - p.y); if (d < bd) { bd = d; bi = i; } }); return bi; };
+  const keepM = (e, out) => { const o = { ...out, ...keep(e) }; if (e && e.m) o.m = e.m.slice(); return o; };
+  const cvToWorld = (e, q) => { const M = e && e.m; return M ? [M[0] * q[0] + M[4] * q[1] + M[8] * q[2] + M[12], M[1] * q[0] + M[5] * q[1] + M[9] * q[2] + M[13], M[2] * q[0] + M[6] * q[1] + M[10] * q[2] + M[14]] : q; };
+  const invPoint = (e, p) => {
+    if (!e || !e.m) return p;
+    const M = e.m, tx = p.x - M[12], ty = p.y - M[13], tz = (p.z || 0) - M[14];
+    const a00 = M[0], a01 = M[4], a02 = M[8], a10 = M[1], a11 = M[5], a12 = M[9], a20 = M[2], a21 = M[6], a22 = M[10];
+    const det = a00 * (a11 * a22 - a12 * a21) - a01 * (a10 * a22 - a12 * a20) + a02 * (a10 * a21 - a11 * a20);
+    if (Math.abs(det) < 1e-12) return p;
+    return {
+      x: (tx * (a11 * a22 - a12 * a21) - a01 * (ty * a22 - a12 * tz) + a02 * (ty * a21 - a11 * tz)) / det,
+      y: (a00 * (ty * a22 - a12 * tz) - tx * (a10 * a22 - a12 * a20) + a02 * (a10 * tz - ty * a20)) / det,
+      z: (a00 * (a11 * tz - ty * a21) - a01 * (a10 * tz - ty * a20) + tx * (a10 * a21 - a11 * a20)) / det,
+    };
+  };
+  const nearestCV = (cv, p, e) => { let bi = 0, bd = Infinity; cv.pts.forEach((q, i) => { const w = cvToWorld(e, q); const d = p.z != null ? Math.hypot(w[0] - p.x, w[1] - p.y, w[2] - p.z) : Math.hypot(w[0] - p.x, w[1] - p.y); if (d < bd) { bd = d; bi = i; } }); return bi; };
   function* CVEDIT(api) {
     const e0 = yield* pickCV(api, 'Select NURBS surface'); if (!e0) return;
     const id = e0.id, hist = [];
-    if (!e0.cvShow) api.replace(id, { ...cvEntity(e0.cv, true), ...keep(e0) });
+    if (!e0.cvShow) api.replace(id, keepM(e0, cvEntity(e0.cv, true)));
     for (;;) {
       const e = api.get(id), cv = e.cv;
       const r = yield req('point', 'Select a control vertex to move or [Undo/eXit] <eXit>', { options: ['Undo', 'eXit'], noSnap: false });
-      if (opt(r) === 'Undo') { if (hist.length) api.replace(id, { ...cvEntity(hist.pop(), true), ...keep(e) }); continue; }
+      if (opt(r) === 'Undo') { if (hist.length) api.replace(id, keepM(e, cvEntity(hist.pop(), true))); continue; }
       if (!isPt(r)) break;
-      const k = nearestCV(cv, r), q = cv.pts[k], base = { x: q[0], y: q[1], z: q[2] };
-      api.preview = (c) => { const pts = cv.pts.map((x) => x.slice()); pts[k] = [c.x, c.y, c.z != null ? c.z : q[2]]; return [cvEntity({ ...cv, pts }, true)]; };
+      const k = nearestCV(cv, r, e), wq = cvToWorld(e, cv.pts[k]), base = { x: wq[0], y: wq[1], z: wq[2] };
+      api.preview = (c) => { const lp = invPoint(e, c); const pts = cv.pts.map((x) => x.slice()); pts[k] = [lp.x, lp.y, c.z != null ? lp.z : cv.pts[k][2]]; return [keepM(e, cvEntity({ ...cv, pts }, true))]; };
       const to = yield req('point', `Specify new location of control vertex ${k % cv.nu + 1},${Math.floor(k / cv.nu) + 1} (type x,y,z or @dx,dy,dz)`, { base });
       api.preview = null;
       if (!isPt(to)) continue;
       hist.push(cv);
-      const pts = cv.pts.map((x) => x.slice()); pts[k] = [to.x, to.y, to.z != null ? to.z : q[2]];
-      api.replace(id, { ...cvEntity({ ...cv, pts }, true), ...keep(e) });
+      const lp = invPoint(e, to);
+      const pts = cv.pts.map((x) => x.slice()); pts[k] = [lp.x, lp.y, to.z != null ? lp.z : cv.pts[k][2]];
+      api.replace(id, keepM(e, cvEntity({ ...cv, pts }, true)));
     }
     api.preview = null;
   }
   function* CVREBUILD(api) {
     const e = yield* pickCV(api, 'Select NURBS surface to rebuild'); if (!e) return;
-    const nu = yield req('number', `Control vertices in U <${e.cv.nu}>`, { default: e.cv.nu }), nv = yield req('number', `Control vertices in V <${e.cv.nv}>`, { default: e.cv.nv });
+    const nu = yield req('number', `Control vertices in U <${e.cv.nu}>`, { default: e.cv.nu }); if (typeof nu !== 'number') return;
+    const nv = yield req('number', `Control vertices in V <${e.cv.nv}>`, { default: e.cv.nv }); if (typeof nv !== 'number') return;
     const U = Math.max(2, Math.min(30, Math.round(nu))), V = Math.max(2, Math.min(30, Math.round(nv)));
     const pts = []; for (let j = 0; j < V; j++) for (let i = 0; i < U; i++) pts.push(evalCV(e.cv, i / (U - 1), j / (V - 1)));
-    api.replace(e.id, { ...cvEntity({ nu: U, nv: V, pts }, e.cvShow), ...keep(e) });
+    api.replace(e.id, keepM(e, cvEntity({ nu: U, nv: V, pts }, e.cvShow)));
     api.log(`Surface rebuilt with ${U} x ${V} control vertices.`);
   }
   function* cvShowCmd(api, show) {
     const ids = yield* Commands.selectObjects(api, `Select NURBS surfaces to ${show ? 'show' : 'hide'} control vertices`); if (!ids) return;
-    for (const id of ids) { const e = api.get(id); if (e && e.cv) api.replace(id, { ...cvEntity(e.cv, show), ...keep(e) }); }
+    for (const id of ids) { const e = api.get(id); if (e && e.cv) api.replace(id, keepM(e, cvEntity(e.cv, show))); }
   }
   /* closed mesh around a CV surface of thickness t (for THICKEN) */
   function thickCV(cv, t) {
@@ -163,7 +180,8 @@
         const t = yield req('distance', `Specify thickness <${f(api.S.thickenT || 2)}>`, { default: api.S.thickenT || 2 }); if (typeof t !== 'number' || Math.abs(t) < 1e-9) return;
         api.S.thickenT = t;
         for (const e of cvs) {
-          const m = thickCV(e.cv, t);
+          const wcv = e.m ? { ...e.cv, pts: e.cv.pts.map((q) => cvToWorld(e, q)) } : e.cv;
+          const m = thickCV(wcv, t);
           let out = null;
           if (window.Kernel && Kernel.ok()) out = Kernel.attempt('thicken', () => Kernel.toEnt(Kernel.meshToSolid(m), 'Solid'));
           api.add({ ...(out || { type: 'solid', kind: 'Solid', mesh: m }), ...keep(e) });
@@ -187,13 +205,18 @@
       if (!isPt(p)) break;
       const pm = e.pmesh;
       let bi = -1, bd = Infinity;
-      pm.f.forEach((fc, i) => { const c = fc.reduce((s, k) => [s[0] + pm.v[k][0], s[1] + pm.v[k][1], s[2] + pm.v[k][2]], [0, 0, 0]).map((x) => x / fc.length); const d = p.z != null ? Math.hypot(c[0] - p.x, c[1] - p.y, c[2] - p.z) : Math.hypot(c[0] - p.x, c[1] - p.y); if (d < bd) { bd = d; bi = i; } });
+      pm.f.forEach((fc, i) => {
+        const c0 = fc.reduce((s, k) => [s[0] + pm.v[k][0], s[1] + pm.v[k][1], s[2] + pm.v[k][2]], [0, 0, 0]).map((x) => x / fc.length);
+        const c = cvToWorld(e, c0);
+        const d = p.z != null ? Math.hypot(c[0] - p.x, c[1] - p.y, c[2] - p.z) : Math.hypot(c[0] - p.x, c[1] - p.y);
+        if (d < bd) { bd = d; bi = i; }
+      });
       if (bi >= 0 && !faces.includes(bi)) faces.push(bi);
     }
     return faces.length ? { e, faces } : null;
   }
   const faceNormal = (pm, fc) => { let n = [0, 0, 0]; for (let k = 0; k < fc.length; k++) { const a = pm.v[fc[k]], b = pm.v[fc[(k + 1) % fc.length]]; n = [n[0] + (a[1] - b[1]) * (a[2] + b[2]), n[1] + (a[2] - b[2]) * (a[0] + b[0]), n[2] + (a[0] - b[0]) * (a[1] + b[1])]; } const l = Math.hypot(...n) || 1; return n.map((x) => x / l); };
-  const replaceMesh = (api, e, pm) => api.replace(e.id, { ...A4().meshEntity(pm, e.smooth || 0), ...keep(e) });
+  const replaceMesh = (api, e, pm) => api.replace(e.id, keepM(e, A4().meshEntity(pm, e.smooth || 0)));
   function* MESHEXTRUDE(api) {
     const s = yield* pickMeshFace(api, 'Select mesh faces to extrude (click near the face centre)'); if (!s) return;
     const d = yield req('distance', 'Specify height of extrusion <5>', { default: 5 }); if (typeof d !== 'number' || !d) return;

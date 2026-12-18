@@ -366,6 +366,7 @@
     doc = normalizeDoc(JSON.parse(json));
     if (activity) Object.defineProperty(doc, 'activityLog', { value: activity, writable: true, configurable: true, enumerable: false });
     selection.clear();
+    if (window.View3D && View3D.clearTransient) View3D.clearTransient();
     if (space.mode !== 'model' && (!doc.layouts[space.li] || (space.mode === 'mspace' && !doc.layouts[space.li].ents.some((e) => e.id === space.vid)))) space = { mode: 'model' };
     styleVersion++;
     syncMap(); refreshLayoutTabs(); refreshAll();
@@ -620,7 +621,7 @@
       switchTab(idx);
       zoomExtents();
     },
-    inLayout: () => space.mode === 'paper',
+    inLayout: () => space.mode !== 'model',
     currentLayout: () => curLayout(),
     layoutPrintable: () => { const [pw, ph] = paperSize(curLayout()); return { x1: 10, y1: 10, x2: pw - 10, y2: ph - 10 }; },
     addViewport: (r) => { addViewportTo(curLayout(), r); markDirty(); },
@@ -1002,6 +1003,7 @@
   }
   const viewObj = () => (space.mode === 'model' ? view : curLayout().view);
   function zoomAt(sx, sy, f) {
+    if (window.View3D && View3D.active && View3D.active()) { api.zoomFactor(f); return; }
     syncMap();
     const before = s2w(sx, sy);
     const vp = curVport();
@@ -1015,6 +1017,7 @@
     syncMap(); render();
   }
   function zoomWindow(a, b) {
+    if (window.View3D && View3D.active && View3D.active()) { api.zoomWindow(a, b); return; }
     const w = Math.abs(b.x - a.x), h = Math.abs(b.y - a.y);
     if (w < 1e-12 && h < 1e-12) return;
     const vp = curVport();
@@ -1037,6 +1040,7 @@
     return { x1, y1, x2, y2 };
   }
   function zoomExtents() {
+    if (window.View3D && View3D.active && View3D.active()) { View3D.zoomExtents(); return; }
     if (space.mode === 'paper') {
       const L = curLayout(), [pw, ph] = paperSize(L);
       L.view = { cx: pw / 2, cy: ph / 2, scale: Math.min(W / (pw * 1.12), H / (ph * 1.12)) };
@@ -1069,6 +1073,7 @@
     selection.clear();
     space = ns;
     if (space.mode !== 'model') { const L = curLayout(); if (!L.init) { initLayout(L); } }
+    if (window.View3D && View3D.syncVisibility) View3D.syncVisibility();
     syncMap(); refreshLayoutTabs(); refreshAll();
   }
   function vportAt(p) {
@@ -1236,7 +1241,8 @@
       } else if (ptMod.type === 'm2p') {
         ptMod.pts.push(p);
         if (ptMod.pts.length < 2) { log('Second point of mid:', 'muted'); return; }
-        p = G.mid(ptMod.pts[0], ptMod.pts[1]); ptMod = null;
+        const a0 = ptMod.pts[0], b0 = ptMod.pts[1];
+        p = { x: (a0.x + b0.x) / 2, y: (a0.y + b0.y) / 2, z: ((a0.z || 0) + (b0.z || 0)) / 2 }; ptMod = null;
       } else if (ptMod.type === 'tt') {
         ptMod = null;
         const sh = { x: p.x, y: p.y };
@@ -4375,10 +4381,12 @@
     closeTextEditor(false, true);
     let s = w2s(o.at), sc = MAP.s;
     if (window.View3D && View3D.active() && View3D.toScreen) {
-      const q = View3D.toScreen([o.at.x, o.at.y, o.at.z || 0]);
+      const w0 = o.plane && Ent.planeTo3D ? Ent.planeTo3D(o.plane, o.at) : o.at;
+      const w1 = o.plane && Ent.planeTo3D ? Ent.planeTo3D(o.plane, { x: o.at.x, y: o.at.y + (o.h || 2.5) }) : { x: o.at.x, y: o.at.y + (o.h || 2.5), z: o.at.z || 0 };
+      const q = View3D.toScreen([w0.x, w0.y, w0.z || 0]);
       if (q) s = P(q[0], q[1]);
       const h0 = o.h || 2.5;
-      const q2 = View3D.toScreen([o.at.x, o.at.y + h0, o.at.z || 0]);
+      const q2 = View3D.toScreen([w1.x, w1.y, w1.z || 0]);
       if (q && q2) sc = Math.max(0.01, Math.hypot(q2[0] - q[0], q2[1] - q[1]) / h0);
     }
     const px = Math.max(12, Math.min(40, o.h * sc));
@@ -4480,11 +4488,11 @@
       const tp = Ent.prims(e).find((pr) => pr.k === 'text');
       if (tp) { h = tp.h || h; at = P(tp.p.x, tp.p.y + h * 1.3); align = tp.align || 'center'; }
       else { at = P(e.ox, e.oy + h * 1.5); align = 'center'; }
-      return { at, w, h, align, allowAlign, styleMeta, value: dimTextShown(e) };
+      return { at, w, h, align, allowAlign, styleMeta, value: dimTextShown(e), plane: e.plane || null };
     } else if (e.type === 'gdtol' && Array.isArray(e.rows)) {
       const b = Ent.bbox(e);
       at = P(b.x1, b.y2 + h * 0.3); h = (e.h || h) * 0.5;
-      return { at, w, h, align: 'left', allowAlign: false, styleMeta: null, value: tolRowsText(e) };
+      return { at, w, h, align: 'left', allowAlign: false, styleMeta: null, value: tolRowsText(e), plane: e.plane || null };
     } else if (e.type === 'gdtol') {
       const b = Ent.bbox(e);
       at = P((b.x1 + b.x2) / 2, b.y2 + h * 0.4); align = 'center';
@@ -4495,7 +4503,7 @@
       rawValue = e.letter || 'A';
     } else return null;
     const value = (typeof MText !== 'undefined') ? replaceCtrlCodes(MText.plain(rawValue || '')) : replaceCtrlCodes(rawValue || '');
-    return { at, w, h, align, allowAlign, styleMeta, value };
+    return { at, w, h, align, allowAlign, styleMeta, value, plane: e.plane || null };
   }
   function applyTextEdit(t, v, meta) {
     const clean = replaceCtrlCodes(v);
@@ -5927,7 +5935,18 @@
     isImmediate: (n) => Object.prototype.hasOwnProperty.call(IMMEDIATE, n),
     get busy() { return !!cmd; }, get prompt() { return cmd && cmd.req ? promptText() : ''; },
     viewRect: () => api.viewRect(), extents: () => extents(), colorOf, layerOf, newLayer,
-    _int: { oneShot: () => oneShot, editorSpecFor, applyTextEdit,
+    _int: { oneShot: () => oneShot, clearOneShot: () => { oneShot = null; }, editorSpecFor, applyTextEdit,
+      sceneToken: () => `${docTick}|${docEditTick}|${styleVersion}`,
+      sync3dCursor: (p3, snapHit3, cx, cy, hvId) => {
+        const rc = canvas.getBoundingClientRect();
+        mouse.inside = true; mouse.sx = cx - rc.left; mouse.sy = cy - rc.top;
+        cursor = { x: p3.x, y: p3.y, z: p3.z || 0 };
+        snap = snapHit3 ? { x: snapHit3[0], y: snapHit3[1], kind: snapHit3[3] } : null;
+        hoverId = hvId || null;
+        updateTooltip();
+        if (window.CadoraUX && CadoraUX.onMove) CadoraUX.onMove(mouse.sx, mouse.sy, null, hoverId);
+      },
+      showContextMenu,
       feedPoint, step, req: () => cmd && cmd.req, cmd: () => cmd,
       startGrip: (g) => { if (g) runGen('GRIP', Commands.GRIP(api, g.id, g.index), { silent: true, plane: g.plane !== undefined ? g.plane : null }); },
       refreshSelectionUI, render, groupMembers, editEntityAt, closeTextEditor, showSnapOverrideMenu,
@@ -5935,5 +5954,12 @@
       typeNames: TYPE_NAMES, setWorkspace, applyUiTheme, saveSettings: autosave,
     },
   };
-  setTimeout(() => { try { if (window.View3D) View3D.labelMenus(); } catch (e) { /* ignore */ } }, 0);
+  setTimeout(() => {
+    try {
+      if (window.View3D) {
+        if (View3D.setQuality) View3D.setQuality(S.view3dQuality === 'standard' ? 'standard' : 'enhanced', true);
+        if (View3D.labelMenus) View3D.labelMenus();
+      }
+    } catch (e) { /* ignore */ }
+  }, 0);
 })();

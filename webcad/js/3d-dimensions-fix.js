@@ -22,7 +22,7 @@
       svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.id = 'dim3dOverlay';
       svg.setAttribute('aria-hidden', 'true');
-      svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:12;overflow:hidden;';
+      svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;overflow:hidden;';
       host.appendChild(svg);
     }
     return svg;

@@ -118,17 +118,20 @@
     api.replace(e.id, t); api.log(`Multiline ${o.toLowerCase()}d.`);
   }
 
-  function scaleEntityZ(e, s) {
+  function scaleEntityZ(e, s, bz = 0) {
     const t = Ent.clone(e);
-    const sz = (p) => { if (p && p.z != null) p.z = p.z * s; };
-    if (e.type === 'solid' && t.m) {
-      // Scale Z row of the solid matrix about its own origin.
-      const m = t.m.slice();
-      m[2] *= s; m[6] *= s; m[10] *= s;
-      t.m = m;
-    } else if (e.type === 'poly3d') { t.pts = e.pts.map((q) => ({ ...q, z: (q.z || 0) * s })); }
-    else if (e.z != null) { t.z = e.z * s; }
-    else if (e.type === 'insert') { t.z = (e.z || 0) * s; }
+    if (e.type === 'solid') {
+      const S3 = window.Solid3D;
+      const mz = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, s, 0, 0, 0, bz * (1 - s), 1];
+      t.m = S3 && S3.mmul ? S3.mmul(mz, e.m || S3.I4) : mz;
+    } else if (e.type === 'poly3d') {
+      t.pts = e.pts.map((q) => ({ ...q, z: bz + ((q.z || 0) - bz) * s }));
+    } else if (e.type === 'helix') {
+      t.z = bz + ((e.z || 0) - bz) * s;
+      t.h = (e.h || 0) * s;
+    } else if (e.z != null || e.type === 'insert') {
+      t.z = bz + ((e.z || 0) - bz) * s;
+    }
     return t;
   }
   function* SCALE3D(api) {
@@ -137,17 +140,28 @@
     const k = yield req('keyword', 'Scale affects [UniformZ/ZOnly] <UniformZ>', { options: ['UniformZ', 'ZOnly'], default: { option: 'UniformZ' } });
     const mode = opt(k) || 'UniformZ';
     const base = yield req('point', 'Specify base point'); if (!isPt(base)) return;
+    const bz = base.z || 0;
     const orig = ids.map((id) => api.get(id));
     let copy = false;
     const apply = (s) => {
       for (const e of orig) {
         let t;
-        if (mode === 'ZOnly') t = scaleEntityZ(e, s);
+        if (mode === 'ZOnly') t = scaleEntityZ(e, s, bz);
         else {
-          // Uniform 3D scale about base in XY, Z scaled about base.z.
-          const m2 = G.mScale(base, s);
-          t = Ent.transform(e, m2);
-          t = scaleEntityZ(t, s);
+          const S3 = window.Solid3D;
+          if (e.type === 'solid' && S3 && S3.mmul && S3.translate) {
+            const bx = base.x, by = base.y;
+            const M = [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, bx * (1 - s), by * (1 - s), bz * (1 - s), 1];
+            t = { ...Ent.clone(e), m: S3.mmul(M, e.m || S3.I4) };
+          } else if (e.type === 'helix') {
+            t = Ent.transform(e, G.mScale(base, s));
+            t.z = bz + ((e.z || 0) - bz) * s;
+          } else {
+            const m2 = G.mScale(base, s);
+            t = Ent.transform(e, m2);
+            if (e.type === 'poly3d') t.pts = t.pts.map((q, i) => ({ ...q, z: bz + (((e.pts[i] && e.pts[i].z) || 0) - bz) * s }));
+            else if (e.z != null || e.type === 'insert') t.z = bz + ((e.z || 0) - bz) * s;
+          }
         }
         if (copy) { delete t.id; api.add(t); } else api.replace(e.id, t);
       }
@@ -385,17 +399,22 @@
       return;
     }
     if (e.type === 'solid') {
-      const prims = window.Solid3D ? Solid3D.prims2D(e) : [];
-      // prims2D are outline segments; for OBJ we emit the mesh triangles if the solid exposes them.
-      const mesh = e.mesh || e.pmesh || null;
-      if (mesh && mesh.verts && mesh.faces) {
-        for (const f of mesh.faces) out.push({ v: f.map((i) => mesh.verts[i]) });
+      if (e.pmesh && e.pmesh.v && e.pmesh.f) {
+        const M = e.m || (window.Solid3D && Solid3D.I4);
+        const vp = e.pmesh.v.map(([x, y, z]) => M ? {
+          x: M[0] * x + M[4] * y + M[8] * z + M[12],
+          y: M[1] * x + M[5] * y + M[9] * z + M[13],
+          z: M[2] * x + M[6] * y + M[10] * z + M[14],
+        } : { x, y, z });
+        for (const fc of e.pmesh.f) if (fc.length >= 3) out.push({ v: fc.map((i) => vp[i]) });
         return;
       }
-      // Fallback: triangulate outline segments as a flat fan (still a valid OBJ).
-      const pts = [];
-      for (const pr of prims) { if (pr.k === 'seg') { pts.push(pr.a); pts.push(pr.b); } }
-      if (pts.length >= 3) out.push({ v: [pts[0], pts[1], pts[2]] });
+      const m = window.Solid3D && Solid3D.world ? Solid3D.world(e) : e.mesh;
+      if (m && m.v && m.t && m.t.length >= 3) {
+        const vtx = (i) => ({ x: m.v[3 * i], y: m.v[3 * i + 1], z: m.v[3 * i + 2] });
+        for (let i = 0; i < m.t.length; i += 3) out.push({ v: [vtx(m.t[i]), vtx(m.t[i + 1]), vtx(m.t[i + 2])] });
+        return;
+      }
     }
   }
   function* OBJOUT(api) {
@@ -1090,6 +1109,7 @@
     BINDXREF: [BINDXREF, 'Bind external references into the drawing as ordinary blocks'],
     DIMREASSOC: [DIMREASSOC, 'Re-associate a linear/aligned dimension with the objects it measures'],
     POLY3D: [POLY3D, '3D polyline through 3D points (x,y,z)'],
+    '3DPOLY': [POLY3D, '3D polyline through 3D points (x,y,z)'],
     SOLID: [SOLIDCMD, 'Filled quadrilateral SOLID (2D)'],
     // TRACE is the Trace review overlay (cadora-ux.js, Start tab button); the filled quad has its own name
     TRACE2D: [TRACECMD, 'Filled quadrilateral trace (2D)'],

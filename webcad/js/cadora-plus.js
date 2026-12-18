@@ -960,8 +960,14 @@
   function* ARRAY3D(api) {
     const ids = yield* sel(api, 'Select objects'); if (!ids) return;
     const k = yield req('keyword', 'Enter the type of array [Rectangular/Polar] <Rectangular>', { options: ['Rectangular', 'Polar'], default: { option: 'Rectangular' } });
-    const S3 = Solid3D, es = ids.map((id) => api.get(id));
-    const copy = (M) => es.forEach((e) => { if (e.type === 'solid') { const t = Ent.clone(e); delete t.id; t.m = S3.mmul(M, e.m || S3.I4); api.add(t); } });
+    const S3 = Solid3D, es = ids.map((id) => api.get(id)).filter(Boolean);
+    const xfPt = (M, p) => ({ x: M[0] * p.x + M[4] * p.y + M[8] * (p.z || 0) + M[12], y: M[1] * p.x + M[5] * p.y + M[9] * (p.z || 0) + M[13], z: M[2] * p.x + M[6] * p.y + M[10] * (p.z || 0) + M[14] });
+    const xfVec = (M, v) => ({ x: M[0] * v.x + M[4] * v.y + M[8] * (v.z || 0), y: M[1] * v.x + M[5] * v.y + M[9] * (v.z || 0), z: M[2] * v.x + M[6] * v.y + M[10] * (v.z || 0) });
+    const copy = (M) => es.forEach((e) => {
+      if (e.type === 'solid') { const t = Ent.clone(e); delete t.id; t.m = S3.mmul(M, e.m || S3.I4); api.add(t); }
+      else if (e.type === 'poly3d') { const t = Ent.clone(e); delete t.id; t.pts = t.pts.map((p) => xfPt(M, p)); api.add(t); }
+      else if (Ent.hasPlane && Ent.hasPlane(e)) { const t = Ent.clone(e); delete t.id; t.plane = { o: xfPt(M, t.plane.o), x: xfVec(M, t.plane.x), y: xfVec(M, t.plane.y) }; api.add(t); }
+    });
     if (opt(k) === 'Polar') {
       const n = yield req('number', 'Enter the number of items in the array'); if (typeof n !== 'number' || n < 2) return;
       const a = yield req('number', 'Specify the angle to fill (+=ccw, -=cw) <360>', { default: 360 });
@@ -972,15 +978,18 @@
       for (let i = 1; i < N; i++) copy(S3.rotateAxis([c.x, c.y, c.z || 0], ax, G.rad(step * i)));
       api.log(`${N - 1} copies arrayed about the axis.`); return;
     }
-    const rows = Math.round((yield req('number', 'Enter the number of rows (---) <1>', { default: 1 })) || 1);
-    const cols = Math.round((yield req('number', 'Enter the number of columns (|||) <1>', { default: 1 })) || 1);
-    const lev = Math.round((yield req('number', 'Enter the number of levels (...) <1>', { default: 1 })) || 1);
+    const r0 = yield req('number', 'Enter the number of rows (---) <1>', { default: 1 });
+    const c0 = yield req('number', 'Enter the number of columns (|||) <1>', { default: 1 });
+    const l0 = yield req('number', 'Enter the number of levels (...) <1>', { default: 1 });
+    const rows = Math.max(1, Math.round(typeof r0 === 'number' ? r0 : 1));
+    const cols = Math.max(1, Math.round(typeof c0 === 'number' ? c0 : 1));
+    const lev = Math.max(1, Math.round(typeof l0 === 'number' ? l0 : 1));
     const dr = rows > 1 ? yield req('distance', 'Specify the distance between rows (---)') : 0;
     const dc = cols > 1 ? yield req('distance', 'Specify the distance between columns (|||)') : 0;
     const dl = lev > 1 ? yield req('distance', 'Specify the distance between levels (...)') : 0;
     let n = 0;
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) for (let l = 0; l < lev; l++) { if (!r && !c && !l) continue; copy(S3.translate(c * (dc || 0), r * (dr || 0), l * (dl || 0))); n++; }
-    if (es.some((e) => e.type !== 'solid')) api.log('Only 3D solids are arrayed in 3D; use ARRAY for 2D objects.', 'muted');
+    if (es.some((e) => e.type !== 'solid' && e.type !== 'poly3d' && !(Ent.hasPlane && Ent.hasPlane(e)))) api.log('Flat 2D objects in XY were skipped; use ARRAY for 2D objects.', 'muted');
     api.log(`${n} copies created.`);
   }
 

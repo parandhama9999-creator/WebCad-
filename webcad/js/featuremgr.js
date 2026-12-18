@@ -49,7 +49,7 @@ const FeatureMgr = (() => {
     if (!active) return undefined;
     return DRAW.has(cmdName) ? active.plane : undefined;
   };
-  const DRAW = new Set(['LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'ARC', 'POLYGON', 'ELLIPSE', 'SPLINE', 'DONUT', 'POINT', 'XLINE', 'RAY', 'SLOT', 'TEXT', 'MTEXT', 'TTR', 'FILLET', 'CHAMFER', 'OFFSET', 'TRIM', 'EXTEND', 'MIRROR', 'COPY', 'MOVE', 'ROTATE', 'SCALE', 'ARRAY', 'ARRAYRECT', 'ARRAYPOLAR', 'STRETCH', 'BREAK', 'JOIN', 'EXPLODE', 'ERASE', 'DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMDIAMETER', 'DIMANGULAR', 'DLI']);
+  const DRAW = new Set(['LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'ARC', 'POLYGON', 'ELLIPSE', 'SPLINE', 'DONUT', 'POINT', 'XLINE', 'RAY', 'SLOT', 'TEXT', 'MTEXT', 'TTR', 'FILLET', 'CHAMFER', 'OFFSET', 'TRIM', 'EXTEND', 'MIRROR', 'COPY', 'MOVE', 'ROTATE', 'SCALE', 'ARRAY', 'ARRAYRECT', 'ARRAYPOLAR', 'STRETCH', 'BREAK', 'JOIN', 'EXPLODE', 'ERASE', 'REGION', 'BOUNDARY', 'HATCH', 'GRADIENT', 'REVCLOUD', 'WIPEOUT', 'LEADER', 'MLEADER', 'TABLE', 'DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMDIAMETER', 'DIMANGULAR', 'DIMARC', 'DIMORDINATE', 'DIMJOGGED', 'DLI']);
   const isActive = () => !!active;
 
   function setViewFor(planeName, plane) {
@@ -420,7 +420,7 @@ const FeatureMgr = (() => {
       const POS = new Set(['L', 'W', 'H', 'r', 'r1', 'R', 'sides', 'd1', 'd2', 'h']);
       const apply = () => {
         const v = parseFloat(inp.value);
-        if (!isFinite(v) || (POS.has(k) && v <= 0 && !(k === 'h')) || (k === 'sides' && v < 3)) { inp.value = String(n[k]); return; }
+        if (!isFinite(v) || (POS.has(k) && v <= 0 && !(k === 'h' && n.op === 'extrude')) || (k === 'sides' && v < 3)) { inp.value = String(n[k]); return; }
         const cur = byId(solid.id); if (!cur || !Features.valid(cur)) return;
         if (v === atPath(cur.feat, rowInfo.path)[k]) return;   // compare with the solid as it is now (the row may be out of date)
         rebuild(solid.id, Features.setParam(cur.feat, rowInfo.path, k, v));
@@ -557,9 +557,14 @@ const FeatureMgr = (() => {
     try {
       if (pendingSolidFrom && !W().busy) {
         const p = pendingSolidFrom; pendingSolidFrom = null;
-        let hit = 0;
-        for (const e of W().doc.entities) if (e.type === 'solid' && e.id >= p.maxId && !e.srcSketch) { e.srcSketch = p.id; hit++; }
-        if (hit) { const sk = sketches().find((q) => q.id === p.id); if (sk) { restoreSketch(sk); toggleSketchVisible(sk, false); } }
+        const added = W().doc.entities.filter((e) => e.type === 'solid' && e.id >= p.maxId && !e.srcSketch);
+        if (added.length) {
+          W().recordChange(() => {
+            for (const e of W().doc.entities) if (e.type === 'solid' && e.id >= p.maxId && !e.srcSketch) e.srcSketch = p.id;
+            const sk = sketches().find((q) => q.id === p.id);
+            if (sk) { restoreSketch(sk); toggleSketchVisible(sk, false); }
+          });
+        }
       }
       refresh(false);
     } catch (x) { /* never break the app */ }

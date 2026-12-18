@@ -76,6 +76,9 @@ jobs:
       - name: Run block & tolerance tests
         run: node webcad/tests/block-tolerance.test.js
 
+      - name: Run 3D commands & View3D fixes test
+        run: node webcad/tests/3d-commands-fix.test.js
+
       - name: Run DXF/DWG round-trip fidelity tests
         run: node webcad/tests/roundtrip-fidelity.test.js
 

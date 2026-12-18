@@ -11,7 +11,7 @@
   const isPt = (r) => r && typeof r.x === 'number';
   const f = (v) => Ent.fmt(v);
   const sel = function* (api, prompt) { return yield* Commands.selectObjects(api, prompt); };
-  const keep = (src) => { const o = {}; for (const k of ['layer', 'color', 'lt', 'lw']) if (src && src[k] != null) o[k] = src[k]; return o; };
+  const keep = (src) => { const o = {}; for (const k of ['layer', 'color', 'lt', 'lw', 'material', 'trueColor', 'name']) if (src && src[k] != null) o[k] = src[k]; return o; };
   function* waitFor(promise) {
     let done = false, val, err;
     promise.then((v) => { done = true; val = v; W()._int.step('__ready'); }, (e) => { done = true; err = e; W()._int.step('__ready'); });
@@ -85,7 +85,7 @@
         out = shape;
         // faces are found again on each step: indices change after a boolean
         const pts = faces.map((i) => { const c = shape.faces[i].center; return [c.x, c.y, c.z]; });
-        for (const p of pts) { const hit = Kernel.faceAt(out, p); const r = K(api, fo, () => Kernel.faceExtrude(out, hit.index, d)); if (!r) return; out = r; }
+        for (const p of pts) { const hit = Kernel.faceAt(out, p); if (!hit) continue; const r = K(api, fo, () => Kernel.faceExtrude(out, hit.index, d)); if (!r) return; out = r; }
       }
       if (!out) return;
       api.replace(e.id, { ...ent(out, e.kind || 'Solid'), ...keep(e) });
@@ -94,7 +94,7 @@
     }
     const bk = yield req('keyword', 'Enter a body editing option [Separate/Clean/Check/Shell/eXit] <eXit>', { options: ['Separate', 'Clean', 'Check', 'Shell', 'eXit'], default: { option: 'eXit' } });
     const bo = opt(bk); if (!bo || bo === 'eXit') return;
-    if (bo === 'Shell') { W().startCommand('SHELL'); return; }
+    if (bo === 'Shell') { api.startCommand('SHELL'); return; }
     const e = yield* pickSolid(api, 'Select a 3D solid'); if (!e) return;
     const shape = Kernel.shapeOf(e);
     if (bo === 'Check') { const okv = K(api, 'Check', () => Kernel.check(shape)); api.log(okv ? 'The solid is valid.' : 'The solid has errors. Try SOLIDEDIT Body Clean, or rebuild it.'); return; }
@@ -133,7 +133,7 @@
   }
 
   /* ================= surfaces ================= */
-  const OPEN_CURVES = new Set(['line', 'arc', 'pline', 'spline', 'ellipse', 'circle']);
+  const OPEN_CURVES = new Set(['line', 'arc', 'pline', 'spline', 'ellipse', 'circle', 'poly3d']);
   const surfEnt = (shape, kind, src) => ({ ...ent(shape, kind, { surface: true }), ...keep(src) });
   function* PLANESURF(api) {
     if (!(yield* kernelReady(api))) return;
@@ -342,9 +342,10 @@
     if (!es.length) api.log('Select mesh objects (MESH, MESHSMOOTH).');
     return es;
   }
-  function* MESHSMOOTHMORE(api) { for (const e of yield* pickMeshes(api, 'Select mesh objects to smooth more')) { if ((e.smooth || 0) >= 4) { api.log('The mesh is already at the highest smoothness (4).'); continue; } api.replace(e.id, { ...meshEntity(e.pmesh, (e.smooth || 0) + 1), ...keep(e) }); } }
-  function* MESHSMOOTHLESS(api) { for (const e of yield* pickMeshes(api, 'Select mesh objects to smooth less')) { if (!e.smooth) { api.log('The mesh has no smoothing.'); continue; } api.replace(e.id, { ...meshEntity(e.pmesh, e.smooth - 1), ...keep(e) }); } }
-  function* MESHREFINE(api) { for (const e of yield* pickMeshes(api, 'Select mesh objects to refine')) { const m = levelMesh(e.pmesh, Math.max(1, e.smooth || 0)); api.replace(e.id, { ...meshEntity(m, 0), ...keep(e) }); } }
+  const keepM = (e, out) => { const o = { ...out, ...keep(e) }; if (e && e.m) o.m = e.m.slice(); return o; };
+  function* MESHSMOOTHMORE(api) { for (const e of yield* pickMeshes(api, 'Select mesh objects to smooth more')) { if ((e.smooth || 0) >= 4) { api.log('The mesh is already at the highest smoothness (4).'); continue; } api.replace(e.id, keepM(e, meshEntity(e.pmesh, (e.smooth || 0) + 1))); } }
+  function* MESHSMOOTHLESS(api) { for (const e of yield* pickMeshes(api, 'Select mesh objects to smooth less')) { if (!e.smooth) { api.log('The mesh has no smoothing.'); continue; } api.replace(e.id, keepM(e, meshEntity(e.pmesh, e.smooth - 1))); } }
+  function* MESHREFINE(api) { for (const e of yield* pickMeshes(api, 'Select mesh objects to refine')) { const m = levelMesh(e.pmesh, Math.max(1, e.smooth || 0)); api.replace(e.id, keepM(e, meshEntity(m, 0))); } }
   function* MESHSMOOTH(api) {
     const ids = yield* sel(api, 'Select solids or surfaces to convert to mesh'); if (!ids) return;
     let n = 0;
@@ -362,10 +363,10 @@
     const exactOk = window.Kernel && (Kernel.ok() || (yield* kernelReady(api)));
     let n = 0;
     for (const e of es) {
-      const m = e.mesh;
+      const m = Solid3D.world(e);
       let out = null;
       if (exactOk && m.t.length / 3 <= 6000) out = K(api, 'Convert to solid', () => ent(Kernel.meshToSolid(m), 'Solid'));
-      if (!out) { const vol = CSG3.massProps(m).volume; if (!(vol > 0)) { api.log('The mesh is not closed; it cannot become a solid.'); continue; } out = { type: 'solid', kind: 'Solid', mesh: { v: m.v.slice(), t: m.t.slice() } }; }
+      if (!out) { const vol = CSG3.massProps(m).volume; if (!(vol > 0)) { api.log('The mesh is not closed; it cannot become a solid.'); continue; } out = { type: 'solid', kind: 'Solid', mesh: { v: Array.from(m.v), t: Array.from(m.t) } }; }
       api.replace(e.id, { ...out, ...keep(e) }); n++;
     }
     api.log(`${n} mesh object(s) converted to solids.`);

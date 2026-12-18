@@ -1851,7 +1851,7 @@ const Commands = (() => {
   }
   function* ID(api) {
     const p = yield req('point', 'Specify point');
-    if (isPt(p)) api.log(`X = ${Ent.fmt(p.x)}     Y = ${Ent.fmt(p.y)}     Z = ${Ent.fmt(0)}`);
+    if (isPt(p)) api.log(`X = ${Ent.fmt(p.x)}     Y = ${Ent.fmt(p.y)}     Z = ${Ent.fmt(p.z || 0)}`);
   }
 
   function* EXPLODE(api) {
@@ -1875,8 +1875,9 @@ const Commands = (() => {
     api.preview = (c) => [{ type: 'line', x1: a.x, y1: a.y, x2: c.x, y2: c.y }];
     const b = yield req('point', 'Specify second point', { base: a });
     if (!isPt(b)) return;
-    const f = Ent.fmt;
-    api.log(`Distance = ${f(G.dist(a, b))},  Angle in XY plane = ${f(G.deg(G.normAng(G.angle(a, b))))}°,  Delta X = ${f(b.x - a.x)},  Delta Y = ${f(b.y - a.y)}`);
+    const f = Ent.fmt, dx = b.x - a.x, dy = b.y - a.y, dz = (b.z || 0) - (a.z || 0), d3 = Math.hypot(dx, dy, dz);
+    const zPart = Math.abs(dz) > 1e-9 ? `,  Delta Z = ${f(dz)}` : '';
+    api.log(`Distance = ${f(d3)},  Angle in XY plane = ${f(G.deg(G.normAng(G.angle(a, b))))}°,  Delta X = ${f(dx)},  Delta Y = ${f(dy)}${zPart}`);
   }
 
   function* AREA(api) {
