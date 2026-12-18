@@ -5941,7 +5941,7 @@
         const rc = canvas.getBoundingClientRect();
         mouse.inside = true; mouse.sx = cx - rc.left; mouse.sy = cy - rc.top;
         cursor = { x: p3.x, y: p3.y, z: p3.z || 0 };
-        snap = snapHit3 ? { x: snapHit3[0], y: snapHit3[1], kind: snapHit3[3] } : null;
+        snapHit = snapHit3 ? { x: snapHit3[0], y: snapHit3[1], z: snapHit3[2] || 0, type: snapHit3[3] } : null;
         hoverId = hvId || null;
         updateTooltip();
         if (window.CadoraUX && CadoraUX.onMove) CadoraUX.onMove(mouse.sx, mouse.sy, null, hoverId);
