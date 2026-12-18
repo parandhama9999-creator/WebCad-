@@ -1288,3 +1288,4 @@ html.icons-l #navbar button { width: 38px; height: 36px; }
 .sketchbar .sb-btn:hover { background: #e2e8f0; }
 .sketchbar .sb-btn.ok { background: #1f6b3a; border-color: #2f8f52; color: #fff; }
 .sketchbar .sb-btn.no { background: #c94040; border-color: #a62b2b; color: #fff; }
+.sketchbar.face-hint { color: #0b5cc4; font-weight: 700; padding: 6px 14px; pointer-events: none; }

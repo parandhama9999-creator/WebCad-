@@ -652,6 +652,7 @@ const UI = (() => {
       { name: 'Sketch & Features', items: [
         L('SKETCHMODE', 'Sketch', 'line', 'Starts a sketch on the Front, Top or Right plane. Draw with the 2D commands, then Finish Sketch.'),
         { t: 'col', items: [S('FINISHSKETCH', 'Finish Sketch', 'region', 'Finishes the sketch and keeps it in the Feature Manager.'), S('EDITSKETCH', 'Edit Sketch', 'pedit', 'Reopens a finished sketch.'), S('DISCARDSKETCH', 'Discard', 'erase', 'Throws away the sketch in progress.')] },
+        L('SKETCHFACE', 'Sketch on\nFace', 'rect', 'Starts a sketch on a flat face of a solid. Click the face in a 3D view.'),
         L('FEATUREMGR', 'Feature\nManager', 'props', 'Shows the tree of planes, sketches and solid bodies with their features. Change a value there and the solid is rebuilt.'),
         L('APPEARANCE', 'Appearance', 'm3mass', 'Opens the material library: pick a material, colour and finish for the selected solids.'),
       ] },

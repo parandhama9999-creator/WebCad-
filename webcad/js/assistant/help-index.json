@@ -2466,6 +2466,15 @@
     "options": []
   },
   {
+    "name": "SKETCHFACE",
+    "aliases": [
+      "SF",
+      "SKETCHONFACE"
+    ],
+    "description": "Starts a sketch on a flat face of a solid: click the face in a 3D view",
+    "options": []
+  },
+  {
     "name": "SKETCHMODE",
     "aliases": [
       "NEWSKETCH",

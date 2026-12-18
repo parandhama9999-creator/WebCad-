@@ -1424,6 +1424,13 @@ const View3D = (() => {
     VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
     workingPlane, planeForPoint,
     snapHit: () => snapHit, snapCount: () => snapPts.length,
+    /* the solid under the mouse: { id, point: [x,y,z], normal: [x,y,z] } in world coordinates, or null */
+    faceUnder: (cx, cy) => {
+      if (!ready) return null;
+      const h = pickSolid(cx, cy); if (!h || !h.face) return null;
+      const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+      return { id: h.object.parent && h.object.parent.userData ? h.object.parent.userData.id : null, point: [h.point.x, h.point.y, h.point.z], normal: [n.x, n.y, n.z] };
+    },
     camera: () => (ready ? cam() : null), toScreen, pickEntity, dragPicks, compute3DPoint, nearestPoly, renderer: () => renderer,
   };
   return api;

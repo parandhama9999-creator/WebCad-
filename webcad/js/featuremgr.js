@@ -52,23 +52,29 @@ const FeatureMgr = (() => {
   const DRAW = new Set(['LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'ARC', 'POLYGON', 'ELLIPSE', 'SPLINE', 'DONUT', 'POINT', 'XLINE', 'RAY', 'SLOT', 'TEXT', 'MTEXT', 'TTR', 'FILLET', 'CHAMFER', 'OFFSET', 'TRIM', 'EXTEND', 'MIRROR', 'COPY', 'MOVE', 'ROTATE', 'SCALE', 'ARRAY', 'ARRAYRECT', 'ARRAYPOLAR', 'STRETCH', 'BREAK', 'JOIN', 'EXPLODE', 'ERASE', 'DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMDIAMETER', 'DIMANGULAR', 'DLI']);
   const isActive = () => !!active;
 
-  function setViewFor(planeName) {
+  function setViewFor(planeName, plane) {
     try {
-      if (window.View3D) { View3D.setView(planeName === 'Top' ? 'Top' : planeName); if (View3D.zoomExtents && planeName !== 'Top') View3D.zoomExtents(true); }
+      if (!window.View3D) return;
+      if (planeName === 'Face' && plane) {
+        const n = normalOf(plane);
+        View3D.setView('Front', { instant: true }); View3D.setDir([n.x, n.y, n.z], true);
+        return;
+      }
+      View3D.setView(planeName === 'Top' ? 'Top' : planeName); if (View3D.zoomExtents && planeName !== 'Top') View3D.zoomExtents(true);
     } catch (e) { /* ignore */ }
   }
-  function startSketch(planeName, off = 0, editing = null) {
+  function startSketch(planeName, off = 0, editing = null, facePlane = null) {
     if (active) { W().api.log('Finish or cancel the current sketch first.'); return false; }
     const d = W().doc;
     let plane, name, pn = planeName, o = off;
     if (editing) { plane = editing.plane ? clone(editing.plane) : null; name = editing.name; pn = editing.planeName; o = editing.off || 0; }
-    else { plane = planeFor(planeName, off); d.sketchSeq = (d.sketchSeq || 0) + 1; name = `Sketch${d.sketchSeq}`; }
-    if (!editing && !PLANE_BASE[planeName]) return false;
+    else { plane = planeName === 'Face' ? facePlane : planeFor(planeName, off); d.sketchSeq = (d.sketchSeq || 0) + 1; name = `Sketch${d.sketchSeq}`; }
+    if (!editing && !PLANE_BASE[planeName] && !(planeName === 'Face' && facePlane)) return false;
     active = { id: editing ? editing.id : 'sk' + Date.now().toString(36) + Math.floor(Math.random() * 1e4), name, planeName: pn, off: o, plane, startId: d.nextId, editing };
     if (editing) { restoreSketch(editing); if (editing.hidden) toggleSketchVisible(editing, true); }
-    setViewFor(pn);
+    setViewFor(pn, plane);
     showBar(); refresh(true);
-    W().api.log(`${name} on the ${pn} plane${o ? ` (offset ${fmt(o)})` : ''}. Draw with LINE, RECTANG, CIRCLE ... then Finish Sketch.`, 'muted');
+    W().api.log(`${name} on ${pn === 'Face' ? 'the selected face' : 'the ' + pn + ' plane'}${o ? ` (offset ${fmt(o)})` : ''}. Draw with LINE, RECTANG, CIRCLE ... then Finish Sketch.`, 'muted');
     return true;
   }
   function newEntIds() {
@@ -197,6 +203,58 @@ const FeatureMgr = (() => {
   }
   function renameSketch(sk, name) { W().recordChange(() => { sk.name = name; }); }
 
+  /* ---------------- sketch on a solid face ---------------- */
+  let picking = null;
+  const hintEl = () => { let h = $('#faceHint'); if (!h) { h = mk('div', 'sketchbar face-hint'); h.id = 'faceHint'; const vp = $('#viewport'); if (vp) vp.appendChild(h); } return h; };
+  function stopPicking() {
+    if (!picking) return;
+    window.removeEventListener('pointerdown', picking.down, true); window.removeEventListener('keydown', picking.key, true);
+    const h = $('#faceHint'); if (h) h.hidden = true;
+    const c = document.querySelector('#viewport canvas'); document.querySelectorAll('#viewport canvas').forEach((cv) => { cv.style.cursor = ''; });
+    picking = null;
+  }
+  /* the flat face under a screen point: a sketch plane { o, x, y } on it, or { err } */
+  function facePlaneAt(cx, cy) {
+    if (!window.View3D || !View3D.active || !View3D.active()) return { err: 'Switch to a 3D view first.' };
+    const hit = View3D.faceUnder(cx, cy); if (!hit || hit.id == null) return { err: 'No solid there. Click a flat face of a solid.' };
+    const e = byId(hit.id); if (!e || e.type !== 'solid') return { err: 'Click a flat face of a solid.' };
+    if (!window.Kernel || !Kernel.ok() || !e.brep) return { err: 'This solid has no exact geometry (it is a mesh), so its faces cannot be used. Sketch on a plane instead.' };
+    const shape = Kernel.shapeOf(e);
+    const f = Kernel.planarFaceAt(shape, hit.point, hit.normal);
+    if (!f) return { err: 'That face is curved. Click a flat face.' };
+    return { plane: planeFromFace(f.n, f.c) };
+  }
+  /* a plane with origin at the foot of the world origin (so typed points are near 0,0), x along the horizon, normal = outward */
+  function planeFromFace(n, c) {
+    const L = Math.hypot(...n) || 1; n = n.map((v) => v / L);
+    const d = n[0] * c[0] + n[1] * c[1] + n[2] * c[2];
+    let x = Math.abs(n[2]) < 0.95 ? [-n[1], n[0], 0] : [1, 0, 0];
+    const lx = Math.hypot(...x) || 1; x = x.map((v) => v / lx);
+    const y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]];
+    const q = (v) => Math.round(v * 1e9) / 1e9 + 0;
+    const V3 = (a) => V(q(a[0]), q(a[1]), q(a[2]));
+    return { o: V3(n.map((v) => v * d)), x: V3(x), y: V3(y) };
+  }
+  function pickFace() {
+    if (active) { W().api.log('Finish or cancel the current sketch first.'); return; }
+    if (picking) stopPicking();
+    if (window.View3D && View3D.active && !View3D.active() && solids().length) View3D.setView('SW Isometric');
+    const h = hintEl(); h.textContent = 'Click a flat face of a solid to sketch on it  ·  Esc cancels'; h.hidden = false;
+    document.querySelectorAll('#viewport canvas').forEach((cv) => { cv.style.cursor = 'crosshair'; });
+    picking = {
+      down: (ev) => {
+        if (ev.button !== 0 || !ev.target || ev.target.tagName !== 'CANVAS' || !ev.target.closest('#viewport')) return;
+        ev.preventDefault(); ev.stopPropagation();
+        const r = facePlaneAt(ev.clientX, ev.clientY);
+        if (r.err) { W().api.log(r.err, 'err'); h.textContent = r.err + '  ·  Esc cancels'; return; }
+        stopPicking(); startSketch('Face', 0, null, r.plane);
+      },
+      key: (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); stopPicking(); W().api.log('Sketch on face cancelled.', 'muted'); } },
+    };
+    window.addEventListener('pointerdown', picking.down, true); window.addEventListener('keydown', picking.key, true);
+    W().api.log('Click a flat face of a solid to sketch on it (Esc cancels).', 'muted');
+  }
+
   /* the sketch toolbar */
   let bar = null;
   function showBar() {
@@ -212,7 +270,7 @@ const FeatureMgr = (() => {
       vp.appendChild(bar);
     }
     bar.hidden = false;
-    $('.sb-title', bar).textContent = `${active.name} · ${active.planeName} plane${active.off ? ' +' + fmt(active.off) : ''}`;
+    $('.sb-title', bar).textContent = `${active.name} · ${active.planeName === 'Face' ? 'Face' : active.planeName + ' plane'}${active.off ? ' +' + fmt(active.off) : ''}`;
   }
   function hideBar() { if (bar) bar.hidden = true; }
   function run(cmd) {
@@ -417,6 +475,7 @@ const FeatureMgr = (() => {
           onDbl: () => { if (hasH) Features.openDialog(e.id); },
           menu: () => [
             { label: 'Edit features…', off: !hasH, fn: () => Features.openDialog(e.id) },
+            { label: 'Sketch on a face…', off: !e.brep, fn: () => pickFace() },
             { label: 'Change appearance…', fn: () => { W().api.setSelection([e.id]); setTab('appearance'); } },
             { label: 'Rename…', fn: () => { const v = prompt('Body name', solidName(e, i)); if (v !== null) renameSolid(e.id, v.trim()); } }, '-',
             { label: 'Delete', fn: () => deleteSolid(e.id) },
@@ -514,11 +573,13 @@ const FeatureMgr = (() => {
   function* FEATUREMGR() { toggle(); }
   function* SKETCHMODE(api) {
     if (active) { api.log(`Already sketching (${active.name}). FINISHSKETCH keeps it, DISCARDSKETCH throws it away.`); return; }
-    const k = yield req('keyword', 'Sketch plane [Front/Top/Right] <Front>', { options: ['Front', 'Top', 'Right'], default: { option: 'Front' } });
+    const k = yield req('keyword', 'Sketch plane [Front/Top/Right/Face] <Front>', { options: ['Front', 'Top', 'Right', 'Face'], default: { option: 'Front' } });
     const name = opt(k) || 'Front';
+    if (name === 'Face') { setTimeout(pickFace, 0); return; }
     const o = yield req('number', 'Offset from the plane <0>', { default: 0 });
     startSketch(name, typeof o === 'number' && isFinite(o) ? o : 0);
   }
+  function* SKETCHFACE() { setTimeout(pickFace, 0); }
   function* FINISHSKETCH(api) { if (!active) { api.log('There is no sketch in progress.'); return; } finishSketch(); }
   function* DISCARDSKETCH(api) { if (!active) { api.log('There is no sketch in progress.'); return; } discardSketch(); }
   function* EDITSKETCH(api) {
@@ -532,14 +593,15 @@ const FeatureMgr = (() => {
     Object.assign(Commands.defs, {
       FEATUREMGR: [FEATUREMGR, 'Shows or hides the Feature Manager: planes, sketches and solid bodies with their features'],
       SKETCHMODE: [SKETCHMODE, 'Starts a sketch on the Front, Top or Right plane (draw with the 2D commands, then FINISHSKETCH)'],
+      SKETCHFACE: [SKETCHFACE, 'Starts a sketch on a flat face of a solid: click the face in a 3D view'],
       FINISHSKETCH: [FINISHSKETCH, 'Finishes the current sketch and keeps it in the Feature Manager'],
       DISCARDSKETCH: [DISCARDSKETCH, 'Throws away the current sketch and everything drawn in it'],
       EDITSKETCH: [EDITSKETCH, 'Reopens a finished sketch for editing'],
       APPEARANCE: [APPEARANCE, 'Opens the Appearance panel: pick a material for the selected solids'],
     });
-    Object.assign(Commands.aliases, { FM: 'FEATUREMGR', FEATURETREE: 'FEATUREMGR', FEATUREMANAGER: 'FEATUREMGR', SM: 'SKETCHMODE', NEWSKETCH: 'SKETCHMODE', ENDSKETCH: 'FINISHSKETCH', EXITSKETCH: 'FINISHSKETCH', ES: 'EDITSKETCH', APP: 'APPEARANCE' });
+    Object.assign(Commands.aliases, { FM: 'FEATUREMGR', FEATURETREE: 'FEATUREMGR', FEATUREMANAGER: 'FEATUREMGR', SM: 'SKETCHMODE', SF: 'SKETCHFACE', SKETCHONFACE: 'SKETCHFACE', NEWSKETCH: 'SKETCHMODE', ENDSKETCH: 'FINISHSKETCH', EXITSKETCH: 'FINISHSKETCH', ES: 'EDITSKETCH', APP: 'APPEARANCE' });
   }
 
-  return { toggle, startSketch, finishSketch, discardSketch, isActive, activePlane, useSketch, refresh, setTab, assignMaterial, tweakMaterial, current: () => active, linkInfo, planeFor, normalOf };
+  return { toggle, startSketch, pickFace, facePlaneAt, planeFromFace, finishSketch, discardSketch, isActive, activePlane, useSketch, refresh, setTab, assignMaterial, tweakMaterial, current: () => active, linkInfo, planeFor, normalOf };
 })();
 window.FeatureMgr = FeatureMgr;

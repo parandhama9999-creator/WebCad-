@@ -275,6 +275,21 @@ const Kernel = (() => {
     });
     return best;
   }
+  /* the flat face of `shape` that contains the point p (on the side `hint` points to): { n, c } outward normal and centre, or null.
+     A curved face (cylinder, sphere ...) is not returned. */
+  function planarFaceAt(shape, p, hint) {
+    const v = R.makeVertex(P3(p)), tol = sizeOf(shape) * 1e-4 + 1e-6;
+    let best = null;
+    for (const f of shape.faces) {
+      let d; try { if (f.geomType !== 'PLANE') continue; d = R.measureDistanceBetween(f, v); } catch (e) { continue; }
+      if (d > tol) continue;
+      let n = faceNormal(f);
+      if (hint && n[0] * hint[0] + n[1] * hint[1] + n[2] * hint[2] < 0) n = n.map((x) => -x);
+      const score = hint ? n[0] * hint[0] + n[1] * hint[1] + n[2] * hint[2] : 1 - d;
+      if (!best || score > best.score) { const c = f.center; best = { n, c: [c.x, c.y, c.z], score }; }
+    }
+    return best ? { n: best.n, c: best.c } : null;
+  }
   const faceByIndex = (shape, i) => shape.faces[i];
   const faceNormal = (f) => { const n = f.normalAt(f.center); return norm([n.x, n.y, n.z]); };
   /* extrude (d > 0 adds material outward) or press (d < 0 removes material) one face along its normal */
@@ -552,6 +567,6 @@ const Kernel = (() => {
   window.addEventListener('load', () => setTimeout(() => load().then((r) => { if (r && window.WebCAD) window.WebCAD.log('3D kernel (OpenCascade) ready: solids are exact.', 'muted'); }), 300));
 
   return { ok, load, attempt, shapeOf, hasBrep, toEnt, transformed, prim, faceOf, extrudeRegion, regionBoolean, sectionLoops, wireOf, extrude, extrudeDir, revolve, sweep, loftFaces, boolean, fillet, chamfer, shell, halfSpaceCut, massProps, isEmpty, toSTEP, fromSTEP, projectView, VIEWS,
-    edgeList, filletEdges, chamferEdges, faceOutline, faceAt, faceExtrude, faceTaper, separate, clean, check, interfere, planarSurface, rectSurface, extrudeSurface, revolveSurface, loftSurface, offsetSurface, thicken, meshToSolid };
+    edgeList, filletEdges, chamferEdges, faceOutline, faceAt, planarFaceAt, faceExtrude, faceTaper, separate, clean, check, interfere, planarSurface, rectSurface, extrudeSurface, revolveSurface, loftSurface, offsetSurface, thicken, meshToSolid };
 })();
 window.Kernel = Kernel;

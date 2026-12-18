@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.85
+
+- **Sketch on a solid face** (`SKETCHFACE`, Solid tab ▸ Sketch on Face, or right-click a body in the Feature Manager): click a flat face of an exact solid in a 3D view and sketch on it. The view turns to look straight at the face, typed points are measured on the face, and Extrude pushes material outwards from it. Curved faces, meshes and empty space are refused with a message. `SKETCHMODE` also offers a Face option.
+- Face sketches are fixed in space: if the solid is later changed, the sketch does not move with it.
+- New real-browser test.
+
 ## v1.2.84
 
 - **Sketch linked to features:** an Extrude or Revolve made from a sketch remembers the sketch and which profile it used. Edit the sketch (`EDITSKETCH`, or double-click it in the Feature Manager), change the shapes, **Finish Sketch**, and every solid made from it is rebuilt with the new profile and holes, keeping its height, placement, material and name. The edit and the rebuild are one undo step. If a profile no longer exists the solid keeps its old shape and a message says so.
