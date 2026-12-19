@@ -9,6 +9,16 @@
   - **Viewport/UI wiring:** Clear stale 3D transient state on command start, forward 3D grip hover, sync annotation factor before 3D draw, preserve DIM plane in smart DIM, fix ViewCube toggle when not ready, restore CAMERA 3D state (`setState`), and add missing `v3front`/`v3right` ribbon icons.
   - **DXF/IO:** Export real Z for plane entities, export `poly3d` as 3D POLYLINE, preserve DIM plane XDATA, and fall back oversized `*W` XDATA entities (`solid`/`helix`) to native DXF entities.
 
+## v1.2.87
+
+- **Audit pass 2 (3D, Feature Manager, files):**
+  - Fixed: a drawing file holding a damaged solid (no triangle mesh, bad triangle numbers or a bad placement matrix) stopped the 3D view from opening. Such solids are now left out on load and counted in the message, like other damaged objects.
+  - Fixed: a damaged `sketches` list in a file (wrong types, missing fields) could crash the Feature Manager or EDITSKETCH. Sketch records are now checked and repaired on use.
+  - Fixed: rename and offset boxes in the Feature Manager used the browser's `prompt()`, which the desktop app may not show; they now use Cadora's own input box.
+  - Fixed: switching to another drawing tab during a sketch left the sketch bar active for the wrong drawing; the sketch now ends. Editing a sketch and erasing everything in it removes the sketch record. Hidden sketches stay hidden after reopening a file.
+  - Checked, no problems found: 461 commands with random input (two seeds), hostile names in sketches, bodies and materials (no script ran), secrets scan, `npm audit` (0 vulnerabilities), static lint.
+- New checks for damaged solids and damaged sketch records.
+
 ## v1.2.86
 
 - **Comprehensive 3D commands & 3D viewport reliability fixes:**

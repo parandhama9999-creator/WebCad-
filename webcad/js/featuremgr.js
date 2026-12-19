@@ -20,6 +20,7 @@ const FeatureMgr = (() => {
   const V = (x, y, z) => ({ x, y, z });
   const req = (type, prompt, o = {}) => ({ type, prompt, ...o });
   const opt = (r) => (r && r.option) || null;
+  const ask = (t, d) => (W()._int && W()._int.askText ? W()._int.askText(t, d) : Promise.resolve(null));
   const fmt = (v) => (typeof Ent !== 'undefined' && Ent.fmt ? Ent.fmt(v) : String(Math.round(v * 1e4) / 1e4));
 
   /* ---------------- sketch planes ---------------- */
@@ -37,7 +38,14 @@ const FeatureMgr = (() => {
   const normalOf = (pl) => (pl ? V(pl.x.y * pl.y.z - pl.x.z * pl.y.y, pl.x.z * pl.y.x - pl.x.x * pl.y.z, pl.x.x * pl.y.y - pl.x.y * pl.y.x) : V(0, 0, 1));
 
   /* ---------------- document data ---------------- */
-  const sketches = () => (Array.isArray(W().doc.sketches) ? W().doc.sketches : []);
+  /* only well-formed sketch records (a damaged or hand-edited file may hold anything under doc.sketches) */
+  const sketches = () => {
+    const a = W().doc.sketches;
+    if (!Array.isArray(a)) return [];
+    if (a.every((s) => s && typeof s === 'object' && Array.isArray(s.ents) && typeof s.id === 'string' && typeof s.name === 'string' && typeof s.planeName === 'string' && Array.isArray(s.geom) && s.ents.every((x) => typeof x === 'number'))) return a;
+    W().doc.sketches = a.filter((s) => s && typeof s === 'object' && typeof s.id === 'string').map((s) => ({ ...s, name: String(s.name || 'Sketch'), planeName: String(s.planeName || 'Front'), ents: Array.isArray(s.ents) ? s.ents.filter((x) => typeof x === 'number') : [], geom: Array.isArray(s.geom) ? s.geom : [] }));
+    return W().doc.sketches;
+  };
   const solids = () => W().doc.entities.filter((e) => e && e.type === 'solid');
   const byId = (id) => W().api.get(id);
   const live = (sk) => sk.ents.filter((id) => byId(id));
@@ -70,7 +78,7 @@ const FeatureMgr = (() => {
     if (editing) { plane = editing.plane ? clone(editing.plane) : null; name = editing.name; pn = editing.planeName; o = editing.off || 0; }
     else { plane = planeName === 'Face' ? facePlane : planeFor(planeName, off); d.sketchSeq = (d.sketchSeq || 0) + 1; name = `Sketch${d.sketchSeq}`; }
     if (!editing && !PLANE_BASE[planeName] && !(planeName === 'Face' && facePlane)) return false;
-    active = { id: editing ? editing.id : 'sk' + Date.now().toString(36) + Math.floor(Math.random() * 1e4), name, planeName: pn, off: o, plane, startId: d.nextId, editing };
+    active = { id: editing ? editing.id : 'sk' + Date.now().toString(36) + Math.floor(Math.random() * 1e4), name, planeName: pn, off: o, plane, startId: d.nextId, editing, tab: W().tabId };
     if (editing) { restoreSketch(editing); if (editing.hidden) toggleSketchVisible(editing, true); }
     setViewFor(pn, plane);
     showBar(); refresh(true);
@@ -86,7 +94,10 @@ const FeatureMgr = (() => {
     if (W().busy) W().cancelCommand();
     const ids = [...(a.editing ? live(a.editing) : []), ...newEntIds()];
     active = null; hideBar();
-    if (!ids.length) { W().api.log(`${a.name} is empty and was not kept.`, 'muted'); refresh(true); return true; }
+    if (!ids.length) {
+      if (a.editing) W().recordChange(() => { d.sketches = sketches().filter((s) => s.id !== a.id); });
+      W().api.log(`${a.name} is empty and was not kept.`, 'muted'); refresh(true); return true;
+    }
     let upd = { n: 0, failed: [], used: false };
     W().recordChange(() => {
       const list = sketches().filter((s) => s.id !== a.id);
@@ -185,7 +196,7 @@ const FeatureMgr = (() => {
   let pendingSolidFrom = null;
   function useSketch(sk, command) {
     if (active) { W().api.log('Finish the sketch first.'); return; }
-    restoreSketch(sk);
+    restoreSketch(sk); sk.hidden = false;
     const ids = live(sk);
     if (!ids.length) { W().api.log(`${sk.name} has no objects left.`); return; }
     for (const id of ids) { const e = byId(id); if (e && e._hidden) delete e._hidden; }
@@ -437,7 +448,7 @@ const FeatureMgr = (() => {
     if (group(T, 'origin', 'Origin', null, ICON.origin)) {
       for (const p of ['Front', 'Top', 'Right']) row(T, 1, ICON.plane, `${p} Plane`, {
         onDbl: () => startSketch(p), onClick: () => { if (!active) setViewFor(p); },
-        menu: () => [{ label: `Sketch on ${p} Plane`, fn: () => startSketch(p) }, { label: `Sketch on ${p} Plane (offset…)`, fn: () => { const v = parseFloat(prompt('Offset distance from the plane', '10')); if (isFinite(v)) startSketch(p, v); } }, { label: `View normal to ${p} Plane`, fn: () => setViewFor(p) }],
+        menu: () => [{ label: `Sketch on ${p} Plane`, fn: () => startSketch(p) }, { label: `Sketch on ${p} Plane (offset…)`, fn: async () => { const v = parseFloat(await ask('Offset distance from the plane:', '10')); if (isFinite(v)) startSketch(p, v); } }, { label: `View normal to ${p} Plane`, fn: () => setViewFor(p) }],
       });
       row(T, 1, ICON.origin, 'Origin', {});
     }
@@ -457,7 +468,7 @@ const FeatureMgr = (() => {
             { label: 'Edit sketch', fn: () => startSketch(null, 0, s) }, '-',
             { label: 'Extrude…', fn: () => useSketch(s, 'EXTRUDE') }, { label: 'Revolve…', fn: () => useSketch(s, 'REVOLVE') }, '-',
             { label: s.hidden ? 'Show' : 'Hide', fn: () => toggleSketchVisible(s) },
-            { label: 'Rename…', fn: () => { const v = prompt('Sketch name', s.name); if (v && v.trim()) renameSketch(s, v.trim()); } },
+            { label: 'Rename…', fn: async () => { const v = await ask('Sketch name:', s.name); if (v && v.trim()) renameSketch(s, v.trim()); } },
             { label: 'Delete sketch (keep objects)', fn: () => deleteSketch(s, false) }, { label: 'Delete sketch and objects', fn: () => deleteSketch(s, true) },
           ],
         });
@@ -477,7 +488,7 @@ const FeatureMgr = (() => {
             { label: 'Edit features…', off: !hasH, fn: () => Features.openDialog(e.id) },
             { label: 'Sketch on a face…', off: !e.brep, fn: () => pickFace() },
             { label: 'Change appearance…', fn: () => { W().api.setSelection([e.id]); setTab('appearance'); } },
-            { label: 'Rename…', fn: () => { const v = prompt('Body name', solidName(e, i)); if (v !== null) renameSolid(e.id, v.trim()); } }, '-',
+            { label: 'Rename…', fn: async () => { const v = await ask('Body name (blank = automatic):', solidName(e, i)); if (v !== null) renameSolid(e.id, v.trim()); } }, '-',
             { label: 'Delete', fn: () => deleteSolid(e.id) },
           ],
         });
@@ -566,6 +577,10 @@ const FeatureMgr = (() => {
           });
         }
       }
+      if (active && active.tab !== W().tabId) {   // another drawing tab was opened: the sketch belongs to the old one
+        active = null; hideBar(); stopPicking(); refresh(true);
+      }
+      for (const sk of sketches()) if (sk.hidden) for (const id of sk.ents) { const e = byId(id); if (e && !e._hidden) e._hidden = true; }
       refresh(false);
     } catch (x) { /* never break the app */ }
   }

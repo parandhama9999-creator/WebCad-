@@ -27,6 +27,16 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   for (const c of ['ZOOM', 'E', 'SELECTALL', 'LIST', '', 'LAYER', 'STYLE', 'PROPERTIES']) { await ev((c) => window.WebCAD.submit(c), c); await page.waitForTimeout(120); }
   check('the app still answers after zooming, selecting and listing', await ev(() => { window.WebCAD.submit('LINE'); const r = !!window.WebCAD._int.req(); window.WebCAD.submit(''); return r; }));
   check('hostile names are shown as text, not run', (await ev(() => window.__xss || 0)) === 0 && (await ev(() => document.querySelectorAll('img[src="x"]').length)) === 0);
+  /* damaged solids (no mesh, bad triangle indices) are left out: before, they stopped the 3D view from opening */
+  const sol = [{ id: 2, type: 'solid' }, { id: 3, type: 'solid', mesh: { v: [0, 0, 0], t: [0, 1, 2] } }, { id: 4, type: 'solid', mesh: { v: [0, 0, 0, 1, 0, 0, 0, 1, 0], t: [0, 1, 2] }, m: [1, 2] }];
+  await ev((t) => window.WebCAD.loadText('solids.json', t), JSON.stringify({ layers: [{ name: '0', color: 7 }], currentLayer: '0', entities: sol, blocks: {} })); await page.waitForTimeout(300);
+  check('damaged solids are left out', (await ev(() => window.WebCAD.doc.entities.length)) === 0);
+  check('the 3D view opens on such a file', await ev(() => { try { window.View3D.setView('SW Isometric'); return true; } catch (e) { return false; } }));
+  /* damaged sketch records (wrong types) do not stop the Feature Manager or sketch commands */
+  const msk = { layers: [{ name: '0', color: 7 }], currentLayer: '0', entities: [{ id: 1, type: 'line', layer: '0', x1: 0, y1: 0, x2: 5, y2: 5 }], blocks: {}, sketches: [null, 5, { id: 'a', ents: 'zz' }, { id: 'b', ents: [1, 'x'], name: { a: 1 }, planeName: 7, geom: 3 }] };
+  await ev((t) => window.WebCAD.loadText('sk.json', t), JSON.stringify(msk)); await page.waitForTimeout(300);
+  for (const c of ['FEATUREMGR', 'EDITSKETCH', '', 'APPEARANCE']) { await ev((c) => window.WebCAD.submit(c), c); await page.waitForTimeout(100); }
+  check('damaged sketch records are cleaned up and the panel works', await ev(() => document.querySelectorAll('#palFeat .fm-row').length > 0));
   check('no page errors', errs.length === 0, errs.join(' | '));
   await b.close();
   console.log(fails ? `${fails} FAILED` : 'ALL PASS'); process.exit(fails ? 1 : 0);

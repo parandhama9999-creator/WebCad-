@@ -239,6 +239,15 @@
       if (ak === 'pts' && !e.pts.every((q) => loadPtOk(q) || (Array.isArray(q) && q.every(fin)))) return false;
       if (ak === 'loops' && !e.loops.every((l) => Array.isArray(l) && l.every(loadPtOk))) return false;
     }
+    if (e.type === 'solid') {   // a solid needs a triangle mesh (and a 4x4 placement when it has one); without them the 3D view cannot draw it
+      const mm = e.mesh, arr = (x) => Array.isArray(x) || ArrayBuffer.isView(x);
+      if (!mm || typeof mm !== 'object' || !arr(mm.v) || !arr(mm.t) || mm.v.length % 3 || mm.t.length % 3) return false;
+      const nv = mm.v.length / 3;
+      for (let i = 0; i < mm.v.length; i++) if (!Number.isFinite(mm.v[i])) return false;
+      for (let i = 0; i < mm.t.length; i++) { const k = mm.t[i]; if (!Number.isInteger(k) || k < 0 || k >= nv) return false; }
+      if (e.m != null && !(arr(e.m) && e.m.length === 16 && Array.prototype.every.call(e.m, fin))) return false;
+      if (e.brep != null && typeof e.brep !== 'string') return false;
+    }
     if (e.type === 'table' && (!Array.isArray(e.cols) || !Array.isArray(e.rows) || !e.cols.every(fin) || !e.rows.every(fin))) return false;
     return true;
   }
@@ -5937,7 +5946,7 @@
     isImmediate: (n) => Object.prototype.hasOwnProperty.call(IMMEDIATE, n),
     get busy() { return !!cmd; }, get prompt() { return cmd && cmd.req ? promptText() : ''; },
     viewRect: () => api.viewRect(), extents: () => extents(), colorOf, layerOf, newLayer,
-    _int: { oneShot: () => oneShot, clearOneShot: () => { oneShot = null; }, editorSpecFor, applyTextEdit,
+    _int: { oneShot: () => oneShot, askText, clearOneShot: () => { oneShot = null; }, editorSpecFor, applyTextEdit,
       sceneToken: () => `${docTick}|${docEditTick}|${styleVersion}`,
       sync3dCursor: (p3, snapHit3, cx, cy, hvId, hvGrip) => {
         const rc = canvas.getBoundingClientRect();
