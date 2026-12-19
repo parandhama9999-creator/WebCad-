@@ -535,11 +535,84 @@ const Solid3D = (() => {
     return CSG3.loft([r0, r1], loop, false, false);
   }
   /* PRESSPULL: click inside a closed area (lines, arcs, circles… forming a boundary), then pull it up into a solid */
+  /* PRESSPULL on a flat sketch (a face sketch or any plane sketch) or on a solid face: pulling out adds material, pressing in cuts a hole in the solid underneath. Returns true when it handled the click. */
+  const solidBoxOf = (e) => { const v = e.mesh && e.mesh.v, m = e.m; if (!v || !v.length) return null; const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (let i = 0; i + 2 < v.length; i += 3) { const x = v[i], y = v[i + 1], z = v[i + 2]; const q = m ? [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]] : [x, y, z]; for (let k = 0; k < 3; k++) { if (q[k] < b[k]) b[k] = q[k]; if (q[k] > b[k + 3]) b[k + 3] = q[k]; } } return b; };
+  const boxesTouch = (a, b, t) => a && b && a[0] <= b[3] + t && a[3] >= b[0] - t && a[1] <= b[4] + t && a[4] >= b[1] - t && a[2] <= b[5] + t && a[5] >= b[2] - t;
+  function* pressPullHost(api, p) {
+    if (!window.Kernel || !Kernel.ok || !Kernel.ok()) return false;
+    const all = api.visibleEntities(), hosts = all.filter((e) => isSolidEnt(e) && e.brep);
+    const key = (pl) => [pl.o.x, pl.o.y, pl.o.z || 0, pl.x.x, pl.x.y, pl.x.z || 0, pl.y.x, pl.y.y, pl.y.z || 0].map((v) => Math.round(v * 1e6)).join(',');
+    const groups = new Map();
+    for (const e of all) if (Ent.hasPlane && Ent.hasPlane(e) && e.type !== 'solid') { const k = key(e.plane); if (!groups.has(k)) groups.set(k, { pl: e.plane, ents: [] }); groups.get(k).ents.push(e); }
+    let hit = null;
+    const dist = (pl) => { const n = planeNormal3(pl); return Math.abs((p.x - pl.o.x) * n[0] + (p.y - pl.o.y) * n[1] + ((p.z || 0) - (pl.o.z || 0)) * n[2]); };
+    const cands = [...groups.values()].sort((a, b) => dist(a.pl) - dist(b.pl));
+    for (const g of cands) {
+      const lp = Ent.planeFrom3D(g.pl, p);
+      const res = Commands.findBoundary(api, lp, { ents: g.ents, ignoreViewRect: true });
+      if (res && res.loops && res.loops.length) { hit = { g, res }; break; }
+    }
+    let pl, tool = null, h; const used = [];
+    if (hit) {
+      pl = hit.g.pl;
+      const ccw = (poly) => (G.polyArea(poly) < 0 ? poly.slice().reverse() : poly);
+      const loops = hit.res.loops.map(ccw), outer = loops[0], holes = loops.slice(1);
+      const closed = hit.g.ents.map((e) => ({ e, poly: Ent.closedPolygon(e) })).filter((c) => c.poly && c.poly.length > 2);
+      const match = (poly) => {
+        const a = Math.abs(G.polyArea(poly)), b = Ent.bbox({ type: 'pline', closed: true, pts: poly });
+        const c = closed.find((k) => { const kb = Ent.bbox({ ...k.e, plane: undefined }), s = Math.max(b.x2 - b.x1, b.y2 - b.y1) * 0.01 + 1e-9; return Math.abs(Math.abs(G.polyArea(k.poly)) - a) < a * 0.01 && Math.abs(kb.x1 - b.x1) < s && Math.abs(kb.y1 - b.y1) < s && Math.abs(kb.x2 - b.x2) < s && Math.abs(kb.y2 - b.y2) < s; });
+        if (c) used.push(c.e.id);
+        return c ? { ent: c.e } : { pts: poly };
+      };
+      const arr = (poly) => poly.map((q) => [q.x, q.y]);
+      let cx = 0, cy = 0; for (const q of outer) { cx += q.x; cy += q.y; }
+      const base = Ent.planeTo3D(pl, P(cx / outer.length, cy / outer.length));
+      h = yield* heightPrompt(api, base, (hh) => [{ ...solidEnt(CSG3.extrude(arr(outer), hh >= 0 ? 0 : hh, Math.abs(hh)), 'Extrusion'), m: planeMat(pl) }], 'Specify height (negative cuts a hole)', pl);
+      api.preview = null;
+      if (h == null) return true;
+      const ex = exact('Extrusion', () => Kernel.extrudeRegion(match(outer), holes.map(match), h));
+      if (!ex) { api.log('The shape cannot be pressed or pulled exactly.'); return true; }
+      tool = { ...ex, m: planeMat(pl) };
+    } else {
+      // no closed sketch there: a click on a flat face of a solid presses or pulls that face
+      for (const e of hosts) {
+        let f = null;
+        try { const sh = Kernel.shapeOf(e); f = Kernel.faceAt(sh, [p.x, p.y, p.z || 0]); if (f && (f.dist > 1e-3 || f.face.geomType !== 'PLANE')) f = null; if (f) f.sh = sh; } catch (err) { f = null; }
+        if (!f) continue;
+        h = yield* heightPrompt(api, p, () => [], 'Specify distance (negative presses in)', null);
+        api.preview = null;
+        if (h == null) return true;
+        const r = Kernel.attempt('presspull', () => Kernel.toEnt(Kernel.faceExtrude(f.sh, f.index, h), 'Solid'));
+        if (!r) { api.log('The face cannot be pressed or pulled.'); return true; }
+        api.remove(e.id); api.add({ ...r, ...keepProps(e) });
+        api.log(h < 0 ? 'Face pressed in.' : 'Face pulled out.');
+        return true;
+      }
+      return false;
+    }
+    // combine with the solid it lies on
+    const tb = solidBoxOf(tool), tol = 1e-6 + (tb ? Math.max(tb[3] - tb[0], tb[4] - tb[1], tb[5] - tb[2]) * 1e-6 : 0);
+    let done = 0;
+    for (const e of hosts) {
+      if (!boxesTouch(solidBoxOf(e), tb, tol)) continue;
+      const res = Kernel.attempt('presspull', () => {
+        const hs = Kernel.shapeOf(e), ts = Kernel.shapeOf(tool);
+        if (h < 0) { if (Kernel.isEmpty(Kernel.boolean('intersect', hs, ts))) return null; return Kernel.toEnt(Kernel.boolean('subtract', hs, ts), 'Solid'); }
+        return Kernel.toEnt(Kernel.boolean('union', hs, ts), 'Solid');
+      });
+      if (!res) continue;
+      api.remove(e.id); api.add({ ...res, ...keepProps(e) }); done++; break;
+    }
+    if (done) { removeProfiles(api, used.map((id) => ({ id }))); api.log(h < 0 ? 'Hole cut in the solid.' : 'Boss added to the solid.'); }
+    else { api.add(tool); api.log('Solid created (no solid under it to cut or join).'); }
+    return true;
+  }
   function* PRESSPULL(api) {
     const wp = activeWorkPlane(), in3D = !!(window.View3D && View3D.active && View3D.active());
     for (;;) {
       const p = yield req('point', 'Click inside a bounded area to press or pull <exit>', { noSnap: true });
       if (!isPt(p)) return;
+      if (yield* pressPullHost(api, p)) continue;
       const lp = toLocalWP(p, wp), z0 = wpDepth(p, wp);
       const res = Commands.findBoundary(api, lp, { wp, ignoreViewRect: in3D });
       if (res && res.error) { api.log(res.error); continue; }

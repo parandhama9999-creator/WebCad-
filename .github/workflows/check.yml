@@ -194,6 +194,9 @@ jobs:
       - name: Run real-browser sketch-on-face test
         run: node webcad/tests/browser/sketch-face.test.js
 
+      - name: Run real-browser PRESSPULL hole and boss test
+        run: node webcad/tests/browser/presspull-hole.test.js
+
       - name: Run real-browser licence gate test
         run: node webcad/tests/browser/licence-gate.test.js
 

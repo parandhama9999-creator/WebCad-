@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.88
+
+- **PRESSPULL cuts holes and adds bosses like a real push/pull tool.** Click inside a closed shape drawn on a solid's face (or any sketch plane) and drag down: the shape is cut out of the solid underneath as an exact hole; drag up: it is added as a boss joined to the solid. Holes inside the shape are kept. Clicking a flat face of a solid directly presses or pulls that whole face. If there is no solid under the shape, a separate solid is made as before.
+
 ## v1.2.87
 
 - **3D-only bug audit fixes (viewport, entities, commands, I/O):**
