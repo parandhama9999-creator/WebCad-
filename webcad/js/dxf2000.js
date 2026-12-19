@@ -148,7 +148,10 @@
         if (e.lw != null) W(370, lwRaw(e));
         if (sub) W(100, sub);
       };
-      const P3 = (c, p) => { W(c, num(p.x)); W(c + 10, num(p.y)); W(c + 20, 0); };
+      const P3 = (c, p) => {
+        const q = e.type !== 'dim' && e.type !== 'insert' && Ent.hasPlane && Ent.hasPlane(e) ? Ent.planeTo3D(e.plane, p) : p;
+        W(c, num(q.x)); W(c + 10, num(q.y)); W(c + 20, num(q.z || 0));
+      };
       const textEnt = (pr, layerEnt, style) => {
         if (!pr || !pr.p) return;
         W(0, 'TEXT'); W(5, H()); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, layerEnt.layer || '0');
@@ -213,12 +216,13 @@
          shows the right picture) and attach the exact Cadora object as private XDATA on the
          INSERT. Re-opening in Cadora restores the object and discards the placeholder block. */
       const isComplex = (COMPLEX.has(e.type) && !(e.type === 'gdtol' && Array.isArray(e.rows) && typeof DxfProxy !== 'undefined')) || (e.type === 'dim' && (e.kind === 'arcl' || e.breaks));
-      if (isComplex) {
+      const payload = isComplex ? { full: true, v: cleanPayload(e), ps: ps || undefined } : null;
+      if (isComplex && e.type === 'image' && payload.v.src && String(payload.v.src).length > 12000) { payload.v.src = ''; payload.v.lost = 'image-data'; }
+      const payloadFits = payload && (() => { try { return JSON.stringify(payload).replace(/\\\\U\+/g, '\\u005cU+').length <= 15000; } catch (_) { return false; } })();
+      if (isComplex && (payloadFits || (e.type !== 'solid' && e.type !== 'helix'))) {
         const name = `*W${++ancCount}`;
         const blk = { name, rec: H(), blk: H(), end: H(), base: { x: 0, y: 0 }, flags: 1, ents: null, prims: Ent.prims(e), src: e };
         blocks.push(blk);
-        const payload = { full: true, v: cleanPayload(e), ps: ps || undefined };
-        if (e.type === 'image' && payload.v.src && String(payload.v.src).length > 12000) { payload.v.src = ''; payload.v.lost = 'image-data'; }
         const ih = takeHandle(e._dxfHandle);
         W(0, 'INSERT'); W(5, ih); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, e.layer || '0');
         if (e.lt) W(6, e.lt);
@@ -227,7 +231,7 @@
         if (e.lw != null) W(370, lwRaw(e));
         W(100, 'AcDbBlockReference'); W(2, name); P3(10, { x: 0, y: 0 });
         W(41, 1); W(42, 1); W(43, 1); W(50, 0);
-        xd(payload);
+        if (payloadFits) xd(payload);
         return;
       }
 
@@ -403,7 +407,20 @@
               W(1002, '}');
             }
           }
-          xdOverlay(e, ['prefix', 'suffix', 'h', 'anno', 'ox', 'oy', 'r', 'kind', 'tolMode', 'tolUpper', 'tolLower', 'tolFac', 'tolDec', 'tolJust', 'dec', 'lfac']);
+          xdOverlay(e, ['prefix', 'suffix', 'h', 'anno', 'ox', 'oy', 'r', 'kind', 'tolMode', 'tolUpper', 'tolLower', 'tolFac', 'tolDec', 'tolJust', 'dec', 'lfac', 'plane']);
+          break;
+        }
+        case 'poly3d': {
+          const plH = takeHandle(e._dxfHandle);
+          W(0, 'POLYLINE'); W(5, plH); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, e.layer || '0');
+          if (e.color != null) W(62, e.color);
+          if (e.trueColor != null) W(420, e.trueColor);
+          W(100, 'AcDb3dPolyline'); W(66, 1); W(10, 0); W(20, 0); W(30, 0); W(70, (e.closed ? 1 : 0) | 8);
+          for (const p of (e.pts || [])) {
+            W(0, 'VERTEX'); W(5, H()); W(330, plH); W(100, 'AcDbEntity'); W(8, e.layer || '0');
+            W(100, 'AcDbVertex'); W(100, 'AcDb3dPolylineVertex'); W(10, num(p.x)); W(20, num(p.y)); W(30, num(p.z || 0)); W(70, 32);
+          }
+          W(0, 'SEQEND'); W(5, H()); W(330, plH); W(100, 'AcDbEntity'); W(8, e.layer || '0');
           break;
         }
         case 'leader': case 'table': Ent.prims(e).forEach((pr) => primToEnts(pr, { layer: e.layer, color: e.color, lt: e.lt, lw: e.lw, style: e.style })); break;
@@ -432,9 +449,12 @@
         }
         default: Ent.prims(e).forEach((pr) => primToEnts(pr, { layer: e.layer, color: e.color }));
       }
-      if (!xdDone && (ps || (e.color != null && e.trueColor != null))) {
-        const extra = e.type === 'vport' && ps ? { locked: !!e.locked } : (e.color != null && e.trueColor != null ? { color: e.color } : null);
-        xd({ ...(extra ? { x: extra } : {}), ...(ps ? { ps: true } : {}) });
+      if (!xdDone && (ps || (e.color != null && e.trueColor != null) || (Ent.hasPlane && Ent.hasPlane(e)))) {
+        const extra = {};
+        if (e.type === 'vport' && ps) extra.locked = !!e.locked;
+        if (e.color != null && e.trueColor != null) extra.color = e.color;
+        if (Ent.hasPlane && Ent.hasPlane(e) && e.type !== 'solid') extra.plane = e.plane;
+        xd({ ...(Object.keys(extra).length ? { x: extra } : {}), ...(ps ? { ps: true } : {}) });
       }
     }
 

@@ -64,7 +64,7 @@
     for (const e of g.hidden) ents.push({ ...e, layer: 'HIDDEN', lt: 'HIDDEN' });
     return ents;
   }
-  const bboxOf = (ents) => { let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity; for (const e of ents) { const b = Ent.bbox(e); x1 = Math.min(x1, b.x1); y1 = Math.min(y1, b.y1); x2 = Math.max(x2, b.x2); y2 = Math.max(y2, b.y2); } return { x1, y1, x2, y2, cx: (x1 + x2) / 2, cy: (y1 + y2) / 2, w: x2 - x1, h: y2 - y1 }; };
+  const bboxOf = (ents) => { let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity; for (const e of ents) { const b = Ent.bbox(e); x1 = Math.min(x1, b.x1); y1 = Math.min(y1, b.y1); x2 = Math.max(x2, b.x2); y2 = Math.max(y2, b.y2); } if (!isFinite(x1)) return { x1: 0, y1: 0, x2: 0, y2: 0, cx: 0, cy: 0, w: 0, h: 0 }; return { x1, y1, x2, y2, cx: (x1 + x2) / 2, cy: (y1 + y2) / 2, w: x2 - x1, h: y2 - y1 }; };
   const modelEnt = (id) => W().doc.entities.find((e) => e.id === id);   // solids live in model space even when views are placed on a layout
   let viewSeq = 0;
   const newViewName = (api) => { let n; do { n = `VIEW-${++viewSeq}`; } while (api.blocks()[n]); return n; };
@@ -78,13 +78,13 @@
   const previewEnts = (ents, ins, k) => { const m = [k, 0, 0, k, ins.x, ins.y]; return ents.map((e) => Ent.transform(e, m)); };
 
   function* pickSolids(api) {
-    const all = W().doc.entities.filter((e) => e.type === 'solid');
+    const all = W().doc.entities.filter((e) => Solid3D.isSolid ? Solid3D.isSolid(e) : (e.type === 'solid' && !e.surface && !e.isMesh));
     if (!all.length) { api.log('There are no 3D solids. Model a part first (BOX, EXTRUDE, PRESSPULL…), then VIEWBASE.'); return null; }
-    const pre = [...W().selection].map(modelEnt).filter((e) => e && e.type === 'solid');
+    const pre = [...W().selection].map(modelEnt).filter((e) => e && (Solid3D.isSolid ? Solid3D.isSolid(e) : (e.type === 'solid' && !e.surface && !e.isMesh)));
     if (pre.length) return pre;
     if (W().doc.layouts && api.inLayout && api.inLayout()) return all;   // on a sheet: the whole model
     const ids = yield req('select', `Select solids for the drawing views <All ${all.length}>`);
-    const chosen = (ids || []).map(modelEnt).filter((e) => e && e.type === 'solid');
+    const chosen = (ids || []).map(modelEnt).filter((e) => e && (Solid3D.isSolid ? Solid3D.isSolid(e) : (e.type === 'solid' && !e.surface && !e.isMesh)));
     return chosen.length ? chosen : all;
   }
   function* projectedLoop(api, solids, base, baseIns, k, hidden, first, meta) {

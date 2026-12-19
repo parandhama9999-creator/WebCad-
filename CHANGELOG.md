@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.87
+
+- **3D-only bug audit fixes (viewport, entities, commands, I/O):**
+  - **Plane/Z correctness:** Added plane-aware 3D transforms (`Ent.transformInPlane`) for `MOVE/COPY/ROTATE/SCALE/MIRROR/OFFSET/STRETCH` and 3D edits, preserving `solid`/`poly3d`/`helix`/sketch-plane entities instead of flattening them to XY; fixed plane/Z handling in bounds/hit/snaps/grips for `poly3d`, `helix`, `hatch`, `region`, `xline/ray`, and wipeout clip geometry.
+  - **PRESSPULL & 3D primitives:** PRESSPULL now uses active working-plane boundary detection (`ignoreViewRect` in 3D) and preserves Z offsets; `BOX/WEDGE/CYLINDER/CONE/TORUS/PYRAMID` preserve snapped working-plane depth in Front/Right/elevated views; fixed pyramid preview/negative-height base orientation and over-tapered CSG extrusion caps/winding.
+  - **3D commands:** Fixed `SCALE3D` non-uniform Z BREP crash by rebuilding world mesh, preserved Z in `POLY3D`/typed DDE points, fixed `3DARRAY` helix/cancel/polar-2D handling, `SECTIONPLANE` 3D line/plane normal + solid-only filtering, `VIEWBASE/VIEWPROJ` solid-only/empty-bbox NaN guards, `PLANESURF/SURFEXTRUDE/NURBSSURF` working-plane Z/direction handling, and `MESHCOLLAPSE` crease preservation.
+  - **Viewport/UI wiring:** Clear stale 3D transient state on command start, forward 3D grip hover, sync annotation factor before 3D draw, preserve DIM plane in smart DIM, fix ViewCube toggle when not ready, restore CAMERA 3D state (`setState`), and add missing `v3front`/`v3right` ribbon icons.
+  - **DXF/IO:** Export real Z for plane entities, export `poly3d` as 3D POLYLINE, preserve DIM plane XDATA, and fall back oversized `*W` XDATA entities (`solid`/`helix`) to native DXF entities.
+
 ## v1.2.86
 
 - **Comprehensive 3D commands & 3D viewport reliability fixes:**

@@ -140,13 +140,14 @@ const CadoraUX = (() => {
         const a = P(hit.x1, hit.y1), b = P(hit.x2, hit.y2);
         const src = hit._hid != null ? api.get(hit._hid) : null;
         const assoc = U && U.assocForEnds ? U.assocForEnds(src ? [src] : [], hit._hid, a, b) : null;
+        const pl = hit.plane ? (Ent.clone ? Ent.clone(hit.plane) : JSON.parse(JSON.stringify(hit.plane))) : undefined;
         const mkLine = (c, m) => {
           const horiz = m === 'hor' || (m == null && Math.abs(c.y - a.y) >= Math.abs(c.x - a.x) && Math.abs(c.y - b.y) >= Math.abs(c.x - b.x));
           const vert = m === 'ver' || (m == null && !horiz && Math.abs(a.x - b.x) > 1e-6 && Math.abs(a.y - b.y) > 1e-6);
           let rot = m === 'ali' ? null : (horiz ? 0 : vert ? Math.PI / 2 : null);
           if (Math.abs(a.y - b.y) < 1e-9 && m == null) rot = 0;
           else if (Math.abs(a.x - b.x) < 1e-9 && m == null) rot = Math.PI / 2;
-          return { type: 'dim', x1: a.x, y1: a.y, x2: b.x, y2: b.y, ox: c.x, oy: c.y, rot, ...(assoc ? { assoc } : {}), dimstyle: api.S.dimStyle };
+          return { type: 'dim', x1: a.x, y1: a.y, x2: b.x, y2: b.y, ox: c.x, oy: c.y, rot, ...(assoc ? { assoc } : {}), ...(pl ? { plane: pl } : {}), dimstyle: api.S.dimStyle };
         };
         let mode = null;
         for (;;) {

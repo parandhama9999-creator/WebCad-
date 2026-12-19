@@ -1990,10 +1990,10 @@ const Commands = (() => {
 
   /* ------------------------------------------------ Hatch ------------------------------------------------ */
   /* Find the closed area around point p: outer boundary + islands. Works with closed objects and with lines/arcs. */
-  function findBoundary(api, p) {
-    const vr = api.viewRect();
+  function findBoundary(api, p, opts = {}) {
+    const vr = opts.ignoreViewRect ? null : api.viewRect();
     const ents = api.visibleEntities().filter((e) => !['text', 'mtext', 'dim', 'hatch', 'leader', 'solid', 'helix'].includes(e.type));
-    const onScreen = (e) => { const b = Ent.bbox(e); return !(b.x2 < vr.x1 || b.x1 > vr.x2 || b.y2 < vr.y1 || b.y1 > vr.y2); };
+    const onScreen = (e) => { if (!vr) return true; const b = Ent.bbox(e); return !(b.x2 < vr.x1 || b.x1 > vr.x2 || b.y2 < vr.y1 || b.y1 > vr.y2); };
     // 1) segments
     const segs = [];
     for (const e of ents) {

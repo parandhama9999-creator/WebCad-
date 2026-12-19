@@ -510,13 +510,19 @@ const CSG3 = (() => {
     let top = pts;
     if (Math.abs(taperDeg) > 1e-9) {
       const off = -Math.tan(taperDeg * Math.PI / 180) * Math.abs(h);
-      top = offsetLoop(pts, off);
+      const offPts = offsetLoop(pts, off);
+      if (area2(offPts) > 1e-9) top = offPts;
+      else {
+        const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+        top = pts.map(([x, y]) => [cx + (x - cx) * 0.01, cy + (y - cy) * 0.01]);
+      }
     }
     const r0 = pts.map(([x, y]) => [x, y, z0]), r1 = top.map(([x, y]) => [x, y, z0 + h]);
     const faces = [];
     for (let i = 0; i < pts.length; i++) { const j = (i + 1) % pts.length; faces.push([r0[i], r0[j], r1[j], r1[i]]); }
     for (const f of capFaces(r0, pts, true)) faces.push(f);
     for (const f of capFaces(r1, top, false)) faces.push(f);
+    if (h < 0) for (const f of faces) f.reverse();
     return fromFaces(faces);
   }
   /* miter offset of a CCW loop (d > 0 outward) */

@@ -136,7 +136,6 @@
   const OPEN_CURVES = new Set(['line', 'arc', 'pline', 'spline', 'ellipse', 'circle', 'poly3d']);
   const surfEnt = (shape, kind, src) => ({ ...ent(shape, kind, { surface: true }), ...keep(src) });
   function* PLANESURF(api) {
-    if (!(yield* kernelReady(api))) return;
     const r = yield req('point', 'Specify first corner or [Object]', { options: ['Object'] });
     if (opt(r) === 'Object') {
       const ids = yield* sel(api, 'Select closed planar objects'); if (!ids) return;
@@ -146,23 +145,33 @@
       return;
     }
     if (!isPt(r)) return;
-    api.preview = (c) => [{ type: 'pline', closed: true, pts: [r, P(c.x, r.y), c, P(r.x, c.y)] }];
+    const wp = (window.View3D && View3D.active && View3D.active() && View3D.workingPlane) ? View3D.workingPlane() : { o: { x: 0, y: 0, z: r.z || 0 }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 } };
+    const toL = (p) => Ent.planeFrom3D ? Ent.planeFrom3D(wp, p) : { u: p.x, v: p.y };
+    const toW = (u, v) => Ent.planeTo3D ? Ent.planeTo3D(wp, { u, v }) : { x: u, y: v, z: wp.o.z || 0 };
+    const rL = toL(r);
+    api.preview = (c) => { const cL = toL(c); return [{ type: 'pline', closed: true, pts: [toW(rL.u, rL.v), toW(cL.u, rL.v), toW(cL.u, cL.v), toW(rL.u, cL.v)].map((q) => P(q.x, q.y)), plane: wp }]; };
     const c = yield req('point', 'Specify other corner', { base: r, noOrtho: true }); api.preview = null;
-    if (!isPt(c) || Math.abs(c.x - r.x) < 1e-9 || Math.abs(c.y - r.y) < 1e-9) return;
-    const s = K(api, 'Planar surface', () => Kernel.rectSurface(r, c)); if (!s) return;
+    if (!isPt(c)) return;
+    const cL = toL(c);
+    if (Math.abs(cL.u - rL.u) < 1e-9 || Math.abs(cL.v - rL.v) < 1e-9) return;
+    const s = K(api, 'Planar surface', () => Kernel.rectSurface(P(rL.u, rL.v), P(cL.u, cL.v), wp)); if (!s) return;
     api.add(surfEnt(s, 'Planar surface'));
-    api.log(`Planar surface ${f(Math.abs(c.x - r.x))} x ${f(Math.abs(c.y - r.y))} created.`);
+    api.log(`Planar surface ${f(Math.abs(cL.u - rL.u))} x ${f(Math.abs(cL.v - rL.v))} created.`);
   }
   function* SURFEXTRUDE(api, preset) {
     if (!(yield* kernelReady(api))) return;
     const ids = preset || (yield* sel(api, 'Select curves to extrude as surfaces')); if (!ids) return;
     const es = ids.map((id) => api.get(id)).filter((e) => e && OPEN_CURVES.has(e.type));
     if (!es.length) { api.log('Select lines, arcs, polylines, splines, circles or ellipses.'); return; }
-    const h = yield req('distance', `Specify height of extrusion <${f(api.S.lastHeight || 10)}>`, { zDir: true, default: api.S.lastHeight || 10 });
+    const h = yield req('distance', `Specify height of extrusion <${f(api.S.lastHeight || 10)}>`, { base: (Ent.snaps && Ent.snaps(es[0]) && Ent.snaps(es[0])[0]) || null, zDir: true, default: api.S.lastHeight || 10 });
     if (typeof h !== 'number' || Math.abs(h) < 1e-9) return;
     api.S.lastHeight = h;
     let n = 0;
-    for (const e of es) { const s = K(api, 'Extruded surface', () => Kernel.extrudeSurface(e, [0, 0, h])); if (s) { api.add(surfEnt(s, 'Extruded surface', e)); n++; } }
+    for (const e of es) {
+      const pn = (Ent.planeNormal3 && Ent.hasPlane && Ent.hasPlane(e)) ? Ent.planeNormal3(e.plane) : { x: 0, y: 0, z: 1 };
+      const s = K(api, 'Extruded surface', () => Kernel.extrudeSurface(e, [pn.x * h, pn.y * h, pn.z * h]));
+      if (s) { api.add(surfEnt(s, 'Extruded surface', e)); n++; }
+    }
     if ((api.S.delobj ?? 1) !== 0 && n) es.forEach((e) => api.remove(e.id));
     api.log(`${n} extruded surface(s) created.`);
   }

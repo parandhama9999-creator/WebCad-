@@ -29,7 +29,7 @@
     const pts = [{ x: first.x, y: first.y, z: first.z || 0 }];
     for (;;) {
       api.preview = (c) => [{ type: 'poly3d', pts: [...pts, { x: c.x, y: c.y, z: c.z || 0 }] }];
-      const r = yield req('point', 'Specify next point or [Close/Undo]', { base: P(pts[pts.length - 1].x, pts[pts.length - 1].y), options: pts.length > 2 ? ['Close', 'Undo'] : ['Undo'] });
+      const r = yield req('point', 'Specify next point or [Close/Undo]', { base: { x: pts[pts.length - 1].x, y: pts[pts.length - 1].y, z: pts[pts.length - 1].z || 0 }, options: pts.length > 2 ? ['Close', 'Undo'] : ['Undo'] });
       if (r == null) break;
       if (opt(r) === 'Undo') { if (pts.length > 1) pts.pop(); continue; }
       if (opt(r) === 'Close') { if (pts.length >= 3) { api.add({ type: 'poly3d', pts, closed: true }); api.log('3D polyline closed.'); } api.preview = null; return; }
@@ -124,6 +124,8 @@
       const S3 = window.Solid3D;
       const mz = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, s, 0, 0, 0, bz * (1 - s), 1];
       t.m = S3 && S3.mmul ? S3.mmul(mz, e.m || S3.I4) : mz;
+      // Non-uniform scaling is not representable in OCC gp_Trsf.SetValues(); rebuild world mesh instead.
+      if (t.brep) { delete t.brep; if (S3 && S3.world) { const w = S3.world(t); t.mesh = w.verts; t.edges = w.edges; t.m = S3.I4; } }
     } else if (e.type === 'poly3d') {
       t.pts = e.pts.map((q) => ({ ...q, z: bz + ((q.z || 0) - bz) * s }));
     } else if (e.type === 'helix') {
@@ -156,11 +158,13 @@
           } else if (e.type === 'helix') {
             t = Ent.transform(e, G.mScale(base, s));
             t.z = bz + ((e.z || 0) - bz) * s;
+            if (t.plane && Ent.hasPlane && Ent.hasPlane(t)) t.plane = { ...t.plane, o: { ...t.plane.o, z: (t.plane.o.z || 0) * s + bz * (1 - s) } };
           } else {
             const m2 = G.mScale(base, s);
             t = Ent.transform(e, m2);
             if (e.type === 'poly3d') t.pts = t.pts.map((q, i) => ({ ...q, z: bz + (((e.pts[i] && e.pts[i].z) || 0) - bz) * s }));
             else if (e.z != null || e.type === 'insert') t.z = bz + ((e.z || 0) - bz) * s;
+            if (t.plane && Ent.hasPlane && Ent.hasPlane(t)) t.plane = { ...t.plane, o: { ...t.plane.o, z: (t.plane.o.z || 0) * s + bz * (1 - s) } };
           }
         }
         if (copy) { delete t.id; api.add(t); } else api.replace(e.id, t);

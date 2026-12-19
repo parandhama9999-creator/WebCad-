@@ -89,9 +89,35 @@ const IO = (() => {
       if (al) { w(72, al); w(11, num(p.x)); w(21, num(p.y)); w(31, 0); }
     };
     const emitEntity = (e) => {
+      const m3 = (q) => (Ent.hasPlane && Ent.hasPlane(e) ? Ent.planeTo3D(e.plane, q) : q);
       switch (e.type) {
-        case 'line': case 'text': case 'circle': case 'arc': for (const pr of Ent.prims(e)) emitPrim(e, pr); break;
-        case 'point': w(0, 'POINT'); w(8, e.layer || '0'); w(10, num(e.x)); w(20, num(e.y)); w(30, 0); break;
+        case 'line': case 'text': case 'circle': case 'arc':
+          if (e.type === 'line' && Ent.hasPlane && Ent.hasPlane(e)) {
+            const a = m3({ x: e.x1, y: e.y1 }), b = m3({ x: e.x2, y: e.y2 });
+            common(e, 'LINE'); w(10, num(a.x)); w(20, num(a.y)); w(30, num(a.z || 0)); w(11, num(b.x)); w(21, num(b.y)); w(31, num(b.z || 0));
+          } else for (const pr of Ent.prims(e)) emitPrim(e, pr);
+          break;
+        case 'poly3d':
+          common(e, 'POLYLINE'); w(66, 1); w(10, 0); w(20, 0); w(30, 0); w(70, (e.closed ? 1 : 0) | 8);
+          (e.pts || []).forEach((p) => { w(0, 'VERTEX'); w(8, e.layer || '0'); w(10, num(p.x)); w(20, num(p.y)); w(30, num(p.z || 0)); w(70, 32); });
+          w(0, 'SEQEND'); w(8, e.layer || '0');
+          break;
+        case 'solid': if (typeof Solid3D !== 'undefined' && Solid3D.world) {
+          const m = Solid3D.world(e), v = m.v;
+          for (let i = 0; i < m.t.length; i += 3) {
+            const a = m.t[i] * 3, b = m.t[i + 1] * 3, c = m.t[i + 2] * 3;
+            common(e, '3DFACE');
+            w(10, num(v[a])); w(20, num(v[a + 1])); w(30, num(v[a + 2]));
+            w(11, num(v[b])); w(21, num(v[b + 1])); w(31, num(v[b + 2]));
+            w(12, num(v[c])); w(22, num(v[c + 1])); w(32, num(v[c + 2]));
+            w(13, num(v[c])); w(23, num(v[c + 1])); w(33, num(v[c + 2]));
+          }
+        } break;
+        case 'helix': if (typeof Solid3D !== 'undefined' && Solid3D.helixPath) {
+          const p = Solid3D.helixPath(e);
+          for (let i = 0; i < p.length - 1; i++) { common(e, 'LINE'); w(10, num(p[i][0])); w(20, num(p[i][1])); w(30, num(p[i][2])); w(11, num(p[i + 1][0])); w(21, num(p[i + 1][1])); w(31, num(p[i + 1][2])); }
+        } break;
+        case 'point': { const p = m3({ x: e.x, y: e.y }); w(0, 'POINT'); w(8, e.layer || '0'); w(10, num(p.x)); w(20, num(p.y)); w(30, num(p.z || 0)); break; }
         case 'pline': emitPolyline(e, e.pts, e.closed, e.bulges); break;
         case 'spline': emitPolyline(e, Ent.splinePts(e), e.closed); break;
         case 'attdef': emitAttr('ATTDEF', null, e, e.def || '', null); break;

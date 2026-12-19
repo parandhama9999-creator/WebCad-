@@ -1699,13 +1699,14 @@ const Ent = (() => {
   function bbox(e) {
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
     const addP = (p) => { if (p.x < x1) x1 = p.x; if (p.y < y1) y1 = p.y; if (p.x > x2) x2 = p.x; if (p.y > y2) y2 = p.y; };
-    if ((e.type === 'insert' || e.type === 'image') && e.clip && !e.clip.off && e.clip.pts && e.clip.pts.length >= 3) { e.clip.pts.forEach(addP); }
-    else if (e.type === 'hatch' || e.type === 'region') { for (const l of e.loops) l.forEach(addP); }
-    else if (e.type === 'wipeout') e.pts.forEach(addP);
+    const wp = (q) => (hasPlane(e) ? planeTo3D(e.plane, q) : q);
+    if ((e.type === 'insert' || e.type === 'image') && e.clip && !e.clip.off && e.clip.pts && e.clip.pts.length >= 3) { e.clip.pts.forEach((q) => addP(wp(q))); }
+    else if (e.type === 'hatch' || e.type === 'region') { for (const l of e.loops) l.forEach((q) => addP(wp(q))); }
+    else if (e.type === 'wipeout') e.pts.forEach((q) => addP(wp(q)));
     else if (e.type === 'poly3d') (e.pts || []).forEach((q) => addP(p3(q)));
-    else if (e.type === 'xline' || e.type === 'ray') addP(P(e.x, e.y));
+    else if (e.type === 'xline' || e.type === 'ray') addP(wp(P(e.x, e.y)));
     else for (const pr of viewPrims(e)) for (const pl of tessAll(pr)) pl.forEach(addP);
-    if (x1 === Infinity) { const p = P(e.x || 0, e.y || 0); x1 = x2 = p.x; y1 = y2 = p.y; }
+    if (x1 === Infinity) { const p = wp(P(e.x || 0, e.y || 0)); x1 = x2 = p.x; y1 = y2 = p.y; }
     return { x1, y1, x2, y2 };
   }
 
@@ -1731,13 +1732,14 @@ const Ent = (() => {
   }
   function hitDist(e, p, tol = 0) {
     if (e.type === 'hatch') {
-      const edge = loopsEdgeDist(e.loops, p);
-      if (pointInLoops(p, e.loops)) return Math.min(edge, tol * 0.6);
+      const loops = hasPlane(e) ? e.loops.map((l) => l.map((q) => planeTo3D(e.plane, q))) : e.loops;
+      const edge = loopsEdgeDist(loops, p);
+      if (pointInLoops(p, loops)) return Math.min(edge, tol * 0.6);
       return edge;
     }
     if (e.type === 'insert') {
       const childMayHit = (k, lim) => {
-        if (lim <= 0) return true;
+        if (lim <= 0 || hasPlane(k)) return true;
         if (k.type === 'line') {
           return !(Math.max(k.x1, k.x2) < p.x - lim || Math.min(k.x1, k.x2) > p.x + lim
             || Math.max(k.y1, k.y2) < p.y - lim || Math.min(k.y1, k.y2) > p.y + lim);
@@ -1752,8 +1754,9 @@ const Ent = (() => {
         return true;
       };
       if (e.clip && !e.clip.off && e.clip.pts && e.clip.pts.length >= 3) {
-        const edge = loopsEdgeDist([e.clip.pts], p);
-        if (!pointInLoops(p, [e.clip.pts])) return edge;
+        const cpts = hasPlane(e) ? e.clip.pts.map((q) => planeTo3D(e.plane, q)) : e.clip.pts;
+        const edge = loopsEdgeDist([cpts], p);
+        if (!pointInLoops(p, [cpts])) return edge;
         let m = edge;
         for (const k of children(e)) {
           const lim = tol > 0 ? Math.min(tol, m) : 0;
@@ -1802,7 +1805,7 @@ const Ent = (() => {
   }
   function snapsLocal(e) {
     const out = [];
-    const add = (p, k) => out.push({ x: p.x, y: p.y, k });
+    const add = (p, k) => out.push(p.z != null ? { x: p.x, y: p.y, z: p.z, k } : { x: p.x, y: p.y, k });
     switch (e.type) {
       case 'line': add(P(e.x1, e.y1), 'end'); add(P(e.x2, e.y2), 'end'); add(P((e.x1 + e.x2) / 2, (e.y1 + e.y2) / 2), 'mid'); break;
       case 'pline':
@@ -1820,11 +1823,11 @@ const Ent = (() => {
       case 'table': { const W = e.cols.reduce((a, b) => a + b, 0), Hh = e.rows.reduce((a, b) => a + b, 0); [[0, 0], [W, 0], [W, -Hh], [0, -Hh]].forEach(([x, y]) => add(P(e.x + x, e.y + y), 'end')); break; }
       case 'image': case 'vport': prims(e).forEach((pr) => add(pr.a, 'end')); break;
       case 'solid': return window.Solid3D ? Solid3D.snaps2D(e) : out;
-      case 'helix': { add(P(e.cx, e.cy), 'cen'); const hp = Solid3D.helixPath(e); add(P(hp[0][0], hp[0][1]), 'end'); add(P(hp[hp.length - 1][0], hp[hp.length - 1][1]), 'end'); break; }
+      case 'helix': { add({ x: e.cx, y: e.cy, z: e.z || 0 }, 'cen'); const hp = Solid3D.helixPath(e); add({ x: hp[0][0], y: hp[0][1], z: hp[0][2] }, 'end'); add({ x: hp[hp.length - 1][0], y: hp[hp.length - 1][1], z: hp[hp.length - 1][2] }, 'end'); break; }
       case 'point': add(P(e.x, e.y), 'node'); break;
       case 'xline': case 'ray': add(P(e.x, e.y), e.type === 'ray' ? 'end' : 'node'); break;
       case 'wipeout': e.pts.forEach((q) => add(q, 'end')); break;
-      case 'poly3d': (e.pts || []).forEach((q) => add(p3(q), 'end')); break;
+      case 'poly3d': (e.pts || []).forEach((q) => add({ x: q.x, y: q.y, z: q.z || 0 }, 'end')); break;
       case 'trace2d': case 'solid2d': (e.pts || []).forEach((q) => add(q, 'end')); break;
       case 'mline': (e.pts || []).forEach((q) => add(q, 'end')); break;
       case 'region': e.loops.forEach((l) => l.forEach((q) => add(q, 'end'))); break;
@@ -1973,7 +1976,7 @@ const Ent = (() => {
         break;
       }
       case 'pline': case 'spline': e.pts.forEach((v, i) => tr(v.x, v.y, (t, p) => { t.pts[i] = P(p.x, p.y); })); break;
-      case 'poly3d': e.pts.forEach((v, i) => tr(v.x, v.y, (t, p) => { t.pts[i] = { x: p.x, y: p.y, z: v.z || 0 }; })); break;
+      case 'poly3d': e.pts.forEach((v, i) => g.push({ x: v.x, y: v.y, z: v.z || 0, move: (t, p) => { t.pts[i] = { x: p.x, y: p.y, z: p.z != null ? p.z : (v.z || 0) }; } })); break;
       case 'trace2d': case 'solid2d': case 'mline': e.pts.forEach((v, i) => tr(v.x, v.y, (t, p) => { t.pts[i] = P(p.x, p.y); })); break;
       case 'attdef': tr(e.x, e.y, (t, p) => { t.x = p.x; t.y = p.y; }); break;
       case 'table': case 'image': tr(e.x, e.y, (t, p) => { t.x = p.x; t.y = p.y; }); break;
@@ -2189,9 +2192,85 @@ const Ent = (() => {
     return t;
   }
 
+  /* ================= 3D / Plane-aware affine transform ================= */
+  const planeNorm3 = (pl) => {
+    const x = pl.x, y = pl.y, nx = x.y * (y.z || 0) - (x.z || 0) * y.y, ny = (x.z || 0) * y.x - x.x * (y.z || 0), nz = x.x * y.y - x.y * y.x;
+    const L = Math.hypot(nx, ny, nz) || 1;
+    return { x: nx / L, y: ny / L, z: nz / L };
+  };
+  const samePlane = (a, b) => {
+    if (!a || !b) return false;
+    const eq = (u, v) => Math.abs(u.x - v.x) < 1e-6 && Math.abs(u.y - v.y) < 1e-6 && Math.abs((u.z || 0) - (v.z || 0)) < 1e-6;
+    return eq(a.o, b.o) && eq(a.x, b.x) && eq(a.y, b.y);
+  };
+  function transformInPlane(e, m, wp = null) {
+    if (!wp && !hasPlane(e)) return transform(e, m);
+    if (wp && hasPlane(e) && samePlane(e.plane, wp)) return transform(e, m);
+    const s = Math.sqrt(Math.abs(G.mDet(m))) || 1;
+    const basis = wp || { o: { x: 0, y: 0, z: 0 }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 } };
+    const bn = planeNorm3(basis);
+    const mapVec = (v) => {
+      const u = v.x * basis.x.x + v.y * basis.x.y + (v.z || 0) * (basis.x.z || 0);
+      const w = v.x * basis.y.x + v.y * basis.y.y + (v.z || 0) * (basis.y.z || 0);
+      const n = v.x * bn.x + v.y * bn.y + (v.z || 0) * bn.z;
+      const u2 = m[0] * u + m[2] * w, w2 = m[1] * u + m[3] * w, n2 = n * (Math.abs(s - 1) > 1e-9 ? s : 1);
+      return { x: u2 * basis.x.x + w2 * basis.y.x + n2 * bn.x, y: u2 * basis.x.y + w2 * basis.y.y + n2 * bn.y, z: u2 * (basis.x.z || 0) + w2 * (basis.y.z || 0) + n2 * bn.z };
+    };
+    const mapPt = (p) => {
+      const d = mapVec({ x: p.x - basis.o.x, y: p.y - basis.o.y, z: (p.z || 0) - (basis.o.z || 0) });
+      const tu = m[4] * basis.x.x + m[5] * basis.y.x, tv = m[4] * basis.x.y + m[5] * basis.y.y, tw = m[4] * (basis.x.z || 0) + m[5] * (basis.y.z || 0);
+      return { x: basis.o.x + d.x + tu, y: basis.o.y + d.y + tv, z: (basis.o.z || 0) + d.z + tw };
+    };
+    if (e.type === 'solid') {
+      const t = clone(e), S3 = typeof window !== 'undefined' ? window.Solid3D : null;
+      if (S3 && S3.mmul) {
+        const ex = mapVec({ x: 1, y: 0, z: 0 }), ey = mapVec({ x: 0, y: 1, z: 0 }), ez = mapVec({ x: 0, y: 0, z: 1 }), o0 = mapPt({ x: 0, y: 0, z: 0 });
+        const M = [ex.x, ex.y, ex.z, 0, ey.x, ey.y, ey.z, 0, ez.x, ez.y, ez.z, 0, o0.x, o0.y, o0.z, 1];
+        t.m = S3.mmul(M, e.m || S3.I4);
+      }
+      return t;
+    }
+    if (e.type === 'poly3d') {
+      const t = clone(e);
+      t.pts = (e.pts || []).map(mapPt);
+      return t;
+    }
+    if (e.type === 'helix') {
+      const t = clone(e), c0 = mapPt({ x: e.cx, y: e.cy, z: e.z || 0 }), c1 = mapPt({ x: e.cx, y: e.cy, z: (e.z || 0) + (e.h || 0) });
+      t.cx = c0.x; t.cy = c0.y; t.z = c0.z; t.h = c1.z - c0.z; t.r1 *= s; t.r2 *= s;
+      if (G.mDet(m) < 0) t.ccw = !t.ccw;
+      return t;
+    }
+    const basePl = hasPlane(e) ? e.plane : { o: { x: 0, y: 0, z: 0 }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 } };
+    const t = Math.abs(s - 1) > 1e-9 ? transform(e, G.mScale(P(0, 0), s)) : clone(e);
+    const no = mapPt(basePl.o), nx0 = mapVec(basePl.x), ny0 = mapVec(basePl.y);
+    const lx = Math.hypot(nx0.x, nx0.y, nx0.z) || 1, ly = Math.hypot(ny0.x, ny0.y, ny0.z) || 1;
+    const nx = { x: nx0.x / lx, y: nx0.y / lx, z: nx0.z / lx }, ny = { x: ny0.x / ly, y: ny0.y / ly, z: ny0.z / ly };
+    if (!hasPlane(e) && Math.abs(no.z) < 1e-7 && Math.abs(nx.z) < 1e-7 && Math.abs(ny.z) < 1e-7) {
+      return transform(e, [nx.x * s, nx.y * s, ny.x * s, ny.y * s, no.x, no.y]);
+    }
+    t.plane = { o: no, x: nx, y: ny };
+    return t;
+  }
+
   /* ================= Stretch ================= */
   function stretch(e, r, dx, dy) {
     const t = clone(e);
+    if (e.type === 'solid') {
+      const b = bbox(e), cx = (b.x1 + b.x2) / 2, cy = (b.y1 + b.y2) / 2;
+      if (G.inRect(P(cx, cy), r) && typeof window !== 'undefined' && window.Solid3D) t.m = Solid3D.applyAffine(e.m, G.mTranslate(dx, dy));
+      return t;
+    }
+    if (e.type === 'helix') { if (G.inRect(P(e.cx, e.cy), r)) { t.cx += dx; t.cy += dy; } return t; }
+    if (hasPlane(e)) {
+      const dl = planeFrom3D({ o: { x: 0, y: 0, z: 0 }, x: e.plane.x, y: e.plane.y }, { x: dx, y: dy, z: 0 });
+      const mvW = (q) => { const w = planeTo3D(e.plane, q); return G.inRect(P(w.x, w.y), r) ? P(q.x + dl.x, q.y + dl.y) : P(q.x, q.y); };
+      if (e.type === 'line') { const a = mvW(P(e.x1, e.y1)), b = mvW(P(e.x2, e.y2)); Object.assign(t, { x1: a.x, y1: a.y, x2: b.x, y2: b.y }); return t; }
+      if (['pline', 'leader', 'spline', 'trace2d', 'solid2d', 'mline', 'wipeout'].includes(e.type)) { t.pts = e.pts.map(mvW); return t; }
+      const c0 = planeTo3D(e.plane, P(e.cx != null ? e.cx : (e.x || 0), e.cy != null ? e.cy : (e.y || 0)));
+      if (G.inRect(P(c0.x, c0.y), r)) return transformInPlane(e, G.mTranslate(dx, dy));
+      return t;
+    }
     const inR = (x, y) => G.inRect(P(x, y), r);
     const mv = (o, kx, ky) => { if (inR(o[kx], o[ky])) { o[kx] += dx; o[ky] += dy; } };
     switch (e.type) {
@@ -2267,8 +2346,9 @@ const Ent = (() => {
   /* ================= Explode ================= */
   function explode(e) {
     const base = { layer: e.layer };
-    for (const k of ['color', 'lt', 'lw']) if (e[k] != null) base[k] = e[k];
-    if (e.type === 'insert') return children(e).map((k) => { const t = clone(k); delete t.id; return t; });
+    for (const k of ['color', 'lt', 'lw', 'trueColor']) if (e[k] != null) base[k] = e[k];
+    if (hasPlane(e)) base.plane = clone(e.plane);
+    if (e.type === 'insert') return children(e).map((k) => { const t = clone(k); delete t.id; if (hasPlane(e) && !hasPlane(t)) t.plane = clone(e.plane); if (e.z && !hasPlane(t)) t.z = (t.z || 0) + e.z; return t; });
     if (e.type === 'trace2d' || e.type === 'solid2d') return [{ ...base, type: 'hatch', pattern: 'SOLID', loops: [e.pts.map((q) => P(q.x, q.y))] }];
     if (e.type === 'poly3d') return [{ ...base, type: 'pline', closed: !!e.closed, pts: e.pts.map((q) => P(q.x, q.y)) }];
     if (e.type === 'ellipse') return [{ ...base, type: 'pline', closed: true, pts: ellipsePts(e, 96) }];
@@ -2327,7 +2407,7 @@ const Ent = (() => {
 
   return {
     clone, fmt, measure, prims, tess, tessAll, textRect, bbox, hitDist, insideRect, crossesRect, snaps, grips,
-    transform, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
+    transform, transformInPlane, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
     geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, arrLevelPlanes, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
     bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, addFonts, fontNames, dimExtra, dimNum, dimAngText: fmtAng, dimLabel, dimTolerance, arrowShape, insertMatrix, invAff, attribItems, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
     hasPlane, planeTo3D, planeFrom3D, displayPrims, viewPrims,

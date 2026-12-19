@@ -1501,6 +1501,15 @@ const View3D = (() => {
     syncVisibility();
   }
   function clearTransient() { hoverId = null; win = null; snapHit = null; orbitDrag = panDrag = null; }
+  function setState(s) {
+    if (!s) return;
+    if (s.target && typeof s.target.x === 'number') st.target.set(s.target.x, s.target.y, s.target.z || 0);
+    if (Array.isArray(s.up) && s.up.length === 3) st.up.set(s.up[0], s.up[1], s.up[2]).normalize();
+    if (typeof s.halfH === 'number' && s.halfH > 1e-9) st.halfH = s.halfH;
+    if (s.persp != null) st.persp = !!s.persp;
+    if (s.tw && s.th) { const H = Math.max(1, canvas.clientHeight || 1), aspect = Math.max(0.1, (canvas.clientWidth || 1) / H); st.halfH = Math.max(st.halfH, (s.th || 1) / 2, ((s.tw || 1) / 2) / aspect); }
+    dirAnim = camAnim = null; syncOrthoSize(); I().render();
+  }
   function dispose() {
     clearTimeout(idleTimer);
     if (resizeObs) { resizeObs.disconnect(); resizeObs = null; }

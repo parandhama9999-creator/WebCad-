@@ -630,7 +630,9 @@
   /* ================================ Command engine ================================ */
   function runGen(name, gen, opts = {}) {
     if (cmd) cancelCommand();
-    cmd = { name, gen, req: null, snapshot: serialize(), dirty: false, steps: 0, plane: opts.plane !== undefined ? opts.plane : (window.FeatureMgr ? FeatureMgr.activePlane(name) : undefined) };   // inside a sketch the drawing commands work on its plane
+    if (window.View3D && View3D.clearTransient) View3D.clearTransient();
+    const keepSrcPlane = ['COPY','MIRROR','OFFSET','ARRAYRECT','ARRAYPOLAR','ARRAYPATH','3DARRAY','PASTECLIP','MOVE','ROTATE','SCALE','ALIGN','STRETCH','PASTEBLOCK'].includes(name);
+    cmd = { name, gen, req: null, snapshot: serialize(), dirty: false, steps: 0, keepSrcPlane, plane: opts.plane !== undefined ? opts.plane : (window.FeatureMgr ? FeatureMgr.activePlane(name) : undefined) };   // inside a sketch the drawing commands work on its plane
     api.preview = null; api.highlight = []; api.previewHide = null; api.gripIds = null; if (win && win.fence) win = null;
     if (!opts.silent) log(`Command: ${name}`, 'echo');
     step(undefined);
@@ -713,7 +715,7 @@
     ZE: [zoomExtents, 'Zoom extents'], ZI: [() => zoomAt(W / 2, H / 2, 1.5), 'Zoom in'], ZO: [() => zoomAt(W / 2, H / 2, 1 / 1.5), 'Zoom out'],
     SELECTALL: [selectAll, 'Selects all objects'], AI_SELALL: [selectAll, 'Selects all objects'],
     UCSICON: [() => toggle('ucsIcon'), 'Shows/hides the UCS icon'],
-    NAVVCUBE: [() => { if (window.View3D && View3D.toggleCube) View3D.toggleCube(); else toggle('viewCube'); }, 'Shows/hides the ViewCube'],
+    NAVVCUBE: [() => { if (window.View3D && View3D.toggleCube) { View3D.toggleCube(); const v = $('#vc3d'); if (v) v.hidden = !S.viewCube; } else toggle('viewCube'); }, 'Shows/hides the ViewCube'],
     NAVBAR: [() => toggle('navBar'), 'Shows/hides the navigation bar'],
     COMMANDLINE: [() => toggle('cmdLine'), 'Shows/hides the command line (Ctrl+9)'],
     TOOLBAR: [() => { setMenuBar(!S.menuBar); log(`<Menu bar ${S.menuBar ? 'on' : 'off'}>`, 'muted'); }, 'Shows or hides the menu bar'],
@@ -894,10 +896,10 @@
     if ((m = t.match(new RegExp(`^${N},${N},${N}$`)))) return Object.assign(P(+m[1], +m[2]), { z: +m[3] });
     if ((m = t.match(new RegExp(`^${N}<${N}$`)))) return G.polar(P(0, 0), G.rad(+m[2]), +m[1]);
     if (req.base && isNum(t)) {
-      let dir = G.norm(G.sub(cursor, req.base));
-      if (G.len(dir) < 0.5) dir = P(1, 0);
+      let dir = (function(){ const d = { x: (cursor.x - req.base.x), y: (cursor.y - req.base.y), z: ((cursor.z || 0) - (req.base.z || 0)) }; const l = Math.hypot(d.x, d.y, d.z); return l > 1e-9 ? { x: d.x / l, y: d.y / l, z: d.z / l } : { x: 1, y: 0, z: 0 }; })();
+      if (req.zDir && Array.isArray(req.zDir)) dir = { x: req.zDir[0], y: req.zDir[1], z: req.zDir[2] };
       // marked (not enumerable, so never copied into a drawing) so a command can tell a typed distance from a click
-      return Object.defineProperty(G.add(req.base, G.mul(dir, +t)), 'typed', { value: true });
+      return Object.defineProperty({ x: req.base.x + dir.x * +t, y: req.base.y + dir.y * +t, z: (req.base.z || 0) + (dir.z || 0) * +t }, 'typed', { value: true });
     }
     return null;
   }
@@ -5937,14 +5939,17 @@
     viewRect: () => api.viewRect(), extents: () => extents(), colorOf, layerOf, newLayer,
     _int: { oneShot: () => oneShot, clearOneShot: () => { oneShot = null; }, editorSpecFor, applyTextEdit,
       sceneToken: () => `${docTick}|${docEditTick}|${styleVersion}`,
-      sync3dCursor: (p3, snapHit3, cx, cy, hvId) => {
+      sync3dCursor: (p3, snapHit3, cx, cy, hvId, hvGrip) => {
         const rc = canvas.getBoundingClientRect();
         mouse.inside = true; mouse.sx = cx - rc.left; mouse.sy = cy - rc.top;
-        cursor = { x: p3.x, y: p3.y, z: p3.z || 0 };
-        snapHit = snapHit3 ? { x: snapHit3[0], y: snapHit3[1], z: snapHit3[2] || 0, type: snapHit3[3] } : null;
+        const SOLID_CMDS = { BOX:1,WEDGE:1,CYLINDER:1,CONE:1,SPHERE:1,TORUS:1,PYRAMID:1,POLYSOLID:1,EXTRUDE:1,PRESSPULL:1,REVOLVE:1,SWEEP:1,LOFT:1,UNION:1,SUBTRACT:1,INTERSECT:1,INTERFERE:1,SLICE:1,SECTIONPLANE:1,SEPARATE:1,SOLIDEDIT:1,FILLETEDGE:1,CHAMFEREDGE:1,SHELL:1,OFFSETEDGE:1,IMPRINT:1,PROJECTGEOMETRY:1 };
+        const plane = (cmd && cmd.req && (cmd.req.type === 'point' || cmd.req.type === 'distance' || cmd.req.type === 'angle') && cmd.plane && !SOLID_CMDS[cmd.name]) ? cmd.plane : null;
+        const local = (plane && Ent.planeFrom3D) ? Ent.planeFrom3D(plane, p3) : null;
+        cursor = local ? { x: local.u, y: local.v, z: p3.z || 0 } : { x: p3.x, y: p3.y, z: p3.z || 0 };
+        snapHit = snapHit3 ? { x: snapHit3[0], y: snapHit3[1], z: snapHit3[2] || 0, type: snapHit3[3], _w: { x: snapHit3[0], y: snapHit3[1], z: snapHit3[2] || 0 } } : null;
         hoverId = hvId || null;
-        updateTooltip();
-        if (window.CadoraUX && CadoraUX.onMove) CadoraUX.onMove(mouse.sx, mouse.sy, null, hoverId);
+        updateTooltip(null, hvGrip);
+        if (window.CadoraUX && CadoraUX.onMove) CadoraUX.onMove(mouse.sx, mouse.sy, hvGrip || null, hoverId);
       },
       showContextMenu,
       feedPoint, step, req: () => cmd && cmd.req, cmd: () => cmd,

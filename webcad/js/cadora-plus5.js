@@ -254,10 +254,11 @@
   }
   function* MESHCOLLAPSE(api) {
     const s = yield* pickMeshFace(api, 'Select a mesh face to collapse to a point'); if (!s) return;
-    const pm = { v: s.e.pmesh.v.map((q) => q.slice()), f: s.e.pmesh.f.map((fc) => fc.slice()) };
+    const pm = { v: s.e.pmesh.v.map((q) => q.slice()), f: s.e.pmesh.f.map((fc) => fc.slice()), c: (s.e.pmesh.c || []).slice() };
     const fc = pm.f[s.faces[0]], c = fc.reduce((acc, k) => [acc[0] + pm.v[k][0], acc[1] + pm.v[k][1], acc[2] + pm.v[k][2]], [0, 0, 0]).map((x) => x / fc.length);
     for (const k of fc) pm.v[k] = c.slice();
     const w = A4().weld ? A4().weld(pm) : pm;
+    if (!w.c) w.c = pm.c;
     replaceMesh(api, s.e, w);
     api.log('Face collapsed to its centre.');
   }

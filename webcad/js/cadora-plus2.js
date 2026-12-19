@@ -340,7 +340,7 @@
   /* ---------------- SECTIONPLANE ---------------- */
   let secCount = 0;
   function* SECTIONPLANE(api) {
-    const solids = api.visibleEntities().filter((e) => e.type === 'solid');
+    const solids = api.visibleEntities().filter((e) => window.Solid3D && Solid3D.isSolid ? Solid3D.isSolid(e) : (e.type === 'solid' && !e.surface && !e.isMesh));
     if (!solids.length) { api.log('There are no 3D solids to section.'); return; }
     const r = yield req('point', 'Specify first point of section line or [Top/Front/Right]', { options: ['Top', 'Front', 'Right'] });
     if (r == null) return;
@@ -351,8 +351,15 @@
     else if (isPt(r)) {
       api.preview = (c) => [{ type: 'line', x1: r.x, y1: r.y, x2: c.x, y2: c.y }];
       const q = yield req('point', 'Specify through point', { base: r }); if (!isPt(q) || G.dist(q, r) < 1e-9) return;
+      const rz = typeof r.z === 'number' ? r.z : 0;
+      const qz = typeof q.z === 'number' ? q.z : rz;
       const u = G.norm(G.sub(q, r));
-      p = [r.x, r.y, 0]; n = [u.y, -u.x, 0]; xd = [u.x, u.y, 0];
+      const wp = window.View3D && View3D.active && View3D.active() ? View3D.workingPlane() : { o: { x: 0, y: 0, z: rz }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 } };
+      const up = (Ent.planeNormal3 && Ent.planeNormal3(wp)) || { x: 0, y: 0, z: 1 };
+      const du = { x: u.x, y: u.y, z: qz - rz };
+      const nl = Math.hypot(du.x, du.y, du.z) || 1;
+      p = [r.x, r.y, rz]; n = [up.y * du.z - up.z * du.y, up.z * du.x - up.x * du.z, up.x * du.y - up.y * du.x]; xd = [du.x / nl, du.y / nl, du.z / nl];
+      const nn = Math.hypot(n[0], n[1], n[2]) || 1; n = [n[0] / nn, n[1] / nn, n[2] / nn];
       line = { type: 'line', x1: r.x, y1: r.y, x2: q.x, y2: q.y };
     } else return;
     api.preview = null;

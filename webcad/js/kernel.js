@@ -85,8 +85,8 @@ const Kernel = (() => {
       const f = R.makePolygon([[x1, y1, z0], [x2, y1, z0], [x1, y1, z0 + h]]);
       return R.basicFaceExtrusion(f, new R.Vector([0, y2 - y1, 0]));
     },
-    pyramid: (cx, cy, z, R1, sides, h, rt) => {
-      const ring = (r, zz) => Array.from({ length: sides }, (_, i) => { const a = Math.PI / 2 + i * 2 * Math.PI / sides; return [cx + r * Math.cos(a), cy + r * Math.sin(a), zz]; });
+    pyramid: (cx, cy, z, R1, sides, h, rt, rot = Math.PI / 2) => {
+      const ring = (r, zz) => Array.from({ length: sides }, (_, i) => { const a = rot + i * 2 * Math.PI / sides; return [cx + r * Math.cos(a), cy + r * Math.sin(a), zz]; });
       const w0 = R.makePolygon(ring(R1, z)).outerWire();
       if (rt > 1e-9) return R.loft([w0, R.makePolygon(ring(rt, z + h)).outerWire()], { ruled: true });
       return R.loft([w0], { ruled: true, endPoint: [cx, cy, z + h] });
@@ -369,7 +369,17 @@ const Kernel = (() => {
     if (!f) throw new Error('select a closed planar object');
     return Ent.hasPlane && Ent.hasPlane(e) ? transformed(f, planeMat3(e.plane)) : f;
   }
-  function rectSurface(a, b) { return R.makePolygon([[a.x, a.y, 0], [b.x, a.y, 0], [b.x, b.y, 0], [a.x, b.y, 0]]); }
+  function rectSurface(a, b, wp = null) {
+    if (wp && Ent.planeFrom3D && Ent.planeTo3D) {
+      const la = Ent.planeFrom3D(wp, a), lb = Ent.planeFrom3D(wp, b);
+      const pts = [[la.x, la.y], [lb.x, la.y], [lb.x, lb.y], [la.x, lb.y]].map(([x, y]) => {
+        const q = Ent.planeTo3D(wp, { x, y }); return [q.x, q.y, q.z || 0];
+      });
+      return R.makePolygon(pts);
+    }
+    const z = a.z || 0;
+    return R.makePolygon([[a.x, a.y, z], [b.x, a.y, z], [b.x, b.y, z], [a.x, b.y, z]]);
+  }
   function extrudeSurface(e, dir) {
     const w = wireOfEnt(e), v = new oc.gp_Vec(dir[0], dir[1], dir[2]);
     const mk = new oc.BRepPrimAPI_MakePrism(w.wrapped, v, false, true);

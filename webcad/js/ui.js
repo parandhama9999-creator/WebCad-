@@ -289,6 +289,8 @@ const UI = (() => {
     cnorth: '<path d="M10 2l-5 15 5-4 5 4z"/><path class="fa" d="M10 2l-5 15 5-4z"/>',
     cscale: '<rect x="2" y="9" width="16" height="3"/><path class="fa" d="M2 9h4v3H2zM10 9h4v3h-4z"/><path d="M2 14v2M10 14v2M18 14v2"/>',
     cchain: '<path d="M2 15c5 0 7-10 16-10"/><path class="a" d="M5 12.5l1.6 2.6M10 8.3l2 2.2M15 5.6l.8 2.8"/>',
+    v3front: '<path d="M10 2l7 4-7 4-7-4z"/><path class="fa" d="M3 6v8l7 4V10z"/><path d="M10 10v8l7-4V6z"/>',
+    v3right: '<path d="M10 2l7 4-7 4-7-4z"/><path d="M3 6v8l7 4V10z"/><path class="fa" d="M10 10v8l7-4V6z"/>',
   };
 
   const svg = (name, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 20 20" aria-hidden="true">${I[name] || I.help}</svg>`;
