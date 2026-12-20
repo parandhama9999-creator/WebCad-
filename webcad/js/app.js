@@ -1186,7 +1186,8 @@
       const b = bb(e);
       if (p.x < b.x1 - tol || p.x > b.x2 + tol || p.y < b.y1 - tol || p.y > b.y2 + tol) return;
       const info = Ent.hitDistInfo ? Ent.hitDistInfo(e, p, tol) : { d: Ent.hitDist(e, p, tol), fillOnly: e.type === 'hatch' };
-      if (info.d < tol) ((e.type === 'hatch' || info.fillOnly) ? hatchHits : geomHits).push({ id: e.id, e, d: info.d, fillOnly: !!info.fillOnly });
+      const dEff = info.d + (e.type === 'insert' ? tol * 0.35 : 0);   // a block loses a close call against plain geometry (a sheet's lettering under the drawing)
+      if (dEff < tol) ((e.type === 'hatch' || info.fillOnly) ? hatchHits : geomHits).push({ id: e.id, e, d: dEff, fillOnly: !!info.fillOnly });
     };
     if (idxs) {
       idxs.sort((a, b) => b - a);
@@ -1217,7 +1218,7 @@
       const b = bb(e);
       if (p.x < b.x1 - tol || p.x > b.x2 + tol || p.y < b.y1 - tol || p.y > b.y2 + tol) return;
       const info = Ent.hitDistInfo ? Ent.hitDistInfo(e, p, tol) : { d: Ent.hitDist(e, p, tol), fillOnly: e.type === 'hatch' };
-      const d = info.d;
+      const d = info.d + (e.type === 'insert' && info.d < tol ? tol * 0.35 : 0);   // a block loses a close call against plain geometry
       if (d >= tol) return;
       if (e.type === 'hatch' || info.fillOnly) {
         if (d < bestHatchD - 1e-12 || (Math.abs(d - bestHatchD) <= 1e-12 && idx > bestHatchIdx)) { bestHatchD = d; bestHatch = e.id; bestHatchIdx = idx; }

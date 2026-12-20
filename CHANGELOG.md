@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.97
+
+- **Pictures in blocks are part of the block, and a drawing under a sheet's lettering can be selected.** (1) A picture inside a block (a company seal in a title block, for example) shows in the Block Editor, can be selected and moved there, and is saved back with the block. (2) When a block's lettering (for example a large "FAI" stamp inside a sheet block) ran over the views, a click or double click near it picked the whole block and a double click opened the Block Editor. A block now loses a close call against plain geometry; where only the block is under the cursor it is still picked.
+
 ## v1.2.96
 
 - **Linetype scale (`LTSCALE` / `CELTSCALE`) on selected objects & DXF/Plot:** Properties > General now shows and edits per-object **Linetype scale** (`e.ltScale`, including `*VARIES*` and live preview) as well as document **Object linetype scale** (`CELTSCALE`); `CELTSCALE` command added; `dashFor`, PDF/SVG plotting, block inheritance, `MATCHPROP`, and DXF group `48` / `$CELTSCALE` all honour entity linetype scale.
