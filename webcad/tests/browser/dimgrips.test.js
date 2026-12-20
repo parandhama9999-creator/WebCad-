@@ -108,12 +108,12 @@ const near = (a, b, t = 1e-6) => Math.abs(a - b) < t;
     const sn = Ent.snaps(e).map((s) => [s.x, s.y, s.k]);
     return { n: g.length, pts: g.map((q) => [q.x, q.y]), t, val: Ent.dimValue(t), sn };
   });
-  check('linear dimension has 5 grips', ld.n === 5, String(ld.n));
-  check('linear: grips at both dimension-line ends and at its midpoint', JSON.stringify(ld.pts.slice(2)) === JSON.stringify([[20, -12], [0, -12], [40, -12]]), JSON.stringify(ld.pts));
+  check('linear dimension has 6 grips (two points, line midpoint, two line ends, text)', ld.n === 6, String(ld.n));
+  check('linear: grips at both dimension-line ends and at its midpoint', JSON.stringify(ld.pts.slice(2, 5)) === JSON.stringify([[20, -12], [0, -12], [40, -12]]), JSON.stringify(ld.pts));
   check('linear: dragging a dimension-line end moves the dimension line, the value stays', near(ld.t.oy, -20) && near(ld.val, 40) && ld.t.x1 === 0 && ld.t.x2 === 40, JSON.stringify(ld.t));
   const has = (x, y, k) => ld.sn.some((q) => near(q[0], x) && near(q[1], y) && q[2] === k);
   check('linear: object snap to both dimension-line ends (END) and its midpoint (MID)', has(0, -12, 'end') && has(40, -12, 'end') && has(20, -12, 'mid'), JSON.stringify(ld.sn));
-  const al2 = await page.evaluate(() => { const g = Ent.grips({ type: 'dim', x1: 0, y1: 0, x2: 30, y2: 40, ox: -8, oy: 6 }); return g.slice(2).map((q) => [+q.x.toFixed(6), +q.y.toFixed(6)]); });
+  const al2 = await page.evaluate(() => { const g = Ent.grips({ type: 'dim', x1: 0, y1: 0, x2: 30, y2: 40, ox: -8, oy: 6 }); return g.slice(2, 5).map((q) => [+q.x.toFixed(6), +q.y.toFixed(6)]); });
   check('aligned: grips at both ends and the middle of the slanted dimension line', JSON.stringify(al2) === JSON.stringify([[7, 26], [-8, 6], [22, 46]]), JSON.stringify(al2));
 
   // circle: quadrant grips are rhombi, the centre grip stays a square

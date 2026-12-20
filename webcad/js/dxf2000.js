@@ -413,7 +413,7 @@
           } else {
             const g = Ent.dimGeom(e);
             const aligned = e.rot == null;
-            P3(10, g.d2); P3(11, tp); W(70, (aligned ? 1 : 0) | 32); W(1, e.text || ''); W(3, ds);
+            P3(10, g.d2); P3(11, e.tpx != null ? { x: e.tpx, y: e.tpy } : tp); W(70, (aligned ? 1 : 0) | 32 | (e.tpx != null ? 128 : 0)); W(1, e.text || ''); W(3, ds);
             W(100, 'AcDbAlignedDimension'); P3(13, g.p1); P3(14, g.p2);
             if (!aligned) { W(50, deg(e.rot)); W(100, 'AcDbRotatedDimension'); }
           }

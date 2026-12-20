@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.100
+
+- **A dimension's text can be placed and adjusted.** Linear and aligned dimensions read the position AutoCAD gave the text (when it was placed by hand) and keep it when the dimension is edited. A new grip on the text drags it anywhere; the dimension line stays where it is. The text place moves with the dimension and is saved in the file.
+
 ## v1.2.99
 
 - **The Plot window is full screen, with the printer chosen on the same page.** The print preview now fills the whole window so the sheet can be checked in detail. A new Printer list at the top of the page chooses between the vector PDF (exact scale) and your computer's printer; with the printer selected, Print… becomes the main button and opens the system print window to pick the installed printer.

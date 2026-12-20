@@ -446,6 +446,7 @@ const IO = (() => {
         const p1 = pt(13), p2 = pt(14), d = pt(10);
         e = { ...o, x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, ox: d.x, oy: d.y };
         if (kindN === 0) e.rot = G.rad(getN(g, 50));
+        if ((t70 & 128) && has(11)) { const tp = pt(11); if (isFinite(tp.x) && isFinite(tp.y)) { e.tpx = tp.x; e.tpy = tp.y; } }   // the text was placed by hand
         else if (G.dist(p1, p2) < 1e-12) return null;
       } else if (kindN === 4) {
         const c = pt(10), q = pt(15), r = G.dist(c, q), t11 = pt(11);

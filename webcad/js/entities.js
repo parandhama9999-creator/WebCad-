@@ -543,7 +543,10 @@ const Ent = (() => {
       const lo = Math.max(A, ds.sd1 ? 0.5 : 0), hi = Math.min(B, ds.sd2 ? 0.5 : 1);
       if (hi > lo + 1e-9) dimLine.push({ k: 'seg', a: G.lerp(g.d1, g.d2, lo), b: G.lerp(g.d1, g.d2, hi) });
     };
-    if (ds.tad === 'centered' && dl > 1e-9 && !horiz) {
+    if (e.tpx != null && isFinite(e.tpx) && isFinite(e.tpy)) {      // text placed by hand: the line runs whole, the text sits at its own place
+      addLine(g.d1, g.d2);
+      txt(G.add(P(e.tpx, e.tpy), G.mul(up, -h / 2)), tr, label, 'center');
+    } else if (ds.tad === 'centered' && dl > 1e-9 && !horiz) {
       const w = measure(plain, h, ds.font, ds.wf) / 2 + h * 0.4;
       if (dl / 2 > w) { addLine(g.d1, G.sub(mid, G.mul(u0, w))); addLine(G.add(mid, G.mul(u0, w)), g.d2); }
       else addLine(g.d1, g.d2);
@@ -2207,9 +2210,12 @@ const Ent = (() => {
           const line = (t, p) => { t.ox = p.x; t.oy = p.y; };
           tr(e.x1, e.y1, (t, p) => { t.x1 = p.x; t.y1 = p.y; });
           tr(e.x2, e.y2, (t, p) => { t.x2 = p.x; t.y2 = p.y; });
+          const tr0 = dimStyleOf(e).talign === 'horizontal' ? 0 : readable(dg.rot), hh = dimStyleOf(e).txt;
+          const tpt = e.tpx != null ? P(e.tpx, e.tpy) : G.add(m, G.mul(P(-Math.sin(tr0), Math.cos(tr0)), (dimStyleOf(e).gap == null ? hh * 0.35 : dimStyleOf(e).gap) + hh / 2));
           tr(m.x, m.y, line);
           tr(dg.d1.x, dg.d1.y, line);
           tr(dg.d2.x, dg.d2.y, line);
+          tr(tpt.x, tpt.y, (t, p) => { t.tpx = p.x; t.tpy = p.y; });   // the text: drag it anywhere
         }
         break;
     }
@@ -2328,6 +2334,7 @@ const Ent = (() => {
           const a = mp(e.x1, e.y1), b = mp(e.x2, e.y2), o = mp(e.ox, e.oy);
           Object.assign(t, { x1: a.x, y1: a.y, x2: b.x, y2: b.y, ox: o.x, oy: o.y, h: (e.h || 3.5) * s });
           if (e.rot != null) t.rot = dirAng(e.rot);
+          if (e.tpx != null) { const q = mp(e.tpx, e.tpy); t.tpx = q.x; t.tpy = q.y; }
         }
         if (e.dimstyle) { if (e.h) t.h = e.h * s; else delete t.h; }
         if (Array.isArray(e.breaks)) t.breaks = e.breaks.map((br) => (br && br.a && br.b ? { a: mp(br.a.x, br.a.y), b: mp(br.b.x, br.b.y) } : { x: mp(br.x, br.y).x, y: mp(br.x, br.y).y, r: (br.r || 1) * s }));
@@ -2437,7 +2444,7 @@ const Ent = (() => {
         if (e.kind === 'rad' || e.kind === 'dia' || e.kind === 'ord') { mv(t, 'x1', 'y1'); mv(t, 'ox', 'oy'); }
         else if (e.kind === 'arcl') { mv(t, 'cx', 'cy'); mv(t, 'ox', 'oy'); }
         else if (e.kind === 'ang') { mv(t, 'vx', 'vy'); mv(t, 'x1', 'y1'); mv(t, 'x2', 'y2'); mv(t, 'ox', 'oy'); }
-        else { mv(t, 'x1', 'y1'); mv(t, 'x2', 'y2'); mv(t, 'ox', 'oy'); }
+        else { mv(t, 'x1', 'y1'); mv(t, 'x2', 'y2'); mv(t, 'ox', 'oy'); if (t.tpx != null) mv(t, 'tpx', 'tpy'); }
         break;
     }
     return t;
