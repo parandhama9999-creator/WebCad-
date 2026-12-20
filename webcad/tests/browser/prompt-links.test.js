@@ -22,7 +22,7 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   check('clicking an option answers the prompt', /Tolerance value/.test(await page.textContent('#prompt')));
   await page.keyboard.press('Escape');
   await page.evaluate(() => window.WebCAD.submit('FILLET')); await page.waitForTimeout(100);
-  check('FILLET still shows [Radius] as a link', await page.evaluate(() => [...document.querySelectorAll('#prompt a')].map((a) => a.textContent).join() === 'Radius'));
+  check('FILLET shows its options (incl. Radius) as links', await page.evaluate(() => { const l = [...document.querySelectorAll('#prompt a')].map((a) => a.textContent); return l.includes('Radius') && l.includes('Polyline') && l.includes('Trim'); }));
   check('no page errors', errs.length === 0, errs.join(' | '));
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   await b.close(); process.exit(fails ? 1 : 0);

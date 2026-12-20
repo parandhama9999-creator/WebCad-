@@ -215,6 +215,9 @@ jobs:
       - name: Dimension text position is kept and adjustable
         run: node webcad/tests/browser/dim-text-position.test.js
 
+      - name: Command prompt options are links
+        run: node webcad/tests/browser/prompt-links.test.js
+
       - name: Run real-browser pick test (geometry before a block)
         run: node webcad/tests/browser/pick-prefers-geometry.test.js
 
