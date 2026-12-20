@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.93
+
+- **Pictures inside blocks (a company seal in a title block, for example) are part of the block.** They show in the Block Editor, can be selected and moved there, and are saved back with the block. Before, they were display-only and the Block Editor did not show them.
+
 ## v1.2.92
 
 - **Points drawn as dots stay small dots when you zoom in.** Drawings from other CAD programs carry small point marks (for example the definition points of dimensions) with the "dot" point style. They grew into visible circles as you zoomed in; they are now a fixed small dot on screen.

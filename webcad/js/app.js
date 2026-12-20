@@ -4970,9 +4970,12 @@
   /* A picture pasted into the drawing (OLE2FRAME) opens as a picture object that can be selected, moved, scaled and
      copied. The original record is kept (doc.dxfRaw.ole) and goes back into the file with the new corners. */
   function adoptRawOle(nd) {
+    const hasBlockOle = Object.values(nd.blocks || {}).some((d) => d && Array.isArray(d.raw) && d.raw.some((r) => r && r.type === 'OLE2FRAME'));
+    if (!nd.dxfRaw && hasBlockOle) nd.dxfRaw = { entities: [], paper: [] };
     const raw = nd.dxfRaw;
-    if (!raw || !Array.isArray(raw.entities) || !window.Ole || !Ole.frameCorners) return;
-    raw.entities = raw.entities.filter((r) => {
+    if (!raw || !window.Ole || !Ole.frameCorners) return;
+    /* takes the OLE2FRAME records out of a record list and hands each one over as a picture object */
+    const take = (list, put) => (!Array.isArray(list) ? list : list.filter((r) => {
       if (!r || r.type !== 'OLE2FRAME') return true;
       const g = r.groups || [];
       const c = Ole.frameCorners(g);
@@ -4980,16 +4983,19 @@
       const pic = Ole.framePicture(g);
       if (!pic) return true;
       const f = (code) => { const q = g.find((x) => +x[0] === code); return q ? q[1] : undefined; };
-      const e = { type: 'image', x: c.x1, y: c.y1, w: c.x2 - c.x1, h: c.y2 - c.y1, rot: 0, src: Ole.dataUrl(pic), name: 'OLE picture', layer: String(f(8) != null ? f(8) : '0'), id: nd.nextId++ };
+      const e = { type: 'image', x: c.x1, y: c.y1, w: c.x2 - c.x1, h: c.y2 - c.y1, rot: 0, src: Ole.dataUrl(pic), name: 'OLE picture', layer: String(f(8) != null ? f(8) : '0') };
       const col = f(62); if (col != null && +col > 0 && +col < 256) e.color = +col;
       const h = f(5); if (h) e._dxfHandle = String(h);
       raw.ole = raw.ole || {};
       const key = 'o' + Object.keys(raw.ole).length;
       raw.ole[key] = { type: r.type, groups: g, owner: r.owner };
       e._oleKey = key; e._oleSig = Ole.frameSig(e);
-      nd.entities.push(e);
+      put(e);
       return false;
-    });
+    }));
+    if (Array.isArray(raw.entities)) raw.entities = take(raw.entities, (e) => { e.id = nd.nextId++; nd.entities.push(e); });
+    // a picture inside a block is part of the block: it shows in the Block Editor and moves with the block
+    for (const def of Object.values(nd.blocks || {})) if (def && Array.isArray(def.raw)) def.raw = take(def.raw, (e) => { (def.ents = def.ents || []).push(e); });
   }
   function loadText(name, text, shownName, path) {
     droppedBadObjects = 0;

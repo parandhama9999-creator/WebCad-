@@ -43,7 +43,13 @@ const dxf = ['0', 'SECTION', '2', 'BLOCKS',
   });
   const pic0 = await page.evaluate(() => { const e = window.WebCAD.doc.entities.find((x) => x.type === 'image'); return e && { x: e.x, y: e.y, w: e.w, h: e.h, key: !!e._oleKey, raw: !!(window.WebCAD.doc.dxfRaw.ole && window.WebCAD.doc.dxfRaw.ole[e._oleKey]) }; });
   check('model-space picture is a picture object (can be selected and moved), its record kept', info.raw === 0 && pic0 && pic0.key && pic0.raw, JSON.stringify([info, pic0]));
-  check('block picture record kept', info.blockRaw === 1, JSON.stringify(info));
+  const blk = await page.evaluate(() => { const d = window.WebCAD.doc, e = ((d.blocks.SEAL || {}).ents || []).find((x) => x.type === 'image'); return e && { key: !!e._oleKey, rec: !!(d.dxfRaw.ole && d.dxfRaw.ole[e._oleKey]) }; });
+  check('block picture is a picture object inside the block, its record kept', info.blockRaw === 0 && blk && blk.key && blk.rec, JSON.stringify([info, blk]));
+  await page.evaluate(() => { window.WebCAD.submit('BEDIT'); window.WebCAD.submit('SEAL'); }); await page.waitForTimeout(1200);
+  const inEd = await page.evaluate(() => window.WebCAD.doc.entities.some((x) => x.type === 'image'));
+  check('the Block Editor shows the picture (it can be selected and moved there)', inEd);
+  await page.evaluate(() => window.WebCAD.submit('BCLOSE')); await page.waitForTimeout(800);
+
 
   /* what the canvas shows at a world point */
   const px = async (pts) => page.evaluate((list) => {
