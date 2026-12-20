@@ -11,8 +11,19 @@ const Kernel = (() => {
     if (!loading) {
       loading = (async () => {
         const base = new URL('vendor/occ/', document.baseURI).href;
+        let wasmUrl = base + 'replicad_single.wasm';
+        // Tauri desktop: load the OCCT WASM from the on-disk resource copy so users can replace it
+        // without recompiling the executable (LGPL-2.1 relinking). The JS glue stays in the app
+        // bundle; the compiled OCCT WASM is the replaceable LGPL component.
+        try {
+          const t = window.__TAURI__;
+          if (t && t.core && typeof t.core.invoke === 'function' && typeof t.core.convertFileSrc === 'function') {
+            const p = await t.core.invoke('occ_resource_path', { name: 'replicad_single.wasm' });
+            if (p) wasmUrl = t.core.convertFileSrc(p);
+          }
+        } catch (_) { /* fall back to bundled copy */ }
         const [rep, glue] = await Promise.all([import(base + 'replicad.bundle.js'), import(base + 'replicad_single.js')]);
-        oc = await glue.default({ locateFile: (f) => base + f });
+        oc = await glue.default({ locateFile: (f) => (f === 'replicad_single.wasm' ? wasmUrl : base + f) });
         rep.setOC(oc);
         R = rep;
         return true;

@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.95
+
+- **OCCT/replicad LGPL relinking path fixed for desktop installs.** The desktop installer now ships the OCCT/replicad WASM + JS files as separate on-disk resources (`vendor/occ/`), and the Tauri desktop app loads the on-disk `replicad_single.wasm` resource at run time (via `occ_resource_path` + asset protocol). This makes the LGPL-2.1 OCCT component replaceable without recompiling the executable, matching the bundled compliance/notice docs.
+
 ## v1.2.94
 
 - **Layout viewport view center is read correctly.** A paper-space viewport that stored its view center in DXF codes 12/22 could be opened with the wrong view (or appear cut off) when codes 17/27 were also present. WebCAD now uses 12/22 as the view center and falls back to 17/27 only when 12/22 are missing.

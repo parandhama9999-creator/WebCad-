@@ -1,6 +1,6 @@
 [package]
 name = "webcad-desktop"
-version = "1.2.94"
+version = "1.2.95"
 description = "Cadora by Parandama Systems — 2D/3D CAD desktop application"
 edition = "2021"
 license = "LicenseRef-Proprietary"
@@ -14,7 +14,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 webcad-t2d = { path = "../t2d" }
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }

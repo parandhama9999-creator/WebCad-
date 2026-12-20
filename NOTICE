@@ -16,9 +16,11 @@ Tauri and Rust crates). Their copyright notices and full licence texts are
 listed in THIRD_PARTY_LICENSES.md and in the webcad/vendor/ folder.
 
 LGPL-2.1 WRITTEN OFFER — OPEN CASCADE TECHNOLOGY
-The Open CASCADE Technology kernel (OCCT V8_0_1) is bundled as a separate,
-replaceable WebAssembly file (webcad/vendor/occ/replicad_single.wasm). For at
-least three (3) years from the date of distribution, Parandama offers the
+The Open CASCADE Technology kernel (OCCT V8_0_1) is bundled as a separate
+WebAssembly file (webcad/vendor/occ/replicad_single.wasm). The desktop
+installer also places a user-replaceable copy on disk as a resource at
+vendor/occ/replicad_single.wasm, which the desktop app loads at run time. For
+at least three (3) years from the date of distribution, Parandama offers the
 corresponding source code for that component and its build scripts, including
 any modifications, for a charge no more than the cost of physically performing
 the source distribution. Contact parandhama9999@gmail.com. Exact versions, hashes, relinking

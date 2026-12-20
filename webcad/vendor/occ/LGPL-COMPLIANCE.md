@@ -35,17 +35,21 @@ obligations for the compiled library, so those obligations are met below.
 
 ## 3. Separate, replaceable WebAssembly file
 
-The OCCT kernel is not statically linked into the Cadora executable. It is a separate file,
-`replicad_single.wasm`, loaded at run time by `webcad/js/kernel.js`:
+The OCCT kernel is distributed as a separate WebAssembly file, `replicad_single.wasm` (not
+statically linked as a native object). The desktop installer also places a user-replaceable
+copy on disk as a Tauri resource at `vendor/occ/replicad_single.wasm` (next to
+`replicad_single.js` and `replicad.bundle.js`) inside the installed app's resources. At run
+time `webcad/js/kernel.js` prefers that on-disk resource copy in the Tauri desktop app:
 
 ```js
-oc = await glue.default({ locateFile: (f) => base + f });
+const p = await window.__TAURI__.core.invoke('occ_resource_path', { name: 'replicad_single.wasm' });
+if (p) wasmUrl = window.__TAURI__.core.convertFileSrc(p);
+oc = await glue.default({ locateFile: (f) => (f === 'replicad_single.wasm' ? wasmUrl : base + f) });
 ```
 
-`locateFile` resolves `replicad_single.wasm` next to `replicad_single.js`. A user can replace
-that `.wasm` file with a compatible build of the same OCCT/replicad interface without
-recompiling Cadora, and can run Cadora with the modified library. This is the practical
-relinking path required by LGPL-2.1 section 6.
+A user can replace the on-disk `vendor/occ/replicad_single.wasm` resource with a compatible
+build of the same OCCT/replicad interface without recompiling Cadora, and can run Cadora with
+the modified library. This is the practical relinking path required by LGPL-2.1 section 6.
 
 ## 4. Written offer for corresponding source code
 

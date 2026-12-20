@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Cadora",
-  "version": "1.2.94",
+  "version": "1.2.95",
   "identifier": "app.webcad.desktop",
   "build": {
     "frontendDist": "../dist-web"
@@ -21,7 +21,11 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src 'self' https:"
+      "csp": "default-src 'self'; img-src 'self' data: blob: asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src 'self' https: asset: http://asset.localhost",
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["$RESOURCE/vendor/occ/**"]
+      }
     }
   },
   "bundle": {
@@ -38,6 +42,9 @@
     "licenseFile": "../../LICENSE",
     "copyright": "Copyright (C) 2024-2026 Parandama (trading as Parandama Systems). All Rights Reserved.",
     "resources": {
+      "../../webcad/vendor/occ/replicad_single.js": "vendor/occ/replicad_single.js",
+      "../../webcad/vendor/occ/replicad_single.wasm": "vendor/occ/replicad_single.wasm",
+      "../../webcad/vendor/occ/replicad.bundle.js": "vendor/occ/replicad.bundle.js",
       "../../LICENSE": "licenses/LICENSE",
       "../../NOTICE": "licenses/NOTICE",
       "../../THIRD_PARTY_LICENSES.md": "licenses/THIRD_PARTY_LICENSES.md",

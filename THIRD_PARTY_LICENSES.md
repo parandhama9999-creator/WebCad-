@@ -107,10 +107,12 @@ obligations cannot be met.
 the date a copy of Cadora is distributed, Parandama offers any recipient a complete
 machine-readable copy of the corresponding source code for the OCCT component and its build
 scripts, including any modifications, for a charge no more than the cost of physically
-performing the source distribution. Contact `parandhama9999@gmail.com`. The separate `.wasm` file is loaded
-at run time by `webcad/js/kernel.js` through `locateFile`, so it can be replaced with a
-compatible build without recompiling Cadora. Exact versions, hashes, upstream source links
-and the full offer are in `webcad/vendor/occ/LGPL-COMPLIANCE.md`.
+performing the source distribution. Contact `parandhama9999@gmail.com`. The desktop installer places the `.wasm`
+(and its JS glue) on disk as replaceable resources under `vendor/occ/`; at run time
+`webcad/js/kernel.js` loads that on-disk WASM resource in the Tauri desktop app (via
+`occ_resource_path` + `convertFileSrc`), so it can be replaced with a compatible build
+without recompiling Cadora. Exact versions, hashes, upstream source links and the full offer
+are in `webcad/vendor/occ/LGPL-COMPLIANCE.md`.
 
 ### replicad
 
