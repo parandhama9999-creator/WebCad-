@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.101
+
+- **Clean-room single-stroke CAD (SHX-style) vector fonts (`ISOCP`, `Romans`, `Simplex`, `Txt`).** Built original single-stroke vector glyph definitions (`webcad/js/shxfonts.js`) with thin CAD stroke thickness and SHX-calibrated character advance widths across the 2D canvas, Text Style & Dimension Style previews, PDF/SVG vector plot output, DXF export (`isocp.shx`/`romans.shx`/`simplex.shx`/`txt.shx`), and the 3D SVG dimension/text overlay, while falling back smoothly to system TTF fonts for non-Latin scripts such as Telugu.
+
 ## v1.2.100
 
 - **A dimension's text can be placed and adjusted.** Linear and aligned dimensions read the position AutoCAD gave the text (when it was placed by hand) and keep it when the dimension is edited. A new grip on the text drags it anywhere; the dimension line stays where it is. The text place moves with the dimension and is saved in the file.

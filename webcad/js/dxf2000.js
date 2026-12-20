@@ -70,6 +70,8 @@
       if (st && st.fontFile) return st.fontFile;
       const f = st && st.font ? st.font : st;
       if (/\.(ttf|otf|shx|ttc)$/i.test(f || '')) return f;
+      const shxUi = { 'CAD ISOCP': 'isocp.shx', 'CAD Romans': 'romans.shx', 'CAD Simplex': 'simplex.shx', 'CAD Txt': 'txt.shx' };
+      if (shxUi[f]) return shxUi[f];
       return ({ 'Times New Roman': 'times.ttf', 'Courier New': 'cour.ttf', Verdana: 'verdana.ttf', Georgia: 'georgia.ttf', Tahoma: 'tahoma.ttf', 'Arial Narrow': 'arialn.ttf' }[f] || 'arial.ttf');
     };
     const cleanPayload = (e) => {

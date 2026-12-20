@@ -1112,7 +1112,22 @@ const IO = (() => {
           }
           case 'tri': ops.push({ kind: 'fill', color, loops: [pr.pts.map(X)], clip }); break;
           case 'fill': ops.push({ kind: 'fill', color: pr.mask ? '#ffffff' : (pr.grad && !geom.mono ? pr.grad.c1 : color), loops: pr.loops.map((l) => l.map(X)), clip }); break;
-          case 'text': ops.push({ kind: 'text', color: pr.color || color, p: X(pr.p), size: pr.h * k, rot: pr.rot, s: pr.s, align: pr.align, font: pr.font, wf: pr.wf || 1, clip }); break;
+          case 'text': {
+            const shxApi = typeof SHXFonts !== 'undefined' ? SHXFonts : (typeof window !== 'undefined' && window.SHXFonts) || null;
+            if (pr.shx && shxApi && shxApi.canDraw(pr.s)) {
+              const lay = shxApi.layout(pr.s, pr.h, pr.shx, { wf: pr.wf || 1, align: pr.align || 'left', rot: pr.rot || 0, x: pr.p.x, y: pr.p.y, italic: !!pr.italic });
+              const sd = [];
+              for (const pl of lay.polylines) {
+                if (!pl.length) continue;
+                sd.push(['M', X(pl[0])]);
+                for (let i = 1; i < pl.length; i++) sd.push(['L', X(pl[i])]);
+              }
+              if (sd.length) ops.push({ kind: 'stroke', color: pr.color || color, width: Math.max(0.08, pr.h * k * (pr.bold ? 0.095 : lay.strokeRatio)), d: sd, clip });
+            } else {
+              ops.push({ kind: 'text', color: pr.color || color, p: X(pr.p), size: pr.h * k, rot: pr.rot, s: pr.s, align: pr.align, font: pr.font, wf: pr.wf || 1, clip });
+            }
+            break;
+          }
         }
       }
       if (stroke.d.length) ops.push(stroke);

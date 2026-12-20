@@ -1627,8 +1627,27 @@
       } else if (pr.k === 'text') {
         const px = pr.h * MAP.s, s = w2s(pr.p);
         if (px < 2.5) {
-          const e2 = w2s(G.polar(pr.p, pr.rot, pr.h * 0.62 * String(pr.s).length));
+          const e2 = w2s(G.polar(pr.p, pr.rot, pr.h * 0.62 * String(pr.s).length * (pr.wf || 1)));
           ctx.globalAlpha = prevAlpha * baseAlpha * 0.5; ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(e2.x, e2.y); ctx.stroke(); ctx.globalAlpha = prevAlpha * baseAlpha;
+          continue;
+        }
+        if (pr.shx && typeof SHXFonts !== 'undefined' && SHXFonts.canDraw(pr.s)) {
+          const lay = SHXFonts.layout(pr.s, pr.h, pr.shx, { wf: pr.wf || 1, align: pr.align || 'left', rot: pr.rot || 0, x: pr.p.x, y: pr.p.y, italic: !!pr.italic });
+          ctx.save();
+          if (pr.color) ctx.strokeStyle = pr.color;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.lineWidth = Math.max(0.65, px * (pr.bold ? 0.095 : lay.strokeRatio));
+          ctx.beginPath();
+          for (const pl of lay.polylines) {
+            for (let i = 0; i < pl.length; i++) {
+              const pt = w2s(pl[i]);
+              if (i === 0) ctx.moveTo(pt.x, pt.y);
+              else ctx.lineTo(pt.x, pt.y);
+            }
+          }
+          ctx.stroke();
+          ctx.restore();
           continue;
         }
         ctx.save();
@@ -5718,6 +5737,24 @@
       log(`${n} more installed fonts added to the list.`);
     } catch (e) { log('Fonts were not listed: permission was not given.', 'err'); }
   }
+  const renderTsPreview = (st, w) => {
+    const pv = $('#tsPreview');
+    if (!pv) return;
+    const f = typeof st === 'string' ? st : (st && st.font) || 'Arial';
+    const shx = Ent.shxOf ? Ent.shxOf(null, typeof st === 'string' ? { font: f } : st) : (typeof SHXFonts !== 'undefined' ? SHXFonts.match(f, st && st.fontFile) : null);
+    if (shx && typeof SHXFonts !== 'undefined') {
+      const lay = SHXFonts.layout('AaBbCc 123 Ø25', 16, shx, { wf: w || 1, x: 0, y: 0 });
+      const d = lay.polylines.map((pl) => 'M' + pl.map((p) => `${(p.x + 6).toFixed(1)} ${(22 - p.y).toFixed(1)}`).join('L')).join(' ');
+      const vw = Math.max(140, Math.ceil(lay.width + 12));
+      pv.style.fontFamily = '';
+      pv.style.transform = '';
+      pv.innerHTML = `<svg width="100%" height="30" viewBox="0 0 ${vw} 30" preserveAspectRatio="xMidYMid meet" style="display:block"><path d="${d}" fill="none" stroke="currentColor" stroke-width="${Math.max(0.8, 16 * lay.strokeRatio).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    } else {
+      pv.textContent = 'AaBbCc 123 Ø25';
+      pv.style.fontFamily = Ent.fontCss(f);
+      pv.style.transform = `scaleX(${w || 1})`;
+    }
+  };
   function openTextStyleDlg() {
     if (!doc.textStyles[tsSel]) tsSel = S.textStyle in doc.textStyles ? S.textStyle : 'Standard';
     const d = $('#dlgTextStyle');
@@ -5725,7 +5762,7 @@
     $('#tsList').innerHTML = Object.keys(doc.textStyles).map((n) => `<div class="sitem ${n === tsSel ? 'on' : ''}" data-n="${esc(n)}">${n === S.textStyle ? '▶ ' : ''}${esc(n)}</div>`).join('');
     fillFontList(st.font);
     $('#tsHeight').value = st.height || 0; $('#tsWidth').value = st.width || 1;
-    $('#tsPreview').style.fontFamily = Ent.fontCss(st.font); $('#tsPreview').style.transform = `scaleX(${st.width || 1})`;
+    renderTsPreview(st, st.width || 1);
     togglePalette('#dlgTextStyle', true);
   }
   $('#tsAllFonts').onclick = loadAllSystemFonts;
@@ -5738,7 +5775,7 @@
     if (f !== prev.font) delete ns.fontFile;   // a different font writes its own font file, not the imported one
     doc.textStyles = { ...doc.textStyles, [tsSel]: ns };
     styleVersion++;
-    $('#tsPreview').style.fontFamily = Ent.fontCss(f); $('#tsPreview').style.transform = `scaleX(${w})`;
+    renderTsPreview(ns, w);
     render();
   };
   const tsApply = () => recordChange(tsPreviewUpdate);
@@ -5850,7 +5887,15 @@
       if (pr.k === 'seg') { g.beginPath(); g.moveTo(...T(pr.a)); g.lineTo(...T(pr.b)); g.stroke(); }
       else if (pr.k === 'arc') { g.beginPath(); g.arc(...T(pr.c), pr.r * 1.55, -pr.a1, -pr.a1 - G.arcSpan(pr.a1, pr.a2), true); g.stroke(); }
       else if (pr.k === 'tri' || pr.k === 'fill') { const pts = pr.k === 'tri' ? pr.pts : pr.loops[0]; g.beginPath(); pts.forEach((q, i) => (i ? g.lineTo(...T(q)) : g.moveTo(...T(q)))); g.fill(); }
-      else if (pr.k === 'text') { g.save(); g.translate(...T(pr.p)); g.rotate(-pr.rot); g.font = `${pr.h * 1.55}px ${Ent.fontCss(pr.font)}`; g.textAlign = pr.align; g.fillText(pr.s, 0, 0); g.restore(); }
+      else if (pr.k === 'text') {
+        if (pr.shx && typeof SHXFonts !== 'undefined' && SHXFonts.canDraw(pr.s)) {
+          const lay = SHXFonts.layout(pr.s, pr.h, pr.shx, { wf: pr.wf || 1, align: pr.align || 'left', rot: pr.rot || 0, x: pr.p.x, y: pr.p.y, italic: !!pr.italic });
+          g.save(); g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = Math.max(0.65, pr.h * 1.55 * lay.strokeRatio);
+          g.beginPath();
+          for (const pl of lay.polylines) pl.forEach((pt, i) => (i ? g.lineTo(...T(pt)) : g.moveTo(...T(pt))));
+          g.stroke(); g.restore();
+        } else { g.save(); g.translate(...T(pr.p)); g.rotate(-pr.rot); g.font = `${pr.h * 1.55}px ${Ent.fontCss(pr.font)}`; g.textAlign = pr.align; g.fillText(pr.s, 0, 0); g.restore(); }
+      }
     }
   }
   $('#dsList').addEventListener('click', (ev) => { const it = ev.target.closest('.sitem'); if (it) { dsSel = it.dataset.n; openDimStyleDlg(); } });
