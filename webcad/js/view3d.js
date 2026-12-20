@@ -327,7 +327,7 @@ const View3D = (() => {
     updateLabel();
     I().render();
   }
-  function syncVisibility() { if (ready) finish(); }
+  function syncVisibility() { if (ready) { finish(); return; } const vc = $('#vc3d'); if (vc) vc.hidden = true; }
   let dirAnim = null, camAnim = null;
   function stepAnims() {
     if (dirAnim) dirAnim();
@@ -371,21 +371,27 @@ const View3D = (() => {
     for (const o of gSolids.children) if (o.userData.box) b.union(o.userData.box);
     for (const e of lastEnts) if (e.type !== 'solid') {
       if (e.type === 'helix') { for (const q of Solid3D.helixPath(e)) b.expandByPoint(new THREE.Vector3(q[0], q[1], q[2] || 0)); continue; }
-      if (Ent.hasPlane(e)) {
+      if (e.type === 'poly3d') { for (const q of (e.pts || [])) b.expandByPoint(new THREE.Vector3(q.x, q.y, q.z || 0)); continue; }
+      if (Ent.hasPlane(e) || (e.type === 'insert' && (e.z || (e.arr && (e.arr.levels | 0) > 1)))) {
         let had = false;
+        const lvl = e.type === 'insert' && (e.z || (e.arr && (e.arr.levels | 0) > 1)) && Ent.arrLevelPlanes ? Ent.arrLevelPlanes(e) : [undefined];
         try {
-          for (const pr of Ent.prims(e)) for (const pl of Ent.tessAll(pr)) for (const q of pl) {
-            const w = pt3(e, q);
-            b.expandByPoint(new THREE.Vector3(w.x, w.y, w.z || 0));
-            had = true;
+          const prs = Ent.prims(e);
+          for (const lp of lvl) {
+            const E = lp === undefined ? e : { plane: lp };
+            for (const pr of prs) for (const pl of Ent.tessAll(pr)) for (const q of pl) {
+              const w = pt3(E, q);
+              b.expandByPoint(new THREE.Vector3(w.x, w.y, w.z || 0));
+              had = true;
+            }
           }
         } catch (er) { /* ignore */ }
         if (had) continue;
       }
       const bb = Ent.bbox(e);
       if (isFinite(bb.x1)) {
-        b.expandByPoint(new THREE.Vector3(bb.x1, bb.y1, 0));
-        b.expandByPoint(new THREE.Vector3(bb.x2, bb.y2, 0));
+        b.expandByPoint(new THREE.Vector3(bb.x1, bb.y1, e.z || 0));
+        b.expandByPoint(new THREE.Vector3(bb.x2, bb.y2, e.z || 0));
       }
     }
     return b;
@@ -665,7 +671,7 @@ const View3D = (() => {
         const E = lp === undefined ? e : { plane: lp };
         for (const q of pr) {
           if (q.k === 'text') { try { textBoxes.push({ id: e.id, poly: Ent.textRect(q).map((w) => pt3(E, w)) }); } catch (er) {} continue; }
-          if (q.k === 'fill' && lp === undefined) addFillMesh(e, q, c);
+          if (q.k === 'fill' && (!lvl || lp === lvl[0])) addFillMesh(e, q, c);
           for (const pl of Ent.tessAll(q)) for (let i = 0; i < pl.length - 1; i++) add(pt3(E, pl[i]), pt3(E, pl[i + 1]));
         }
         if (snapPts.length < 40000) try { for (const s of Ent.snaps(e)) {
@@ -915,6 +921,7 @@ const View3D = (() => {
     ax([1, 0, 0], 0xff4d4d, 'X'); ax([0, 1, 0], 0x4dff6a, 'Y'); ax([0, 0, 1], 0x4d8dff, 'Z');
   }
   function drawUCS() {
+    if (W().S.ucsIcon === false) return;
     ucsCam.position.copy(st.dir).multiplyScalar(5); ucsCam.up.copy(st.up); ucsCam.lookAt(0, 0, 0); ucsCam.updateProjectionMatrix();
     const s = 90;
     renderer.autoClear = false;
@@ -955,7 +962,7 @@ const View3D = (() => {
         const r = vcCanvas.getBoundingClientRect(), ndc = new T.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
         const rc = new T.Raycaster(); rc.setFromCamera(ndc, vcCam);
         const hit = rc.intersectObject(vcCube)[0];
-        if (hit) { const p = hit.point, d = [p.x, p.y, p.z].map((q) => (Math.abs(q) > 0.62 ? Math.sign(q) : 0)); setDir(d); zoomExtents(); }
+        if (hit) { const p = hit.point, d = [p.x, p.y, p.z].map((q) => (Math.abs(q) > 0.62 ? Math.sign(q) : 0)); setDir(d, true); zoomExtents(); }
       }
       drag = null;
     });
@@ -1060,7 +1067,7 @@ const View3D = (() => {
     'CONVTOSOLID', 'CONVTOSURFACE', 'SURFEXTRUDE', 'SURFREVOLVE', 'SURFLOFT', 'SURFOFFSET', 'PLANESURF', 'THICKEN',
     'NURBSSURF', 'CONVTONURBS', 'CVEDIT', 'CVREBUILD', 'CVSHOW', 'CVHIDE',
     'MESH', 'MESHEXTRUDE', 'MESHMERGE', 'MESHCOLLAPSE', 'MESHCREASE', 'MESHUNCREASE', 'MESHSMOOTH', 'MESHSMOOTHMORE', 'MESHSMOOTHLESS', 'MESHREFINE',
-    'VIEWSECTION', 'CAMERA', '3DORBIT', 'POINT', 'ID', 'DIST', 'AREA',
+    'CAMERA', '3DORBIT', 'POINT', 'ID', 'DIST', 'AREA',
   ]);
   /* index of the polyline (array of [x,y,z]) nearest the mouse on screen, within tol pixels: { i, d } or null */
   function nearestPoly(polys, tol = 10) {
@@ -1096,7 +1103,7 @@ const View3D = (() => {
       const bx = (v2.x + 1) / 2 * r.width, by = (1 - v2.y) / 2 * r.height;
       const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((sx - ax) * dx + (sy - ay) * dy) / L2)) : 0;
       const d = Math.hypot(sx - ax - t * dx, sy - ay - t * dy), z = v.z + t * (v2.z - v.z);
-      if (d < bd || (Math.abs(d - bd) < 0.5 && z < bz)) { bd = d; bz = z; best = segIds[k]; }
+      if (d < bd || (Math.abs(d - bd) < 0.5 && (z < bz - 1e-4 || (Math.abs(z - bz) <= 1e-4 && segIds[k] > best)))) { bd = d; bz = z; best = segIds[k]; }
     }
     if (best != null) return { id: best, z: bz };
     const pt = { x: sx, y: sy };
@@ -1148,12 +1155,40 @@ const View3D = (() => {
       if (best) { snapHit = best; return new THREE.Vector3(best[0], best[1], best[2]); }
     }
     const cobj = I().cmd ? I().cmd() : null;
-    if (cobj && cobj.plane !== undefined) return planePoint(cx, cy, cobj.plane);
+    const rq = req();
+    const wpAct = cobj && cobj.plane !== undefined ? cobj.plane : VIEW_PLANES[st.view];
+    const applyGridOrthoPolar = (out, wp) => {
+      if (!rq || !['point', 'distance', 'angle'].includes(rq.type)) return out;
+      const S = W().S || {};
+      if (!S.snap && !S.ortho && !S.polar) return out;
+      const pl = wp || { o: V(0, 0, 0), x: V(1, 0, 0), y: V(0, 1, 0) };
+      let lp = Ent.planeFrom3D ? Ent.planeFrom3D(pl, { x: out.x, y: out.y, z: out.z }) : { x: out.x, y: out.y };
+      const grid = S.gridSize || 10;
+      if (S.snap && grid > 0) lp = { x: Math.round(lp.x / grid) * grid, y: Math.round(lp.y / grid) * grid };
+      if (rq.base && !rq.noOrtho) {
+        const b3 = !cobj || SOLID_CMDS.has(cobj.name) ? rq.base : Ent.planeTo3D(pl, rq.base);
+        const lb = Ent.planeFrom3D ? Ent.planeFrom3D(pl, b3) : { x: b3.x, y: b3.y };
+        const dx = lp.x - lb.x, dy = lp.y - lb.y, len = Math.hypot(dx, dy);
+        if (len > 1e-9) {
+          if (S.ortho) {
+            lp = Math.abs(dx) >= Math.abs(dy) ? { x: lp.x, y: lb.y } : { x: lb.x, y: lp.y };
+          } else if (S.polar) {
+            const step = G.rad(S.polarInc || 45), a = Math.atan2(dy, dx), k = Math.round(a / step) * step;
+            let da = Math.abs(a - k) % (Math.PI * 2); if (da > Math.PI) da = Math.PI * 2 - da;
+            if (da < 0.08) lp = { x: lb.x + len * Math.cos(k), y: lb.y + len * Math.sin(k) };
+          }
+        }
+      }
+      const w3 = Ent.planeTo3D ? Ent.planeTo3D(pl, lp) : { x: lp.x, y: lp.y, z: pl.o.z || 0 };
+      return new THREE.Vector3(w3.x, w3.y, w3.z || 0);
+    };
+    if (cobj && cobj.plane !== undefined) return applyGridOrthoPolar(planePoint(cx, cy, cobj.plane), cobj.plane);
     const vp = VIEW_PLANES[st.view];
-    if (vp && (!cobj || !SOLID_CMDS.has(cobj.name))) return planePoint(cx, cy, vp);
+    if (vp && (!cobj || !SOLID_CMDS.has(cobj.name))) return applyGridOrthoPolar(planePoint(cx, cy, vp), vp);
     const h = pickSolid(cx, cy);
     if (h) return h.point.clone();
-    return planePoint(cx, cy, vp || null);
+    const basePl = !vp && rq && rq.base && !rq.zDir && Math.abs(rq.base.z || 0) > 1e-6 ? { o: V(0, 0, rq.base.z || 0), x: V(1, 0, 0), y: V(0, 1, 0) } : (vp || null);
+    return applyGridOrthoPolar(planePoint(cx, cy, basePl), basePl);
   }
   function gripAt3D(cx, cy) {
     const sel = W().selection;
@@ -1181,13 +1216,13 @@ const View3D = (() => {
   function orbitBy(dx, dy) {
     const T = THREE, k = 0.008;
     const Z = new T.Vector3(0, 0, 1);
+    if (Math.abs(st.dir.z) > 0.999) st.up.applyAxisAngle(Z, -dx * k).normalize();
     st.dir.applyAxisAngle(Z, -dx * k);
     const right = new T.Vector3().crossVectors(st.up, st.dir).normalize();
     const nd = st.dir.clone().applyAxisAngle(right, -dy * k);
     if (Math.abs(nd.z) < 0.999) st.dir.copy(nd);
     st.dir.normalize();
-    st.up.copy(Math.abs(st.dir.z) > 0.999 ? new T.Vector3(0, 1, 0).applyAxisAngle(Z, Math.atan2(right.y, right.x)) : Z);
-    if (Math.abs(st.dir.z) > 0.999) st.up.set(-right.y, right.x, 0).normalize();
+    st.up.copy(Math.abs(st.dir.z) > 0.999 ? new T.Vector3(-right.y, right.x, 0).normalize() : Z);
     st.view = 'Custom';
     if (st.style === '2D Wireframe') st.style = 'Wireframe';
     finishQuiet();
@@ -1203,7 +1238,7 @@ const View3D = (() => {
       const ent = W().api.get(id);
       const pt = ent && Ent.hasPlane(ent) ? Ent.planeFrom3D(ent.plane, p) : { x: p.x, y: p.y };
       if (I().editEntityAt && I().editEntityAt(id, pt)) { ev.preventDefault(); return; }
-      if (ent && ent.type === 'insert' && !ent.name.startsWith('*') && W().editBlock) { W().editBlock(ent.name); ev.preventDefault(); return; }
+      if (ent && ent.type === 'insert' && !ent.view && !(W().doc && W().doc.blocks && W().doc.blocks[ent.name] && W().doc.blocks[ent.name].xref) && !ent.name.startsWith('*') && W().editBlock) { W().editBlock(ent.name); ev.preventDefault(); return; }
       if (ent) {
         const grp = I().groupMembers(id);
         W().selection.clear();
@@ -1233,7 +1268,7 @@ const View3D = (() => {
           if (I().showSnapOverrideMenu) I().showSnapOverrideMenu(ev.clientX, ev.clientY);
           return;
         }
-        if ($('#cmd').value.trim() || (r && ['select', 'entity', 'point', 'keyword', 'distance', 'angle', 'number'].includes(r.type))) {
+        if ($('#cmd').value.trim() || (r && ['select', 'entity', 'pan'].includes(r.type))) {
           W().submit($('#cmd').value);
         } else if (I().showContextMenu) {
           I().showContextMenu(ev.clientX, ev.clientY);
@@ -1338,7 +1373,8 @@ const View3D = (() => {
           const wantPick = !r || r.type === 'select' || r.type === 'entity';
           const hv = wantPick && !win ? pickEntity(clientX, clientY) : null;
           if (hv !== hoverId) hoverId = hv;
-          if (I().sync3dCursor) I().sync3dCursor(cursor3, snapHit, clientX, clientY, hoverId);
+          const hg = !r && !win ? gripAt3D(clientX, clientY) : null;
+          if (I().sync3dCursor) I().sync3dCursor(cursor3, snapHit, clientX, clientY, hoverId, hg, r && r.zDir ? cursor3.h : null);
           I().render();
         });
       }
@@ -1378,6 +1414,8 @@ const View3D = (() => {
     }, { passive: false });
     canvas.addEventListener('auxclick', (ev) => { if (ev.button === 1 && ev.detail === 2) zoomExtents(); });
     onDocKey = (ev) => {
+      const ae = document.activeElement;
+      if (ae && ae !== $('#cmd') && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
       if (ev.key === 'Escape' && win) { win = null; I().render(); }
       if (ev.key === 'Escape' && st.orbit) { st.orbit = false; canvas.style.cursor = ''; W().log('Orbit off.', 'muted'); }
     };
@@ -1404,7 +1442,8 @@ const View3D = (() => {
     for (const e of lastEnts) {
       if (!W().api.editable(e.id)) continue;
       let pts = [];
-      if (e.type === 'solid') { const o = objCache.get(e); if (!o) continue; const b = o.userData.box; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) pts.push([x, y, z]); }
+      if (e.type === 'helix') { pts = Solid3D.helixPath(e); }
+      else if (e.type === 'solid') { const o = objCache.get(e); if (!o) continue; const b = o.userData.box; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) pts.push([x, y, z]); }
       else {
         // drawn objects: test their real outline on screen (a crossing window must touch the object, not its box)
         const pl = e.type === 'hatch' || e.type === 'insert' ? [] : screenPolys(e, false);
@@ -1415,11 +1454,13 @@ const View3D = (() => {
           if (hit) { for (const g of I().groupMembers(e.id)) { if (remove) sel.delete(g); else sel.add(g); } n++; }
           continue;
         }
-        const b = Ent.bbox(e); pts = [{ x: b.x1, y: b.y1 }, { x: b.x2, y: b.y1 }, { x: b.x1, y: b.y2 }, { x: b.x2, y: b.y2 }].map((q) => [q.x, q.y, 0]);
+        const b = Ent.bbox(e); pts = [{ x: b.x1, y: b.y1 }, { x: b.x2, y: b.y1 }, { x: b.x1, y: b.y2 }, { x: b.x2, y: b.y2 }].map((q) => { const w = Ent.hasPlane(e) ? pt3(e, q) : { x: q.x, y: q.y, z: e.z || 0 }; return [w.x, w.y, w.z || 0]; });
       }
-      const s = pts.map(toScreen), inside = s.every(([x, y]) => x >= L && x <= R0 && y >= Tt && y <= B);
-      const minX = s.reduce((m, q) => Math.min(m, q[0]), Infinity), maxX = s.reduce((m, q) => Math.max(m, q[0]), -Infinity), minY = s.reduce((m, q) => Math.min(m, q[1]), Infinity), maxY = s.reduce((m, q) => Math.max(m, q[1]), -Infinity);
-      const overlap = !(maxX < L || minX > R0 || maxY < Tt || minY > B);
+      const s = pts.map(toScreen), inFrust = (z) => z >= -1 && z <= 1;
+      const inside = s.length > 0 && s.every(([x, y, z]) => inFrust(z) && x >= L && x <= R0 && y >= Tt && y <= B);
+      const vis = s.filter(([,, z]) => inFrust(z));
+      const minX = vis.reduce((m, q) => Math.min(m, q[0]), Infinity), maxX = vis.reduce((m, q) => Math.max(m, q[0]), -Infinity), minY = vis.reduce((m, q) => Math.min(m, q[1]), Infinity), maxY = vis.reduce((m, q) => Math.max(m, q[1]), -Infinity);
+      const overlap = vis.length > 0 && !(maxX < L || minX > R0 || maxY < Tt || minY > B);
       if (inside || (crossing && overlap)) { for (const g of I().groupMembers(e.id)) { if (remove) sel.delete(g); else sel.add(g); } n++; }
     }
     if (req() && req().type === 'select') W().log(`${n} found, ${sel.size} total`);
@@ -1531,7 +1572,7 @@ const View3D = (() => {
   const api = {
     get state() { return { view: st.view, style: st.style, quality: st.quality, persp: st.persp, dir: st.dir ? st.dir.toArray() : [0, 0, 1], up: st.up ? st.up.toArray() : [0, 1, 0], target: st.target ? st.target.toArray() : [0, 0, 0], halfH: st.halfH }; },
     VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
-    toggleCube, syncVisibility, clearTransient,
+    toggleCube, syncVisibility, clearTransient, setState,
     workingPlane, planeForPoint,
     snapHit: () => snapHit, snapCount: () => snapPts.length,
     /* the solid under the mouse: { id, point: [x,y,z], normal: [x,y,z] } in world coordinates, or null */

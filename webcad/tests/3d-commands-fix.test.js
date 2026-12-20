@@ -23,24 +23,29 @@ const featuresSrc = read('features.js');
 const featMgrSrc = read('featuremgr.js');
 const csgSrc = read('csg.js');
 const dimFixSrc = read('3d-dimensions-fix.js');
+const geoSrc = read('geometry.js');
+const dxf2000Src = read('dxf2000.js');
+const plus5Src = read('cadora-plus5.js');
+const plusSrc = read('cadora-plus.js');
+const uxSrc = read('cadora-ux.js');
+const ioSrc = read('io.js');
+const commandsSrc = read('commands.js');
 
 let checks = 0;
 function ok(msg, cond) { checks++; assert.ok(cond, msg); }
 
 /* 1. Plain arrays in CSG3 / Solid3D (survive JSON.stringify clone & undo) */
 {
-  const G = require(path.join(jsDir, 'geometry.js'));
   const ctx = {
     window: {},
     document: { addEventListener: () => {} },
-    G,
     Ent: { fmt: (n) => Number(n).toFixed(2) },
     Commands: { defs: {}, aliases: {}, selectObjects: function* () {} },
     WebCAD: { S: { facetres: 24 }, log: () => {} },
     Math, Number, Array, Float64Array, Float32Array, Uint32Array, Set, Map, WeakMap, Object, JSON, Promise,
   };
   ctx.window = ctx;
-  const { CSG3, Solid3D } = vm.runInNewContext(csgSrc + '\n;' + solidsSrc + '\n;({ CSG3, Solid3D });', ctx);
+  const { CSG3, Solid3D } = vm.runInNewContext(geoSrc + '\n;' + csgSrc + '\n;' + solidsSrc + '\n;({ CSG3, Solid3D });', ctx);
   const boxMesh = CSG3.box(0, 0, 0, 10, 20, 30);
   const ent = Solid3D.solidEnt({ v: new Float32Array(boxMesh.v), t: new Uint32Array(boxMesh.t) }, 'Box');
   ok('solidEnt outputs plain JS Arrays for JSON safety', Array.isArray(ent.mesh.v) && Array.isArray(ent.mesh.t));
@@ -64,7 +69,9 @@ ok('app.js inLayout handles mspace as well as paper', /inLayout: \(\) => space\.
 ok('app.js setSpace syncs View3D visibility when entering layout', /View3D\.syncVisibility\(\)/.test(appSrc));
 ok('app.js restore clears transient 3D drag/hover state', /View3D\.clearTransient\(\)/.test(appSrc));
 ok('app.js syncs view3dQuality after scripts load', /View3D\.setQuality\(S\.view3dQuality === 'standard'/.test(appSrc));
-ok('#dim3dOverlay sits under HUD and cmdBar (z-index 3)', /z-index:3;/.test(dimFixSrc));
+ok('#dim3dOverlay sits between #cv3d (1) and #cv3dov (3) at z-index 2', /z-index:2;/.test(dimFixSrc));
+ok('#dim3dOverlay renders table, gdtol, datum, attdef and insert level planes',
+  /table/.test(dimFixSrc) && /gdtol/.test(dimFixSrc) && /arrLevelPlanes/.test(dimFixSrc));
 
 /* 3. 3D commands & modeling fixes */
 ok('SCALE3D ZOnly handles untransformed solids without s^2 double-scaling', /function scaleEntityZ[\s\S]*mmul\(mz/.test(updatesSrc) && !/t = Ent\.transform\(e, m2\);\s*t = scaleEntityZ\(t, s\);/.test(updatesSrc));
@@ -76,7 +83,87 @@ ok('VSCURRENT accepts multi-word styles cleanly', /'Shaded with edges'/.test(sol
 ok('3DORBIT restores orbit=false inside finally block', /try \{\s*yield req\([\s\S]*finally \{\s*View3D\.setOrbit\(false\)/.test(solidsSrc));
 ok('SOLIDEDIT Shell defers via api.startCommand', /api\.startCommand\('SHELL'\)/.test(plus4Src));
 ok('Kernel.halfSpaceCut uses distance to bounding box center', /b = shape\.boundingBox\.bounds/.test(kernelSrc) && /cx - p\[0\]/.test(kernelSrc));
-ok('CAMERA restore applies target and halfH zoom', /W\(\)\.api\.zoomWindow/.test(renderSrc));
+ok('CAMERA restore calls View3D.setState and restores style/quality', /View3D\.setState\(/.test(renderSrc) && /View3D\.setStyle/.test(renderSrc));
 ok('Features enforces positive h on cylinder/cone/pyramid', /k === 'h' && op !== 'extrude'/.test(featuresSrc) && /k === 'h' && n\.op === 'extrude'/.test(featMgrSrc));
+
+/* 4. Plane-aware entities, picking, linetype scale & Batch 2/3 runtime tests */
+{
+  const mtextSrc = read('mtext.js');
+  const entSrc = read('entities.js');
+  const blocks = {
+    BG_HATCH: {
+      base: { x: 0, y: 0 },
+      ents: [
+        { type: 'line', layer: '0', x1: 0, y1: 0, x2: 100, y2: 0 },
+        { type: 'line', layer: '0', x1: 100, y1: 0, x2: 100, y2: 100 },
+        { type: 'line', layer: '0', x1: 100, y1: 100, x2: 0, y2: 100 },
+        { type: 'line', layer: '0', x1: 0, y1: 100, x2: 0, y2: 0 },
+        { type: 'hatch', layer: '0', pattern: 'ANSI31', scale: 20, angle: 0, loops: [[{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }]] },
+      ],
+    },
+    BG_SOLID: {
+      base: { x: 0, y: 0 },
+      ents: [
+        { type: 'solid2d', layer: '0', pts: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }] },
+      ],
+    },
+    SM_SYM: {
+      base: { x: 0, y: 0 },
+      ents: [
+        { type: 'solid2d', layer: '0', pts: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }, { x: 0, y: 4 }] },
+      ],
+    },
+  };
+  const ctx = {
+    window: {},
+    CanvasRenderingContext2D: undefined,
+    document: { createElement: () => ({ getContext: () => null }) },
+    WebCAD: { S: { ltScale: 1, attDisp: 'Normal' }, doc: { blocks, layers: [{ name: '0', color: 7 }] } },
+    Math, Number, Array, Set, Map, WeakMap, Object, JSON,
+  };
+  ctx.window = ctx;
+  const Ent = vm.runInNewContext(geoSrc + '\n;' + mtextSrc + '\n;' + entSrc + '\n;Ent;', ctx);
+  Ent.setBlockSource(() => blocks);
+
+  const bigPatIns = { id: 1, type: 'insert', name: 'BG_HATCH', layer: '0', x: 0, y: 0, sx: 1, sy: 1, rot: 0 };
+  const bigSolidIns = { id: 2, type: 'insert', name: 'BG_SOLID', layer: '0', x: 0, y: 0, sx: 1, sy: 1, rot: 0 };
+  const smallSymIns = { id: 3, type: 'insert', name: 'SM_SYM', layer: '0', x: 0, y: 0, sx: 1, sy: 1, rot: 0 };
+
+  ok('Empty space inside large block patterned hatch does not hijack click', Ent.hitDistInfo(bigPatIns, { x: 50, y: 30 }, 1).d >= 1);
+  ok('Actual stripe of block patterned hatch still hits normally', Ent.hitDistInfo(bigPatIns, { x: 50, y: 50 }, 1).d < 0.01);
+  ok('Edge of block with hatch still hits normally (not fillOnly)', !Ent.hitDistInfo(bigPatIns, { x: 50, y: 0 }, 1).fillOnly && Ent.hitDistInfo(bigPatIns, { x: 50, y: 0 }, 1).d < 0.01);
+  ok('Empty interior of huge solid2d inside block does not hijack click', Ent.hitDistInfo(bigSolidIns, { x: 50, y: 50 }, 1).d >= 1);
+  ok('Small filled block symbol hits as fillOnly so overlying lines still win', (() => {
+    const inf = Ent.hitDistInfo(smallSymIns, { x: 2, y: 2 }, 1);
+    return inf.d < 1 && inf.fillOnly === true;
+  })());
+  ok('transformInPlane preserves identity plane and shifts Z cleanly', (() => {
+    const front = { o: { x: 0, y: 0, z: 0 }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 0, z: 1 } };
+    const ln = { type: 'line', x1: 0, y1: 0, x2: 10, y2: 0, plane: front };
+    const moved = Ent.transformInPlane(ln, [1, 0, 0, 1, 5, 12], front);
+    return moved.x1 === 5 && moved.y1 === 12 && moved.plane && moved.plane.y.z === 1;
+  })());
+  ok('Ent exports planeNormal3', typeof Ent.planeNormal3 === 'function' && Math.abs(Ent.planeNormal3({ o: { x: 0, y: 0, z: 0 }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 } }).z - 1) < 1e-9);
+}
+
+ok('Properties panel exposes Linetype scale on selected objects and applies it to dashFor / DXF / plot',
+  /data-gen-num="ltScale"/.test(appSrc)
+  && /curLtScale/.test(appSrc)
+  && /\(e\.ltScale > 0 \? e\.ltScale : 1\)/.test(appSrc)
+  && /CELTSCALE/.test(plusSrc)
+  && /w\(48,/.test(ioSrc)
+  && /W\(48,/.test(dxf2000Src)
+  && /'ltScale'/.test(commandsSrc));
+ok('app.js sync3dCursor uses local.x / local.y instead of undefined local.u / local.v',
+  /local\.x, y: local\.y/.test(appSrc) && !/local\.u/.test(appSrc));
+ok('pickAt / pickAllAt prioritize wireframe geometry over fillOnly hits and Paper dblclick enters vport over background fills',
+  /info\.fillOnly/.test(appSrc) && /!h\.fillOnly && h\.e\.type !== 'vport'/.test(appSrc));
+ok('FeatureMgr includes DIM in face sketch DRAW set and ignores #vc3d in pickFace',
+  /'DIM'/.test(featMgrSrc) && /ev\.target\.id === 'vc3d'/.test(featMgrSrc));
+ok('SOLIDEDIT guards negative volume and SURFEXTRUDE uses array zDir and Ent.planeNormal3',
+  /Math\.abs\(Kernel\.massProps\(shape\)\.volume\)/.test(plus4Src) && /zDir: \[pn0\.x, pn0\.y, pn0\.z\]/.test(plus4Src));
+ok('cadora-plus5 deduplicates MESHEXTRUDE shared edges and filters stale MESHCOLLAPSE creases',
+  /edgeCnt\.has\(dirEdge\(b, a\)\)/.test(plus5Src) && /w\.c = \(pm\.c \|\| \[\]\)\.filter/.test(plus5Src));
+ok('cadora-ux DIM carries he.plane onto dimensions', /plane: Ent\.clone\(he\.plane\)/.test(uxSrc));
 
 console.log(`3d-commands-fix: ${checks} assertions passed`);

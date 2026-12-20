@@ -512,14 +512,15 @@
   const ANNO_NEW = new Set(['text', 'mtext', 'dim', 'leader', 'hatch']);
   function addEntity(e) {
     const t = { ...e };
-    if (cmd && cmd.plane && !t.plane && t.type !== 'solid' && t.type !== 'helix') t.plane = JSON.parse(JSON.stringify(cmd.plane));
+    if (cmd && cmd.plane && !cmd.keepSrcPlane && !t.plane && t.type !== 'solid' && t.type !== 'helix') t.plane = JSON.parse(JSON.stringify(cmd.plane));
     if (S.annoNew && ANNO_NEW.has(t.type) && t.anno == null && !(t.type === 'hatch' && t.grad)) t.anno = true;
     t.id = doc.nextId++;
     if (!t.layer) t.layer = doc.currentLayer;
     if (t.color === undefined && doc.curColor != null) t.color = doc.curColor;
     if (t.lt === undefined && doc.curLt) t.lt = doc.curLt;
+    if (t.ltScale === undefined && doc.curLtScale != null && doc.curLtScale !== 1) t.ltScale = doc.curLtScale;
     if (t.lw === undefined && doc.curLw != null) t.lw = doc.curLw;
-    for (const k of ['color', 'lt', 'lw']) if (t[k] === undefined || t[k] === null) delete t[k];
+    for (const k of ['color', 'lt', 'lw', 'ltScale']) if (t[k] === undefined || t[k] === null || (k === 'ltScale' && t[k] === 1)) delete t[k];
     ents().push(t);
     if (S.autoDim && cmd && cmd.name !== 'GRIP' && (t.type === 'line' || t.type === 'circle' || t.type === 'arc' || t.type === 'pline')) {
       autoDimIds.add(t.id);
@@ -724,7 +725,7 @@
     ZE: [zoomExtents, 'Zoom extents'], ZI: [() => zoomAt(W / 2, H / 2, 1.5), 'Zoom in'], ZO: [() => zoomAt(W / 2, H / 2, 1 / 1.5), 'Zoom out'],
     SELECTALL: [selectAll, 'Selects all objects'], AI_SELALL: [selectAll, 'Selects all objects'],
     UCSICON: [() => toggle('ucsIcon'), 'Shows/hides the UCS icon'],
-    NAVVCUBE: [() => { if (window.View3D && View3D.toggleCube) { View3D.toggleCube(); const v = $('#vc3d'); if (v) v.hidden = !S.viewCube; } else toggle('viewCube'); }, 'Shows/hides the ViewCube'],
+    NAVVCUBE: [() => { if (window.View3D && View3D.toggleCube) View3D.toggleCube(); else toggle('viewCube'); }, 'Shows/hides the ViewCube'],
     NAVBAR: [() => toggle('navBar'), 'Shows/hides the navigation bar'],
     COMMANDLINE: [() => toggle('cmdLine'), 'Shows/hides the command line (Ctrl+9)'],
     TOOLBAR: [() => { setMenuBar(!S.menuBar); log(`<Menu bar ${S.menuBar ? 'on' : 'off'}>`, 'muted'); }, 'Shows or hides the menu bar'],
@@ -890,16 +891,17 @@
       const sv = doc.ucs; doc.ucs = null;
       try { return parsePoint(t.replace('*', ''), req); } finally { doc.ucs = sv; }
     }
+    const withZ = (q, zVal) => (zVal != null && zVal !== 0 ? Object.assign(q, { z: zVal }) : q);
     if (ucs()) {
       const ua = ucsAng(), rel = t.startsWith('@');
-      if ((m = t.match(new RegExp(`^@${N}<${N}$`)))) return base ? G.polar(base, G.rad(+m[2]) + ua, +m[1]) : null;
-      if ((m = t.match(new RegExp(`^@${N},${N}(?:,${N})?$`)))) { if (!base) return null; const v = ucsVec(P(+m[1], +m[2])); const q = P(base.x + v.x, base.y + v.y); if (m[3] != null) q.z = (base.z || 0) + +m[3]; return q; }
+      if ((m = t.match(new RegExp(`^@${N}<${N}$`)))) return base ? withZ(G.polar(base, G.rad(+m[2]) + ua, +m[1]), base.z) : null;
+      if ((m = t.match(new RegExp(`^@${N},${N}(?:,${N})?$`)))) { if (!base) return null; const v = ucsVec(P(+m[1], +m[2])); const q = P(base.x + v.x, base.y + v.y); q.z = (base.z || 0) + (m[3] != null ? +m[3] : 0); return q; }
       if (!rel && (m = t.match(new RegExp(`^${N},${N}(?:,${N})?$`)))) return ucsToW(Object.assign(P(+m[1], +m[2]), m[3] != null ? { z: +m[3] } : {}));
       if (!rel && (m = t.match(new RegExp(`^${N}<${N}$`)))) return ucsToW(G.polar(P(0, 0), G.rad(+m[2]), +m[1]));
     }
-    if (t === '@') return base ? P(base.x, base.y) : null;
-    if ((m = t.match(new RegExp(`^@${N}<${N}$`)))) return base ? G.polar(base, G.rad(+m[2]), +m[1]) : null;
-    if ((m = t.match(new RegExp(`^@${N},${N}$`)))) return base ? P(base.x + +m[1], base.y + +m[2]) : null;
+    if (t === '@') return base ? withZ(P(base.x, base.y), base.z) : null;
+    if ((m = t.match(new RegExp(`^@${N}<${N}$`)))) return base ? withZ(G.polar(base, G.rad(+m[2]), +m[1]), base.z) : null;
+    if ((m = t.match(new RegExp(`^@${N},${N}$`)))) return base ? withZ(P(base.x + +m[1], base.y + +m[2]), base.z) : null;
     if ((m = t.match(new RegExp(`^${N},${N}$`)))) return P(+m[1], +m[2]);
     if ((m = t.match(new RegExp(`^@${N},${N},${N}$`)))) return base ? Object.assign(P(base.x + +m[1], base.y + +m[2]), { z: (base.z || 0) + +m[3] }) : null;
     if ((m = t.match(new RegExp(`^${N},${N},${N}$`)))) return Object.assign(P(+m[1], +m[2]), { z: +m[3] });
@@ -1180,24 +1182,24 @@
     const geomHits = [], hatchHits = [];
     const arr = ents();
     const idxs = queryIndices(p, tol);
+    const pushHit = (e) => {
+      const b = bb(e);
+      if (p.x < b.x1 - tol || p.x > b.x2 + tol || p.y < b.y1 - tol || p.y > b.y2 + tol) return;
+      const info = Ent.hitDistInfo ? Ent.hitDistInfo(e, p, tol) : { d: Ent.hitDist(e, p, tol), fillOnly: e.type === 'hatch' };
+      if (info.d < tol) ((e.type === 'hatch' || info.fillOnly) ? hatchHits : geomHits).push({ id: e.id, e, d: info.d, fillOnly: !!info.fillOnly });
+    };
     if (idxs) {
       idxs.sort((a, b) => b - a);
       for (let k = 0; k < idxs.length; k++) {
         const e = arr[idxs[k]];
         if (!e || (editableOnly ? !isEditable(e) : !isVisible(e))) continue;
-        const b = bb(e);
-        if (p.x < b.x1 - tol || p.x > b.x2 + tol || p.y < b.y1 - tol || p.y > b.y2 + tol) continue;
-        const d = Ent.hitDist(e, p, tol);
-        if (d < tol) (e.type === 'hatch' ? hatchHits : geomHits).push({ id: e.id, e, d });
+        pushHit(e);
       }
     } else {
       for (let i = arr.length - 1; i >= 0; i--) {
         const e = arr[i];
         if (editableOnly ? !isEditable(e) : !isVisible(e)) continue;
-        const b = bb(e);
-        if (p.x < b.x1 - tol || p.x > b.x2 + tol || p.y < b.y1 - tol || p.y > b.y2 + tol) continue;
-        const d = Ent.hitDist(e, p, tol);
-        if (d < tol) (e.type === 'hatch' ? hatchHits : geomHits).push({ id: e.id, e, d });
+        pushHit(e);
       }
     }
     geomHits.sort((a, b) => a.d - b.d);
@@ -1214,9 +1216,10 @@
       if (!e || (editableOnly ? !isEditable(e) : !isVisible(e))) return;
       const b = bb(e);
       if (p.x < b.x1 - tol || p.x > b.x2 + tol || p.y < b.y1 - tol || p.y > b.y2 + tol) return;
-      const d = Ent.hitDist(e, p, tol);
+      const info = Ent.hitDistInfo ? Ent.hitDistInfo(e, p, tol) : { d: Ent.hitDist(e, p, tol), fillOnly: e.type === 'hatch' };
+      const d = info.d;
       if (d >= tol) return;
-      if (e.type === 'hatch') {
+      if (e.type === 'hatch' || info.fillOnly) {
         if (d < bestHatchD - 1e-12 || (Math.abs(d - bestHatchD) <= 1e-12 && idx > bestHatchIdx)) { bestHatchD = d; bestHatch = e.id; bestHatchIdx = idx; }
       } else {
         if (d < bestGeomD - 1e-12 || (Math.abs(d - bestGeomD) <= 1e-12 && idx > bestGeomIdx)) { bestGeomD = d; bestGeom = e.id; bestGeomIdx = idx; }
@@ -1517,7 +1520,7 @@
   function dashFor(e) {
     const def = LINETYPES[ltOf(e)];
     if (!def || !def.pat.length) return [];
-    const k = S.ltScale * MAP.s;
+    const k = (S.ltScale || 1) * (e.ltScale > 0 ? e.ltScale : 1) * MAP.s;
     const px = def.pat.map((v) => Math.max(v === 0 ? 1 : 1, Math.abs(v) * k));
     if (px.reduce((a, b) => a + b, 0) < 6) return [];
     return px;
@@ -1863,7 +1866,7 @@
   }
   const ANNO_SCALES = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000, 0.5, 0.2, 0.1];
   function draw(light) {
-    if (window.View3D && View3D.active()) { View3D.draw(); if (window.Dim3DOverlay) Dim3DOverlay.sync(); return; }
+    if (window.View3D && View3D.active()) { Ent.setAnnoFactor(annoModel()); View3D.draw(); if (window.Dim3DOverlay) Dim3DOverlay.sync(); return; }
     try { drawInner(!!light); } finally { workAnno(); if (window.Dim3DOverlay) Dim3DOverlay.sync(); }
   }
   function drawHoverFast(e) {
@@ -2106,15 +2109,21 @@
   /* ================================ Dynamic input tooltip ================================ */
   const tip = $('#tooltip');
   let lastTipHtml = '', lastTipW = 0;
-  function updateTooltip() {
+  function updateTooltip(heightVal) {
     const r = cmd && cmd.req;
     if (!S.dyn || !r || !mouse.inside || panDrag) { tip.style.display = 'none'; return; }
     let html = S.dynPrompts !== false ? esc(r.prompt) : '';
     if (S.dynDim !== false && r.base && wantsPointReq(r)) {
-      const d = G.dist(r.base, cursor), a = G.deg(G.normAng(G.angle(r.base, cursor)));
-      html += ` <span class="dynbox">${fmt(d)}</span> <span class="dynbox">${a.toFixed(0)}°</span>`;
+      if (r.zDir) {
+        const hv = heightVal != null ? heightVal : Math.hypot(cursor.x - r.base.x, cursor.y - r.base.y, (cursor.z || 0) - (r.base.z || 0));
+        html += ` <span class="dynbox">${fmt(Math.abs(hv))}</span>`;
+      } else {
+        const d = G.dist(r.base, cursor), a = G.deg(G.normAng(G.angle(r.base, cursor)));
+        html += ` <span class="dynbox">${fmt(d)}</span> <span class="dynbox">${a.toFixed(0)}°</span>`;
+      }
     } else if (S.dynPointer !== false && wantsPointReq(r) && r.type === 'point') {
-      html += ` <span class="dynbox">${fmt(cursor.x)}</span> <span class="dynbox">${fmt(cursor.y)}</span>`;
+      html += ` <span class="dynbox">${fmt(cursor.x)}</span> <span class="dynbox">${fmt(cursor.y)}</span>` +
+        (window.View3D && View3D.active() ? ` <span class="dynbox">${fmt(cursor.z || 0)}</span>` : '');
     }
     const typed = $('#cmd').value;
     if (typed && S.dynPrompts !== false) html += ` <span class="dynbox typed">${esc(typed)}</span>`;
@@ -3236,7 +3245,8 @@
         row('Layer', `<select data-gen="layer">${doc.layers.map((l) => `<option ${l.name === doc.currentLayer ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>`) +
         row('Linetype', `<select data-gen="lt">${ltOptions(doc.curLt, true)}</select>`) +
         row('Lineweight', `<select data-gen="lw">${lwOptions(doc.curLw, true)}</select>`) +
-        row('Linetype scale', `<input type="number" step="any" data-doc="ltScale" value="${S.ltScale}">`)
+        row('Linetype scale', `<input type="number" step="any" min="0.0001" data-doc="ltScale" value="${S.ltScale}">`) +
+        row('Object linetype scale', `<input type="number" step="any" min="0.0001" data-doc="curLtScale" value="${doc.curLtScale != null ? doc.curLtScale : 1}">`)
       );
       html += sec('Text & Dimension',
         row('Text style', `<select data-doc="textStyle">${textStyleOpts().map((n) => `<option ${n === S.textStyle ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`) +
@@ -3254,11 +3264,14 @@
     } else {
       const common = (k) => { const v = [...new Set(ents.map((e) => (e[k] == null ? '' : String(e[k]))))]; return v.length === 1 ? v[0] : '*'; };
       const c = common('color'), lay = common('layer'), lt = common('lt'), lw = common('lw');
+      const ltsVals = [...new Set(ents.map((e) => String(+(e.ltScale == null ? 1 : e.ltScale).toFixed(6))))];
+      const ltsVaries = ltsVals.length > 1, ltsCur = ltsVaries ? '' : ltsVals[0];
       const swColor = c === '*' ? 'transparent' : (c === '' ? ACI[layerOf(lay === '*' ? doc.currentLayer : lay).color] : ACI[+c]);
       html += sec('General',
         row('Color', `<div class="pcolor-wrap"><span class="pcolor-sw" style="background:${swColor || '#fff'}"></span><select data-gen="color" class="${c === '*' ? 'varies' : ''}">${c === '*' ? '<option value="*" selected>*VARIES*</option>' : ''}${colorOptions(c === '*' ? -1 : (c === '' ? null : +c), true)}</select></div>`) +
         row('Layer', `<select data-gen="layer" class="${lay === '*' ? 'varies' : ''}">${lay === '*' ? '<option value="*" selected>*VARIES*</option>' : ''}${doc.layers.map((l) => `<option ${l.name === lay ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>`) +
         row('Linetype', `<select data-gen="lt" class="${lt === '*' ? 'varies' : ''}">${lt === '*' ? '<option value="*" selected>*VARIES*</option>' : ''}${ltOptions(lt === '*' ? '#' : lt, true)}</select>`) +
+        row('Linetype scale', `<input type="number" step="any" min="0.0001" data-gen-num="ltScale" class="${ltsVaries ? 'varies' : ''}" placeholder="${ltsVaries ? '*VARIES*' : ''}" value="${ltsCur}">`) +
         row('Lineweight', `<select data-gen="lw" class="${lw === '*' ? 'varies' : ''}">${lw === '*' ? '<option value="*" selected>*VARIES*</option>' : ''}${lwOptions(lw === '*' ? -1 : (lw === '' ? null : +lw), true)}</select>`)
       );
 
@@ -3410,10 +3423,35 @@
     el.querySelectorAll('select[data-gen]').forEach((s) => {
       s.onchange = () => applyGeneral(s.dataset.gen, s.value, s, allEnts.length ? ents : null);
     });
+    el.querySelectorAll('[data-gen-num]').forEach((inp) => {
+      const k = inp.dataset.genNum;
+      inp.oninput = () => {
+        const v = parseFloat(inp.value);
+        if (!(isFinite(v) && v > 0)) return;
+        if (!propLiveSnap) propLiveSnap = serialize();
+        const subset = allEnts.length ? ents : null;
+        const targets = subset || [...selection].map(byId).filter(Boolean);
+        targets.forEach((e) => { if (!isEditable(e)) return; const t = Ent.clone(e); if (Math.abs(v - 1) < 1e-9) delete t[k]; else t[k] = v; replaceEntity(e.id, t); });
+        render();
+      };
+      inp.onchange = () => {
+        const v = parseFloat(inp.value);
+        if (!(isFinite(v) && v > 0)) { if (propLiveSnap) { restore(propLiveSnap); propLiveSnap = null; render(); } updateProps(); return; }
+        if (propLiveSnap) {
+          if (serialize() !== propLiveSnap) { pushUndo(propLiveSnap); autosave(); }
+          propLiveSnap = null;
+          refreshAll();
+        } else applyGeneral(k, String(v), inp, allEnts.length ? ents : null);
+      };
+      inp.onblur = () => {
+        if (propLiveSnap) { if (serialize() !== propLiveSnap) { pushUndo(propLiveSnap); autosave(); } propLiveSnap = null; }
+      };
+    });
     el.querySelectorAll('[data-doc]').forEach((inp) => {
       const applyDoc = (commit) => {
         const k = inp.dataset.doc;
         if (k === 'ltScale') { const v = parseFloat(inp.value); if (isFinite(v) && v > 0) S.ltScale = v; else if (!commit) return; }
+        else if (k === 'curLtScale') { const v = parseFloat(inp.value); if (isFinite(v) && v > 0) doc.curLtScale = v; else if (!commit) return; }
         else if (k === 'textHeight') { const v = parseFloat(inp.value); if (isFinite(v) && v > 0) S.textHeight = v; else if (!commit) return; }
         else if (k === 'textStyle') S.textStyle = inp.value;
         else if (k === 'dimStyle') S.dimStyle = inp.value;
@@ -3431,12 +3469,13 @@
     if (value === '*') return;
     if (key === 'color' && value === 'more') { openAciPicker(srcEl, (c) => applyGeneral('color', String(c), null, subset)); refreshPropControls(); return; }
     const ents = subset || [...selection].map(byId).filter(Boolean);
-    const conv = (v) => (v === '' ? undefined : key === 'color' ? +v : key === 'lw' ? +v : v);
+    const conv = (v) => (v === '' ? undefined : key === 'color' || key === 'lw' || key === 'ltScale' ? +v : v);
     if (!ents.length) {
       if (key === 'layer') doc.currentLayer = value;
       else if (key === 'color') doc.curColor = conv(value);
       else if (key === 'lt') doc.curLt = conv(value);
       else if (key === 'lw') doc.curLw = conv(value);
+      else if (key === 'ltScale') { const v = conv(value); if (isFinite(v) && v > 0) doc.curLtScale = v; }
       autosave(); refreshAll();
       return;
     }
@@ -3444,7 +3483,7 @@
       if (!isEditable(e)) return;
       const t = Ent.clone(e);
       const v = conv(value);
-      if (v === undefined) delete t[key]; else t[key] = v;
+      if (v === undefined || (key === 'ltScale' && (!isFinite(v) || v <= 0 || Math.abs(v - 1) < 1e-9))) delete t[key]; else t[key] = v;
       replaceEntity(e.id, t);
     }));
   }
@@ -4750,8 +4789,9 @@
       syncMap();
       const pp = paperPoint(sx, sy);
       const vp = vportAt(pp);
-      const hit = byId(pickAt(s2w(sx, sy), true));
-      if (space.mode === 'paper' && vp && (!hit || hit.type === 'vport')) { setSpace({ mode: 'mspace', li: space.li, vid: vp.id }); return; }
+      const hits = pickAllAt(s2w(sx, sy), true);
+      const directHit = hits.find((h) => !h.fillOnly && h.e.type !== 'vport');
+      if (space.mode === 'paper' && vp && (!directHit || (directHit.e.type === 'insert' && (directHit.e.view || (doc.blocks[directHit.e.name] && doc.blocks[directHit.e.name].xref))))) { setSpace({ mode: 'mspace', li: space.li, vid: vp.id }); return; }
       if (space.mode === 'mspace' && (!vp || vp.id !== space.vid)) { setSpace(vp ? { mode: 'mspace', li: space.li, vid: vp.id } : { mode: 'paper', li: space.li }); return; }
     }
     syncMap();
@@ -4761,8 +4801,8 @@
     if (cmd && cmd.name === 'GRIP') cancelCommand();
     const e = byId(id);
     if (e.type === 'insert' && e.arr) { selection.clear(); selection.add(id); refreshSelectionUI(); startCommand('ARRAYEDIT'); return; }
-    if (e.type === 'insert' && doc.blocks[e.name] && doc.blocks[e.name].ents.some((k) => k.type === 'attdef')) { editAttributes(id); return; }
-    if (e.type === 'insert' && doc.blocks[e.name] && !e.name.startsWith('*')) { editBlock(e.name); return; }
+    if (e.type === 'insert' && !e.view && doc.blocks[e.name] && doc.blocks[e.name].ents.some((k) => k.type === 'attdef')) { editAttributes(id); return; }
+    if (e.type === 'insert' && !e.view && doc.blocks[e.name] && !doc.blocks[e.name].xref && !e.name.startsWith('*')) { editBlock(e.name); return; }
     if (e.type === 'insert' && doc.blocks[e.name] && e.name.startsWith('*') && editAnonBlockText(e, wpt)) return;
     if (e.type === 'insert' && doc.blocks[e.name] && isUserAnon(e.name)) { editBlock(e.name); return; }
     if (e.type === 'hatch') { openHatchEditor(id); return; }
@@ -5019,6 +5059,7 @@
         if (res.units) nd.units = res.units;
         if (res.header && res.header.$CLAYER && res.layers.some((l) => l.name === res.header.$CLAYER)) nd.currentLayer = res.header.$CLAYER;
         if (res.header && +res.header.$LTSCALE > 0) nd.ltScale = +res.header.$LTSCALE;
+        if (res.header && +res.header.$CELTSCALE > 0) nd.curLtScale = +res.header.$CELTSCALE;
         // how the drawing shows its points (dimension definition points are POINT objects): dots for PDMODE 0
         if (res.header && res.header.$PDMODE != null && isFinite(+res.header.$PDMODE)) { S.pdmode = +res.header.$PDMODE; if (+res.header.$PDSIZE > 0) S.pdsize = +res.header.$PDSIZE; }
         if (res.linetypes && Object.keys(res.linetypes).length) nd.linetypes = res.linetypes;
@@ -6052,16 +6093,16 @@
     viewRect: () => api.viewRect(), extents: () => extents(), colorOf, layerOf, newLayer,
     _int: { oneShot: () => oneShot, askText, clearOneShot: () => { oneShot = null; }, editorSpecFor, applyTextEdit,
       sceneToken: () => `${docTick}|${docEditTick}|${styleVersion}`,
-      sync3dCursor: (p3, snapHit3, cx, cy, hvId, hvGrip) => {
+      sync3dCursor: (p3, snapHit3, cx, cy, hvId, hvGrip, heightVal) => {
         const rc = canvas.getBoundingClientRect();
         mouse.inside = true; mouse.sx = cx - rc.left; mouse.sy = cy - rc.top;
         const SOLID_CMDS = { BOX:1,WEDGE:1,CYLINDER:1,CONE:1,SPHERE:1,TORUS:1,PYRAMID:1,POLYSOLID:1,EXTRUDE:1,PRESSPULL:1,REVOLVE:1,SWEEP:1,LOFT:1,UNION:1,SUBTRACT:1,INTERSECT:1,INTERFERE:1,SLICE:1,SECTIONPLANE:1,SEPARATE:1,SOLIDEDIT:1,FILLETEDGE:1,CHAMFEREDGE:1,SHELL:1,OFFSETEDGE:1,IMPRINT:1,PROJECTGEOMETRY:1 };
         const plane = (cmd && cmd.req && (cmd.req.type === 'point' || cmd.req.type === 'distance' || cmd.req.type === 'angle') && cmd.plane && !SOLID_CMDS[cmd.name]) ? cmd.plane : null;
         const local = (plane && Ent.planeFrom3D) ? Ent.planeFrom3D(plane, p3) : null;
-        cursor = local ? { x: local.u, y: local.v, z: p3.z || 0 } : { x: p3.x, y: p3.y, z: p3.z || 0 };
+        cursor = local ? { x: local.x, y: local.y, z: p3.z || 0 } : { x: p3.x, y: p3.y, z: p3.z || 0 };
         snapHit = snapHit3 ? { x: snapHit3[0], y: snapHit3[1], z: snapHit3[2] || 0, type: snapHit3[3], _w: { x: snapHit3[0], y: snapHit3[1], z: snapHit3[2] || 0 } } : null;
         hoverId = hvId || null;
-        updateTooltip(null, hvGrip);
+        updateTooltip(heightVal);
         if (window.CadoraUX && CadoraUX.onMove) CadoraUX.onMove(mouse.sx, mouse.sy, hvGrip || null, hoverId);
       },
       showContextMenu,

@@ -51,12 +51,20 @@
   }
   function* NURBSSURF(api) {
     const a = yield req('point', 'Specify first corner'); if (!isPt(a)) return;
-    api.preview = (c) => [{ type: 'pline', closed: true, pts: [a, P(c.x, a.y), c, P(a.x, c.y)] }];
+    const wp = (window.View3D && View3D.active && View3D.active() && View3D.workingPlane) ? View3D.workingPlane() : null;
+    const toL = (q) => (wp && Ent.planeFrom3D ? Ent.planeFrom3D(wp, q) : P(q.x, q.y));
+    const aL = toL(a);
+    api.preview = (c) => { const cL = toL(c); return [{ type: 'pline', closed: true, pts: [P(aL.x, aL.y), P(cL.x, aL.y), P(cL.x, cL.y), P(aL.x, cL.y)], plane: wp || undefined }]; };
     const b = yield req('point', 'Specify other corner', { base: a, noOrtho: true }); api.preview = null; if (!isPt(b)) return;
     const nu = yield req('number', 'Number of control vertices in U <4>', { default: 4 }); if (nu == null) return;
     const nv = yield req('number', 'Number of control vertices in V <4>', { default: 4 }); if (nv == null) return;
     const U = Math.max(2, Math.min(20, Math.round(typeof nu === 'number' ? nu : 4))), V = Math.max(2, Math.min(20, Math.round(typeof nv === 'number' ? nv : 4)));
-    const pts = []; for (let j = 0; j < V; j++) for (let i = 0; i < U; i++) pts.push([a.x + (b.x - a.x) * i / (U - 1), a.y + (b.y - a.y) * j / (V - 1), a.z || 0]);
+    const bL = toL(b), pts = [];
+    for (let j = 0; j < V; j++) for (let i = 0; i < U; i++) {
+      const u = aL.x + (bL.x - aL.x) * i / (U - 1), v = aL.y + (bL.y - aL.y) * j / (V - 1);
+      if (wp && Ent.planeTo3D) { const w = Ent.planeTo3D(wp, { x: u, y: v }); pts.push([w.x, w.y, w.z || 0]); }
+      else pts.push([u, v, (a.z || 0) + ((b.z || 0) - (a.z || 0)) * j / (V - 1)]);
+    }
     api.add(cvEntity({ nu: U, nv: V, pts }, true));
     api.log(`NURBS surface with ${U} x ${V} control vertices created. CVEDIT moves the control vertices.`);
   }
@@ -221,10 +229,32 @@
     const s = yield* pickMeshFace(api, 'Select mesh faces to extrude (click near the face centre)'); if (!s) return;
     const d = yield req('distance', 'Specify height of extrusion <5>', { default: 5 }); if (typeof d !== 'number' || !d) return;
     const pm = { v: s.e.pmesh.v.map((q) => q.slice()), f: s.e.pmesh.f.map((fc) => fc.slice()), c: (s.e.pmesh.c || []).slice() };
+    const selSet = new Set(s.faces);
+    const dirEdge = (a, b) => a + ',' + b;
+    const edgeCnt = new Map();
+    const vertOff = new Map();
     for (const fi of s.faces) {
-      const fc = pm.f[fi], n = faceNormal(pm, fc), nw = fc.map((k) => { pm.v.push(pm.v[k].map((x, i) => x + n[i] * d)); return pm.v.length - 1; });
-      for (let k = 0; k < fc.length; k++) { const a = fc[k], b = fc[(k + 1) % fc.length]; pm.f.push([a, b, nw[(k + 1) % fc.length], nw[k]]); }
-      pm.f[fi] = nw;
+      const fc = pm.f[fi], n = faceNormal(pm, fc);
+      fc.forEach((k, idx) => {
+        const b = fc[(idx + 1) % fc.length], key = dirEdge(k, b);
+        edgeCnt.set(key, (edgeCnt.get(key) || 0) + 1);
+        const cur = vertOff.get(k) || [0, 0, 0, 0];
+        vertOff.set(k, [cur[0] + n[0], cur[1] + n[1], cur[2] + n[2], cur[3] + 1]);
+      });
+    }
+    const newVert = new Map();
+    for (const [k, sum] of vertOff) {
+      const n = [sum[0], sum[1], sum[2]], l = Math.hypot(...n) || 1;
+      newVert.set(k, pm.v.length);
+      pm.v.push(pm.v[k].map((x, i) => x + (n[i] / l) * d));
+    }
+    for (const fi of selSet) {
+      const fc = pm.f[fi];
+      for (let k = 0; k < fc.length; k++) {
+        const a = fc[k], b = fc[(k + 1) % fc.length];
+        if (!edgeCnt.has(dirEdge(b, a))) pm.f.push([a, b, newVert.get(b), newVert.get(a)]);
+      }
+      pm.f[fi] = fc.map((k) => newVert.get(k));
     }
     replaceMesh(api, s.e, pm);
     api.log(`${s.faces.length} face(s) extruded by ${f(d)}.`);
@@ -258,7 +288,9 @@
     const fc = pm.f[s.faces[0]], c = fc.reduce((acc, k) => [acc[0] + pm.v[k][0], acc[1] + pm.v[k][1], acc[2] + pm.v[k][2]], [0, 0, 0]).map((x) => x / fc.length);
     for (const k of fc) pm.v[k] = c.slice();
     const w = A4().weld ? A4().weld(pm) : pm;
-    if (!w.c) w.c = pm.c;
+    const valid = new Set();
+    for (const f0 of w.f) f0.forEach((a, i) => { const b = f0[(i + 1) % f0.length]; valid.add(a < b ? a + ',' + b : b + ',' + a); });
+    w.c = (pm.c || []).filter((k) => valid.has(k));
     replaceMesh(api, s.e, w);
     api.log('Face collapsed to its centre.');
   }

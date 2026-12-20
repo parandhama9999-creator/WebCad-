@@ -787,23 +787,36 @@ const Commands = (() => {
     api.log(`${ids.length} object(s) ${name}.`);
   }
 
+  const activeCmdPlane = () => {
+    const W0 = typeof window !== 'undefined' ? window.WebCAD : null;
+    const c = W0 && W0._int && W0._int.cmd ? W0._int.cmd() : null;
+    return c && c.plane !== undefined ? c.plane : null;
+  };
+  const xf = (e, m) => (Ent.transformInPlane ? Ent.transformInPlane(e, m, activeCmdPlane()) : Ent.transform(e, m));
+  const shiftZ = (e, dz) => {
+    if (!dz || Math.abs(dz) < 1e-12) return e;
+    return Ent.transformInPlane ? Ent.transformInPlane(e, [1, 0, 0, 1, 0, dz], { o: { x: 0, y: 0, z: 0 }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 0, z: 1 } }) : e;
+  };
+
   function* MOVE(api) {
     const ids = yield* selectObjects(api);
     if (!ids) return;
     const orig = ids.map((id) => api.get(id));
     const base = yield req('point', 'Specify base point or [Displacement] <Displacement>', { options: ['Displacement'] });
-    let M = null;
+    let M = null, dz = 0;
     if (opt(base) === 'Displacement' || base == null) {
       const d = yield req('point', 'Specify displacement <0,0,0>', { default: P(0, 0) });
       if (!isPt(d)) return;
       M = G.mTranslate(d.x, d.y);
+      if (!activeCmdPlane()) dz = d.z || 0;
     } else if (isPt(base)) {
-      api.preview = (c) => orig.map((e) => Ent.transform(e, G.mTranslate(c.x - base.x, c.y - base.y)));
+      api.preview = (c) => orig.map((e) => xf(e, G.mTranslate(c.x - base.x, c.y - base.y)));
       const p = yield req('point', 'Specify second point of displacement or <use first point as displacement>', { base });
       api.preview = null;
       M = isPt(p) ? G.mTranslate(p.x - base.x, p.y - base.y) : G.mTranslate(base.x, base.y);
+      if (!activeCmdPlane()) dz = isPt(p) ? ((p.z || 0) - (base.z || 0)) : (base.z || 0);
     } else return;
-    ids.forEach((id) => api.replace(id, Ent.transform(api.get(id), M)));
+    ids.forEach((id) => api.replace(id, shiftZ(xf(api.get(id), M), dz)));
     api.log(`${ids.length} object(s) moved.`);
   }
 
@@ -822,7 +835,8 @@ const Commands = (() => {
       if (opt(r) === 'Displacement' || r == null) {
         const d = yield req('point', 'Specify displacement <0,0,0>', { default: P(0, 0) });
         if (!isPt(d)) return;
-        orig.forEach((e) => { const t = Ent.transform(e, G.mTranslate(d.x, d.y)); delete t.id; api.add(t); });
+        const dz = !activeCmdPlane() ? (d.z || 0) : 0;
+        orig.forEach((e) => { const t = shiftZ(xf(e, G.mTranslate(d.x, d.y)), dz); delete t.id; api.add(t); });
         api.log(`${ids.length} object(s) copied.`);
         return;
       }
@@ -832,7 +846,7 @@ const Commands = (() => {
     const batches = [];
     let total = 0;
     for (;;) {
-      api.preview = (c) => orig.map((e) => Ent.transform(e, G.mTranslate(c.x - base.x, c.y - base.y)));
+      api.preview = (c) => orig.map((e) => xf(e, G.mTranslate(c.x - base.x, c.y - base.y)));
       const p = yield req('point', 'Specify second point of displacement or [Array/Exit/Undo] <exit>', { base, options: ['Array', 'Exit', 'Undo'] });
       if (opt(p) === 'Undo') {
         const prev = batches.pop();
@@ -846,7 +860,7 @@ const Commands = (() => {
         if (!isFinite(N) || N < 2) { api.log('Need at least 2 items.'); continue; }
         api.preview = (c) => {
           const out = [], dx = c.x - base.x, dy = c.y - base.y;
-          for (let i = 1; i < N; i++) for (const e of orig) out.push(Ent.transform(e, G.mTranslate(dx * i, dy * i)));
+          for (let i = 1; i < N; i++) for (const e of orig) out.push(xf(e, G.mTranslate(dx * i, dy * i)));
           return out;
         };
         const sp = yield req('point', 'Specify second point or [Fit]', { base, options: ['Fit'] });
@@ -855,7 +869,7 @@ const Commands = (() => {
           fit = true;
           api.preview = (c) => {
             const out = [], dx = (c.x - base.x) / (N - 1), dy = (c.y - base.y) / (N - 1);
-            for (let i = 1; i < N; i++) for (const e of orig) out.push(Ent.transform(e, G.mTranslate(dx * i, dy * i)));
+            for (let i = 1; i < N; i++) for (const e of orig) out.push(xf(e, G.mTranslate(dx * i, dy * i)));
             return out;
           };
           endPt = yield req('point', 'Specify last point of array', { base });
@@ -865,15 +879,16 @@ const Commands = (() => {
         const stepY = fit ? (endPt.y - base.y) / (N - 1) : (endPt.y - base.y);
         const added = [];
         for (let i = 1; i < N; i++) {
-          orig.forEach((e) => { const t = Ent.transform(e, G.mTranslate(stepX * i, stepY * i)); delete t.id; const a = api.add(t); if (a && a.id) added.push(a.id); });
+          orig.forEach((e) => { const t = xf(e, G.mTranslate(stepX * i, stepY * i)); delete t.id; const a = api.add(t); if (a && a.id) added.push(a.id); });
         }
         batches.push(added); total += added.length;
         if (api.S.copyMode === 'Single') break;
         continue;
       }
       if (opt(p) === 'Exit' || !isPt(p)) break;
+      const dz = !activeCmdPlane() ? ((p.z || 0) - (base.z || 0)) : 0;
       const added = [];
-      orig.forEach((e) => { const t = Ent.transform(e, G.mTranslate(p.x - base.x, p.y - base.y)); delete t.id; const a = api.add(t); if (a && a.id) added.push(a.id); });
+      orig.forEach((e) => { const t = shiftZ(xf(e, G.mTranslate(p.x - base.x, p.y - base.y)), dz); delete t.id; const a = api.add(t); if (a && a.id) added.push(a.id); });
       batches.push(added); total += added.length;
       if (api.S.copyMode === 'Single') break;
     }
@@ -889,7 +904,7 @@ const Commands = (() => {
     const orig = ids.map((id) => api.get(id));
     let copy = false, refAng = 0;
     for (;;) {
-      api.preview = (c) => orig.map((e) => Ent.transform(e, G.mRotate(base, G.angle(base, c) - refAng)));
+      api.preview = (c) => orig.map((e) => xf(e, G.mRotate(base, G.angle(base, c) - refAng)));
       const a = yield req('angle', `Specify rotation angle${copy ? ' (copy)' : ''}`, { base, options: ['Copy', 'Reference'] });
       if (opt(a) === 'Copy') { copy = !copy; api.log(copy ? 'Rotating a copy of the selected objects.' : 'Copy off.'); continue; }
       if (opt(a) === 'Reference') {
@@ -906,7 +921,7 @@ const Commands = (() => {
       return;
     }
     function apply(m) {
-      orig.forEach((e) => { const t = Ent.transform(e, m); if (copy) { delete t.id; api.add(t); } else api.replace(e.id, t); });
+      orig.forEach((e) => { const t = xf(e, m); if (copy) { delete t.id; api.add(t); } else api.replace(e.id, t); });
       api.log(`${ids.length} object(s) ${copy ? 'copied and ' : ''}rotated.`);
     }
   }
@@ -919,17 +934,17 @@ const Commands = (() => {
     const orig = ids.map((id) => api.get(id));
     let copy = false;
     const apply = (s) => {
-      orig.forEach((e) => { const t = Ent.transform(e, G.mScale(base, s)); if (copy) { delete t.id; api.add(t); } else api.replace(e.id, t); });
+      orig.forEach((e) => { const t = xf(e, G.mScale(base, s)); if (copy) { delete t.id; api.add(t); } else api.replace(e.id, t); });
       api.log(`${ids.length} object(s) ${copy ? 'copied and ' : ''}scaled by ${Ent.fmt(s)}.`);
     };
     for (;;) {
-      api.preview = (c) => { const s = G.dist(base, c); return s > 1e-9 ? orig.map((e) => Ent.transform(e, G.mScale(base, s))) : []; };
+      api.preview = (c) => { const s = G.dist(base, c); return s > 1e-9 ? orig.map((e) => xf(e, G.mScale(base, s))) : []; };
       const s = yield req('distance', `Specify scale factor${copy ? ' (copy)' : ''}`, { base, options: ['Copy', 'Reference'] });
       if (opt(s) === 'Copy') { copy = !copy; continue; }
       if (opt(s) === 'Reference') {
         const r1 = yield req('distance', 'Specify reference length <1>', { default: 1 });
         if (typeof r1 !== 'number' || r1 <= 0) return;
-        api.preview = (c) => { const k = G.dist(base, c) / r1; return k > 1e-9 ? orig.map((e) => Ent.transform(e, G.mScale(base, k))) : []; };
+        api.preview = (c) => { const k = G.dist(base, c) / r1; return k > 1e-9 ? orig.map((e) => xf(e, G.mScale(base, k))) : []; };
         const n = yield req('distance', 'Specify new length', { base });
         if (typeof n !== 'number' || n <= 0) return;
         apply(n / r1);
@@ -947,14 +962,14 @@ const Commands = (() => {
     const a = yield req('point', 'Specify first point of mirror line');
     if (!isPt(a)) return;
     const orig = ids.map((id) => api.get(id));
-    api.preview = (c) => (G.dist(a, c) > 1e-9 ? orig.map((e) => Ent.transform(e, G.mMirror(a, c))) : []);
+    api.preview = (c) => (G.dist(a, c) > 1e-9 ? orig.map((e) => xf(e, G.mMirror(a, c))) : []);
     const b = yield req('point', 'Specify second point of mirror line', { base: a });
     if (!isPt(b) || G.dist(a, b) < 1e-9) return;
     const m = G.mMirror(a, b);
-    api.preview = () => orig.map((e) => Ent.transform(e, m));
+    api.preview = () => orig.map((e) => xf(e, m));
     const k = yield req('keyword', 'Erase source objects? <No>', { options: ['Yes', 'No'] });
     const erase = opt(k) === 'Yes';
-    orig.forEach((e) => { const t = Ent.transform(e, m); if (erase) api.replace(e.id, t); else { delete t.id; api.add(t); } });
+    orig.forEach((e) => { const t = xf(e, m); if (erase) api.replace(e.id, t); else { delete t.id; api.add(t); } });
   }
 
   function* ERASE(api) {
@@ -1008,13 +1023,17 @@ const Commands = (() => {
       const e = api.get(r.id);
       if (!['line', 'circle', 'arc', 'pline'].includes(e.type)) { api.log('Cannot offset that object.'); continue; }
       api.highlight = [e.id];
-      api.preview = (c) => { const dd = through ? throughDist(e, c) : d; const t = dd > 1e-9 ? Ent.offset(e, dd, c) : null; return t ? [t] : []; };
+      const hasEPl = Ent.hasPlane && Ent.hasPlane(e);
+      const localC = (c) => (hasEPl && !activeCmdPlane() ? Ent.planeFrom3D(e.plane, c) : c);
+      api.preview = (c) => { const lc = localC(c); const dd = through ? throughDist(e, lc) : d; const t = dd > 1e-9 ? Ent.offset(e, dd, lc) : null; return t ? [t] : []; };
       const side = yield req('point', through ? 'Specify through point' : 'Specify point on side to offset');
       api.highlight = [];
       if (!isPt(side)) return;
-      const dd = through ? throughDist(e, side) : d;
-      const t = dd > 1e-9 ? Ent.offset(e, dd, side) : null;
+      const ls = localC(side);
+      const dd = through ? throughDist(e, ls) : d;
+      const t = dd > 1e-9 ? Ent.offset(e, dd, ls) : null;
       if (!t) { api.log('Offset not possible.'); continue; }
+      if (hasEPl && !t.plane) t.plane = Ent.clone(e.plane);
       if (layerOpt === 'Current' && api.currentLayer) t.layer = api.currentLayer();
       const added = api.add(t);
       let removed = null;
@@ -1614,7 +1633,7 @@ const Commands = (() => {
     // [setting key, label, applies to, property keys]
     ['color', 'Color', null, ['color', 'trueColor']],
     ['layer', 'Layer', null, ['layer']],
-    ['lt', 'Linetype', null, ['lt']],
+    ['lt', 'Linetype', null, ['lt', 'ltScale']],
     ['lw', 'Lineweight', null, ['lw', '_lwDxf']],
     ['material', 'Material (3D solids)', ['solid'], ['material']],
     ['text', 'Text (style, height, font, bold, italic, width)', ['text', 'mtext', 'attdef', 'table'],
@@ -1992,7 +2011,16 @@ const Commands = (() => {
   /* Find the closed area around point p: outer boundary + islands. Works with closed objects and with lines/arcs. */
   function findBoundary(api, p, opts = {}) {
     const vr = opts.ignoreViewRect ? null : api.viewRect();
-    const ents = (opts.ents || api.visibleEntities()).filter((e) => !['text', 'mtext', 'dim', 'hatch', 'leader', 'solid', 'helix'].includes(e.type));
+    const samePl = (a, b) => {
+      if (!a && !b) return true;
+      if (!a || !b || !Ent.planeNormal3) return false;
+      const na = Ent.planeNormal3(a), nb = Ent.planeNormal3(b);
+      const d = na.x * nb.x + na.y * nb.y + na.z * nb.z;
+      if (Math.abs(d) < 0.999) return false;
+      const off = (b.o.x - a.o.x) * na.x + (b.o.y - a.o.y) * na.y + ((b.o.z || 0) - (a.o.z || 0)) * na.z;
+      return Math.abs(off) < 1e-3;
+    };
+    const ents = (opts.ents || api.visibleEntities()).filter((e) => !['text', 'mtext', 'dim', 'hatch', 'leader', 'solid', 'helix'].includes(e.type) && (opts.wp === undefined || samePl(Ent.hasPlane && Ent.hasPlane(e) ? e.plane : null, opts.wp)));
     const onScreen = (e) => { if (!vr) return true; const b = Ent.bbox(e); return !(b.x2 < vr.x1 || b.x1 > vr.x2 || b.y2 < vr.y1 || b.y1 > vr.y2); };
     // 1) segments
     const segs = [];
@@ -2740,15 +2768,15 @@ const Commands = (() => {
     if (!ids) return;
     const orig = ids.map((id) => api.get(id));
     const s1 = yield req('point', 'Specify first source point'); if (!isPt(s1)) return;
-    api.preview = (c) => orig.map((e) => Ent.transform(e, G.mTranslate(c.x - s1.x, c.y - s1.y)));   // objects follow the cursor
+    api.preview = (c) => orig.map((e) => xf(e, G.mTranslate(c.x - s1.x, c.y - s1.y)));   // objects follow the cursor
     const d1 = yield req('point', 'Specify first destination point', { base: s1 }); if (!isPt(d1)) return;
     let m = G.mTranslate(d1.x - s1.x, d1.y - s1.y);
-    api.preview = () => orig.map((e) => Ent.transform(e, m));
+    api.preview = () => orig.map((e) => xf(e, m));
     const s2 = yield req('point', 'Specify second source point or <continue>');
     if (isPt(s2)) {
       const m0 = m, s2m = P(s2.x + d1.x - s1.x, s2.y + d1.y - s1.y);
       // preview: rotated about the first destination point so that the second source point lines up with the cursor
-      api.preview = (c) => [...orig.map((e) => Ent.transform(Ent.transform(e, m0), G.mRotate(d1, G.angle(d1, c) - G.angle(d1, s2m)))), { type: 'line', x1: d1.x, y1: d1.y, x2: c.x, y2: c.y }];
+      api.preview = (c) => [...orig.map((e) => xf(xf(e, m0), G.mRotate(d1, G.angle(d1, c) - G.angle(d1, s2m)))), { type: 'line', x1: d1.x, y1: d1.y, x2: c.x, y2: c.y }];
       const d2 = yield req('point', 'Specify second destination point', { base: s2 }); if (!isPt(d2)) return;
       api.preview = null;
       const k = yield req('keyword', 'Scale objects based on alignment points? <No>', { options: ['Yes', 'No'] });
@@ -2758,7 +2786,7 @@ const Commands = (() => {
       const mul = (A, B) => [A[0] * B[0] + A[2] * B[1], A[1] * B[0] + A[3] * B[1], A[0] * B[2] + A[2] * B[3], A[1] * B[2] + A[3] * B[3], A[0] * B[4] + A[2] * B[5] + A[4], A[1] * B[4] + A[3] * B[5] + A[5]];
       m = mul(Sm, mul(R, m));
     }
-    ids.forEach((id) => api.replace(id, Ent.transform(api.get(id), m)));
+    ids.forEach((id) => api.replace(id, xf(api.get(id), m)));
     api.log(`${ids.length} object(s) aligned.`);
   }
 

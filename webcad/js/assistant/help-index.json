@@ -652,6 +652,12 @@
     "options": []
   },
   {
+    "name": "CELTSCALE",
+    "aliases": [],
+    "description": "Current entity linetype scale",
+    "options": []
+  },
+  {
     "name": "CENTERDISASSOCIATE",
     "aliases": [],
     "description": "Remove associativity from center marks or centerlines",

@@ -1428,6 +1428,8 @@ const Ent = (() => {
         if (!t.layer || t.layer === '0') t.layer = e.layer;
         if ((t.color == null || t.color === 0) && e.color != null) t.color = e.color;
         if (t.color === 0) delete t.color;
+        if ((t.lt == null || t.lt === 'BYBLOCK') && e.lt) t.lt = e.lt;
+        if (e.ltScale != null && e.ltScale > 0 && e.ltScale !== 1) t.ltScale = (t.ltScale > 0 ? t.ltScale : 1) * e.ltScale;
         kids.push(t);
       };
       const done = new Set();
@@ -1811,16 +1813,16 @@ const Ent = (() => {
     return { x1, y1, x2, y2 };
   }
 
-  function primDist(pr, p) {
+  function primDist(pr, p, tol = 0) {
     switch (pr.k) {
       case 'seg': return G.distPtSeg(p, pr.a, pr.b);
       case 'circ': return Math.abs(G.dist(p, pr.c) - pr.r);
       case 'arc': return G.distPtArc(p, pr.c, pr.r, pr.a1, pr.a2);
       case 'text': case 'tri': {
         const poly = pr.k === 'text' ? textRect(pr) : pr.pts;
-        if (G.pointInPoly(p, poly)) return 0;
         let m = Infinity;
         for (let i = 0; i < poly.length; i++) m = Math.min(m, G.distPtSeg(p, poly[i], poly[(i + 1) % poly.length]));
+        if (G.pointInPoly(p, poly)) return pr.k === 'tri' && tol > 0 ? Math.min(m, tol * 0.85) : 0;
         return m;
       }
     }
@@ -1831,12 +1833,28 @@ const Ent = (() => {
     for (const l of loops) for (let i = 0; i < l.length; i++) m = Math.min(m, G.distPtSeg(p, l[i], l[(i + 1) % l.length]));
     return m;
   }
-  function hitDist(e, p, tol = 0) {
+  function hitDistInfo(e, p, tol = 0, inBlock = false) {
     if (e.type === 'hatch') {
       const loops = hasPlane(e) ? e.loops.map((l) => l.map((q) => planeTo3D(e.plane, q))) : e.loops;
       const edge = loopsEdgeDist(loops, p);
-      if (pointInLoops(p, loops)) return Math.min(edge, tol * 0.6);
-      return edge;
+      if (!inBlock) {
+        if (pointInLoops(p, loops)) return { d: Math.min(edge, tol * 0.6), fillOnly: edge >= tol };
+        return { d: edge, fillOnly: false };
+      }
+      // Inside a block, don't let blank empty space inside patterned hatches or huge SOLID background fills hijack clicks over the drawing
+      let m = edge;
+      const isSolidFill = (e.pattern === 'SOLID' && !e.pat) || !!e.grad;
+      if (!isSolidFill) {
+        if (m >= tol) {
+          for (const pr of viewPrims(e)) { const d = primDist(pr, p, tol); if (d < m) { m = d; if (m === 0) break; } }
+        }
+        return { d: m, fillOnly: false };
+      }
+      if (m >= tol && tol > 0 && pointInLoops(p, loops)) {
+        const kb = bbox(e);
+        if (Math.min(kb.x2 - kb.x1, kb.y2 - kb.y1) <= tol * 16) return { d: Math.min(m, tol * 0.85), fillOnly: true };
+      }
+      return { d: m, fillOnly: false };
     }
     if (e.type === 'insert') {
       const childMayHit = (k, lim) => {
@@ -1854,31 +1872,52 @@ const Ent = (() => {
         }
         return true;
       };
+      const scanChildren = (initD) => {
+        let bestD = initD, bestFill = false, geomD = initD;
+        for (const k of children(e)) {
+          const lim = tol > 0 ? (geomD < tol ? geomD : tol) : 0;
+          if (!childMayHit(k, lim)) continue;
+          const inf = hitDistInfo(k, p, tol, true);
+          if (inf.d >= bestD) continue;
+          if (!inf.fillOnly) {
+            bestD = inf.d; geomD = inf.d; bestFill = false;
+            if (bestD === 0) break;
+          } else if (geomD >= tol) {
+            bestD = inf.d; bestFill = true;
+          }
+        }
+        return { d: bestD, fillOnly: bestFill };
+      };
       if (e.clip && !e.clip.off && e.clip.pts && e.clip.pts.length >= 3) {
         const cpts = hasPlane(e) ? e.clip.pts.map((q) => planeTo3D(e.plane, q)) : e.clip.pts;
         const edge = loopsEdgeDist([cpts], p);
-        if (!pointInLoops(p, [cpts])) return edge;
-        let m = edge;
-        for (const k of children(e)) {
-          const lim = tol > 0 ? Math.min(tol, m) : 0;
-          if (!childMayHit(k, lim)) continue;
-          const d = hitDist(k, p, tol);
-          if (d < m) { m = d; if (m === 0) break; }
-        }
-        return m;
+        if (!pointInLoops(p, [cpts])) return { d: edge, fillOnly: false };
+        return scanChildren(edge);
       }
-      let m = Infinity;
-      for (const k of children(e)) {
-        const lim = tol > 0 ? (m < tol ? m : tol) : 0;
-        if (!childMayHit(k, lim)) continue;
-        const d = hitDist(k, p, tol);
-        if (d < m) { m = d; if (m === 0) break; }
-      }
-      return m;
+      return scanChildren(Infinity);
     }
-    let m = Infinity;
-    for (const pr of viewPrims(e)) { const d = primDist(pr, p); if (d < m) { m = d; if (m === 0) break; } }
-    return m;
+    let m = Infinity, edgeOnly = Infinity, hasTri = false;
+    for (const pr of viewPrims(e)) {
+      const d = primDist(pr, p, tol);
+      if (d < m) { m = d; if (m === 0 && pr.k !== 'tri') break; }
+      if (pr.k === 'tri') hasTri = true;
+      else if (d < edgeOnly) edgeOnly = d;
+    }
+    if (hasTri && tol > 0 && (e.type === 'solid2d' || e.type === 'trace2d')) {
+      const polyPts = e.pts || [];
+      const edge = loopsEdgeDist([hasPlane(e) ? polyPts.map((q) => planeTo3D(e.plane, q)) : polyPts], p);
+      if (edge >= tol && m < tol) {
+        if (inBlock) {
+          const kb = bbox(e);
+          if (Math.min(kb.x2 - kb.x1, kb.y2 - kb.y1) > tol * 16) return { d: edge, fillOnly: false };
+        }
+        return { d: m, fillOnly: true };
+      }
+    }
+    return { d: m, fillOnly: false };
+  }
+  function hitDist(e, p, tol = 0) {
+    return hitDistInfo(e, p, tol, false).d;
   }
 
   function insideRect(e, r) {
@@ -2513,11 +2552,11 @@ const Ent = (() => {
   }
 
   return {
-    clone, fmt, measure, prims, tess, tessAll, textRect, bbox, hitDist, insideRect, crossesRect, snaps, grips,
+    clone, fmt, measure, prims, tess, tessAll, textRect, bbox, hitDist, hitDistInfo, insideRect, crossesRect, snaps, grips,
     transform, transformInPlane, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
     geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, arrLevelPlanes, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
     bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, addFonts, fontNames, dimExtra, dimNum, dimAngText: fmtAng, dimLabel, dimTolerance, arrowShape, insertMatrix, invAff, attribItems, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
-    hasPlane, planeTo3D, planeFrom3D, displayPrims, viewPrims, dimPicture, dimPicSig, sealDimPictures,
+    hasPlane, planeTo3D, planeFrom3D, planeNormal3: planeNorm3, displayPrims, viewPrims, dimPicture, dimPicSig, sealDimPictures,
     setStyleSource(fn) { styleSource = fn; },
     get precision() { return precision; }, set precision(v) { precision = v; },
     setBlockSource(fn) { blockSource = fn; },

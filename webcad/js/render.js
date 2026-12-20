@@ -241,14 +241,13 @@
     const key = names.find((x) => x.toUpperCase() === n.toUpperCase()); if (!key) { api.log(`Camera "${n}" not found.`); return; }
     if (o === 'Delete') { const c = { ...d.cameras }; delete c[key]; d.cameras = c; api.markDirty(); api.log(`Camera "${key}" deleted.`); return; }
     const st = d.cameras[key];
+    if (st.style && View3D.setStyle) View3D.setStyle(st.style);
+    if (st.quality && View3D.setQuality) View3D.setQuality(st.quality);
     if (st.persp != null) View3D.setPersp(st.persp);
     View3D.setDir(st.dir, true);
-    if (st.target && st.halfH) {
-      const a = st.target, h = st.halfH;
-      const dx = h * 0.85, dy = h * 0.85;
-      if (W().api && W().api.zoomWindow) {
-        W().api.zoomWindow({ x: a[0] - dx, y: a[1] - dy, z: a[2] || 0 }, { x: a[0] + dx, y: a[1] + dy, z: a[2] || 0 });
-      }
+    if (View3D.setState) {
+      const t = Array.isArray(st.target) ? { x: st.target[0], y: st.target[1], z: st.target[2] || 0 } : st.target;
+      View3D.setState({ target: t, up: st.up, halfH: st.halfH, persp: st.persp });
     }
     api.log(`Camera "${key}" restored.`);
   }

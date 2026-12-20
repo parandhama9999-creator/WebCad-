@@ -584,8 +584,8 @@ svg.ico .fr { fill: #ff5d5d; stroke: none; }
 /* 3D viewport */
 #cv3d { position: absolute; inset: 0; display: block; cursor: none; touch-action: none; z-index: 1; }
 #cv3d[hidden], #vc3d[hidden], #cv3dov[hidden] { display: none; }
-#cv3dov { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
-#vc3d { position: absolute; top: 28px; right: 44px; width: 120px; height: 120px; z-index: 3; cursor: pointer; }
+#cv3dov { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+#vc3d { position: absolute; top: 28px; right: 44px; width: 120px; height: 120px; z-index: 4; cursor: pointer; }
 #cv { position: relative; z-index: 0; }
 #vp3dMenu { position: fixed; z-index: 1000; min-width: 170px; }
 #vp3dMenu .mitem.on { color: #fff; }

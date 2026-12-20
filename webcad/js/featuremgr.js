@@ -57,7 +57,7 @@ const FeatureMgr = (() => {
     if (!active) return undefined;
     return DRAW.has(cmdName) ? active.plane : undefined;
   };
-  const DRAW = new Set(['LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'ARC', 'POLYGON', 'ELLIPSE', 'SPLINE', 'DONUT', 'POINT', 'XLINE', 'RAY', 'SLOT', 'TEXT', 'MTEXT', 'TTR', 'FILLET', 'CHAMFER', 'OFFSET', 'TRIM', 'EXTEND', 'MIRROR', 'COPY', 'MOVE', 'ROTATE', 'SCALE', 'ARRAY', 'ARRAYRECT', 'ARRAYPOLAR', 'STRETCH', 'BREAK', 'JOIN', 'EXPLODE', 'ERASE', 'REGION', 'BOUNDARY', 'HATCH', 'GRADIENT', 'REVCLOUD', 'WIPEOUT', 'LEADER', 'MLEADER', 'TABLE', 'DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMDIAMETER', 'DIMANGULAR', 'DIMARC', 'DIMORDINATE', 'DIMJOGGED', 'DLI']);
+  const DRAW = new Set(['LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'ARC', 'POLYGON', 'ELLIPSE', 'SPLINE', 'DONUT', 'POINT', 'XLINE', 'RAY', 'SLOT', 'TEXT', 'MTEXT', 'TTR', 'FILLET', 'CHAMFER', 'OFFSET', 'TRIM', 'EXTEND', 'MIRROR', 'COPY', 'MOVE', 'ROTATE', 'SCALE', 'ARRAY', 'ARRAYRECT', 'ARRAYPOLAR', 'STRETCH', 'BREAK', 'JOIN', 'EXPLODE', 'ERASE', 'REGION', 'BOUNDARY', 'HATCH', 'GRADIENT', 'REVCLOUD', 'WIPEOUT', 'LEADER', 'MLEADER', 'TABLE', 'DIM', 'DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMDIAMETER', 'DIMANGULAR', 'DIMARC', 'DIMORDINATE', 'DIMJOGGED', 'DLI']);
   const isActive = () => !!active;
 
   function setViewFor(planeName, plane) {
@@ -254,7 +254,7 @@ const FeatureMgr = (() => {
     document.querySelectorAll('#viewport canvas').forEach((cv) => { cv.style.cursor = 'crosshair'; });
     picking = {
       down: (ev) => {
-        if (ev.button !== 0 || !ev.target || ev.target.tagName !== 'CANVAS' || !ev.target.closest('#viewport')) return;
+        if (ev.button !== 0 || !ev.target || ev.target.tagName !== 'CANVAS' || !ev.target.closest('#viewport') || ev.target.id === 'vc3d') return;
         ev.preventDefault(); ev.stopPropagation();
         const r = facePlaneAt(ev.clientX, ev.clientY);
         if (r.err) { W().api.log(r.err, 'err'); h.textContent = r.err + '  ·  Esc cancels'; return; }

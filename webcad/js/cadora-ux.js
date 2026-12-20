@@ -116,12 +116,12 @@ const CadoraUX = (() => {
           const n = G.perp(G.norm(G.sub(b, a)));
           const off = G.add(m, G.mul(n, (api.S.dimHeight || 3.5) * 4));
           const rot = dimMode === 'hor' ? 0 : dimMode === 'ver' ? Math.PI / 2 : (Math.abs(b.y - a.y) < 1e-9 ? 0 : Math.abs(b.x - a.x) < 1e-9 ? Math.PI / 2 : null);
-          return [{ type: 'dim', x1: a.x, y1: a.y, x2: b.x, y2: b.y, ox: off.x, oy: off.y, rot, dimstyle: api.S.dimStyle, _color: '#f2c66d' }];
+          return [{ type: 'dim', x1: a.x, y1: a.y, x2: b.x, y2: b.y, ox: off.x, oy: off.y, rot, ...(he.plane ? { plane: Ent.clone(he.plane) } : {}), dimstyle: api.S.dimStyle, _color: '#f2c66d' }];
         }
         if (he.type === 'circle' || he.type === 'arc') {
           const kind = he.type === 'circle' ? 'dia' : 'rad';
           const o = G.polar(P(he.cx, he.cy), G.angle(P(he.cx, he.cy), c), he.r * 1.45);
-          return [{ type: 'dim', kind, x1: he.cx, y1: he.cy, r: he.r, ...(he.type === 'arc' ? { a1: he.a1, a2: he.a2 } : {}), ox: o.x, oy: o.y, dimstyle: api.S.dimStyle, _color: '#f2c66d' }];
+          return [{ type: 'dim', kind, x1: he.cx, y1: he.cy, r: he.r, ...(he.type === 'arc' ? { a1: he.a1, a2: he.a2 } : {}), ...(he.plane ? { plane: Ent.clone(he.plane) } : {}), ox: o.x, oy: o.y, dimstyle: api.S.dimStyle, _color: '#f2c66d' }];
         }
         return [];
       };
@@ -166,7 +166,7 @@ const CadoraUX = (() => {
         let kind = hit.type === 'circle' ? 'dia' : 'rad';
         const src = hit._hid != null ? api.get(hit._hid) : null;
         const assoc = U && U.assocForCurve ? U.assocForCurve(src ? [src] : [], hit._hid, hit) : null;
-        const mkRad = (c) => ({ type: 'dim', kind, x1: hit.cx, y1: hit.cy, r: hit.r, ...(hit.type === 'arc' ? { a1: hit.a1, a2: hit.a2 } : {}), ox: c.x, oy: c.y, ...(assoc ? { assoc } : {}), dimstyle: api.S.dimStyle });
+        const mkRad = (c) => ({ type: 'dim', kind, x1: hit.cx, y1: hit.cy, r: hit.r, ...(hit.type === 'arc' ? { a1: hit.a1, a2: hit.a2 } : {}), ...(hit.plane ? { plane: Ent.clone(hit.plane) } : {}), ox: c.x, oy: c.y, ...(assoc ? { assoc } : {}), dimstyle: api.S.dimStyle });
         for (;;) {
           api.preview = (c) => [mkRad(c)];
           const p = yield req('point', 'Specify dimension line location', { options: [kind === 'dia' ? 'Radius' : 'Diameter'], noSnap: true });

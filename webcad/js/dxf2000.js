@@ -162,6 +162,7 @@
       const head = (type, sub) => {
         W(0, type); W(5, takeHandle(e._dxfHandle)); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, e.layer || '0');
         if (e.lt) W(6, e.lt);
+        if (e.ltScale != null && e.ltScale !== 1) W(48, num(e.ltScale));
         if (e.color != null) W(62, e.color);
         if (e.trueColor != null) W(420, e.trueColor);
         if (e.lw != null) W(370, lwRaw(e));
@@ -193,6 +194,7 @@
       function head2(E, type, sub) {
         W(0, type); W(5, takeHandle(E._dxfHandle)); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, E.layer || '0');
         if (E.lt) W(6, E.lt);
+        if (E.ltScale != null && E.ltScale !== 1) W(48, num(E.ltScale));
         if (E.color != null) W(62, E.color);
         if (E.trueColor != null) W(420, E.trueColor);
         if (E.lw != null) W(370, lwRaw(E));
@@ -578,6 +580,7 @@
     putHV('$INSUNITS', [[70, String(units)]]);
     putHV('$MEASUREMENT', [[70, units === 1 || units === 2 ? '0' : '1']]);
     putHV('$LTSCALE', [[40, String(num(doc.ltScale == null ? 1 : doc.ltScale))]]);
+    if (doc.curLtScale != null && doc.curLtScale !== 1) putHV('$CELTSCALE', [[40, String(num(doc.curLtScale))]]);
     putHV('$DIMSTYLE', [[2, 'Standard']]);
     putHV('$TEXTSTYLE', [[7, 'Standard']]);
     putHV('$CLAYER', [[8, doc.currentLayer || '0']]);

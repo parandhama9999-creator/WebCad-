@@ -154,7 +154,7 @@
     const pick = yield req('entity', 'Select parent view'); if (!pick || !pick.id) return;
     const e = api.get(pick.id);
     if (!e || e.type !== 'insert' || !e.view) { api.log('Select a drawing view made by VIEWBASE.'); return; }
-    const solids = (e.view.src || []).map(modelEnt).filter((s) => s && s.type === 'solid');
+    const solids = (e.view.src || []).map(modelEnt).filter((s) => s && (Solid3D.isSolid ? Solid3D.isSolid(s) : (s.type === 'solid' && !s.surface && !s.isMesh)));
     if (!solids.length) { api.log('The model of this view was deleted.'); return; }
     if (!Kernel.ok()) yield* waitFor(Kernel.load());
     const n = yield* projectedLoop(api, solids, { d: e.view.d, x: e.view.x }, P(e.x, e.y), e.sx, e.view.hidden, e.view.first, e.view);

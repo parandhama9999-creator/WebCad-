@@ -28,6 +28,7 @@ const IO = (() => {
     const common = (e, type) => {
       w(0, type); w(8, e.layer || '0');
       if (e.lt) w(6, e.lt);
+      if (e.ltScale != null && e.ltScale !== 1) w(48, num(e.ltScale));
       if (e.color != null) w(62, e.color);
     };
     /* trapezoid decomposition of an even-odd polygon set -> SOLID entities */
@@ -292,6 +293,7 @@ const IO = (() => {
       const c = get(g, 62); if (c != null && +c > 0 && +c < 256) o.color = +c;
       const tc = get(g, 420); if (tc != null && +tc > 0) o.trueColor = +tc;
       const lt = (get(g, 6) || '').toUpperCase(); if (LINETYPES[lt]) o.lt = lt;
+      const lts = get(g, 48); if (lts != null && +lts > 0 && +lts !== 1) o.ltScale = +lts;
       const lw = get(g, 370); if (lw != null && +lw > 0) { o.lw = lwOf(lw); o._lwDxf = +lw; }
       const h = get(g, 5); if (h) o._dxfHandle = h;
       return o;
@@ -1092,8 +1094,9 @@ const IO = (() => {
         }
       }
       const def = LINETYPES[it.lt];
+      const es = it.ltScale > 0 ? it.ltScale : (it.e && it.e.ltScale > 0 ? it.e.ltScale : 1);
       const dash = def && def.pat.length && !['dim', 'text', 'mtext', 'leader', 'hatch'].includes(it.e.type)
-        ? def.pat.map((v) => Math.max(0.1, Math.abs(v) * (geom.ltScale || 1) * k)) : null;
+        ? def.pat.map((v) => Math.max(0.1, Math.abs(v) * (geom.ltScale || 1) * es * k)) : null;
       const stroke = { kind: 'stroke', color, width, dash, d: [], clip };
       const X = X2;
       for (const pr of Ent.prims(it.e)) {

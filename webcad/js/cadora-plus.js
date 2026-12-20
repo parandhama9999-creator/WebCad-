@@ -804,6 +804,11 @@
     const v = yield req('number', `Enter new linetype scale factor <${api.S.ltScale}>`, { default: api.S.ltScale });
     if (typeof v === 'number' && v > 0) { api.S.ltScale = v; W().refreshAll(); api.log(`LTSCALE = ${v}`); }
   }
+  function* CELTSCALE(api) {
+    const cur = W().doc.curLtScale != null ? W().doc.curLtScale : 1;
+    const v = yield req('number', `Enter new current entity linetype scale <${cur}>`, { default: cur });
+    if (typeof v === 'number' && v > 0) { W().doc.curLtScale = v; W().markDirty(); W().refreshAll(); api.log(`CELTSCALE = ${v}`); }
+  }
   function* LWEIGHT(api) { yield* currentProp(api, 'lineweight (mm)', 'curLw', (s) => { const w = parseFloat(s); return w >= 0 && w <= 2.11 ? w : null; }); }
   function* COLOR(api) { yield* currentProp(api, 'color (1-255)', 'curColor', (s) => { const c = parseInt(s, 10); return c >= 1 && c <= 255 ? c : null; }); }
   function* XREF(api) {
@@ -1022,7 +1027,7 @@
     LAYFRZ: [LAYFRZ, 'Freeze the layer of selected objects'], LAYTHW: [LAYTHW, 'Thaw all frozen layers'], LAYUNISO: [LAYUNISO, 'Restore layers hidden by LAYISO'],
     LAYCUR: [LAYCUR, 'Move objects to the current layer'], LAYMCH: [LAYMCH, 'Move objects to the layer of another object'], LAYMRG: [LAYMRG, 'Merge layers into one'], LAYDEL: [LAYDEL, 'Delete a layer and its objects'],
     AUDIT: [AUDIT, 'Check the drawing for errors and fix them'], CAL: [CAL, 'Calculator'], QUICKCALC: [CAL, 'Calculator'], LIMITS: [LIMITS, 'Set drawing limits'],
-    RENAME: [RENAME, 'Rename layers or blocks'], LINETYPE: [LINETYPE, 'Set the current linetype'], LTSCALE: [LTSCALE, 'Global linetype scale'], LWEIGHT: [LWEIGHT, 'Set the current lineweight'],
+    RENAME: [RENAME, 'Rename layers or blocks'], LINETYPE: [LINETYPE, 'Set the current linetype'], LTSCALE: [LTSCALE, 'Global linetype scale'], CELTSCALE: [CELTSCALE, 'Current entity linetype scale'], LWEIGHT: [LWEIGHT, 'Set the current lineweight'],
     COLOR: [COLOR, 'Set the current color'], XREF: [XREF, 'List, attach or detach referenced drawings'], WBLOCK: [WBLOCK, 'Write objects or a block to a new DWG/DXF file'],
     ATTSYNC: [ATTSYNC, 'Update block references to match their attribute definitions'], BATTMAN: [BATTMAN, 'Block Attribute Manager: add/edit/delete attribute definitions'], VIEW: [VIEW, 'Save and restore named views'], '3DARRAY': [ARRAY3D, 'Rectangular or polar array of solids in 3D'],
   });

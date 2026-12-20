@@ -5,7 +5,7 @@
 'use strict';
 
 (() => {
-  const TEXT_TYPES = new Set(['dim', 'leader', 'text', 'mtext']);
+  const TEXT_TYPES = new Set(['dim', 'leader', 'text', 'mtext', 'table', 'gdtol', 'datum', 'attdef']);
 
   function projectPoint(p) {
     if (typeof View3D === 'undefined' || !View3D.toScreen) return null;
@@ -22,8 +22,10 @@
       svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.id = 'dim3dOverlay';
       svg.setAttribute('aria-hidden', 'true');
-      svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;overflow:hidden;';
+      svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:hidden;';
       host.appendChild(svg);
+    } else if (svg.style.zIndex !== '2') {
+      svg.style.zIndex = '2';
     }
     return svg;
   }
@@ -42,39 +44,43 @@
     const entities = (WebCAD.api && WebCAD.api.visibleEntities && WebCAD.api.visibleEntities()) || [];
 
     for (const e of entities) {
-      const isDimBlock = e.type === 'insert' && e.name && e.name.startsWith('*D');
-      if (!TEXT_TYPES.has(e.type) && !isDimBlock) continue;
+      const isIns = e.type === 'insert';
+      if (!TEXT_TYPES.has(e.type) && !isIns) continue;
 
       let prims = [];
       try { prims = Ent.prims(e) || []; } catch (_) { continue; }
       const col = (WebCAD.colorOf && WebCAD.colorOf(e)) || '#f4f7fb';
+      const lvl = isIns && (e.z || (e.arr && (e.arr.levels | 0) > 1)) && Ent.arrLevelPlanes ? Ent.arrLevelPlanes(e) : null;
+      const planes = lvl && lvl.length ? lvl : [e.plane || null];
 
-      const toW = (q) => (Ent.hasPlane && Ent.hasPlane(e) ? Ent.planeTo3D(e.plane, q) : { x: q.x, y: q.y, z: q.z || 0 });
-      for (const pr of prims) {
-        if (pr.k !== 'text' || pr.s == null || pr.s === '') continue;
-        const p = projectPoint(toW(pr.p));
-        if (!p) continue;
-        const rot = pr.rot || 0;
-        const h = pr.h || 2.5;
-        const pRight = projectPoint(toW({ x: pr.p.x + Math.cos(rot) * h, y: pr.p.y + Math.sin(rot) * h, z: pr.p.z || 0 }));
-        const pUp = projectPoint(toW({ x: pr.p.x - Math.sin(rot) * h, y: pr.p.y + Math.cos(rot) * h, z: pr.p.z || 0 }));
-        const pxH = pUp ? Math.hypot(pUp.x - p.x, pUp.y - p.y) : 12;
-        if (pxH < 2.5) continue;
-        const angDeg = pRight ? (Math.atan2(pRight.y - p.y, pRight.x - p.x) * 180 / Math.PI) : 0;
+      for (const pl of planes) {
+        const toW = (q) => (pl ? Ent.planeTo3D(pl, q) : { x: q.x, y: q.y, z: q.z || 0 });
+        for (const pr of prims) {
+          if (pr.k !== 'text' || pr.s == null || pr.s === '') continue;
+          const p = projectPoint(toW(pr.p));
+          if (!p) continue;
+          const rot = pr.rot || 0;
+          const h = pr.h || 2.5;
+          const pRight = projectPoint(toW({ x: pr.p.x + Math.cos(rot) * h, y: pr.p.y + Math.sin(rot) * h, z: pr.p.z || 0 }));
+          const pUp = projectPoint(toW({ x: pr.p.x - Math.sin(rot) * h, y: pr.p.y + Math.cos(rot) * h, z: pr.p.z || 0 }));
+          const pxH = pUp ? Math.hypot(pUp.x - p.x, pUp.y - p.y) : (pRight ? Math.hypot(pRight.x - p.x, pRight.y - p.y) : 0);
+          if (pxH < 2.5) continue;
+          const angDeg = pRight ? (Math.atan2(pRight.y - p.y, pRight.x - p.x) * 180 / Math.PI) : 0;
 
-        const text = document.createElementNS(ns, 'text');
-        text.setAttribute('x', p.x.toFixed(1));
-        text.setAttribute('y', p.y.toFixed(1));
-        text.setAttribute('fill', pr.color || col);
-        text.setAttribute('font-family', (Ent.fontCss && Ent.fontCss(pr.font)) || 'Arial, sans-serif');
-        text.setAttribute('font-size', Math.max(9, Math.min(72, pxH)).toFixed(1) + 'px');
-        if (pr.bold) text.setAttribute('font-weight', 'bold');
-        if (pr.italic) text.setAttribute('font-style', 'italic');
-        text.setAttribute('text-anchor', pr.align === 'center' ? 'middle' : pr.align === 'right' ? 'end' : 'start');
-        text.setAttribute('dominant-baseline', 'alphabetic');
-        if (Math.abs(angDeg) > 0.2) text.setAttribute('transform', `rotate(${angDeg.toFixed(2)} ${p.x.toFixed(1)} ${p.y.toFixed(1)})`);
-        text.textContent = String(pr.s);
-        svg.appendChild(text);
+          const text = document.createElementNS(ns, 'text');
+          text.setAttribute('x', p.x.toFixed(1));
+          text.setAttribute('y', p.y.toFixed(1));
+          text.setAttribute('fill', pr.color || col);
+          text.setAttribute('font-family', (Ent.fontCss && Ent.fontCss(pr.font)) || 'Arial, sans-serif');
+          text.setAttribute('font-size', Math.max(9, Math.min(72, pxH)).toFixed(1) + 'px');
+          if (pr.bold) text.setAttribute('font-weight', 'bold');
+          if (pr.italic) text.setAttribute('font-style', 'italic');
+          text.setAttribute('text-anchor', pr.align === 'center' ? 'middle' : pr.align === 'right' ? 'end' : 'start');
+          text.setAttribute('dominant-baseline', 'alphabetic');
+          if (Math.abs(angDeg) > 0.2) text.setAttribute('transform', `rotate(${angDeg.toFixed(2)} ${p.x.toFixed(1)} ${p.y.toFixed(1)})`);
+          text.textContent = String(pr.s);
+          svg.appendChild(text);
+        }
       }
     }
   }

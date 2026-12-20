@@ -52,7 +52,7 @@
       if (!isPt(p)) break;
       const hit = Kernel.faceAt(shape, P3(p));
       if (!hit) continue;
-      if (hit.dist > Math.max(1e-3, Kernel.massProps(shape).volume ** (1 / 3) * 0.05)) { api.log('That point is not on the solid. Pick on a face.'); continue; }
+      if (hit.dist > Math.max(1e-3, Math.abs(Kernel.massProps(shape).volume) ** (1 / 3) * 0.05)) { api.log('That point is not on the solid. Pick on a face.'); continue; }
       const j = faces.indexOf(hit.index);
       if (j >= 0) faces.splice(j, 1); else faces.push(hit.index);   // clicking a picked face again removes it
       const polys = faces.flatMap((i) => { try { return Kernel.faceOutline(shape, i); } catch (x) { return []; } });
@@ -110,10 +110,10 @@
   function* INTERFERE(api) {
     if (!(yield* kernelReady(api))) return;
     const a = yield* sel(api, 'Select first set of objects'); if (!a) return;
-    const A = a.map((id) => api.get(id)).filter((e) => e && e.type === 'solid' && Kernel.hasBrep(e));
+    const A = a.map((id) => api.get(id)).filter((e) => e && e.type === 'solid' && !e.surface && !e.isMesh && Kernel.hasBrep(e));
     W().selection.clear();
     const b = yield req('select', 'Select second set of objects or <check first set>');
-    const B = (b || []).map((id) => api.get(id)).filter((e) => e && e.type === 'solid' && Kernel.hasBrep(e) && !a.includes(e.id));
+    const B = (b || []).map((id) => api.get(id)).filter((e) => e && e.type === 'solid' && !e.surface && !e.isMesh && Kernel.hasBrep(e) && !a.includes(e.id));
     if (A.length + B.length < 2) { api.log('Select at least two exact 3D solids.'); return; }
     const pairs = [];
     if (B.length) { for (const x of A) for (const y of B) pairs.push([x, y]); }
@@ -146,24 +146,27 @@
     }
     if (!isPt(r)) return;
     const wp = (window.View3D && View3D.active && View3D.active() && View3D.workingPlane) ? View3D.workingPlane() : { o: { x: 0, y: 0, z: r.z || 0 }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 } };
-    const toL = (p) => Ent.planeFrom3D ? Ent.planeFrom3D(wp, p) : { u: p.x, v: p.y };
-    const toW = (u, v) => Ent.planeTo3D ? Ent.planeTo3D(wp, { u, v }) : { x: u, y: v, z: wp.o.z || 0 };
+    const toL = (p) => (Ent.planeFrom3D ? Ent.planeFrom3D(wp, p) : P(p.x, p.y));
+    const toW = (x, y) => (Ent.planeTo3D ? Ent.planeTo3D(wp, P(x, y)) : { x, y, z: wp.o.z || 0 });
     const rL = toL(r);
-    api.preview = (c) => { const cL = toL(c); return [{ type: 'pline', closed: true, pts: [toW(rL.u, rL.v), toW(cL.u, rL.v), toW(cL.u, cL.v), toW(rL.u, cL.v)].map((q) => P(q.x, q.y)), plane: wp }]; };
+    api.preview = (c) => { const cL = toL(c); return [{ type: 'pline', closed: true, pts: [P(rL.x, rL.y), P(cL.x, rL.y), P(cL.x, cL.y), P(rL.x, cL.y)], plane: wp }]; };
     const c = yield req('point', 'Specify other corner', { base: r, noOrtho: true }); api.preview = null;
     if (!isPt(c)) return;
     const cL = toL(c);
-    if (Math.abs(cL.u - rL.u) < 1e-9 || Math.abs(cL.v - rL.v) < 1e-9) return;
-    const s = K(api, 'Planar surface', () => Kernel.rectSurface(P(rL.u, rL.v), P(cL.u, cL.v), wp)); if (!s) return;
+    if (Math.abs(cL.x - rL.x) < 1e-9 || Math.abs(cL.y - rL.y) < 1e-9) return;
+    const s = K(api, 'Planar surface', () => Kernel.rectSurface(P(rL.x, rL.y), P(cL.x, cL.y), wp)); if (!s) return;
     api.add(surfEnt(s, 'Planar surface'));
-    api.log(`Planar surface ${f(Math.abs(cL.u - rL.u))} x ${f(Math.abs(cL.v - rL.v))} created.`);
+    api.log(`Planar surface ${f(Math.abs(cL.x - rL.x))} x ${f(Math.abs(cL.y - rL.y))} created.`);
   }
   function* SURFEXTRUDE(api, preset) {
     if (!(yield* kernelReady(api))) return;
     const ids = preset || (yield* sel(api, 'Select curves to extrude as surfaces')); if (!ids) return;
     const es = ids.map((id) => api.get(id)).filter((e) => e && OPEN_CURVES.has(e.type));
     if (!es.length) { api.log('Select lines, arcs, polylines, splines, circles or ellipses.'); return; }
-    const h = yield req('distance', `Specify height of extrusion <${f(api.S.lastHeight || 10)}>`, { base: (Ent.snaps && Ent.snaps(es[0]) && Ent.snaps(es[0])[0]) || null, zDir: true, default: api.S.lastHeight || 10 });
+    const pn0 = (Ent.planeNormal3 && Ent.hasPlane && Ent.hasPlane(es[0])) ? Ent.planeNormal3(es[0].plane) : { x: 0, y: 0, z: 1 };
+    const sn0 = Ent.snaps && Ent.snaps(es[0]) && Ent.snaps(es[0])[0];
+    const base = sn0 ? { x: sn0.x, y: sn0.y, z: sn0.z || 0 } : { x: 0, y: 0, z: 0 };
+    const h = yield req('distance', `Specify height of extrusion <${f(api.S.lastHeight || 10)}>`, { base, zDir: [pn0.x, pn0.y, pn0.z], default: api.S.lastHeight || 10 });
     if (typeof h !== 'number' || Math.abs(h) < 1e-9) return;
     api.S.lastHeight = h;
     let n = 0;
@@ -233,7 +236,14 @@
     for (const id of ids) {
       const e = api.get(id); if (!e) continue;
       if (e.type !== 'region' && !Ent.closedPolygon(e)) { skipped++; continue; }
-      const s = e.type === 'region' ? K(api, 'Surface', () => Kernel.extrudeRegion({ pts: e.loops[0] }, e.loops.slice(1).map((l) => ({ pts: l })), 1).faces.find((fc) => Math.abs(fc.center.z) < 1e-9)) : K(api, 'Surface', () => Kernel.planarSurface(e));
+      const planeMat = (pl) => {
+        const pn = Ent.planeNormal3(pl);
+        return [pl.x.x, pl.x.y, pl.x.z || 0, 0, pl.y.x, pl.y.y, pl.y.z || 0, 0, pn.x, pn.y, pn.z, 0, pl.o.x, pl.o.y, pl.o.z || 0, 1];
+      };
+      const s = e.type === 'region' ? K(api, 'Surface', () => {
+        const fc = Kernel.extrudeRegion({ pts: e.loops[0] }, e.loops.slice(1).map((l) => ({ pts: l })), 1).faces.find((f0) => Math.abs(f0.center.z) < 1e-9);
+        return fc && Ent.hasPlane && Ent.hasPlane(e) ? Kernel.transformed(fc, planeMat(e.plane)) : fc;
+      }) : K(api, 'Surface', () => Kernel.planarSurface(e));
       if (s) { api.add(surfEnt(s, 'Planar surface', e)); api.remove(id); n++; }
     }
     api.log(`${n} object(s) converted to surfaces.${skipped ? ` ${skipped} open or non-planar object(s) skipped.` : ''}`);
@@ -254,7 +264,7 @@
     return { v, f };
   }
   function meshBox(a, b, h, n = 3) {
-    const [x0, x1] = [Math.min(a.x, b.x), Math.max(a.x, b.x)], [y0, y1] = [Math.min(a.y, b.y), Math.max(a.y, b.y)], z0 = Math.min(0, h), z1 = Math.max(0, h);
+    const [x0, x1] = [Math.min(a.x, b.x), Math.max(a.x, b.x)], [y0, y1] = [Math.min(a.y, b.y), Math.max(a.y, b.y)], zb = a.z || 0, z0 = zb + Math.min(0, h), z1 = zb + Math.max(0, h);
     const parts = [], L = (s, e, t) => s + (e - s) * t;
     const face = (fn) => parts.push(gridQuads(n, n, (i, j) => fn(i / n, j / n), false));
     face((u, w) => [L(x0, x1, w), L(y1, y0, u), z0]); face((u, w) => [L(x0, x1, w), L(y0, y1, u), z1]);
@@ -264,17 +274,27 @@
     return weld({ v, f }, Math.max(x1 - x0, y1 - y0, z1 - z0) * 1e-7);
   }
   function meshRevolve(profile, c, seg) {   // profile: [[r, z]] from bottom to top, revolved about the z axis at c
-    const m = gridQuads(profile.length - 1, seg, (i, j) => { const a = j / seg * 2 * Math.PI, [r, z] = profile[i]; return [c.x + r * Math.cos(a), c.y + r * Math.sin(a), z]; }, true);
+    const cz = c.z || 0;
+    const m = gridQuads(profile.length - 1, seg, (i, j) => { const a = j / seg * 2 * Math.PI, [r, z] = profile[i]; return [c.x + r * Math.cos(a), c.y + r * Math.sin(a), cz + z]; }, true);
     return weld(m, 1e-7 * (1 + profile.reduce((a, q) => Math.max(a, Math.abs(q[0]) + Math.abs(q[1])), 0)));
   }
   function meshPrimitive(kind, p) {
     const seg = 12;
     if (kind === 'Box') return meshBox(p.a, p.b, p.h);
-    if (kind === 'Cylinder') return meshRevolve([[0, 0], [p.r, 0], [p.r, p.h / 3], [p.r, 2 * p.h / 3], [p.r, p.h], [0, p.h]], p.c, seg);
-    if (kind === 'Cone') return meshRevolve([[0, 0], [p.r, 0], [p.r * 2 / 3, p.h / 3], [p.r / 3, 2 * p.h / 3], [0, p.h]], p.c, seg);
-    if (kind === 'Sphere') { const rings = 6, pr = []; for (let i = 0; i <= rings; i++) { const t = -Math.PI / 2 + Math.PI * i / rings; pr.push([p.r * Math.cos(t), p.r * Math.sin(t) + p.r]); } const m = meshRevolve(pr, p.c, seg); m.v = m.v.map((q) => [q[0], q[1], q[2] - p.r]); return m; }
-    if (kind === 'Pyramid') return meshRevolve([[0, 0], [p.r, 0], [p.r * 2 / 3, p.h / 3], [p.r / 3, 2 * p.h / 3], [0, p.h]], p.c, 4);
-    if (kind === 'Torus') { const m = gridQuads(8, seg, (i, j) => { const a = j / seg * 2 * Math.PI, t = i / 8 * 2 * Math.PI, rr = p.R + p.r * Math.cos(t); return [p.c.x + rr * Math.cos(a), p.c.y + rr * Math.sin(a), p.r * Math.sin(t)]; }, true); return weld(m, 1e-7 * (p.R + p.r)); }
+    if (kind === 'Cylinder') {
+      const pr = [[0, 0], [p.r, 0], [p.r, p.h / 3], [p.r, 2 * p.h / 3], [p.r, p.h], [0, p.h]];
+      return meshRevolve(p.h < 0 ? pr.reverse() : pr, p.c, seg);
+    }
+    if (kind === 'Cone') {
+      const pr = [[0, 0], [p.r, 0], [p.r * 2 / 3, p.h / 3], [p.r / 3, 2 * p.h / 3], [0, p.h]];
+      return meshRevolve(p.h < 0 ? pr.reverse() : pr, p.c, seg);
+    }
+    if (kind === 'Sphere') { const rings = 6, pr = []; for (let i = 0; i <= rings; i++) { const t = -Math.PI / 2 + Math.PI * i / rings; pr.push([p.r * Math.cos(t), p.r * Math.sin(t)]); } return meshRevolve(pr, p.c, seg); }
+    if (kind === 'Pyramid') {
+      const pr = [[0, 0], [p.r, 0], [p.r * 2 / 3, p.h / 3], [p.r / 3, 2 * p.h / 3], [0, p.h]];
+      return meshRevolve(p.h < 0 ? pr.reverse() : pr, p.c, 4);
+    }
+    if (kind === 'Torus') { const cz = p.c.z || 0; const m = gridQuads(8, seg, (i, j) => { const a = j / seg * 2 * Math.PI, t = i / 8 * 2 * Math.PI, rr = p.R + p.r * Math.cos(t); return [p.c.x + rr * Math.cos(a), p.c.y + rr * Math.sin(a), cz + p.r * Math.sin(t)]; }, true); return weld(m, 1e-7 * (p.R + p.r)); }
     return null;
   }
   /* Catmull–Clark subdivision of a polygon mesh (one level) */
@@ -329,19 +349,27 @@
   function* MESH(api) {
     const k = yield req('keyword', 'Enter an option [Box/Cone/Cylinder/Pyramid/Sphere/Torus] <Box>', { options: ['Box', 'Cone', 'Cylinder', 'Pyramid', 'Sphere', 'Torus'], default: { option: 'Box' } });
     const kind = opt(k) || 'Box', p = {};
+    const wp = (window.View3D && View3D.active && View3D.active() && View3D.workingPlane) ? View3D.workingPlane() : null;
+    const wn = wp && Ent.planeNormal3 ? Ent.planeNormal3(wp) : { x: 0, y: 0, z: 1 };
+    const zDir = wp ? [wn.x, wn.y, wn.z] : true;
+    const toL = (q) => (wp && Ent.planeFrom3D ? { ...Ent.planeFrom3D(wp, q), z: (q.x - wp.o.x) * wn.x + (q.y - wp.o.y) * wn.y + ((q.z || 0) - (wp.o.z || 0)) * wn.z } : { x: q.x, y: q.y, z: q.z || 0 });
     if (kind === 'Box') {
       p.a = yield req('point', 'Specify first corner'); if (!isPt(p.a)) return;
-      api.preview = (c) => [{ type: 'pline', closed: true, pts: [p.a, P(c.x, p.a.y), c, P(p.a.x, c.y)] }];
+      const aL = toL(p.a);
+      api.preview = (c) => { const cL = toL(c); return [{ type: 'pline', closed: true, pts: [P(aL.x, aL.y), P(cL.x, aL.y), P(cL.x, cL.y), P(aL.x, cL.y)], plane: wp || undefined }]; };
       p.b = yield req('point', 'Specify other corner', { base: p.a, noOrtho: true }); api.preview = null; if (!isPt(p.b)) return;
-      p.h = yield req('distance', `Specify height <${f(api.S.lastHeight || 10)}>`, { zDir: true, default: api.S.lastHeight || 10 }); if (typeof p.h !== 'number' || !p.h) return;
+      p.h = yield req('distance', `Specify height <${f(api.S.lastHeight || 10)}>`, { base: p.a, zDir, default: api.S.lastHeight || 10 }); if (typeof p.h !== 'number' || !p.h) return;
+      p.a = aL; p.b = toL(p.b);
     } else {
       p.c = yield req('point', `Specify center point of ${kind.toLowerCase()}`); if (!isPt(p.c)) return;
       p.r = yield req('distance', kind === 'Torus' ? 'Specify radius of torus' : 'Specify base radius', { base: p.c }); if (typeof p.r !== 'number' || p.r <= 0) return;
       if (kind === 'Torus') { p.R = p.r; p.r = yield req('distance', 'Specify tube radius', { default: p.R / 4 }); if (typeof p.r !== 'number' || p.r <= 0 || p.r >= p.R) return; }
-      else if (kind !== 'Sphere') { p.h = yield req('distance', `Specify height <${f(api.S.lastHeight || 10)}>`, { zDir: true, default: api.S.lastHeight || 10 }); if (typeof p.h !== 'number' || !p.h) return; }
+      else if (kind !== 'Sphere') { p.h = yield req('distance', `Specify height <${f(api.S.lastHeight || 10)}>`, { base: p.c, zDir, default: api.S.lastHeight || 10 }); if (typeof p.h !== 'number' || !p.h) return; }
+      p.c = toL(p.c);
     }
     if (p.h) api.S.lastHeight = p.h;
     const pm = meshPrimitive(kind, p);
+    if (wp) pm.v = pm.v.map((q) => { const w0 = Ent.planeTo3D(wp, { x: q[0], y: q[1] }); return [w0.x + wn.x * q[2], w0.y + wn.y * q[2], (w0.z || 0) + wn.z * q[2]]; });
     api.add(meshEntity(pm, 0));
     api.log(`Mesh ${kind.toLowerCase()} created (${pm.f.length} faces). MESHSMOOTHMORE smooths it, CONVTOSOLID turns it into a solid.`);
   }
