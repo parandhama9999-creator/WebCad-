@@ -1416,11 +1416,11 @@ const Ent = (() => {
   function pointPrims(e) {
     const { m, s } = pointStyle(), h = s / 2, c = P(e.x, e.y), out = [];
     const base = m % 32;
-    if (base === 0) out.push({ k: 'circ', c, r: s * 0.06 });
+    if (base === 0) out.push({ k: 'circ', c, r: s * 0.01, px: 1.1 });   // a dot stays a dot of the same size on screen when zoomed in
     if (base === 2) out.push({ k: 'seg', a: P(e.x - h, e.y), b: P(e.x + h, e.y) }, { k: 'seg', a: P(e.x, e.y - h), b: P(e.x, e.y + h) });
     if (base === 3) out.push({ k: 'seg', a: P(e.x - h, e.y - h), b: P(e.x + h, e.y + h) }, { k: 'seg', a: P(e.x - h, e.y + h), b: P(e.x + h, e.y - h) });
     if (m >= 32) out.push({ k: 'circ', c, r: h });
-    if (!out.length) out.push({ k: 'circ', c, r: s * 0.06 });
+    if (!out.length) out.push({ k: 'circ', c, r: s * 0.01, px: 1.1 });
     return out;
   }
   /* AutoCAD text control codes: %%c Ø, %%d °, %%p ±, %%% %, %%nnn character nnn; %%u / %%o (underline/overline) are dropped */

@@ -1503,7 +1503,7 @@
       const a = w2s(pr.a), b = w2s(pr.b);
       ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
     } else if (pr.k === 'circ' || pr.k === 'arc') {
-      const c = w2s(pr.c), R = pr.r * MAP.s;
+      const c = w2s(pr.c), R = pr.px || pr.r * MAP.s;   // pr.px: a size in screen pixels (point dots)
       if (R < 0.3) return;
       if (pr.k === 'circ') { ctx.moveTo(c.x + R, c.y); ctx.arc(c.x, c.y, R, 0, G.TAU); }
       else {

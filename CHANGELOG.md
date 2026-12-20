@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.92
+
+- **Points drawn as dots stay small dots when you zoom in.** Drawings from other CAD programs carry small point marks (for example the definition points of dimensions) with the "dot" point style. They grew into visible circles as you zoomed in; they are now a fixed small dot on screen.
+
 ## v1.2.91
 
 - **Pictures from other CAD programs can be selected and moved.** Photos and seals pasted into a drawing (OLE pictures) used to be display-only. They are now picture objects: click to select, grips to move and resize, MOVE / COPY / SCALE / ERASE work. Saving writes the picture back with its new position and size, so the file still opens with it in the other program.
