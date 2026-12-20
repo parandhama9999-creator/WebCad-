@@ -361,6 +361,11 @@ const IO = (() => {
       if (n(171) != null) o.altd = Math.max(0, Math.min(8, Math.round(n(171))));
       if (v[4]) { const [pre, suf] = String(v[4]).includes('<>') ? String(v[4]).split('<>') : ['', String(v[4])]; o.altPre = cleanText(pre || ''); o.altSuf = cleanText(suf || ''); }
       if (n(43) > 0) o.bsp = n(43);
+      // colours of the dimension line, extension lines and text (ACI; 0 = by block, 256 = by layer and 7 = white/black follow the object)
+      const clr = (c) => { const a = n(c); return a != null && a > 0 && a < 256 && a !== 7 && typeof ACI !== 'undefined' && ACI[a] ? ACI[a] : ''; };
+      if (clr(176)) o.clrD = clr(176);
+      if (clr(177)) o.clrE = clr(177);
+      if (clr(178)) o.clrT = clr(178);
       return o;
     };
     const styleFrom = (v) => {   // v: { dxf code: value }
@@ -652,7 +657,17 @@ const IO = (() => {
           return { ...base(g), type: 'pline', pts, closed: false };
         }
         case 'DIMENSION': case 'ARC_DIMENSION': {
-          if (type === 'DIMENSION' && dimEditable) { const d = parseDim(g); if (d) return d; }
+          if (type === 'DIMENSION' && dimEditable) {
+            const d = parseDim(g);
+            if (d) {
+              // AutoCAD's own picture of the dimension (its *D block) stays attached until the dimension is changed
+              const bn = get(g, 2);
+              // (a dimension Cadora wrote itself carries WEBCAD data and draws from it, unless the block it wrote is AutoCAD's picture)
+              const sc = sidecar(g);
+              if (bn && (!sc || sc.pic)) d._pic = { name: bn, tm: [getN(g, 11), getN(g, 21)] };
+              return d;
+            }
+          }
           const name = get(g, 2);
           return name ? { ...base(g), type: 'insert', name, x: 0, y: 0, sx: 1, sy: 1, rot: 0 } : null;
         }
@@ -931,7 +946,10 @@ const IO = (() => {
     if (!layers.has('0')) layers.set('0', { name: '0', color: 7, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 });
     // anonymous dimension blocks (*D...) that nothing references any more: the dimensions are drawn from their own data
     const used = new Set();
-    const mark = (e) => { if (e.type === 'insert' && !used.has(e.name)) { used.add(e.name); const b = blocks[e.name]; if (b) b.ents.forEach(mark); } };
+    const mark = (e) => {
+      const nm = e.type === 'insert' ? e.name : (e.type === 'dim' && e._pic ? e._pic.name : null);   // a dimension keeps AutoCAD's picture of it
+      if (nm && !used.has(nm)) { used.add(nm); const b = blocks[nm]; if (b) b.ents.forEach(mark); }
+    };
     [...allEnts, ...paperEnts].forEach(mark);
     for (const [n, b] of Object.entries(blocks)) if (!n.startsWith('*')) b.ents.forEach(mark);
     const keep = {};

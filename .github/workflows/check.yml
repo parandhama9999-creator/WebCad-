@@ -53,6 +53,9 @@ jobs:
       - name: MTEXT parser tests
         run: node webcad/tests/mtext-parse.test.js
 
+      - name: OLE picture tests (compound files, pictures in drawings)
+        run: node webcad/tests/ole-pictures.test.js
+
       - name: Run AI pipeline tests
         run: node webcad/tests/ai-pipeline.test.js
 
@@ -196,6 +199,12 @@ jobs:
 
       - name: Run real-browser PRESSPULL hole and boss test
         run: node webcad/tests/browser/presspull-hole.test.js
+
+      - name: Run real-browser OLE picture test
+        run: node webcad/tests/browser/ole-image.test.js
+
+      - name: Run real-browser imported dimension picture test
+        run: node webcad/tests/browser/dim-picture.test.js
 
       - name: Run real-browser licence gate test
         run: node webcad/tests/browser/licence-gate.test.js

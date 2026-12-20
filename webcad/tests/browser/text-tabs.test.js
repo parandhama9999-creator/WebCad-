@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Text tabs browser test: DXF caret notation (^I tab, ^J, "^ " caret) is decoded on import and
- * written back on export; MTEXT paragraph indents / tab stops (\pxi-3,l3,t3;) line up numbered
+ * written back on export; MTEXT paragraph indents / tab stops (\pxi-7.5,l7.5,t7.5;) line up numbered
  * notes like AutoCAD; the text editor shows real tabs (no ^I) and keeps the indent code.
  * Run with: node webcad/tests/browser/text-tabs.test.js */
 'use strict';
@@ -10,7 +10,7 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/jav
 let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (x ? '  ' + x : '')); if (!ok) fails++; };
 const near = (a, b, t = 1e-6) => Math.abs(a - b) < t;
 const H = 2.5;
-const NOTES = '\\pxi-3,l3,t3;NOTES:\\P1.^IMATERIAL: CARBON STEELS - AISI 1035, 1045, 1050\\P^I^I^I ALLOY STEELS - AISI 4130, 4340, OR 8740\\P2.^IHARDNESS = 49HRCMAX\\P3.^IFINISH: CADMIUM PLATING 8 MICRONS MIN';
+const NOTES = '\\pxi-7.5,l7.5,t7.5;NOTES:\\P1.^IMATERIAL: CARBON STEELS - AISI 1035, 1045, 1050\\P^I^I^I ALLOY STEELS - AISI 4130, 4340, OR 8740\\P2.^IHARDNESS = 49HRCMAX\\P3.^IFINISH: CADMIUM PLATING 8 MICRONS MIN';
 const dxf = ['0', 'SECTION', '2', 'ENTITIES',
   '0', 'MTEXT', '8', '0', '10', '0', '20', '0', '30', '0', '40', String(H), '41', '300', '71', '1', '1', NOTES,
   '0', 'TEXT', '8', '0', '10', '0', '20', '-30', '30', '0', '40', String(H), '1', 'A^ B^IC',
@@ -41,7 +41,7 @@ const dxf = ['0', 'SECTION', '2', 'ENTITIES',
   const one = at('1.'), mat = at('MATERIAL:'), notesHdr = at('NOTES:'), alloy = at('ALLOY'), two = at('2.'), hard = at('HARDNESS');
   check('no raw ^I is drawn', !pr.some((p) => p.s.includes('^')), JSON.stringify(pr.filter((p) => p.s.includes('^'))));
   check('number starts at the hanging indent (l+i = 0)', one && near(one.x, 0, 1e-6) && notesHdr && near(notesHdr.x, 0, 1e-6), JSON.stringify([notesHdr, one]));
-  check('text after the tab starts at the tab stop t3 (3 x height)', mat && near(mat.x, 3 * H, 1e-6), JSON.stringify(mat));
+  check('text after the tab starts at the tab stop t7.5 (drawing units)', mat && near(mat.x, 3 * H, 1e-6), JSON.stringify(mat));
   check('items 2 and 3 line up with item 1', two && hard && near(two.x, 0) && near(hard.x, mat.x), JSON.stringify([two, hard]));
   check('tabbed continuation line is indented past the number', alloy && alloy.x > mat.x, JSON.stringify(alloy));
 
@@ -63,7 +63,7 @@ const dxf = ['0', 'SECTION', '2', 'ENTITIES',
   const spec = await page.evaluate((id) => { const e = window.WebCAD.doc.entities.find((q) => q.id === id); const i = window.WebCAD._int; return i.editorSpecFor ? i.editorSpecFor(e).value : null; }, notes.id);
   if (spec != null) check('editor value has tabs, no ^I and no \\p code', spec.includes('1.\tMATERIAL') && !spec.includes('^I') && !spec.includes('\\p'), JSON.stringify(spec).slice(0, 120));
   const edited = await page.evaluate((id) => { const e = window.WebCAD.doc.entities.find((q) => q.id === id); const i = window.WebCAD._int; if (!i.applyTextEdit) return null; const t = Ent.clone(e); i.applyTextEdit(t, 'NOTES:\n1.\tSTEEL'); return t.text; }, notes.id);
-  if (edited != null) check('editing keeps the \\pxi-3,l3,t3; indent code', edited.startsWith('\\pxi-3,l3,t3;') && edited.endsWith('1.\tSTEEL'), JSON.stringify(edited));
+  if (edited != null) check('editing keeps the \\pxi-7.5,l7.5,t7.5; indent code', edited.startsWith('\\pxi-7.5,l7.5,t7.5;') && edited.endsWith('1.\tSTEEL'), JSON.stringify(edited));
 
   fs.mkdirSync(path.join(__dirname, 'screenshots'), { recursive: true });
   await page.locator('#cv').screenshot({ path: path.join(__dirname, 'screenshots', 'text-tabs.png') });

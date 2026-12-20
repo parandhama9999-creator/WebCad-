@@ -1057,7 +1057,8 @@
       L.view = { cx: pw / 2, cy: ph / 2, scale: Math.min(W / (pw * 1.12), H / (ph * 1.12)) };
       syncMap(); render(); return;
     }
-    const e = extents(doc.entities);
+    const px = proxyEnts();   // objects kept from the file (pictures, wipeouts ...) count for the extents too
+    const e = extents(px.length ? [...px, ...doc.entities] : doc.entities);
     if (!e) { if (space.mode === 'model') { view.cx = 150; view.cy = 100; view.scale = Math.min(W / 330, H / 230); } syncMap(); render(); return; }
     if (e.x2 - e.x1 < 1e-9 && e.y2 - e.y1 < 1e-9) { e.x1 -= 10; e.x2 += 10; e.y1 -= 10; e.y2 += 10; }
     zoomWindow(P(e.x1, e.y1), P(e.x2, e.y2));
@@ -1536,7 +1537,11 @@
     gr.addColorStop(0, g.c1); gr.addColorStop(1, g.c2 || '#ffffff');
     return gr;
   }
+  /* AutoCAD's own picture of an unchanged imported dimension (see Ent.dimPicture), found once per cache validity */
+  const dimPicCache = new WeakMap();
+  const dimPicOf = (e) => { const af = Ent.annoFactor(); let c = dimPicCache.get(e); if (!c || c.sv !== styleVersion || c.blocks !== doc.blocks || c.af !== af) { c = { pic: e._pic ? Ent.dimPicture(e) : null, sv: styleVersion, blocks: doc.blocks, af }; dimPicCache.set(e, c); } return c.pic; };
   function drawEntity(e, color, opt = {}) {
+    if (e.type === 'dim' && e._pic) { const pic = dimPicOf(e); if (pic) { drawEntity(pic, color, opt); return; } }
     if (e.type === 'insert') {
       const clipped = e.clip && !e.clip.off && Array.isArray(e.clip.pts) && e.clip.pts.length >= 3;
       if (clipped) {
@@ -1750,7 +1755,9 @@
     return raw.length ? DxfProxy.ents(raw, doc) : [];
   }
   function drawProxies(raw, onPaper) {
-    for (const e of proxyEnts(raw)) {
+    const list = proxyEnts(raw);
+    drawImages(list);   // pictures kept in the file (OLE) go under the lines
+    for (const e of list) {
       if (layerOf(e.layer).visible === false) continue;
       let col = colorOf(e);
       if (exportMode || onPaper) { if (col === '#ffffff') col = '#000000'; else if (col === '#ffff00') col = '#a89200'; }
@@ -1802,22 +1809,47 @@
   const BATCH_TYPES = new Set(['line', 'pline', 'circle', 'arc', 'ellipse', 'spline']);
   const primCache = new WeakMap();
   const primsOf = (e) => { const af = Ent.annoFactor(); let c = primCache.get(e); if (!c || c.sv !== styleVersion || c.blocks !== doc.blocks || c.af !== af) { c = { p: Ent.prims(e), sv: styleVersion, blocks: doc.blocks, af }; primCache.set(e, c); } return c.p; };
-  function drawImages(list) {
-    for (const e of list) if (e.type === 'image' && isVisible(e)) {
-      const img = imageFor(e.src);
-      if (!img || !img.complete || !img.naturalWidth) continue;
-      const p = w2s(P(e.x, e.y)), s = MAP.s;
-      ctx.save();
-      if (e.clip && !e.clip.off && Array.isArray(e.clip.pts) && e.clip.pts.length >= 3) {
-        ctx.beginPath();
-        e.clip.pts.forEach((q, i) => { const sp = w2s(q); i ? ctx.lineTo(sp.x, sp.y) : ctx.moveTo(sp.x, sp.y); });
-        ctx.closePath();
-        ctx.clip();
+  /* Pictures inside block references (a seal or logo in a title block, a nested block's pictures) are found once
+     per expansion of the reference. */
+  const kidPicCache = new WeakMap();
+  function picsInInsert(e, depth) {
+    const kids = Ent.children(e);
+    let r = kidPicCache.get(kids);
+    if (!r) {
+      r = [];
+      for (const k of kids) {
+        if (k.type === 'image') r.push(k);
+        else if (k.type === 'insert' && depth < 6) for (const x of picsInInsert(k, depth + 1)) r.push(x);
       }
-      ctx.translate(p.x, p.y); ctx.rotate(-(e.rot || 0));
-      ctx.globalAlpha = e.fade != null ? 1 - e.fade / 100 : 1;
-      ctx.drawImage(img, 0, -e.h * s, e.w * s, e.h * s);
-      ctx.restore();
+      kidPicCache.set(kids, r);
+    }
+    return r;
+  }
+  function drawPicture(e) {
+    const img = imageFor(e.src);
+    if (!img || !img.complete || !img.naturalWidth) return;
+    const p = w2s(P(e.x, e.y)), s = MAP.s;
+    ctx.save();
+    if (e.clip && !e.clip.off && Array.isArray(e.clip.pts) && e.clip.pts.length >= 3) {
+      ctx.beginPath();
+      e.clip.pts.forEach((q, i) => { const sp = w2s(q); i ? ctx.lineTo(sp.x, sp.y) : ctx.moveTo(sp.x, sp.y); });
+      ctx.closePath();
+      ctx.clip();
+    }
+    ctx.translate(p.x, p.y); ctx.rotate(-(e.rot || 0));
+    ctx.globalAlpha = e.fade != null ? 1 - e.fade / 100 : 1;
+    ctx.drawImage(img, 0, -e.h * s, e.w * s, e.h * s);
+    ctx.restore();
+  }
+  function drawImages(list) {
+    let vr = null;
+    for (const e of list) {
+      if (e.type === 'image') { if (isVisible(e)) drawPicture(e); continue; }
+      if (e.type !== 'insert' || !isVisible(e)) continue;
+      if (!vr) { const tl = s2w(0, 0), br = s2w(W, H); vr = { x1: tl.x, y1: br.y, x2: br.x, y2: tl.y }; }
+      const b = bb(e);   // only references in view are opened
+      if (b.x2 < vr.x1 || b.x1 > vr.x2 || b.y2 < vr.y1 || b.y1 > vr.y2) continue;
+      for (const k of picsInInsert(e, 0)) if (isVisible(k)) drawPicture(k);
     }
   }
   const annoModel = () => (doc.annoScale > 0 ? doc.annoScale : 1);
@@ -3772,6 +3804,7 @@
     const reuse = isBlankTab();
     stashTab();
     const t = { id: ++tabSeq, doc: normalizeDoc(nd), fileName: name, modified: !!markModified, undo: [], redo: [], view: null, space: { mode: 'model' }, path: path || null };
+    Ent.sealDimPictures(t.doc);   // imported dimensions remember AutoCAD's picture of them as the file had it
     if (reuse) tabs[activeTab] = t; else { tabs.push(t); activeTab = tabs.length - 1; }
     showTab(activeTab);
   }
@@ -4161,6 +4194,7 @@
       const l = layerOf(e.layer);
       if (l.visible === false || l.frozen || l.plot === false) return;
       if (e.type === 'insert') { for (const k of Ent.children(e)) push(k); return; }
+      if (e.type === 'dim' && e._pic) { const pic = Ent.dimPicture(e); if (pic) { push(pic); return; } }   // AutoCAD's own picture of an unchanged imported dimension
       if (e._refHidden) return;
       const it = { e, color: colorOf(e), lt: ltOf(e), lw: lwOf(e), aci: colorIdx(e) };
       if (e.type === 'image') it.img = imageData(e.src);
@@ -4544,7 +4578,7 @@
     }
     else if (t.type === 'datum') t.letter = (clean.trim().split(/\s+/)[0] || 'A').toUpperCase().slice(0, 3);
     else {
-      // the editor shows plain text: keep the paragraph indent / tab-stop code (\pxi-3,l3,t3;) of numbered notes
+      // the editor shows plain text: keep the paragraph indent / tab-stop code (\pxi-7.5,l7.5,t7.5;) of numbered notes
       const pcode = t.type === 'mtext' && /\\p[^;\\]*[ilt][^;\\]*;/.exec(t.text || '');
       t.text = (pcode ? pcode[0] : '') + clean.replace(/\s+$/, '');
     }
@@ -4922,6 +4956,8 @@
         if (res.units) nd.units = res.units;
         if (res.header && res.header.$CLAYER && res.layers.some((l) => l.name === res.header.$CLAYER)) nd.currentLayer = res.header.$CLAYER;
         if (res.header && +res.header.$LTSCALE > 0) nd.ltScale = +res.header.$LTSCALE;
+        // how the drawing shows its points (dimension definition points are POINT objects): dots for PDMODE 0
+        if (res.header && res.header.$PDMODE != null && isFinite(+res.header.$PDMODE)) { S.pdmode = +res.header.$PDMODE; if (+res.header.$PDSIZE > 0) S.pdsize = +res.header.$PDSIZE; }
         if (res.linetypes && Object.keys(res.linetypes).length) nd.linetypes = res.linetypes;
         nd.dxfMeta = { header: res.header || {}, headerCodes: res.headerCodes || {}, tableHandles: res.tableHandles || {}, linetypes: res.linetypes || {} };
         if (res.raw) nd.dxfRaw = res.raw;

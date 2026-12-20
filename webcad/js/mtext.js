@@ -47,6 +47,30 @@
     return any ? fmt : null;
   }
 
+  /* Lengths written inside the codes of an MTEXT are drawing units (\H2.5; \pxi-3,l3,t3;), so scaling the object
+     (a block reference scaled up, SCALE, an annotation scale) must scale them with it. Returns the text with
+     those numbers multiplied by f; relative sizes (\H0.7x;), factors (\W, \T) and angles (\Q) stay as they are. */
+  function scaleCodes(src, f) {
+    if (typeof src !== 'string' || !(f > 0) || Math.abs(f - 1) < 1e-12 || src.indexOf('\\') < 0) return src;
+    const num = (v) => String(+(v * f).toFixed(6));
+    return src.replace(/\\([Hp])([^;\\{}]*);/g, (m, c, v) => {
+      if (c === 'H') {
+        const h = /^\s*([-+]?\d*\.?\d+)\s*$/.exec(v);   // absolute heights only (no trailing x)
+        return h ? '\\H' + num(parseFloat(h[1])) + ';' : m;
+      }
+      const pre = /^x/i.test(v) ? v[0] : '';
+      let key = '';
+      const body = v.slice(pre.length).split(',').map((tok) => {
+        const k = /^(\s*)([a-z]?)(\s*)(.*)$/i.exec(tok);
+        if (k[2]) key = k[2].toLowerCase();
+        if (key !== 'i' && key !== 'l' && key !== 't') return tok;
+        const n = /^([-+]?\d*\.?\d+)(.*)$/.exec(k[4]);
+        return n ? k[1] + k[2] + k[3] + num(parseFloat(n[1])) + n[2] : tok;
+      });
+      return '\\p' + pre + body.join(',') + ';';
+    });
+  }
+
   function makeRun(text, st, stack) {
     return {
       text: text || '',
@@ -192,7 +216,7 @@
               const q = m[1].toLowerCase();
               st.paraAlign = q === 'c' ? 'center' : q === 'r' ? 'right' : 'left';
             }
-            // indents and tab stops, in text heights: \pxi-3,l3,t3,6; (i = first line, relative to l)
+            // indents and tab stops, in drawing units: \pxi-3,l3,t3,6; (i = first line, relative to l)
             const fmt = paraFormat(v);
             if (fmt) st.paraFmt = fmt;
           }
@@ -228,5 +252,5 @@
     }).join('')).join('\n');
   }
 
-  return { parse, plain, toPlain: plain };
+  return { parse, plain, toPlain: plain, scaleCodes };
 });

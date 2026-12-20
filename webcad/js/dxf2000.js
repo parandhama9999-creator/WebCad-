@@ -96,7 +96,17 @@
     /* ---------- entity body writers (collected per owner) ---------- */
     const blocks = [];          // { name, rec, blk, end, base, flags, body: [] }
     const userBlocks = {};
+    /* AutoCAD's picture of an imported dimension (*D...) is written back while a dimension or reference still uses it;
+       one that no longer has a dimension (it was changed, so it draws from its own data) is not kept. */
+    const refNames = new Set();
+    {
+      const scan = (list) => { for (const e of list || []) { if (!e) continue; if (e.type === 'insert' && e.name) refNames.add(String(e.name).toUpperCase()); else if (e.type === 'dim' && e._pic && e._pic.sig && e._pic.name && !e._af && !e.breaks && Ent.dimPicSig(e, doc.dimStyles || {}) === e._pic.sig) refNames.add(String(e._pic.name).toUpperCase()); } };
+      scan(doc.entities); for (const L of doc.layouts || []) scan(L && L.ents); for (const b of Object.values(doc.blocks || {})) scan(b && b.ents);
+      const scanRaw = (list) => { for (const r of list || []) for (const [c, v] of (r.groups || [])) if (+c === 2) refNames.add(String(v).toUpperCase()); };
+      scanRaw(raw.entities); scanRaw(raw.paper); for (const l of Object.values(raw.blocks || {})) scanRaw(l); for (const b of Object.values(doc.blocks || {})) scanRaw(b && b.raw);
+    }
     for (const [name, def] of Object.entries(doc.blocks || {})) {
+      if (/^\*D\d+$/i.test(name) && !refNames.has(name.toUpperCase())) continue;
       userBlocks[name] = { name, rec: handleTable('blockRec', name), blk: handleTable('block', name), end: H(), base: def.base, flags: def.flags != null ? def.flags : (name.startsWith('*') ? 1 : 0), ents: def.ents, raw: def.raw, body: null, xrefPath: def.xrefPath || '' };
       blocks.push(userBlocks[name]);
     }
@@ -134,10 +144,10 @@
         if (obj.color != null && obj.trueColor != null) { o.color = obj.color; any = true; }
         return any ? o : null;
       };
-      const xdOverlay = (obj, keys) => {
+      const xdOverlay = (obj, keys, extra) => {
         const o = overlay(obj, keys);
-        if (!o && !ps) return false;
-        return xd({ ...(o ? { x: o } : {}), ...(ps ? { ps: true } : {}) });
+        if (!o && !ps && !extra) return false;
+        return xd({ ...(o ? { x: o } : {}), ...(ps ? { ps: true } : {}), ...(extra || {}) });
       };
       const psCode = () => { if (ps) W(67, 1); };
       const head = (type, sub) => {
@@ -363,11 +373,16 @@
         }
         case 'dim': {
           if (e.kind === 'arcl') { Ent.prims(e).forEach((pr) => primToEnts(pr, { layer: e.layer, color: e.color })); break; }
-          let name; do { name = `*D${++dimCount}`; } while (userBlocks[name] || (doc.blocks || {})[name]);   // never reuse an imported *D name
-          const blk = { name, rec: H(), blk: H(), end: H(), base: { x: 0, y: 0 }, flags: 1, ents: null, prims: Ent.prims(e), src: e };
-          blocks.push(blk);
+          // an imported dimension nothing has changed on goes back with AutoCAD's own picture and text position
+          const pic = e._pic && e._pic.sig && e._pic.name && !e._af && !e.breaks && userBlocks[e._pic.name] && Ent.dimPicSig(e, dimStyles) === e._pic.sig ? e._pic : null;
+          let name;
+          if (pic) name = pic.name;
+          else {
+            do { name = `*D${++dimCount}`; } while (userBlocks[name] || (doc.blocks || {})[name]);   // never reuse an imported *D name
+            blocks.push({ name, rec: H(), blk: H(), end: H(), base: { x: 0, y: 0 }, flags: 1, ents: null, prims: Ent.prims(e), src: e });
+          }
           const ds = dsH[e.dimstyle] ? e.dimstyle : 'Standard';
-          const tp = (Ent.prims(e).find((p) => p.k === 'text') || { p: { x: e.ox, y: e.oy } }).p;
+          const tp = pic && Array.isArray(pic.tm) ? { x: pic.tm[0], y: pic.tm[1] } : (Ent.prims(e).find((p) => p.k === 'text') || { p: { x: e.ox, y: e.oy } }).p;
           head('DIMENSION', 'AcDbDimension'); W(2, name);
           let type, def10;
           if (e.kind === 'rad' || e.kind === 'dia') {
@@ -407,7 +422,7 @@
               W(1002, '}');
             }
           }
-          xdOverlay(e, ['prefix', 'suffix', 'h', 'anno', 'ox', 'oy', 'r', 'kind', 'tolMode', 'tolUpper', 'tolLower', 'tolFac', 'tolDec', 'tolJust', 'dec', 'lfac', 'plane']);
+          xdOverlay(e, ['prefix', 'suffix', 'h', 'anno', 'ox', 'oy', 'r', 'kind', 'tolMode', 'tolUpper', 'tolLower', 'tolFac', 'tolDec', 'tolJust', 'dec', 'lfac', 'plane'], pic ? { pic: 1 } : null);   // pic: the block is AutoCAD's own picture
           break;
         }
         case 'poly3d': {

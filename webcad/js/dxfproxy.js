@@ -42,6 +42,17 @@ const DxfProxy = (() => {
     out.push({ ...o, type: 'pline', pts, closed: true });
   }
 
+  /* An OLE2FRAME is a picture pasted into the drawing (from Paint, Word, a scanner ...): the bitmap sits inside an
+     OLE compound file. It is shown as an image over its frame; the record itself stays in the file unchanged. */
+  function ole2frame(g, o, out) {
+    if (typeof Ole === 'undefined') return;
+    const c = Ole.frameCorners(g);
+    if (!c || !(c.x2 > c.x1) || !(c.y2 > c.y1)) return;
+    const pic = Ole.framePicture(g);
+    if (!pic) return;
+    out.push({ ...o, type: 'image', x: c.x1, y: c.y1, w: c.x2 - c.x1, h: c.y2 - c.y1, rot: 0, src: Ole.dataUrl(pic), name: 'OLE picture' });
+  }
+
   function mline(g, o, out) {
     const closed = ((parseInt(first(g, 71, '0'), 10) || 0) & 2) !== 0;
     const verts = [];
@@ -247,6 +258,7 @@ const DxfProxy = (() => {
         switch (r.type) {
           case '3DFACE': face3d(g, o, out); break;
           case 'WIPEOUT': wipeout(g, o, out); break;
+          case 'OLE2FRAME': ole2frame(g, o, out); break;
           case 'MLINE': mline(g, o, out); break;
           case 'MULTILEADER': case 'MLEADER': mleader(g, o, out); break;
           case 'ACAD_TABLE': table(g, o, out, doc); break;
@@ -261,7 +273,7 @@ const DxfProxy = (() => {
     return out;
   }
   /* which raw types have display graphics (for the import report) */
-  const SHOWN = new Set(['3DFACE', 'WIPEOUT', 'MLINE', 'MULTILEADER', 'MLEADER', 'ACAD_TABLE', 'TOLERANCE', 'LEADER']);
+  const SHOWN = new Set(['3DFACE', 'WIPEOUT', 'MLINE', 'MULTILEADER', 'MLEADER', 'ACAD_TABLE', 'TOLERANCE', 'LEADER', 'OLE2FRAME']);
   return { ents, SHOWN, toLeader, leaderSig, toTolerance, tolSig, tolCells, tolString, _plain: plain };
 })();
 if (typeof window !== 'undefined') window.DxfProxy = DxfProxy;

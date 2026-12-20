@@ -145,4 +145,17 @@ assert.strictEqual(first('{grouped}').text, 'grouped');
   assert.strictEqual(MText.plain('\\pxqc;\\fArial|b1|i0|c0|p34;TAD\\PAEROSPACE'), 'TAD\nAEROSPACE');
 })();
 
+/* Lengths inside the codes are drawing units: scaling the object (a scaled block reference) scales them too */
+(function () {
+  assert.strictEqual(MText.scaleCodes('\\pi3.25014;FAI', 2), '\\pi6.50028;FAI');
+  assert.strictEqual(MText.scaleCodes('\\pxi-3,l3,t3,6;NOTES', 0.5), '\\pxi-1.5,l1.5,t1.5,3;NOTES');
+  assert.strictEqual(MText.scaleCodes('\\pxqc;TAD', 4), '\\pxqc;TAD');                         // alignment only: unchanged
+  assert.strictEqual(MText.scaleCodes('a\\H2.5;b\\H0.7x;c', 2), 'a\\H5;b\\H0.7x;c');            // absolute heights scale, relative ones do not
+  assert.strictEqual(MText.scaleCodes('\\W0.8;\\T1.5;\\Q15;x', 3), '\\W0.8;\\T1.5;\\Q15;x');     // factors and angles are not lengths
+  assert.strictEqual(MText.scaleCodes('plain\\Ptext', 2), 'plain\\Ptext');
+  assert.strictEqual(MText.scaleCodes('\\pi2;x', 1), '\\pi2;x');
+  const f = MText.parse(MText.scaleCodes('\\pi3,l3,t3;x', 2))[0][0].paraFmt;
+  assert.deepStrictEqual([f.i, f.l, f.tabs[0]], [6, 6, 6], 'the scaled code reads back scaled');
+})();
+
 console.log('mtext-parse: all assertions passed');

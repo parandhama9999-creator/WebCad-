@@ -299,6 +299,40 @@ const Ent = (() => {
     return [{ k: 'tri', pts: [tip, p1, p2] }];
   }
 
+  /* ---- AutoCAD's own picture of a dimension read from a file ----
+     The importer keeps the anonymous block (*D...) that AutoCAD drew the dimension with (e._pic = { name, tm, sig }).
+     While nothing about the dimension or its style has changed, that picture is what is shown, picked and plotted:
+     text position, colours, tolerance layout and arrowheads exactly as AutoCAD made them. Any change makes the
+     dimension draw from its own data again (the picture belongs to the old geometry). */
+  const PIC_SKIP = new Set(['id', 'layer', 'color', 'trueColor', 'lt', 'lw', 'ltScale', 'plane', 'ps', 'anno']);
+  function dimPicSig(e, styleTable) {
+    const a = [];
+    for (const k of Object.keys(e)) { if (k.charCodeAt(0) === 95 || PIC_SKIP.has(k) || e[k] === undefined) continue; a.push(k, e[k]); }
+    const st = styleTable || styleSource().dimStyles || {};
+    a.push(st[e.dimstyle] || null);
+    try { return JSON.stringify(a); } catch (err) { return ''; }
+  }
+  /* the block reference that stands for the picture, or null when the dimension draws from its own data */
+  function dimPicture(e) {
+    const p = e && e._pic;
+    if (!p || !p.sig || !p.name || (e._af && e._af !== 1) || e.breaks || e.kind === 'arcl') return null;
+    if (!blockSource()[p.name]) return null;
+    if (dimPicSig(e) !== p.sig) return null;
+    return { type: 'insert', name: p.name, x: 0, y: 0, sx: 1, sy: 1, rot: 0, layer: e.layer, color: e.color, trueColor: e.trueColor, lt: e.lt, lw: e.lw, _dimPic: true };
+  }
+  /* after a drawing is opened: remember what each imported dimension looked like when it was read */
+  function sealDimPictures(doc) {
+    const seal = (list) => { for (const e of list || []) if (e && e.type === 'dim' && e._pic && e._pic.sig == null) { e._pic.sig = dimPicSig(e, doc.dimStyles || {}); } };
+    seal(doc.entities);
+    for (const L of doc.layouts || []) seal(L && L.ents);
+    for (const b of Object.values(doc.blocks || {})) seal(b && b.ents);
+  }
+  function pictureGeometry(ins) {
+    const out = [];
+    for (const k of children(ins)) for (const pr of prims(k)) out.push(pr);
+    return out;
+  }
+
   /* Colours from the style: dimension line and arrows, extension lines, text. A prim with no style colour
      keeps the object's own colour (the renderer only recolours prims that carry `color`). */
   function dimPrims(e) {
@@ -559,10 +593,10 @@ const Ent = (() => {
     const lines = [];
     for (const para of paras) {
       const pAlign = (para.find((r) => r.paraAlign) || {}).paraAlign || align;
-      // \p indents / tab stops (in text heights): first line starts at l + i, wrapped lines at l
+      // \p indents / tab stops are drawing units (AutoCAD writes them already scaled to the text): first line starts at l + i, wrapped lines at l
       const fmt = (para.find((r) => r.paraFmt) || {}).paraFmt;
-      const left = fmt ? fmt.l * h : 0, first = fmt ? Math.max(0, (fmt.l + fmt.i) * h) : 0;
-      const stops = fmt ? fmt.tabs.map((t) => t * h) : [];
+      const left = fmt ? fmt.l : 0, first = fmt ? Math.max(0, fmt.l + fmt.i) : 0;
+      const stops = fmt ? fmt.tabs.slice() : [];
       const tabStep = 4 * h;   // default tab stops after the explicit ones
       const nextTab = (x) => {
         const s = stops.find((t) => t > x + 1e-9);
@@ -1403,7 +1437,7 @@ const Ent = (() => {
   function annoClone(e, f) {
     switch (e.type) {
       case 'text': case 'attdef': return { ...e, h: (e.h || 2.5) * f };
-      case 'mtext': return { ...e, h: (e.h || 2.5) * f, w: e.w ? e.w * f : e.w };
+      case 'mtext': return { ...e, h: (e.h || 2.5) * f, w: e.w ? e.w * f : e.w, ...(typeof MText !== 'undefined' && e.text ? { text: MText.scaleCodes(e.text, f) } : {}) };
       case 'hatch': return { ...e, scale: (e.scale || 1) * f };
       default: return { ...e, _af: f, h: e.h ? e.h * f : e.h };
     }
@@ -1654,7 +1688,7 @@ const Ent = (() => {
       case 'leader': return leaderPrims(e);
       case 'gdtol': return gdtolPrims(e);
       case 'datum': return datumPrims(e);
-      case 'dim': return applyDimBreaks(dimPrims(e), e.breaks);
+      case 'dim': { const pic = dimPicture(e); return pic ? pictureGeometry(pic) : applyDimBreaks(dimPrims(e), e.breaks); }
       case 'ellipse': {
         const pts = ellipsePts(e, 96), out = [];
         for (let i = 0; i < pts.length; i++) out.push({ k: 'seg', a: pts[i], b: pts[(i + 1) % pts.length] });
@@ -2126,7 +2160,10 @@ const Ent = (() => {
         let r = dirAng(e.rot || 0);
         if (mirrored) r = readable(r);
         Object.assign(t, { x: p.x, y: p.y, h: e.h * s, rot: r });
-        if (e.type === 'mtext' && e.w) t.w = e.w * s;
+        if (e.type === 'mtext') {
+          if (e.w) t.w = e.w * s;
+          if (typeof MText !== 'undefined' && e.text) t.text = MText.scaleCodes(e.text, s);   // indents, tab stops and absolute sizes written in the text scale too
+        }
         break;
       }
       case 'ellipse': {
@@ -2410,7 +2447,7 @@ const Ent = (() => {
     transform, transformInPlane, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
     geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, arrLevelPlanes, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
     bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, addFonts, fontNames, dimExtra, dimNum, dimAngText: fmtAng, dimLabel, dimTolerance, arrowShape, insertMatrix, invAff, attribItems, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
-    hasPlane, planeTo3D, planeFrom3D, displayPrims, viewPrims,
+    hasPlane, planeTo3D, planeFrom3D, displayPrims, viewPrims, dimPicture, dimPicSig, sealDimPictures,
     setStyleSource(fn) { styleSource = fn; },
     get precision() { return precision; }, set precision(v) { precision = v; },
     setBlockSource(fn) { blockSource = fn; },

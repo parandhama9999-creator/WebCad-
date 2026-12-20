@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.89
+
+- **Drawings made in other CAD programs now open looking like the original (photos, seals, dimensions, text positions).** Found while opening a real part drawing whose pictures were missing, whose text sat in the wrong place and whose dimensions looked different from the original:
+  - **Pictures pasted into a drawing (OLE objects) now show.** Photos and company seals stored inside a DWG/DXF are read, drawn at the right place, size and angle, and also shown inside blocks that are inserted scaled or rotated. They are kept untouched when you save, so the file still opens with them in the other program.
+  - **Text indents and tab stops are in drawing units.** Multi-line text that uses indents or tab stops (for example an inspection-report table) was being placed too far to the right, because the indents were treated as multiples of the text height. They are now exact, and they scale correctly when the text sits inside a block that is inserted at another scale.
+  - **Imported dimensions keep the original drawing of the dimension until you edit them.** Line colours, arrow shapes, text position and tolerance stacking appear exactly as in the source file. As soon as you change a dimension, or its style, it is redrawn by Cadora as before; undo brings the original back. Saving writes the original picture back so the other program shows the same dimension.
+  - **Dimension colours (line, extension line, text) are imported** for dimensions that Cadora redraws.
+  - **Point style and size are read from the file**, so the small definition points of dimensions show as dots instead of large crosses.
+  - **Zoom Extents includes the kept objects** (pictures and other display-only items), so the whole sheet is in view after opening.
+
 ## v1.2.88
 
 - **PRESSPULL cuts holes and adds bosses like a real push/pull tool.** Click inside a closed shape drawn on a solid's face (or any sketch plane) and drag down: the shape is cut out of the solid underneath as an exact hole; drag up: it is added as a boss joined to the solid. Holes inside the shape are kept. Clicking a flat face of a solid directly presses or pulls that whole face. If there is no solid under the shape, a separate solid is made as before.
