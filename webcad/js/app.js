@@ -3800,6 +3800,25 @@
     const t = tabs[activeTab];
     return !modified && !t.path && !doc.entities.length && doc.layouts.every((L) => !L.ents.some((e) => e.type !== 'vport'));
   }
+  /* A viewport read from a file whose view window holds none of the model (a view that was never set, or one this reader
+     could not place) would show an empty rectangle: such a viewport shows the whole model instead. A viewport that shows
+     part of the model is left alone. */
+  function fitBlankViewports(d) {
+    const vps = [];
+    for (const L of d.layouts || []) for (const e of L.ents || []) if (e.type === 'vport' && e.k > 0) vps.push(e);
+    if (!vps.length || !d.entities.length) return;
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    const take = (b) => { if (b && isFinite(b.x1 + b.y1 + b.x2 + b.y2)) { x1 = Math.min(x1, b.x1); y1 = Math.min(y1, b.y1); x2 = Math.max(x2, b.x2); y2 = Math.max(y2, b.y2); } };
+    for (const e of d.entities) { try { take(Ent.bbox(e, d.blocks)); } catch (err) { /* skip */ } }
+    if (d.dxfRaw && d.dxfRaw.entities && window.DxfProxy) for (const e of DxfProxy.ents(d.dxfRaw.entities, d)) { try { take(Ent.bbox(e, d.blocks)); } catch (err) { /* skip */ } }
+    if (!(x2 >= x1 && y2 >= y1)) return;
+    for (const v of vps) {
+      const hw = (v.x2 - v.x1) / 2 / v.k, hh = (v.y2 - v.y1) / 2 / v.k;
+      if (v.cx + hw >= x1 && v.cx - hw <= x2 && v.cy + hh >= y1 && v.cy - hh <= y2) continue;
+      v.cx = (x1 + x2) / 2; v.cy = (y1 + y2) / 2;
+      v.k = Math.min((v.x2 - v.x1) / Math.max(1e-9, (x2 - x1) * 1.08), (v.y2 - v.y1) / Math.max(1e-9, (y2 - y1) * 1.08));
+    }
+  }
   function openInNewTab(nd, name, path, markModified) {
     const reuse = isBlankTab();
     stashTab();
@@ -3807,6 +3826,7 @@
     Ent.sealDimPictures(t.doc);   // imported dimensions remember AutoCAD's picture of them as the file had it
     if (reuse) tabs[activeTab] = t; else { tabs.push(t); activeTab = tabs.length - 1; }
     showTab(activeTab);
+    if (t.doc.dxfMeta) { fitBlankViewports(t.doc); refreshAll(); }   // a viewport of a file that looks at an empty place shows the model instead
   }
   async function closeTab(i) {
     stashTab();

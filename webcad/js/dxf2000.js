@@ -374,7 +374,7 @@
         case 'dim': {
           if (e.kind === 'arcl') { Ent.prims(e).forEach((pr) => primToEnts(pr, { layer: e.layer, color: e.color })); break; }
           // an imported dimension nothing has changed on goes back with AutoCAD's own picture and text position
-          const pic = e._pic && e._pic.sig && e._pic.name && !e._af && !e.breaks && userBlocks[e._pic.name] && Ent.dimPicSig(e, dimStyles) === e._pic.sig ? e._pic : null;
+          const pic = e._pic && e._pic.sig && e._pic.name && !e._pic.m && !e._af && !e.breaks && userBlocks[e._pic.name] && Ent.dimPicSig(e, dimStyles) === e._pic.sig ? e._pic : null;
           let name;
           if (pic) name = pic.name;
           else {

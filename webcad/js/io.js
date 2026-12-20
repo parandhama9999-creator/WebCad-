@@ -253,6 +253,14 @@ const IO = (() => {
     const linetypes = {};
     const appIds = new Set();
     const paperRecHandles = new Set();
+    const sheetSeen = new Set();   // layouts whose own sheet viewport has been seen (when the file has no viewport ids)
+    const vpNoId = new Map();      // owner -> number of viewports that carry no viewport id (code 69)
+    for (let q = 0; q < pairs.length; q++) {
+      if (pairs[q][0] !== 0 || pairs[q][1] !== 'VIEWPORT') continue;
+      let own = '', hasId = false, r = q + 1;
+      for (; r < pairs.length && pairs[r][0] !== 0; r++) { if (pairs[r][0] === 330) own = String(pairs[r][1]).toUpperCase(); else if (pairs[r][0] === 69) hasId = true; }
+      if (!hasId) vpNoId.set(own, (vpNoId.get(own) || 0) + 1);
+    }
     const recNameByHandle = {};
     const paperBy = new Map();   // paper-space block name (*Paper_Space, *Paper_Space0, ...) -> its objects
     const paperOf = (name) => { const k = /^[*$]paper_space$/i.test(name || '') ? '*Paper_Space' : name; if (!paperBy.has(k)) paperBy.set(k, []); return paperBy.get(k); };
@@ -842,7 +850,10 @@ const IO = (() => {
       let onPaper = inPaper, sheetVp = false;
       if (type === 'VIEWPORT') {
         // paper-space viewport into model space; id 1 is the layout's own sheet, status 0 means off
-        const id = parseInt(get(g, 69, '2'), 10), status = parseInt(get(g, 68, '1'), 10), w = getN(g, 40), h = getN(g, 41), vh = getN(g, 45);
+        // some converters leave the viewport id (69) out: the first viewport of a layout is then its sheet
+        let id = parseInt(get(g, 69, ''), 10);
+        if (isNaN(id)) { id = section === 'ENTITIES' && (vpNoId.get(owner) || 0) > 1 && !sheetSeen.has(owner) ? 1 : 2; if (section === 'ENTITIES') sheetSeen.add(owner); }
+        const status = parseInt(get(g, 68, '1'), 10), w = getN(g, 40), h = getN(g, 41), vh = getN(g, 45);
         // a layout that is not the current one keeps its viewports in its *Paper_SpaceN block, all switched off
         // (status 0, id 0); the first one there is the sheet itself
         const inBlk = section === 'BLOCKS' && curBlock && curBlock.ps, inLayoutBlock = inBlk && curBlock.vps++ > 0;

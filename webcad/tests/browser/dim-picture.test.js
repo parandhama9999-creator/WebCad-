@@ -56,10 +56,20 @@ const dxf = ['0', 'SECTION', '2', 'BLOCKS',
   let c = await px(10, 5);
   check('and its red line is drawn red', isRed(c), JSON.stringify(c));
 
-  /* change it: it draws from its own data again */
+  /* moved: the picture goes along with the dimension */
   await sub('MOVE', 'ALL', '', '0,0', '0,10');
   i = await info();
-  check('after a change the picture is no longer used (measurement text instead)', i && !i.pic && !i.texts.includes('PIC') && i.texts.some((t) => /50/.test(t)), JSON.stringify(i));
+  check('a moved dimension keeps the picture', i && i.pic && i.texts.includes('PIC'), JSON.stringify(i));
+  c = await px(10, 15);
+  check('and its red line moved with it', isRed(c), JSON.stringify(c));
+  c = await px(10, 5);
+  check('and is no longer at the old place', !isRed(c), JSON.stringify(c));
+  await page.evaluate(() => window.WebCAD.undo()); await page.waitForTimeout(400);
+
+  /* a mirrored copy is a different drawing: the dimension draws from its own data again */
+  await sub('MIRROR', 'ALL', '', '0,0', '10,0', 'Y');
+  i = await info();
+  check('after a mirror the picture is no longer used (measurement text instead)', i && !i.pic && !i.texts.includes('PIC') && i.texts.some((t) => /50/.test(t)), JSON.stringify(i));
   c = await px(10, 5);
   check('and the picture\'s red line is gone', !isRed(c), JSON.stringify(c));
   const edited = await page.evaluate(() => IO.toDXF2000(window.WebCAD.doc));
@@ -81,6 +91,31 @@ const dxf = ['0', 'SECTION', '2', 'BLOCKS',
   await open('dim-saved.dxf', saved);
   i = await info();
   check('the saved file, reopened, shows the picture again', i && i.pic && i.texts.includes('PIC'), JSON.stringify(i));
+
+  /* a dimension inside a block that is inserted scaled and moved keeps the picture too (the picture is scaled with it) */
+  const bl = ['0', 'SECTION', '2', 'BLOCKS',
+    '0', 'BLOCK', '8', '0', '2', '*D1', '70', '1', '10', '0', '20', '0', '30', '0', '3', '*D1',
+    '0', 'LINE', '8', '0', '62', '1', '10', '0', '20', '5', '30', '0', '11', '50', '21', '5', '31', '0',
+    '0', 'MTEXT', '8', '0', '10', '25', '20', '8', '30', '0', '40', '3', '71', '5', '1', 'PIC',
+    '0', 'ENDBLK', '8', '0',
+    '0', 'BLOCK', '8', '0', '2', 'PART', '70', '0', '10', '0', '20', '0', '30', '0', '3', 'PART',
+    '0', 'DIMENSION', '5', 'D1', '8', '0', '100', 'AcDbDimension', '2', '*D1', '10', '50', '20', '5', '30', '0', '11', '25', '21', '8', '31', '0', '70', '33', '1', '<>', '3', 'Standard',
+    '100', 'AcDbAlignedDimension', '13', '0', '23', '0', '33', '0', '14', '50', '24', '0', '34', '0', '42', '50',
+    '0', 'ENDBLK', '8', '0',
+    '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'ENTITIES',
+    '0', 'INSERT', '8', '0', '2', 'PART', '10', '100', '20', '0', '30', '0', '41', '2', '42', '2', '43', '2', '50', '0',
+    '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+  await open('dim-block.dxf', bl);
+  const bi = await page.evaluate(() => {
+    const e = window.WebCAD.doc.entities.find((x) => x.type === 'insert');
+    return e ? Ent.prims(e).filter((p) => p.k === 'text').map((p) => p.s) : null;
+  });
+  check('a dimension inside a scaled block keeps the picture', bi && bi.includes('PIC') && !bi.some((t) => /50|100/.test(t)), JSON.stringify(bi));
+  c = await px(150, 10);
+  check('and its red line is drawn scaled (x 100..200, y 10)', isRed(c), JSON.stringify(c));
+  const savedB = await page.evaluate(() => IO.toDXF2000(window.WebCAD.doc));
+  check('saving the file writes the block\'s dimension with the picture once', (savedB.match(/\nPIC\r?\n/g) || []).length === 1);
 
   await b.close();
   if (fails) { console.log(fails + ' FAILED'); process.exit(1); }

@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.90
+
+- **Dimension arrowheads now show on drawings made in other CAD programs.** Filled three-corner shapes (the arrowheads those programs draw inside their dimensions, and any other filled triangle) were not drawn at all, so dimension lines ended without arrows on screen, in the plot preview and in PDF. They are drawn now.
+- **Dimensions keep their original look when moved, turned or scaled evenly** — also when they sit inside a block that is inserted at another scale, position or angle. They used to be redrawn in Cadora's own style as soon as a block was scaled. A mirror or an uneven scale still redraws them.
+- **Layout viewports of imported drawings are no longer empty.** A viewport that looked at a place with no drawing in it now shows the whole model, and a layout's own sheet frame is no longer mistaken for a viewport when the file has no viewport numbers.
+
 ## v1.2.89
 
 - **Drawings made in other CAD programs now open looking like the original (photos, seals, dimensions, text positions).** Found while opening a real part drawing whose pictures were missing, whose text sat in the wrong place and whose dimensions looked different from the original:

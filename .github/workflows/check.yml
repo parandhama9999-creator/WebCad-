@@ -206,6 +206,9 @@ jobs:
       - name: Run real-browser imported dimension picture test
         run: node webcad/tests/browser/dim-picture.test.js
 
+      - name: Run real-browser layout viewport and filled triangle test
+        run: node webcad/tests/browser/layout-viewport.test.js
+
       - name: Run real-browser licence gate test
         run: node webcad/tests/browser/licence-gate.test.js
 

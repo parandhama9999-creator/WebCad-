@@ -318,7 +318,12 @@ const Ent = (() => {
     if (!p || !p.sig || !p.name || (e._af && e._af !== 1) || e.breaks || e.kind === 'arcl') return null;
     if (!blockSource()[p.name]) return null;
     if (dimPicSig(e) !== p.sig) return null;
-    return { type: 'insert', name: p.name, x: 0, y: 0, sx: 1, sy: 1, rot: 0, layer: e.layer, color: e.color, trueColor: e.trueColor, lt: e.lt, lw: e.lw, _dimPic: true };
+    const ins = { type: 'insert', name: p.name, x: 0, y: 0, sx: 1, sy: 1, rot: 0, layer: e.layer, color: e.color, trueColor: e.trueColor, lt: e.lt, lw: e.lw, _dimPic: true };
+    if (p.m) {   // the dimension was moved / turned / scaled evenly (also by the block it sits in): the picture goes along
+      const o = G.ap(p.m, P(0, 0)), u = G.av(p.m, P(1, 0));
+      ins.x = o.x; ins.y = o.y; ins.sx = ins.sy = Math.hypot(u.x, u.y); ins.rot = Math.atan2(u.y, u.x);
+    }
+    return ins;
   }
   /* after a drawing is opened: remember what each imported dimension looked like when it was read */
   function sealDimPictures(doc) {
@@ -1659,6 +1664,8 @@ const Ent = (() => {
       case 'solid2d': {
         const pts = e.pts || [];
         if (pts.length === 4) return [{ k: 'seg', a: pts[3], b: pts[0] }, { k: 'seg', a: pts[0], b: pts[1] }, { k: 'seg', a: pts[1], b: pts[2] }, { k: 'seg', a: pts[2], b: pts[3] }, { k: 'tri', pts: [pts[0], pts[1], pts[2]] }, { k: 'tri', pts: [pts[0], pts[2], pts[3]] }];
+        // a triangle (3 corners): the filled arrowheads of imported dimensions
+        if (pts.length === 3) return [{ k: 'seg', a: pts[2], b: pts[0] }, { k: 'seg', a: pts[0], b: pts[1] }, { k: 'seg', a: pts[1], b: pts[2] }, { k: 'tri', pts: [pts[0], pts[1], pts[2]] }];
         return [];
       }
       case 'mline': {
@@ -2111,8 +2118,11 @@ const Ent = (() => {
   }
 
   /* ================= Affine transform ================= */
+  /* a move, turn or even scaling keeps the shape of a drawing; a mirror or an uneven scale does not */
+  const isSimilarity = (m) => Math.abs(G.mDet(m)) > 1e-12 && G.mDet(m) > 0 && Math.abs(m[0] - m[3]) < 1e-9 * (1 + Math.abs(m[0])) && Math.abs(m[1] + m[2]) < 1e-9 * (1 + Math.abs(m[1]));
   function transform(e, m) {
     const t = clone(e);
+    const keepPic = e.type === 'dim' && e._pic && isSimilarity(m) && !!dimPicture(e);   // an unchanged imported dimension keeps AutoCAD's picture of itself
     const s = Math.sqrt(Math.abs(G.mDet(m)));
     const mirrored = G.mDet(m) < 0;
     const dirAng = (a) => { const v = G.av(m, P(Math.cos(a), Math.sin(a))); return Math.atan2(v.y, v.x); };
@@ -2223,6 +2233,7 @@ const Ent = (() => {
         }
         if (e.dimstyle) { if (e.h) t.h = e.h * s; else delete t.h; }
         if (Array.isArray(e.breaks)) t.breaks = e.breaks.map((br) => (br && br.a && br.b ? { a: mp(br.a.x, br.a.y), b: mp(br.b.x, br.b.y) } : { x: mp(br.x, br.y).x, y: mp(br.x, br.y).y, r: (br.r || 1) * s }));
+        if (keepPic) { t._pic = { ...e._pic, m: mmul(m, e._pic.m || [1, 0, 0, 1, 0, 0]) }; t._pic.sig = dimPicSig(t); }
         break;
       }
     }
