@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.96
+
+- **Linetype scale (`LTSCALE` / `CELTSCALE`) on selected objects & DXF/Plot:** Properties > General now shows and edits per-object **Linetype scale** (`e.ltScale`, including `*VARIES*` and live preview) as well as document **Object linetype scale** (`CELTSCALE`); `CELTSCALE` command added; `dashFor`, PDF/SVG plotting, block inheritance, `MATCHPROP`, and DXF group `48` / `$CELTSCALE` all honour entity linetype scale.
+- **Stop background blocks hijacking clicks/double-clicks inside the drawing:** Large background `SOLID` hatches and `solid2d`/`trace2d` fills or empty spaces inside patterned hatches inside block references (`insert`) no longer win over drawing geometry or open Block Editor (`BEDIT`) when clicking/double-clicking in the middle of the drawing or inside Paper Space viewports; `xref` and generated `VIEWBASE` views are skipped by double-click `BEDIT`.
+- **3D commands, surfaces, meshes, sketch & View3D fixes:** Plane-aware `MOVE`/`COPY`/`ROTATE`/`SCALE`/`MIRROR`/`ALIGN`/`OFFSET` (`Ent.transformInPlane` + `keepSrcPlane`), `View3D` grid snap/ortho/polar, `sync3dCursor` local `(x,y)` & 3D tooltip, `orbitBy` Top/Bottom horizontal drag, `View3D.setState` camera restore, `PLANESURF`/`SURFEXTRUDE`/`CONVTOSURFACE`/`MESH`/`NURBSSURF`/`MESHEXTRUDE`/`MESHCOLLAPSE`/`SOLIDEDIT`/`INTERFERE`, `FeatureMgr` Face Sketch (`DIM` + ViewCube ignore), `cadora-ux` Smart `DIM` plane preservation, and `#dim3dOverlay` stacking under crosshair/ViewCube.
+
 ## v1.2.95
 
 - **OCCT/replicad LGPL relinking path fixed for desktop installs.** The desktop installer now ships the OCCT/replicad WASM + JS files as separate on-disk resources (`vendor/occ/`), and the Tauri desktop app loads the on-disk `replicad_single.wasm` resource at run time (via `occ_resource_path` + asset protocol). This makes the LGPL-2.1 OCCT component replaceable without recompiling the executable, matching the bundled compliance/notice docs.
