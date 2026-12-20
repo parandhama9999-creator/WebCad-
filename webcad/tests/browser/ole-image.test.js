@@ -41,7 +41,8 @@ const dxf = ['0', 'SECTION', '2', 'BLOCKS',
     const d = window.WebCAD.doc;
     return { raw: ((d.dxfRaw && d.dxfRaw.entities) || []).filter((r) => r.type === 'OLE2FRAME').length, blockRaw: (((d.blocks.SEAL || {}).raw) || []).filter((r) => r.type === 'OLE2FRAME').length, inserts: d.entities.filter((e) => e.type === 'insert').length };
   });
-  check('model-space picture record kept', info.raw === 1, JSON.stringify(info));
+  const pic0 = await page.evaluate(() => { const e = window.WebCAD.doc.entities.find((x) => x.type === 'image'); return e && { x: e.x, y: e.y, w: e.w, h: e.h, key: !!e._oleKey, raw: !!(window.WebCAD.doc.dxfRaw.ole && window.WebCAD.doc.dxfRaw.ole[e._oleKey]) }; });
+  check('model-space picture is a picture object (can be selected and moved), its record kept', info.raw === 0 && pic0 && pic0.key && pic0.raw, JSON.stringify([info, pic0]));
   check('block picture record kept', info.blockRaw === 1, JSON.stringify(info));
 
   /* what the canvas shows at a world point */
@@ -89,6 +90,21 @@ const dxf = ['0', 'SECTION', '2', 'BLOCKS',
   check('the saved drawing, reopened, shows the picture again', is(got[0], RED) && is(got[1], GREEN) && is(got[2], BLUE) && is(got[3], YELLOW), show(got));
   got = await px([[105, 15], [115, 5]]);
   check('and the block picture', is(got[0], RED) && is(got[1], YELLOW), show(got));
+
+  /* move the picture: it follows, and the file gets the record with the new corners */
+  await page.evaluate((p) => { for (const x of ['MOVE', `${p.x + 1},${p.y + 1}`, '', '0,0', '300,0']) window.WebCAD.submit(x); }, pic0);
+  await page.waitForTimeout(800);
+  const pic1 = await page.evaluate(() => { const e = window.WebCAD.doc.entities.find((x) => x.type === 'image'); return e && { x: e.x, y: e.y }; });
+  check('MOVE moves the picture', pic1 && near(pic1.x, pic0.x + 300) && near(pic1.y, pic0.y), JSON.stringify([pic0, pic1]));
+  const moved = await page.evaluate(() => IO.toDXF2000(window.WebCAD.doc));
+  const ls = moved.split(/\r?\n/); const oi = ls.findIndex((l, k) => l.trim() === '0' && ls[k + 1] === 'OLE2FRAME' && !/SEAL/.test(ls.slice(Math.max(0, k - 30), k).join(' ')));
+  const frames = []; ls.forEach((l, k) => { if (l.trim() === '0' && ls[k + 1] === 'OLE2FRAME') { const gs = []; for (let q = k + 2; q < ls.length - 1 && ls[q].trim() !== '0'; q += 2) gs.push([ls[q].trim(), ls[q + 1]]); frames.push(gs); } });
+  const xs = frames.map((gs) => +(gs.find(([c]) => c === '10') || [])[1]);
+  check('the saved file has the picture records, the model one at its new corner', frames.length === 2 && xs.some((x) => near(x, pic0.x + 300, 1e-3)), JSON.stringify(xs));
+  await page.evaluate((t) => { window.WebCAD.loadText('ole2.dxf', t); for (const x of ['ZOOM', 'E']) window.WebCAD.submit(x); }, moved);
+  await page.waitForTimeout(1200);
+  const pic2 = await page.evaluate(() => { const e = window.WebCAD.doc.entities.find((x) => x.type === 'image'); return e && { x: e.x, y: e.y }; });
+  check('reopened, the picture is where it was moved to', pic2 && near(pic2.x, pic0.x + 300, 1e-3), JSON.stringify(pic2));
 
   await b.close();
   if (fails) { console.log(fails + ' FAILED'); process.exit(1); }

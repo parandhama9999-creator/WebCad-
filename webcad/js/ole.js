@@ -210,6 +210,17 @@
     if ([x1, y1, x2, y2].some((v) => v == null || !isFinite(v))) return null;
     return { x1: Math.min(x1, x2), y1: Math.min(y1, y2), x2: Math.max(x1, x2), y2: Math.max(y1, y2) };
   }
+  /* the corners of a frame as picture object data: a signature to see whether the picture was changed, and the record's
+     groups with the corners of a changed picture (a turned picture keeps the box around it) */
+  function frameSig(e) { return [e.x, e.y, e.w, e.h, e.rot || 0].map((v) => Math.round(v * 1e6) / 1e6).join(','); }
+  function moveFrame(groups, e) {
+    const co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0);
+    const pts = [[0, 0], [e.w, 0], [e.w, e.h], [0, e.h]].map(([u, v]) => [e.x + u * co - v * si, e.y + u * si + v * co]);
+    const x1 = Math.min(...pts.map((q) => q[0])), x2 = Math.max(...pts.map((q) => q[0])), y1 = Math.min(...pts.map((q) => q[1])), y2 = Math.max(...pts.map((q) => q[1]));
+    const ax = num(groups, 10), bx = num(groups, 11), ay = num(groups, 20), by = num(groups, 21);
+    const nx = { 10: ax <= bx ? x1 : x2, 11: ax <= bx ? x2 : x1 }, ny = { 20: ay <= by ? y1 : y2, 21: ay <= by ? y2 : y1 };
+    return groups.map((p) => { const c = +p[0]; return nx[c] != null ? [p[0], String(nx[c])] : (ny[c] != null ? [p[0], String(ny[c])] : p); });
+  }
   function framePicture(groups) {
     const bytes = frameBytes(groups);
     return bytes.length ? pictureFromBytes(bytes) : null;
@@ -229,7 +240,7 @@
   }
   const dataUrl = (pic) => `data:${pic.mime};base64,${base64(pic.bytes)}`;
 
-  const api = { readContainer, pictureFromBytes, pictureFromStreams, framePicture, frameCorners, frameBytes, dataUrl, base64 };
+  const api = { readContainer, pictureFromBytes, pictureFromStreams, framePicture, frameCorners, frameSig, moveFrame, frameBytes, dataUrl, base64 };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.Ole = api;
 })(typeof window !== 'undefined' ? window : globalThis);

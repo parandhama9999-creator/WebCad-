@@ -4332,6 +4332,10 @@
         pc.fillStyle = op.color; pc.beginPath();
         for (const l of op.loops) l.forEach((p, i) => (i ? pc.lineTo(X(p), Y(p)) : pc.moveTo(X(p), Y(p))));
         pc.fill('evenodd');
+      } else if (op.kind === 'image' && op.img && op.img.url) {   // pictures show in the preview as they will print
+        const im = imageFor(op.img.url);
+        if (im && im.complete && im.naturalWidth) { pc.save(); pc.translate(X({ x: op.x }), Y({ y: op.y })); pc.rotate(-(op.rot || 0)); pc.drawImage(im, 0, -op.h * s, op.w * s, op.h * s); pc.restore(); }
+        else if (im && !im._pv) { im._pv = true; im.addEventListener('load', () => updatePlotDialog()); }
       } else if (op.kind === 'text' && op.size * s > 1) {
         pc.save(); pc.translate(X(op.p), Y(op.p)); pc.rotate(-op.rot);
         pc.fillStyle = op.color; pc.font = `${op.size * s}px Arial`; pc.textAlign = op.align || 'left';
@@ -4963,6 +4967,30 @@
     }
     for (const def of Object.values(nd.blocks || {})) if (def && def.raw) def.raw = take(def.raw, (e) => { (def.ents = def.ents || []).push(e); });
   }
+  /* A picture pasted into the drawing (OLE2FRAME) opens as a picture object that can be selected, moved, scaled and
+     copied. The original record is kept (doc.dxfRaw.ole) and goes back into the file with the new corners. */
+  function adoptRawOle(nd) {
+    const raw = nd.dxfRaw;
+    if (!raw || !Array.isArray(raw.entities) || !window.Ole || !Ole.frameCorners) return;
+    raw.entities = raw.entities.filter((r) => {
+      if (!r || r.type !== 'OLE2FRAME') return true;
+      const g = r.groups || [];
+      const c = Ole.frameCorners(g);
+      if (!c || !(c.x2 > c.x1) || !(c.y2 > c.y1)) return true;
+      const pic = Ole.framePicture(g);
+      if (!pic) return true;
+      const f = (code) => { const q = g.find((x) => +x[0] === code); return q ? q[1] : undefined; };
+      const e = { type: 'image', x: c.x1, y: c.y1, w: c.x2 - c.x1, h: c.y2 - c.y1, rot: 0, src: Ole.dataUrl(pic), name: 'OLE picture', layer: String(f(8) != null ? f(8) : '0'), id: nd.nextId++ };
+      const col = f(62); if (col != null && +col > 0 && +col < 256) e.color = +col;
+      const h = f(5); if (h) e._dxfHandle = String(h);
+      raw.ole = raw.ole || {};
+      const key = 'o' + Object.keys(raw.ole).length;
+      raw.ole[key] = { type: r.type, groups: g, owner: r.owner };
+      e._oleKey = key; e._oleSig = Ole.frameSig(e);
+      nd.entities.push(e);
+      return false;
+    });
+  }
   function loadText(name, text, shownName, path) {
     droppedBadObjects = 0;
     try {
@@ -4982,6 +5010,7 @@
         nd.dxfMeta = { header: res.header || {}, headerCodes: res.headerCodes || {}, tableHandles: res.tableHandles || {}, linetypes: res.linetypes || {} };
         if (res.raw) nd.dxfRaw = res.raw;
         for (const e of res.entities) nd.entities.push({ ...e, id: nd.nextId++ });
+        adoptRawOle(nd);
         if ((res.paper && res.paper.length) || (res.raw && res.raw.paper && res.raw.paper.length)) {
           // every AutoCAD layout keeps its own tab, name and sheet (they were merged into one before)
           const pls = (res.paperLayouts || []).filter((L, k, a) => L.name && a.findIndex((x) => x.name === L.name) === k);
@@ -5006,6 +5035,7 @@
         nd = { ...j, blocks: j.blocks || {}, currentLayer: j.currentLayer || '0', nextId: Math.max(j.nextId || 0, maxId + 1) };
         nd.app = undefined; nd.version = undefined;
         adoptRawLeaders(nd);
+        adoptRawOle(nd);
       }
       if (cmd) cancelCommand();
       openInNewTab(nd, (shownName || name).replace(/\.(wcad\.json|json|dxf|dwg)$/i, ''), path || null, false);

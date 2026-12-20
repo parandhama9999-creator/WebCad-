@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.91
+
+- **Pictures from other CAD programs can be selected and moved.** Photos and seals pasted into a drawing (OLE pictures) used to be display-only. They are now picture objects: click to select, grips to move and resize, MOVE / COPY / SCALE / ERASE work. Saving writes the picture back with its new position and size, so the file still opens with it in the other program.
+- **Plot preview matches the model.** The preview left out pictures (photos, seals, logos); they are shown now, exactly as they print.
+
 ## v1.2.90
 
 - **Dimension arrowheads now show on drawings made in other CAD programs.** Filled three-corner shapes (the arrowheads those programs draw inside their dimensions, and any other filled triangle) were not drawn at all, so dimension lines ended without arrows on screen, in the plot preview and in PDF. They are drawn now.

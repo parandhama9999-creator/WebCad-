@@ -116,6 +116,15 @@
     const COMPLEX = new Set(['leader', 'table', 'gdtol', 'datum', 'wipeout', 'region', 'solid', 'helix', 'image']);
 
     function emit(buf, e, owner, ps) {
+      // a picture that came from an OLE2FRAME goes back as that record, with the corners of the picture as it is now
+      if (e.type === 'image' && e._oleKey && typeof Ole !== 'undefined' && raw && raw.ole && raw.ole[e._oleKey]) {
+        const src = raw.ole[e._oleKey];
+        const hh = String(((src.groups || []).find((p) => +p[0] === 5) || [])[1] || '').toUpperCase();
+        let gs = Ole.frameSig(e) === e._oleSig ? src.groups : Ole.moveFrame(src.groups, e);
+        if (hh && !used.has(hh)) used.add(hh); else gs = gs.filter((p) => +p[0] !== 5);   // a copy is a new object with a new handle
+        emitRaw(buf, { ...src, groups: gs }, owner, ownerMap, !!ps);
+        return;
+      }
       // an imported LEADER / MULTILEADER / TOLERANCE that was not changed goes back exactly as it was read
       const srcKind = e._src && (e.type === 'leader' || (e.type === 'gdtol' && Array.isArray(e.rows))) ? e.type : '';
       const srcH = srcKind ? String(((e._src.groups || []).find((p) => +p[0] === 5) || [])[1] || '').toUpperCase() : '';
