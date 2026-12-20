@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.98
+
+- **More text fonts from other CAD programs map correctly.** The Roman Complex and Italic single-line fonts (and their relatives) no longer fall back to an unknown family, and text in an Italic style is drawn slanted, as the original shows it.
+
 ## v1.2.97
 
 - **Pictures in blocks are part of the block, and a drawing under a sheet's lettering can be selected.** (1) A picture inside a block (a company seal in a title block, for example) shows in the Block Editor, can be selected and moved there, and is saved back with the block. (2) When a block's lettering (for example a large "FAI" stamp inside a sheet block) ran over the views, a click or double click near it picked the whole block and a double click opened the Block Editor. A block now loses a close call against plain geometry; where only the block is under the cursor it is still picked.

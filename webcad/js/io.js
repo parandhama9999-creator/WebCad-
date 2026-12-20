@@ -310,7 +310,7 @@ const IO = (() => {
       arial: 'Arial', arialmt: 'Arial', arialbd: 'Arial', arialb: 'Arial', ariali: 'Arial', arialbi: 'Arial', arialblack: 'Arial',
       helvetica: 'Arial', swiss: 'Arial', sans: 'Arial', 'sans-serif': 'Arial', simplex: 'Arial', isocp: 'Arial', isocp2: 'Arial', isocpeur: 'Arial',
       isoct: 'Arial', gothic: 'Arial', gdt: 'Arial', romans: 'Times New Roman', romand: 'Times New Roman', romant: 'Times New Roman',
-      scriptc: 'Times New Roman', scripts: 'Times New Roman', times: 'Times New Roman', timesnewroman: 'Times New Roman', timesbd: 'Times New Roman',
+      romanc: 'Times New Roman', complex: 'Times New Roman', italic: 'Times New Roman', italicc: 'Times New Roman', italict: 'Times New Roman', greekc: 'Times New Roman', greeks: 'Times New Roman', scriptc: 'Times New Roman', scripts: 'Times New Roman', times: 'Times New Roman', timesnewroman: 'Times New Roman', timesbd: 'Times New Roman',
       timesb: 'Times New Roman', timesi: 'Times New Roman', timesbi: 'Times New Roman', serif: 'Times New Roman',
       cour: 'Courier New', courier: 'Courier New', couriernew: 'Courier New', courbd: 'Courier New', courierbd: 'Courier New', txt: 'Courier New', monotxt: 'Courier New', monospace: 'Courier New',
       arialn: 'Arial Narrow', arialnb: 'Arial Narrow', arialni: 'Arial Narrow', arialnarrow: 'Arial Narrow', 'arial narrow': 'Arial Narrow',
