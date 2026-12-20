@@ -4989,13 +4989,22 @@
       raw.ole = raw.ole || {};
       const key = 'o' + Object.keys(raw.ole).length;
       raw.ole[key] = { type: r.type, groups: g, owner: r.owner };
-      e._oleKey = key; e._oleSig = Ole.frameSig(e);
-      put(e);
+      e._oleKey = key;
+      put(e, r);
+      e._oleSig = Ole.frameSig(e);   // after put: a paper-space picture is shifted onto its sheet first
       return false;
     }));
     if (Array.isArray(raw.entities)) raw.entities = take(raw.entities, (e) => { e.id = nd.nextId++; nd.entities.push(e); });
     // a picture inside a block is part of the block: it shows in the Block Editor and moves with the block
     for (const def of Object.values(nd.blocks || {})) if (def && Array.isArray(def.raw)) def.raw = take(def.raw, (e) => { (def.ents = def.ents || []).push(e); });
+    // a picture on a paper-space sheet belongs to its layout, like every other paper-space object
+    const lays = nd.layouts || [];
+    if (lays.length) raw.paper = take(raw.paper, (e, r) => {
+      const own = String(r.owner || '').toUpperCase();
+      const L = lays.find((x) => x.dxfRec && String(x.dxfRec).toUpperCase() === own) || lays[0];
+      if (L.dxfShift) { e.x += L.dxfShift.x || 0; e.y += L.dxfShift.y || 0; }
+      e.id = nd.nextId++; (L.ents = L.ents || []).push(e);
+    });
   }
   function loadText(name, text, shownName, path) {
     droppedBadObjects = 0;
@@ -5016,7 +5025,6 @@
         nd.dxfMeta = { header: res.header || {}, headerCodes: res.headerCodes || {}, tableHandles: res.tableHandles || {}, linetypes: res.linetypes || {} };
         if (res.raw) nd.dxfRaw = res.raw;
         for (const e of res.entities) nd.entities.push({ ...e, id: nd.nextId++ });
-        adoptRawOle(nd);
         if ((res.paper && res.paper.length) || (res.raw && res.raw.paper && res.raw.paper.length)) {
           // every AutoCAD layout keeps its own tab, name and sheet (they were merged into one before)
           const pls = (res.paperLayouts || []).filter((L, k, a) => L.name && a.findIndex((x) => x.name === L.name) === k);
@@ -5025,6 +5033,7 @@
             : [paperLayout(res.paper, nd), newLayout('Layout2')];
           if (nd.layouts.length < 2) nd.layouts.push(newLayout(nd.layouts.some((L) => L.name === 'Layout2') ? 'Layout3' : 'Layout2'));
         }
+        adoptRawOle(nd);
         if (res.xrefs && res.xrefs.length) {
           const list = res.xrefs.map((x) => `${x.name}${x.path ? ` (${x.path})` : ''}`).join(', ');
           xrefNote = `This drawing references ${res.xrefs.length} external drawing(s) that are not inside the file: ${list}. Use XATTACH to attach them, or bind them (XREF > Bind) in the program that made the drawing before exporting.`;
@@ -5677,7 +5686,10 @@
   $('#tsList').addEventListener('click', (ev) => { const it = ev.target.closest('.sitem'); if (it) { tsSel = it.dataset.n; openTextStyleDlg(); } });
   const tsPreviewUpdate = () => {
     const f = $('#tsFont').value, w = Math.max(0.1, +$('#tsWidth').value || 1), h = Math.max(0, +$('#tsHeight').value || 0);
-    doc.textStyles = { ...doc.textStyles, [tsSel]: { ...doc.textStyles[tsSel], font: f, height: h, width: w } };
+    const prev = doc.textStyles[tsSel] || {};
+    const ns = { ...prev, font: f, height: h, width: w };
+    if (f !== prev.font) delete ns.fontFile;   // a different font writes its own font file, not the imported one
+    doc.textStyles = { ...doc.textStyles, [tsSel]: ns };
     styleVersion++;
     $('#tsPreview').style.fontFamily = Ent.fontCss(f); $('#tsPreview').style.transform = `scaleX(${w})`;
     render();

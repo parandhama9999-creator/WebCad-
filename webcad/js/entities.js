@@ -78,11 +78,57 @@ const Ent = (() => {
   let styleSource = () => ({ textStyles: DEFAULT_TEXT_STYLES(), dimStyles: DEFAULT_DIM_STYLES() });
   const tstyle = (name) => { const s = styleSource().textStyles || {}; return s[name] || s.Standard || { font: 'Arial', height: 0, width: 1 }; };
   /* Fonts installed on this computer (found by the app) are usable by name next to the built-in list.
-     An unknown name (e.g. a font file name from an imported drawing) still falls back to Arial. */
-  const sysFonts = new Set();
-  const fontCss = (f) => FONTS[f] || (f && sysFonts.has(f) ? `"${String(f).replace(/"/g, '')}", Arial, sans-serif` : FONTS.Arial);
-  const addFonts = (list) => { let n = 0; for (const f of list || []) if (f && !FONTS[f] && !sysFonts.has(f)) { sysFonts.add(f); n++; } return n; };
-  const fontNames = () => [...Object.keys(FONTS), ...[...sysFonts].filter((f) => !FONTS[f]).sort((x, y) => x.localeCompare(y))];
+     Common AutoCAD SHX and Windows TTF file names map to their closest family; the original file name is kept
+     on the text style (st.fontFile) so saving writes it back. Unknown names fall back to Arial. */
+  const FONT_ALIASES = {
+    arial: 'Arial', arialmt: 'Arial', arialbd: 'Arial', arialb: 'Arial', ariali: 'Arial', arialbi: 'Arial', arialblack: 'Arial',
+    helvetica: 'Arial', swiss: 'Arial', sans: 'Arial', 'sans-serif': 'Arial', simplex: 'Arial', isocp: 'Arial', isocp2: 'Arial', isocpeur: 'Arial',
+    isoct: 'Arial', gothic: 'Arial', gdt: 'Arial', romans: 'Times New Roman', romand: 'Times New Roman', romant: 'Times New Roman',
+    scriptc: 'Times New Roman', scripts: 'Times New Roman', times: 'Times New Roman', timesnewroman: 'Times New Roman', timesbd: 'Times New Roman',
+    timesb: 'Times New Roman', timesi: 'Times New Roman', timesbi: 'Times New Roman', serif: 'Times New Roman',
+    cour: 'Courier New', courier: 'Courier New', couriernew: 'Courier New', courbd: 'Courier New', courierbd: 'Courier New', txt: 'Courier New', monotxt: 'Courier New', monospace: 'Courier New',
+    arialn: 'Arial Narrow', arialnb: 'Arial Narrow', arialni: 'Arial Narrow', arialnarrow: 'Arial Narrow', 'arial narrow': 'Arial Narrow',
+    verdana: 'Verdana', georgia: 'Georgia', tahoma: 'Tahoma',
+  };
+  const sysFonts = new Map();   // normalised name -> family name as installed
+  const fontNorm = (f) => String(f == null ? '' : f).trim().replace(/^.*[\\/]/, '').replace(/\.(ttf|otf|shx|ttc)$/i, '').replace(/[\s_-]+/g, '').toLowerCase();
+  const clip = (s) => String(s).replace(/"/g, '');
+  const fontCss = (f) => {
+    if (f == null || f === '') return FONTS.Arial;
+    const raw = String(f).trim();
+    if (FONTS[raw]) return FONTS[raw];
+    const low = raw.toLowerCase();
+    const builtin = Object.keys(FONTS).find((k) => k.toLowerCase() === low);
+    if (builtin) return FONTS[builtin];
+    const k = fontNorm(raw);
+    const sys = sysFonts.get(k) || sysFonts.get(raw) || sysFonts.get(low);
+    if (sys) return `"${clip(sys)}", Arial, sans-serif`;
+    const alias = FONT_ALIASES[k] || FONT_ALIASES[low.replace(/\.(ttf|otf|shx|ttc)$/i, '')];
+    if (alias && FONTS[alias]) return FONTS[alias];
+    if (/\.shx$/i.test(raw)) return FONTS.Arial;
+    // a TTF/OTF family name (installed or not) is tried by name, then falls back to Arial
+    const stem = raw.replace(/^.*[\\/]/, '').replace(/\.(ttf|otf|ttc)$/i, '').replace(/[_-]+/g, ' ').trim();
+    return stem ? `"${clip(stem)}", Arial, sans-serif` : FONTS.Arial;
+  };
+  const addFonts = (list) => {
+    let n = 0;
+    for (const f of list || []) {
+      const name = String(f == null ? '' : f).trim();
+      if (!name) continue;
+      const k = fontNorm(name);
+      if (!k || FONTS[name] || FONTS[k] || Object.keys(FONTS).some((b) => b.toLowerCase() === name.toLowerCase()) || sysFonts.has(k)) continue;
+      sysFonts.set(k, name); n++;
+    }
+    return n;
+  };
+  const fontNames = () => {
+    const out = [...Object.keys(FONTS)], seen = new Set(out.map((x) => x.toLowerCase()));
+    for (const name of [...sysFonts.values()].sort((x, y) => x.localeCompare(y))) {
+      const k = name.toLowerCase();
+      if (!seen.has(k)) { seen.add(k); out.push(name); }
+    }
+    return out;
+  };
   let depth = 0;
 
   const clone = (e) => JSON.parse(JSON.stringify(e));
@@ -319,9 +365,10 @@ const Ent = (() => {
     if (!blockSource()[p.name]) return null;
     if (dimPicSig(e) !== p.sig) return null;
     const ins = { type: 'insert', name: p.name, x: 0, y: 0, sx: 1, sy: 1, rot: 0, layer: e.layer, color: e.color, trueColor: e.trueColor, lt: e.lt, lw: e.lw, _dimPic: true };
-    if (p.m) {   // the dimension was moved / turned / scaled evenly (also by the block it sits in): the picture goes along
-      const o = G.ap(p.m, P(0, 0)), u = G.av(p.m, P(1, 0));
-      ins.x = o.x; ins.y = o.y; ins.sx = ins.sy = Math.hypot(u.x, u.y); ins.rot = Math.atan2(u.y, u.x);
+    if (p.m) {   // the dimension was moved / turned / scaled / mirrored (also by the block it sits in): the picture goes along
+      const d = orthDecomp(p.m);
+      if (!d) return null;
+      ins.x = p.m[4]; ins.y = p.m[5]; ins.sx = d.sx; ins.sy = d.sy; ins.rot = d.rot;
     }
     return ins;
   }
@@ -581,7 +628,7 @@ const Ent = (() => {
     const font0 = opt.font || 'Arial';
     const bold0 = !!opt.bold;
     const italic0 = !!opt.italic;
-    const wf0 = opt.wf || 1;
+    const wf0 = opt.wf != null ? opt.wf : 1;
     const align = opt.align || 'left';
     const maxW = opt.width && opt.width > 0 ? opt.width : 0;
     const spacing = opt.lineSpacing || LINE_SPACING;
@@ -592,7 +639,7 @@ const Ent = (() => {
     const runFont = (run) => run.font || font0;
     const runBold = (run) => !!(run.bold || bold0);
     const runItalic = (run) => !!(run.italic || italic0);
-    const runWf = (run) => wf0 * (run.width || 1);
+    const runWf = (run) => (run.width != null ? run.width : wf0);
 
     /* Break paragraphs into positioned lines and segments. */
     const lines = [];
@@ -731,7 +778,7 @@ const Ent = (() => {
   function mtextPrims(e) {
     const st = tstyle(e.style);
     return richTextPrims(e.text, P(e.x, e.y), e.h, e.rot || 0, {
-      font: e.font || st.font, bold: !!e.bold, italic: !!e.italic, wf: st.width, align: e.align || 'left', width: e.w || 0, top: true,
+      font: e.font || st.font, bold: !!e.bold, italic: !!e.italic, wf: e.wf != null ? e.wf : st.width, align: e.align || 'left', width: e.w || 0, top: true,
     });
   }
   /* ---- FIELD: text whose value comes from the drawing (date, file, sheet, object area/length…) ---- */
@@ -1175,6 +1222,19 @@ const Ent = (() => {
   }
   /* ---- associative arrays: an insert with e.arr repeats its block; instance matrices in block coordinates ---- */
   const mmul = (A, B) => [A[0] * B[0] + A[2] * B[1], A[1] * B[0] + A[3] * B[1], A[0] * B[2] + A[2] * B[3], A[1] * B[2] + A[3] * B[3], A[0] * B[4] + A[2] * B[5] + A[4], A[1] * B[4] + A[3] * B[5] + A[5]];
+  /* A matrix whose columns stay perpendicular is a turn plus an even scale along each axis:
+     m = R(rot) * diag(sx, sy) with sy negative for a mirror. Null when the columns are sheared. */
+  const orthDecomp = (m) => {
+    if (!Array.isArray(m)) return null;
+    const sx = Math.hypot(m[0], m[1]);
+    if (!(sx > 1e-12)) return null;
+    const sy = (m[0] * m[3] - m[1] * m[2]) / sx;
+    const rot = Math.atan2(m[1], m[0]);
+    const co = Math.cos(rot), si = Math.sin(rot);
+    const tol = 1e-8 * (1 + Math.abs(m[2]) + Math.abs(m[3]) + Math.abs(sy));
+    if (Math.abs(m[2] + si * sy) > tol || Math.abs(m[3] - co * sy) > tol) return null;
+    return { sx, sy, rot };
+  };
   /* path helpers (block coordinates): cumulative lengths, point + tangent at a distance, nearest distance */
   function arrPath(a) {
     const pts = a.pts, cum = [0];
@@ -2118,11 +2178,10 @@ const Ent = (() => {
   }
 
   /* ================= Affine transform ================= */
-  /* a move, turn or even scaling keeps the shape of a drawing; a mirror or an uneven scale does not */
-  const isSimilarity = (m) => Math.abs(G.mDet(m)) > 1e-12 && G.mDet(m) > 0 && Math.abs(m[0] - m[3]) < 1e-9 * (1 + Math.abs(m[0])) && Math.abs(m[1] + m[2]) < 1e-9 * (1 + Math.abs(m[1]));
+  /* a move, turn, mirror or scaling along the axes keeps the shape of a drawing; a shear does not */
   function transform(e, m) {
     const t = clone(e);
-    const keepPic = e.type === 'dim' && e._pic && isSimilarity(m) && !!dimPicture(e);   // an unchanged imported dimension keeps AutoCAD's picture of itself
+    const keepPic = e.type === 'dim' && e._pic && !!orthDecomp(mmul(m, e._pic.m || [1, 0, 0, 1, 0, 0])) && !!dimPicture(e);   // an unchanged imported dimension keeps AutoCAD's picture of itself
     const s = Math.sqrt(Math.abs(G.mDet(m)));
     const mirrored = G.mDet(m) < 0;
     const dirAng = (a) => { const v = G.av(m, P(Math.cos(a), Math.sin(a))); return Math.atan2(v.y, v.x); };

@@ -302,10 +302,30 @@ const IO = (() => {
     const decodeEsc = (s) => String(s == null ? '' : s)
       .replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±').replace(/%%%/g, '%')
       .replace(/\\U\+([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    /* Font file name -> the font family to draw and show in the Text Style dialog.
+       The original file name is kept in st.fontFile, so a save writes it back unchanged. */
+    const FONT_ALIASES = {
+      arial: 'Arial', arialmt: 'Arial', arialbd: 'Arial', arialb: 'Arial', ariali: 'Arial', arialbi: 'Arial', arialblack: 'Arial',
+      helvetica: 'Arial', swiss: 'Arial', sans: 'Arial', 'sans-serif': 'Arial', simplex: 'Arial', isocp: 'Arial', isocp2: 'Arial', isocpeur: 'Arial',
+      isoct: 'Arial', gothic: 'Arial', gdt: 'Arial', romans: 'Times New Roman', romand: 'Times New Roman', romant: 'Times New Roman',
+      scriptc: 'Times New Roman', scripts: 'Times New Roman', times: 'Times New Roman', timesnewroman: 'Times New Roman', timesbd: 'Times New Roman',
+      timesb: 'Times New Roman', timesi: 'Times New Roman', timesbi: 'Times New Roman', serif: 'Times New Roman',
+      cour: 'Courier New', courier: 'Courier New', couriernew: 'Courier New', courbd: 'Courier New', courierbd: 'Courier New', txt: 'Courier New', monotxt: 'Courier New', monospace: 'Courier New',
+      arialn: 'Arial Narrow', arialnb: 'Arial Narrow', arialni: 'Arial Narrow', arialnarrow: 'Arial Narrow', 'arial narrow': 'Arial Narrow',
+      verdana: 'Verdana', georgia: 'Georgia', tahoma: 'Tahoma',
+    };
+    const fontKey = (file) => String(file || '').replace(/^.*[\\/]/, '').replace(/\.(ttf|otf|shx|ttc)$/i, '').replace(/[\s_-]+/g, '').toLowerCase();
     const fontName = (file) => {
-      const n = String(file || '').replace(/^.*[\\/]/, '').replace(/\.(ttf|otf|shx|ttc)$/i, '').toLowerCase();
-      const map = { arial: 'Arial', arialn: 'Arial Narrow', times: 'Times New Roman', cour: 'Courier New', verdana: 'Verdana', georgia: 'Georgia', tahoma: 'Tahoma' };
-      return map[n] || (file ? String(file).replace(/^.*[\\/]/, '').replace(/\.(ttf|otf|shx|ttc)$/i, '') : 'Arial');
+      const raw = String(file || '').trim();
+      if (!raw) return 'Arial';
+      const k = fontKey(raw);
+      if (FONT_ALIASES[k]) return FONT_ALIASES[k];
+      const low = raw.replace(/^.*[\\/]/, '').replace(/\.(ttf|otf|shx|ttc)$/i, '').trim();
+      // a plain family name (for example 'Calibri' or 'Times New Roman') keeps its own spelling
+      if (!/\.(ttf|otf|shx|ttc)$/i.test(raw)) return low || 'Arial';
+      // an installed TTF/OTF whose family is not in the common list keeps its file stem as its family name
+      if (/\.(ttf|otf|ttc)$/i.test(raw)) return low.replace(/[_-]+/g, ' ').trim() || 'Arial';
+      return 'Arial';   // an unknown SHX font still falls back to Arial
     };
     /* Cadora private XDATA: 1001 WEBCAD + JSON split over 1000 chunks (chunks are kept in order). */
     const sidecar = (g) => {
@@ -860,7 +880,7 @@ const IO = (() => {
         sheetVp = (inBlk && !inLayoutBlock) || (section === 'ENTITIES' && id === 1);   // the layout's own sheet
         if (((section === 'ENTITIES' && id > 1 && status !== 0) || inLayoutBlock) && w > 0 && h > 0 && vh > 0) {
           const cx = getN(g, 10), cy = getN(g, 20);
-          e = { type: 'vport', x1: cx - w / 2, y1: cy - h / 2, x2: cx + w / 2, y2: cy + h / 2, cx: getN(g, 12) + getN(g, 17), cy: getN(g, 22) + getN(g, 27), k: h / vh, locked: false, layer: get(g, 8, '0') };
+          e = { type: 'vport', x1: cx - w / 2, y1: cy - h / 2, x2: cx + w / 2, y2: cy + h / 2, cx: get(g, 12) != null ? getN(g, 12) : getN(g, 17), cy: get(g, 22) != null ? getN(g, 22) : getN(g, 27), k: h / vh, locked: false, layer: get(g, 8, '0') };
           if (inLayoutBlock) onPaper = true;
         }
       } else if (type === 'POLYLINE') {

@@ -16,7 +16,7 @@
 
   const newState = () => ({
     font: null, bold: false, italic: false, height: null, relHeight: null,
-    colorIndex: null, color: null, width: 1, align: null, paraAlign: null, paraFmt: null,
+    colorIndex: null, color: null, width: null, align: null, paraAlign: null, paraFmt: null,
     underline: false, overline: false, strike: false,
   });
 

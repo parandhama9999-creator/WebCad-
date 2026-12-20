@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.94
+
+- **Layout viewport view center is read correctly.** A paper-space viewport that stored its view center in DXF codes 12/22 could be opened with the wrong view (or appear cut off) when codes 17/27 were also present. WebCAD now uses 12/22 as the view center and falls back to 17/27 only when 12/22 are missing.
+- **Paper-space OLE pictures are editable and saved in place.** Pictures pasted into paper space are imported as picture objects on their layout (not left as display-only raw records), so they can be selected and moved. Saving writes them back as OLE2FRAME records in the owning layout at their current position.
+- **Dimensions keep their picture after mirror/one-side scale.** An imported dimension picture is now preserved for orthogonal transforms (move/rotate/mirror/one-side scale), including when the dimension is inside a mirrored or one-side-scaled block reference. The transformed picture is saved and reopens correctly; a non-orthogonal shear still redraws the dimension from its data.
+- **Text style fonts and width factors import more faithfully.** Common SHX/TTF font names (simplex/romans/isocp, arial/times/courier/arialn, etc.) map to the closest built-in font family while the original file name is kept for save. Unknown SHX fonts fall back to Arial. TEXT/MTEXT/ATTDEF width factors (including MTEXT inline `\W`) are honored when drawing and are round-tripped.
+
+
 ## v1.2.93
 
 - **Pictures inside blocks (a company seal in a title block, for example) are part of the block.** They show in the Block Editor, can be selected and moved there, and are saved back with the block. Before, they were display-only and the Block Editor did not show them.

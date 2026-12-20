@@ -100,7 +100,7 @@
        one that no longer has a dimension (it was changed, so it draws from its own data) is not kept. */
     const refNames = new Set();
     {
-      const scan = (list) => { for (const e of list || []) { if (!e) continue; if (e.type === 'insert' && e.name) refNames.add(String(e.name).toUpperCase()); else if (e.type === 'dim' && e._pic && e._pic.sig && e._pic.name && !e._af && !e.breaks && Ent.dimPicSig(e, doc.dimStyles || {}) === e._pic.sig) refNames.add(String(e._pic.name).toUpperCase()); } };
+      const scan = (list) => { for (const e of list || []) { if (!e) continue; if (e.type === 'insert' && e.name) refNames.add(String(e.name).toUpperCase()); else if (e.type === 'dim' && e._pic && e._pic.sig && e._pic.name && !e._pic.m && !e._af && !e.breaks && Ent.dimPicSig(e, doc.dimStyles || {}) === e._pic.sig) refNames.add(String(e._pic.name).toUpperCase()); } };
       scan(doc.entities); for (const L of doc.layouts || []) scan(L && L.ents); for (const b of Object.values(doc.blocks || {})) scan(b && b.ents);
       const scanRaw = (list) => { for (const r of list || []) for (const [c, v] of (r.groups || [])) if (+c === 2) refNames.add(String(v).toUpperCase()); };
       scanRaw(raw.entities); scanRaw(raw.paper); for (const l of Object.values(raw.blocks || {})) scanRaw(l); for (const b of Object.values(doc.blocks || {})) scanRaw(b && b.raw);
@@ -330,7 +330,7 @@
           while (s.length > 250) { W(3, s.slice(0, 250)); s = s.slice(250); }
           W(1, s); W(7, e.style && styles[e.style] ? e.style : 'Standard');
           W(11, num(Math.cos(e.rot || 0))); W(21, num(Math.sin(e.rot || 0))); W(31, 0);
-          xdOverlay(e, ['anno', ...(rawText(e.text) ? ['text'] : [])]);
+          xdOverlay(e, ['anno', 'wf', ...(rawText(e.text) ? ['text'] : [])]);
           break;
         }
         case 'hatch': {
@@ -382,8 +382,10 @@
         }
         case 'dim': {
           if (e.kind === 'arcl') { Ent.prims(e).forEach((pr) => primToEnts(pr, { layer: e.layer, color: e.color })); break; }
-          // an imported dimension nothing has changed on goes back with AutoCAD's own picture and text position
+          // an imported dimension nothing has changed on goes back with AutoCAD's own picture and text position;
+          // a moved / turned / scaled / mirrored one keeps the picture as a new block written from its transformed graphics
           const pic = e._pic && e._pic.sig && e._pic.name && !e._pic.m && !e._af && !e.breaks && userBlocks[e._pic.name] && Ent.dimPicSig(e, dimStyles) === e._pic.sig ? e._pic : null;
+          const keptPic = !pic && e._pic && !!Ent.dimPicture(e);
           let name;
           if (pic) name = pic.name;
           else {
@@ -431,7 +433,7 @@
               W(1002, '}');
             }
           }
-          xdOverlay(e, ['prefix', 'suffix', 'h', 'anno', 'ox', 'oy', 'r', 'kind', 'tolMode', 'tolUpper', 'tolLower', 'tolFac', 'tolDec', 'tolJust', 'dec', 'lfac', 'plane'], pic ? { pic: 1 } : null);   // pic: the block is AutoCAD's own picture
+          xdOverlay(e, ['prefix', 'suffix', 'h', 'anno', 'ox', 'oy', 'r', 'kind', 'tolMode', 'tolUpper', 'tolLower', 'tolFac', 'tolDec', 'tolJust', 'dec', 'lfac', 'plane'], (pic || keptPic) ? { pic: 1 } : null);   // pic: the block is the dimension's picture
           break;
         }
         case 'poly3d': {

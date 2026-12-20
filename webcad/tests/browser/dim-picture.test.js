@@ -66,19 +66,17 @@ const dxf = ['0', 'SECTION', '2', 'BLOCKS',
   check('and is no longer at the old place', !isRed(c), JSON.stringify(c));
   await page.evaluate(() => window.WebCAD.undo()); await page.waitForTimeout(400);
 
-  /* a mirrored copy is a different drawing: the dimension draws from its own data again */
+  /* a mirrored copy keeps AutoCAD's picture, transformed with the dimension */
   await sub('MIRROR', 'ALL', '', '0,0', '10,0', 'Y');
   i = await info();
-  check('after a mirror the picture is no longer used (measurement text instead)', i && !i.pic && !i.texts.includes('PIC') && i.texts.some((t) => /50/.test(t)), JSON.stringify(i));
-  c = await px(10, 5);
-  check('and the picture\'s red line is gone', !isRed(c), JSON.stringify(c));
+  check('after a mirror the picture is still used (its own text, not redrawn measurement)', i && i.pic && i.texts.includes('PIC') && !i.texts.some((t) => /50/.test(t)), JSON.stringify(i));
   const edited = await page.evaluate(() => IO.toDXF2000(window.WebCAD.doc));
-  check('a changed dimension is saved without AutoCAD\'s old picture', !/\nPIC\r?\n/.test(edited), '');
+  check('a mirrored dimension is saved with its picture (not dropped)', /\nPIC\r?\n/.test(edited), '');
 
-  /* undo: the picture is back */
+  /* undo: the original picture is back */
   await page.evaluate(() => window.WebCAD.undo()); await page.waitForTimeout(500);
   i = await info();
-  check('undo brings the picture back', i && i.pic && i.texts.includes('PIC'), JSON.stringify(i));
+  check('undo brings the original picture back', i && i.pic && i.texts.includes('PIC'), JSON.stringify(i));
 
   /* save and reopen: the unchanged dimension keeps its picture and text position */
   const saved = await page.evaluate(() => IO.toDXF2000(window.WebCAD.doc));
@@ -116,6 +114,30 @@ const dxf = ['0', 'SECTION', '2', 'BLOCKS',
   check('and its red line is drawn scaled (x 100..200, y 10)', isRed(c), JSON.stringify(c));
   const savedB = await page.evaluate(() => IO.toDXF2000(window.WebCAD.doc));
   check('saving the file writes the block\'s dimension with the picture once', (savedB.match(/\nPIC\r?\n/g) || []).length === 1);
+
+  /* a dimension inside a block inserted mirrored and one-side-scaled keeps the picture too */
+  const bl2 = ['0', 'SECTION', '2', 'BLOCKS',
+    '0', 'BLOCK', '8', '0', '2', '*D1', '70', '1', '10', '0', '20', '0', '30', '0', '3', '*D1',
+    '0', 'LINE', '8', '0', '62', '1', '10', '0', '20', '5', '30', '0', '11', '50', '21', '5', '31', '0',
+    '0', 'MTEXT', '8', '0', '10', '25', '20', '8', '30', '0', '40', '3', '71', '5', '1', 'PIC',
+    '0', 'ENDBLK', '8', '0',
+    '0', 'BLOCK', '8', '0', '2', 'PART', '70', '0', '10', '0', '20', '0', '30', '0', '3', 'PART',
+    '0', 'DIMENSION', '5', 'D1', '8', '0', '100', 'AcDbDimension', '2', '*D1', '10', '50', '20', '5', '30', '0', '11', '25', '21', '8', '31', '0', '70', '33', '1', '<>', '3', 'Standard',
+    '100', 'AcDbAlignedDimension', '13', '0', '23', '0', '33', '0', '14', '50', '24', '0', '34', '0', '42', '50',
+    '0', 'ENDBLK', '8', '0',
+    '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'ENTITIES',
+    '0', 'INSERT', '8', '0', '2', 'PART', '10', '100', '20', '0', '30', '0', '41', '-2', '42', '1', '43', '1', '50', '0',
+    '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
+  await open('dim-block-mirror-scale.dxf', bl2);
+  const bi2 = await page.evaluate(() => {
+    const e = window.WebCAD.doc.entities.find((x) => x.type === 'insert');
+    const t = e ? Ent.prims(e).filter((p) => p.k === 'text').map((p) => p.s) : null;
+    return { texts: t, pic: !!(e && Ent.prims(e).some((p) => p.k === 'text' && p.s === 'PIC')) };
+  });
+  check('a mirrored + one-side-scaled block keeps the dimension picture', bi2.texts && bi2.texts.includes('PIC') && !bi2.texts.some((t) => /50/.test(t)), JSON.stringify(bi2));
+  const savedB2 = await page.evaluate(() => IO.toDXF2000(window.WebCAD.doc));
+  check('saving the mirrored/scaled block file writes the picture once', (savedB2.match(/\nPIC\r?\n/g) || []).length === 1);
 
   await b.close();
   if (fails) { console.log(fails + ' FAILED'); process.exit(1); }
