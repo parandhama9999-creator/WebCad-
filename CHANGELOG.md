@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.99
+
+- **The Plot window is full screen, with the printer chosen on the same page.** The print preview now fills the whole window so the sheet can be checked in detail. A new Printer list at the top of the page chooses between the vector PDF (exact scale) and your computer's printer; with the printer selected, Print… becomes the main button and opens the system print window to pick the installed printer.
+
 ## v1.2.98
 
 - **More text fonts from other CAD programs map correctly.** The Roman Complex and Italic single-line fonts (and their relatives) no longer fall back to an unknown family, and text in an Italic style is drawn slanted, as the original shows it.

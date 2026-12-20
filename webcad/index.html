@@ -277,7 +277,8 @@
       <div class="pal-body pl">
         <div class="pl-left">
           <fieldset><legend>Printer / plotter</legend>
-            <div class="muted small">Vector PDF (exact scale) or your system printer.</div>
+            <label>Printer <select id="plPrinter"><option value="pdf">Cadora PDF — vector, exact scale</option><option value="system">System printer — choose in the print window</option></select></label>
+            <div id="plPrinterHint" class="muted small"></div>
           </fieldset>
           <fieldset><legend>Paper</legend>
             <label>Paper size <select id="plPaper"></select></label>
@@ -301,7 +302,7 @@
           </fieldset>
         </div>
         <div class="pl-right">
-          <canvas id="plotPreview"></canvas>
+          <div class="pl-cv"><canvas id="plotPreview"></canvas></div>
           <div id="plInfo" class="muted small"></div>
         </div>
         <div class="dlg-buttons"><button id="plPublish" class="btn" title="All layouts into one multi-page PDF">Publish all layouts…</button><button id="plPrint" class="btn">Print…</button><button id="plPdf" class="btn primary">Save PDF</button><button id="plCancel" class="btn">Cancel</button></div>
@@ -425,7 +426,7 @@
         <div class="about-title" id="aboutTitle">Cadora</div>
         <div class="about-by">by Parandama Systems</div>
         <div class="about-tagline">Precision CAD for engineering and manufacturing</div>
-        <div class="about-sub" id="aboutSub">Version 1.2.98 · Commercial Edition</div>
+        <div class="about-sub" id="aboutSub">Version 1.2.99 · Commercial Edition</div>
       </div></div>
       <button class="about-x" data-about-close aria-label="Close">&times;</button>
     </div>

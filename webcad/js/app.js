@@ -128,7 +128,7 @@
     hatchPattern: 'ANSI31', hatchScale: 1, hatchAngle: 0, lastBlock: null, textStyle: 'Standard', dimStyle: 'ISO-25', otrack: true, selCycling: false, t2dEngine: 'rust',
     dynPointer: true, dynDim: true, dynPrompts: true, aperture: 12, isoplane: null,
     uiStyle: 'depth', uiMode: 'dark', view3dQuality: 'enhanced', iconSize: 'large',
-    plot: { paper: 'ISO A4', orient: 'landscape', area: 'extents', fit: true, scale: '1:1', custom: 1, center: true, mono: false, plotLw: true },
+    plot: { printer: 'pdf', paper: 'ISO A4', orient: 'landscape', area: 'extents', fit: true, scale: '1:1', custom: 1, center: true, mono: false, plotLw: true },
   };
   function applyUiTheme() {
     const root = document.documentElement;
@@ -4323,6 +4323,7 @@
     $('#plMono').checked = o.mono; $('#plLw').checked = o.plotLw;
     if ($('#plCtb') && window.CadoraPlus5) $('#plCtb').innerHTML = CadoraPlus5.plotStyleNames().map((n) => `<option value="${esc(n === 'None' ? '' : n)}" ${(o.ctb || '') === (n === 'None' ? '' : n) ? 'selected' : ''}>${esc(n)}</option>`).join('');
     $$('input[name=plOrient]').forEach((r) => { r.checked = r.value === o.orient; });
+    $('#plPrinter').value = o.printer || 'pdf';
     togglePalette('#dlgPlot', true);
     updatePlotDialog();
   }
@@ -4331,7 +4332,7 @@
     o.paper = $('#plPaper').value; o.area = $('#plArea').value; o.fit = $('#plFit').checked; o.scale = $('#plScale').value;
     o.custom = parseFloat($('#plCustom').value) || 1; o.center = $('#plCenter').checked; o.mono = $('#plMono').checked; o.plotLw = $('#plLw').checked; if ($('#plCtb')) o.ctb = $('#plCtb').value;
     o.orient = ($$('input[name=plOrient]').find((r) => r.checked) || { value: 'landscape' }).value;
-    o.gray = $('#plGray').checked;
+    o.gray = $('#plGray').checked; o.printer = $('#plPrinter').value;
     if (space.mode !== 'model') { const L = curLayout(); if (L.paper !== o.paper || L.orient !== o.orient) { L.paper = o.paper; L.orient = o.orient; L.view = null; } }
   }
   function updatePlotDialog() {
@@ -4340,6 +4341,9 @@
     $('#plScale').disabled = o.fit;
     $('#plCustomRow').hidden = o.fit || o.scale !== 'custom';
     $('#plWinBtn').hidden = o.area !== 'window';
+    const sys = o.printer === 'system';
+    $('#plPrint').classList.toggle('primary', sys); $('#plPdf').classList.toggle('primary', !sys);
+    $('#plPrinterHint').textContent = sys ? 'Print… opens your computer\'s print window — pick any installed printer there. Set scale to 100% / Actual size.' : 'Save PDF writes a vector PDF at the exact plot scale.';
     const geom = plotGeom(o);
     $('#plInfo').textContent = `Paper ${geom.pw.toFixed(0)} × ${geom.ph.toFixed(0)} mm · scale ${o.fit ? '1:' + (1 / geom.k).toFixed(3).replace(/\.?0+$/, '') + ' (fit)' : o.scale === 'custom' ? '1:' + o.custom : o.scale} · plotted size ${((geom.area.x2 - geom.area.x1) * geom.k).toFixed(1)} × ${((geom.area.y2 - geom.area.y1) * geom.k).toFixed(1)} mm`;
     // preview
@@ -4384,7 +4388,7 @@
     }
     pc.restore();
   }
-  ['#plPaper', '#plArea', '#plFit', '#plScale', '#plCustom', '#plCenter', '#plMono', '#plLw', '#plCtb'].forEach((id) => { if ($(id)) $(id).addEventListener('change', updatePlotDialog); });
+  ['#plPaper', '#plArea', '#plFit', '#plScale', '#plCustom', '#plCenter', '#plMono', '#plLw', '#plCtb', '#plPrinter'].forEach((id) => { if ($(id)) $(id).addEventListener('change', updatePlotDialog); });
   $$('input[name=plOrient]').forEach((r) => r.addEventListener('change', updatePlotDialog));
   $('#plWinBtn').onclick = () => {
     $('#dlgPlot').hidden = true;
@@ -4424,6 +4428,7 @@
     autosave();
     log('Sent to the print dialog. Set the printer scale to 100% / "Actual size" for an exact-scale plot.');
   };
+  window.addEventListener('resize', () => { const d = $('#dlgPlot'); if (d && !d.hidden) updatePlotDialog(); });
   $('#plCancel').onclick = () => { $('#dlgPlot').hidden = true; cmdInput.focus(); };
   function plot() { openPlotDialog(); }
 
