@@ -91,6 +91,18 @@ const Ent = (() => {
     verdana: 'Verdana', georgia: 'Georgia', tahoma: 'Tahoma',
   };
   const sysFonts = new Map();   // normalised name -> family name as installed
+  const shxLib = () => (typeof SHXFonts !== 'undefined' ? SHXFonts : (typeof window !== 'undefined' && window.SHXFonts) || null);
+  const shxUiSet = new Set(['cad isocp', 'cad romans', 'cad simplex', 'cad txt']);
+  const resolveShx = (fontOverride, st) => {
+    const api = shxLib();
+    if (!api) return null;
+    if (fontOverride) {
+      const m = api.match(fontOverride);
+      if (m) return m;
+      if (!st || fontOverride !== st.font) return null;
+    }
+    return st ? api.match(st.font, st.fontFile) : null;
+  };
   const fontNorm = (f) => String(f == null ? '' : f).trim().replace(/^.*[\\/]/, '').replace(/\.(ttf|otf|shx|ttc)$/i, '').replace(/[\s_-]+/g, '').toLowerCase();
   const clip = (s) => String(s).replace(/"/g, '');
   const fontCss = (f) => {
@@ -100,6 +112,7 @@ const Ent = (() => {
     const low = raw.toLowerCase();
     const builtin = Object.keys(FONTS).find((k) => k.toLowerCase() === low);
     if (builtin) return FONTS[builtin];
+    if (shxUiSet.has(low)) return `"${clip(raw)}", Arial, sans-serif`;
     const k = fontNorm(raw);
     const sys = sysFonts.get(k) || sysFonts.get(raw) || sysFonts.get(low);
     if (sys) return `"${clip(sys)}", Arial, sans-serif`;
@@ -114,7 +127,7 @@ const Ent = (() => {
     let n = 0;
     for (const f of list || []) {
       const name = String(f == null ? '' : f).trim();
-      if (!name) continue;
+      if (!name || shxUiSet.has(name.toLowerCase())) continue;
       const k = fontNorm(name);
       if (!k || FONTS[name] || FONTS[k] || Object.keys(FONTS).some((b) => b.toLowerCase() === name.toLowerCase()) || sysFonts.has(k)) continue;
       sysFonts.set(k, name); n++;
@@ -127,6 +140,13 @@ const Ent = (() => {
       const k = name.toLowerCase();
       if (!seen.has(k)) { seen.add(k); out.push(name); }
     }
+    const api = shxLib();
+    if (api && Array.isArray(api.UI_NAMES)) {
+      for (const name of api.UI_NAMES) {
+        const k = name.toLowerCase();
+        if (!seen.has(k)) { seen.add(k); out.push(name); }
+      }
+    }
     return out;
   };
   let depth = 0;
@@ -137,17 +157,25 @@ const Ent = (() => {
     return s === '-' + (0).toFixed(precision) ? (0).toFixed(precision) : s;
   };
 
-  /* text measuring (Arial in the browser, estimate elsewhere) */
-  let measure = (s, h, font, wf = 1) => 0.6 * h * String(s).length * wf;
+  /* text measuring (single-stroke SHX widths for SHX styles, canvas in browser, estimate elsewhere) */
+  let rawMeasure = (s, h, font, wf = 1) => 0.6 * h * String(s).length * wf;
   if (typeof document !== 'undefined') {
     const mc = document.createElement('canvas').getContext('2d');
     let curFont = '';
-    measure = (s, h, font, wf = 1, bold = false, italic = false) => {
+    rawMeasure = (s, h, font, wf = 1, bold = false, italic = false) => {
       const f = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}100px ${fontCss(font)}`;
       if (f !== curFont) { mc.font = f; curFont = f; }
       return mc.measureText(String(s)).width / 100 * h * (wf || 1);
     };
   }
+  const measure = (s, h, font, wf = 1, bold = false, italic = false, shx = null) => {
+    const api = shxLib();
+    const prof = shx || (api ? api.match(font) : null);
+    if (prof && api) {
+      return api.measure(s, h, prof, wf, (ch, hh) => rawMeasure(ch, hh, font, 1, bold, italic));
+    }
+    return rawMeasure(s, h, font, wf, bold, italic);
+  };
 
   const arrowTri = (tip, dir, al) => {
     const n = G.perp(dir), aw = al * 0.18;
@@ -245,7 +273,7 @@ const Ent = (() => {
         dec: e.dec != null ? e.dec : precision,
         prefix: e.prefix != null ? e.prefix : '', suffix: e.suffix != null ? e.suffix : '',
         arrow: e.arrow || 'closed', tad: e.tad || 'above',
-        lfac: e.lfac != null ? e.lfac : 1, tolMode: e.tolMode || '', tolUpper: e.tolUpper != null ? +e.tolUpper : 0, tolLower: e.tolLower != null ? +e.tolLower : 0, tolFac: e.tolFac != null ? +e.tolFac : 0.7, tolDec: e.tolDec != null ? +e.tolDec : null, tolJust: e.tolJust || 'middle', font: ts.font, wf: ts.width || 1, ...dimExtra({}),
+        lfac: e.lfac != null ? e.lfac : 1, tolMode: e.tolMode || '', tolUpper: e.tolUpper != null ? +e.tolUpper : 0, tolLower: e.tolLower != null ? +e.tolLower : 0, tolFac: e.tolFac != null ? +e.tolFac : 0.7, tolDec: e.tolDec != null ? +e.tolDec : null, tolJust: e.tolJust || 'middle', font: ts.font, shx: resolveShx(null, ts), wf: ts.width || 1, ...dimExtra({}),
       };
     }
     const all = styleSource().dimStyles || {};
@@ -261,7 +289,7 @@ const Ent = (() => {
       prefix: e.prefix != null ? e.prefix : (d.prefix || ''),
       suffix: e.suffix != null ? e.suffix : (d.suffix || ''),
       arrow: e.arrow || d.arrow || 'closed', tad: e.tad || d.tad || 'above',
-      lfac: e.lfac != null ? e.lfac : (d.lfac || 1), tolMode: e.tolMode != null ? e.tolMode : (d.tolMode || ''), tolUpper: e.tolUpper != null ? +e.tolUpper : (d.tolUpper || 0), tolLower: e.tolLower != null ? +e.tolLower : (d.tolLower || 0), tolFac: e.tolFac != null ? +e.tolFac : (d.tolFac == null ? 1 : +d.tolFac), tolDec: e.tolDec != null ? +e.tolDec : (d.tolDec == null ? null : +d.tolDec), tolJust: e.tolJust || d.tolJust || 'middle', font: ts.font, wf: ts.width || 1, ...dimExtra(d),
+      lfac: e.lfac != null ? e.lfac : (d.lfac || 1), tolMode: e.tolMode != null ? e.tolMode : (d.tolMode || ''), tolUpper: e.tolUpper != null ? +e.tolUpper : (d.tolUpper || 0), tolLower: e.tolLower != null ? +e.tolLower : (d.tolLower || 0), tolFac: e.tolFac != null ? +e.tolFac : (d.tolFac == null ? 1 : +d.tolFac), tolDec: e.tolDec != null ? +e.tolDec : (d.tolDec == null ? null : +d.tolDec), tolJust: e.tolJust || d.tolJust || 'middle', font: ts.font, shx: resolveShx(null, ts), wf: ts.width || 1, ...dimExtra(d),
     };
   }
   function dimValue(e) {
@@ -407,9 +435,9 @@ const Ent = (() => {
     const lift = (tolI.mode === 'deviation' || tolI.mode === 'limits') && (tolI.fac > 0 || tolI.mode === 'limits') && ds.tad !== 'centered' ? Math.max(0, stackLow) : 0;
     const txt = (p, rot, s, align) => {
       const q = lift ? P(p.x - Math.sin(rot) * lift, p.y + Math.cos(rot) * lift) : p;
-      out.push(...richTextPrims(s, q, h, rot, { align, font: ds.font, wf: ds.wf }));
+      out.push(...richTextPrims(s, q, h, rot, { align, font: ds.font, wf: ds.wf, shx: ds.shx }));
       if (ds.frame) {     // box around the text
-        const w = measure(plain0, h, ds.font, ds.wf), x0 = align === 'center' ? -w / 2 : align === 'right' ? -w : 0, pad = h * 0.3;
+        const w = measure(plain0, h, ds.font, ds.wf, false, false, ds.shx), x0 = align === 'center' ? -w / 2 : align === 'right' ? -w : 0, pad = h * 0.3;
         const c = Math.cos(rot), sn = Math.sin(rot), at = (x, y) => P(q.x + x * c - y * sn, q.y + x * sn + y * c);
         const A = at(x0 - pad, -pad), B = at(x0 + w + pad, -pad), C = at(x0 + w + pad, h + pad), D = at(x0 - pad, h + pad);
         out.push({ k: 'seg', a: A, b: B, role: 't' }, { k: 'seg', a: B, b: C, role: 't' }, { k: 'seg', a: C, b: D, role: 't' }, { k: 'seg', a: D, b: A, role: 't' });
@@ -446,7 +474,7 @@ const Ent = (() => {
       }
       if (outside) {
         const sx = dir.x >= 0 ? 1 : -1;
-        const w = measure(plain, h, ds.font, ds.wf) + h * 0.6;
+        const w = measure(plain, h, ds.font, ds.wf, false, false, ds.shx) + h * 0.6;
         out.push({ k: 'seg', a: o, b: P(o.x + sx * w, o.y) });
         txt(P(o.x + sx * h * 0.3, o.y + h * 0.25), 0, label, sx > 0 ? 'left' : 'right');
       } else txt(P(o.x, o.y + h * 0.25), 0, label, 'center');
@@ -469,7 +497,7 @@ const Ent = (() => {
       const up = P(-Math.sin(tr), Math.cos(tr));
       /* Text pos vert = Centered (DIMTAD 0): the text sits on the arc, which is broken around it */
       const centered = ds.tad === 'centered';
-      const gapA = centered ? (measure(plain, h, ds.font, ds.wf) / 2 + h * 0.4) / R : 0;
+      const gapA = centered ? (measure(plain, h, ds.font, ds.wf, false, false, ds.shx) / 2 + h * 0.4) / R : 0;
       if (centered && span / 2 > gapA) out.push({ k: 'arc', c: v, r: R, a1: s0, a2: m - gapA }, { k: 'arc', c: v, r: R, a1: m + gapA, a2: s1 });
       else out.push({ k: 'arc', c: v, r: R, a1: s0, a2: s1 });
       const ext = (ang) => {
@@ -495,7 +523,7 @@ const Ent = (() => {
       txt(tpos, tr, label, 'center');
       if (e.kind === 'arcl' && ds.arcSym !== 'none') {      // arc-length symbol above the text, or in front of it
         const pre = ds.arcSym === 'preceding';
-        const top = pre ? G.add(tpos, G.add(G.mul(P(Math.cos(tr), Math.sin(tr)), -(measure(plain, h, ds.font, ds.wf) / 2 + h * 0.6)), G.mul(up, h * 0.5)))
+        const top = pre ? G.add(tpos, G.add(G.mul(P(Math.cos(tr), Math.sin(tr)), -(measure(plain, h, ds.font, ds.wf, false, false, ds.shx) / 2 + h * 0.6)), G.mul(up, h * 0.5)))
           : G.add(tpos, G.mul(up, h * 1.25));
         out.push({ k: 'arc', c: pre ? top : G.add(top, G.mul(up, -h * 0.35)), r: h * 0.45, a1: tr + 0.5, a2: tr + Math.PI - 0.5 });
       }
@@ -547,7 +575,7 @@ const Ent = (() => {
       addLine(g.d1, g.d2);
       txt(G.add(P(e.tpx, e.tpy), G.mul(up, -h / 2)), tr, label, 'center');
     } else if (ds.tad === 'centered' && dl > 1e-9 && !horiz) {
-      const w = measure(plain, h, ds.font, ds.wf) / 2 + h * 0.4;
+      const w = measure(plain, h, ds.font, ds.wf, false, false, ds.shx) / 2 + h * 0.4;
       if (dl / 2 > w) { addLine(g.d1, G.sub(mid, G.mul(u0, w))); addLine(G.add(mid, G.mul(u0, w)), g.d2); }
       else addLine(g.d1, g.d2);
       txt(G.add(mid, G.mul(up, -h / 2)), tr, label, 'center');
@@ -626,12 +654,14 @@ const Ent = (() => {
   }
 
   /* Lay out parsed MTEXT runs, including inline stacked fractions.
-   * opt: { width, align, top, font, wf, lineSpacing } */
+   * opt: { width, align, top, font, wf, lineSpacing, shx } */
   function richTextPrims(text, anchor, h, rot, opt = {}) {
     const font0 = opt.font || 'Arial';
     const bold0 = !!opt.bold;
     const italic0 = !!opt.italic;
     const wf0 = opt.wf != null ? opt.wf : 1;
+    const api = shxLib();
+    const shx0 = opt.shx != null ? opt.shx : (api ? api.match(font0) : null);
     const align = opt.align || 'left';
     const maxW = opt.width && opt.width > 0 ? opt.width : 0;
     const spacing = opt.lineSpacing || LINE_SPACING;
@@ -640,6 +670,7 @@ const Ent = (() => {
 
     const runH = (run) => (run.height != null ? run.height : h * (run.relHeight != null ? run.relHeight : 1));
     const runFont = (run) => run.font || font0;
+    const runShx = (run) => (run.font ? (api ? api.match(run.font) : null) : shx0);
     const runBold = (run) => !!(run.bold || bold0);
     const runItalic = (run) => !!(run.italic || italic0);
     const runWf = (run) => (run.width != null ? run.width : wf0);
@@ -660,14 +691,14 @@ const Ent = (() => {
       let line = { segs: [], width: first, align: pAlign, lead: first };
       const pushLine = () => { lines.push(line); line = { segs: [], width: left, align: pAlign, lead: left, wrapped: true }; };
       for (const run of para) {
-        const rh = runH(run), fn = runFont(run), bd = runBold(run), it = runItalic(run), wf = runWf(run);
+        const rh = runH(run), fn = runFont(run), shx = runShx(run), bd = runBold(run), it = runItalic(run), wf = runWf(run);
         if (run.stack) {
           const ch = rh * 0.7;
-          const nw = measure(run.stack.num, ch, fn, wf, bd, it);
-          const dw = measure(run.stack.den, ch, fn, wf, bd, it);
+          const nw = measure(run.stack.num, ch, fn, wf, bd, it, shx);
+          const dw = measure(run.stack.den, ch, fn, wf, bd, it, shx);
           const sw = Math.max(nw, dw, ch * 0.25) + ch * 0.22;
           if (maxW && line.width > line.lead && line.width + sw > maxW) pushLine();
-          line.segs.push({ kind: 'stack', x: line.width, w: sw, run, rh, ch, nw, dw, bd, it });
+          line.segs.push({ kind: 'stack', x: line.width, w: sw, run, rh, ch, nw, dw, shx, bd, it });
           line.width += sw;
           continue;
         }
@@ -675,11 +706,11 @@ const Ent = (() => {
         for (const part of parts) {
           if (!part) continue;
           if (part === '\t') { line.width = nextTab(line.width); line.tabbed = true; continue; }
-          const pw = measure(part, rh, fn, wf, bd, it);
+          const pw = measure(part, rh, fn, wf, bd, it, shx);
           const blank = /^ +$/.test(part);
           if (maxW && line.width > line.lead && line.width + pw > maxW && !blank) pushLine();
           if (!line.segs.length && blank && !line.tabbed) continue;
-          line.segs.push({ kind: 'text', x: line.width, w: pw, text: part, run, rh, fn, wf, bd, it });
+          line.segs.push({ kind: 'text', x: line.width, w: pw, text: part, run, rh, fn, shx, wf, bd, it });
           line.width += pw;
         }
       }
@@ -722,6 +753,7 @@ const Ent = (() => {
           const dy = baseDy + (small ? (seg.run.align === 2 ? h - seg.rh : seg.run.align === 1 ? (h - seg.rh) / 2 : 0)
             : seg.run.align === 2 ? -0.2 * seg.rh : seg.run.align === 1 ? -0.1 * seg.rh : 0);
           const pr = { k: 'text', p: at(x, dy), h: seg.rh, rot, s: seg.text, align: 'left', font: seg.fn, wf: seg.wf };
+          if (seg.shx) pr.shx = seg.shx;
           if (seg.bd) pr.bold = true;
           if (seg.it) pr.italic = true;
           if (col) pr.color = col;
@@ -740,6 +772,7 @@ const Ent = (() => {
           const col = runColor(seg.run);
           if (seg.run.stack.num) {
             const pr = { k: 'text', p: at(numX, nDy), h: ch, rot, s: seg.run.stack.num, align: 'left', font: runFont(seg.run), wf: runWf(seg.run) };
+            if (seg.shx) pr.shx = seg.shx;
             if (seg.bd) pr.bold = true;
             if (seg.it) pr.italic = true;
             if (col) pr.color = col;
@@ -748,6 +781,7 @@ const Ent = (() => {
           }
           if (seg.run.stack.den) {
             const pr = { k: 'text', p: at(denX, dDy), h: ch, rot, s: seg.run.stack.den, align: 'left', font: runFont(seg.run), wf: runWf(seg.run) };
+            if (seg.shx) pr.shx = seg.shx;
             if (seg.bd) pr.bold = true;
             if (seg.it) pr.italic = true;
             if (col) pr.color = col;
@@ -762,7 +796,7 @@ const Ent = (() => {
     return out;
   }
 
-  function wrapLines(text, h, w, font, wf) {
+  function wrapLines(text, h, w, font, wf, shx = null) {
     const out = [];
     const src = (typeof MText !== 'undefined') ? MText.plain(text) : String(text);
     for (const para of src.split('\n')) {
@@ -771,7 +805,7 @@ const Ent = (() => {
       let line = '';
       for (const wd of words) {
         const test = line + wd;
-        if (line && measure(test.trimEnd(), h, font, wf) > w) { out.push(line.trimEnd()); line = wd.trimStart(); }
+        if (line && measure(test.trimEnd(), h, font, wf, false, false, shx) > w) { out.push(line.trimEnd()); line = wd.trimStart(); }
         else line = test;
       }
       out.push(line.trimEnd());
@@ -781,7 +815,7 @@ const Ent = (() => {
   function mtextPrims(e) {
     const st = tstyle(e.style);
     return richTextPrims(e.text, P(e.x, e.y), e.h, e.rot || 0, {
-      font: e.font || st.font, bold: !!e.bold, italic: !!e.italic, wf: e.wf != null ? e.wf : st.width, align: e.align || 'left', width: e.w || 0, top: true,
+      font: e.font || st.font, shx: resolveShx(e.font, st), bold: !!e.bold, italic: !!e.italic, wf: e.wf != null ? e.wf : st.width, align: e.align || 'left', width: e.w || 0, top: true,
     });
   }
   /* ---- FIELD: text whose value comes from the drawing (date, file, sheet, object area/length…) ---- */
@@ -988,7 +1022,7 @@ const Ent = (() => {
 
   /* ================= Tables ================= */
   function tablePrims(e) {
-    const out = [], st = tstyle(e.style);
+    const out = [], st = tstyle(e.style), shx = resolveShx(null, st);
     const dd = (typeof window !== 'undefined' && window.WebCAD && window.WebCAD.doc) || {};
     const ts = (e.tstyle && (dd.tableStyles || {})[e.tstyle]) || null;
     const align = ts && ts.align ? ts.align : 'center', tScale = ts && ts.titleScale ? ts.titleScale : 1.25;
@@ -1008,7 +1042,7 @@ const Ent = (() => {
           const th = Math.min(e.th * (merged ? tScale : 1), rh * 0.7), mg = Math.min(cw * 0.1, e.th * 0.6);
           const al = merged ? 'center' : align;
           const cx = merged ? x0 + W / 2 : al === 'left' ? x + mg : al === 'right' ? x + cw - mg : x + cw / 2;
-          out.push({ k: 'text', p: P(cx, y - rh / 2 - th * 0.38), h: th, rot: 0, s, align: al, font: st.font, wf: st.width });
+          out.push({ k: 'text', p: P(cx, y - rh / 2 - th * 0.38), h: th, rot: 0, s, align: al, font: st.font, wf: st.width, ...(shx ? { shx } : {}) });
         }
         x += cw;
       });
@@ -1582,7 +1616,7 @@ const Ent = (() => {
     const h = e.h || 5, rot = e.rot || 0, o = P(e.x || 0, e.y || 0);
     const cs = Math.cos(rot), sn = Math.sin(rot);
     const R = (dx, dy) => P(o.x + dx * cs - dy * sn, o.y + dx * sn + dy * cs);
-    const th = h * 0.5, st = tstyle(e.style), out = [];
+    const th = h * 0.5, st = tstyle(e.style), shx = resolveShx(null, st), out = [];
     (e.rows || []).forEach((cells, ri) => {
       const yc = -ri * h, y0 = yc - h / 2, y1 = yc + h / 2;
       let x = 0;
@@ -1590,11 +1624,11 @@ const Ent = (() => {
         const s = String(raw == null ? '' : raw).trim();
         if (!s) continue;
         const sym = GDT_CHAR[s];
-        const w = sym ? h : Math.max(h, measure(s, th, st.font, st.width || 1) + h * 0.6);
+        const w = sym ? h : Math.max(h, measure(s, th, st.font, st.width || 1, false, false, shx) + h * 0.6);
         const c = [R(x, y0), R(x + w, y0), R(x + w, y1), R(x, y1)];
         for (let i = 0; i < 4; i++) out.push({ k: 'seg', a: c[i], b: c[(i + 1) % 4] });
         if (sym) out.push(...gdtSymbolPrims(sym, R(x + w / 2, yc), h, rot));
-        else out.push({ k: 'text', p: R(x + w / 2, yc - th * 0.5), h: th, rot, s, align: 'center', font: st.font, wf: st.width || 1 });
+        else out.push({ k: 'text', p: R(x + w / 2, yc - th * 0.5), h: th, rot, s, align: 'center', font: st.font, wf: st.width || 1, ...(shx ? { shx } : {}) });
         x += w;
       }
     });
@@ -1606,11 +1640,11 @@ const Ent = (() => {
     const cs = Math.cos(rot), sn = Math.sin(rot);
     const R = (dx, dy) => P(o.x + dx * cs - dy * sn, o.y + dx * sn + dy * cs);
     const th = h * 0.55;
-    const st = tstyle(e.style);
+    const st = tstyle(e.style), shx = resolveShx(null, st);
     const tolTxt = gdtolText(e);
     const datums = (e.datums || []).filter((d) => d != null && String(d).trim() !== '').map((d) => String(d).trim()).slice(0, 3);
-    const tolW = Math.max(h * 1.3, measure(tolTxt, th, st.font, st.width || 1) + h * 0.7);
-    const cells = [h, tolW, ...datums.map((d) => Math.max(h, measure(d, th, st.font, st.width || 1) + h * 0.6))];
+    const tolW = Math.max(h * 1.3, measure(tolTxt, th, st.font, st.width || 1, false, false, shx) + h * 0.7);
+    const cells = [h, tolW, ...datums.map((d) => Math.max(h, measure(d, th, st.font, st.width || 1, false, false, shx) + h * 0.6))];
     const out = [];
     let x = 0; const y0 = -h / 2, y1 = h / 2, total = cells.reduce((a, b) => a + b, 0);
     const corners = [R(0, y0), R(total, y0), R(total, y1), R(0, y1)];
@@ -1621,7 +1655,7 @@ const Ent = (() => {
       if (i === 0) out.push(...gdtSymbolPrims(e.sym || 'Position', R(cxc, 0), h, rot));
       else {
         const txt = i === 1 ? tolTxt : datums[i - 2];
-        out.push({ k: 'text', p: R(cxc, th * 0.35), h: th, rot, s: txt, align: 'center', font: st.font, wf: st.width || 1 });
+        out.push({ k: 'text', p: R(cxc, th * 0.35), h: th, rot, s: txt, align: 'center', font: st.font, wf: st.width || 1, ...(shx ? { shx } : {}) });
       }
       x += w;
     });
@@ -1636,14 +1670,14 @@ const Ent = (() => {
     const h = e.h || 5, rot = e.rot || 0, o = P(e.x || 0, e.y || 0);
     const cs = Math.cos(rot), sn = Math.sin(rot);
     const R = (dx, dy) => P(o.x + dx * cs - dy * sn, o.y + dx * sn + dy * cs);
-    const st = tstyle(e.style);
+    const st = tstyle(e.style), shx = resolveShx(null, st);
     const bx = h * 0.9, gap = h * 0.25;
     const out = [{ k: 'tri', pts: [R(0, 0), R(bx, -h / 2), R(bx, h / 2)] }];
     out.push({ k: 'seg', a: R(bx, 0), b: R(bx + gap, 0) });
     const x0 = bx + gap, x1 = x0 + h;
     const bc = [R(x0, -h / 2), R(x1, -h / 2), R(x1, h / 2), R(x0, h / 2)];
     for (let i = 0; i < 4; i++) out.push({ k: 'seg', a: bc[i], b: bc[(i + 1) % 4] });
-    out.push({ k: 'text', p: R(x0 + h / 2, h * 0.2), h: h * 0.55, rot, s: String(e.letter || 'A'), align: 'center', font: st.font, wf: st.width || 1 });
+    out.push({ k: 'text', p: R(x0 + h / 2, h * 0.2), h: h * 0.55, rot, s: String(e.letter || 'A'), align: 'center', font: st.font, wf: st.width || 1, ...(shx ? { shx } : {}) });
     if (e.leader && typeof e.leader.x === 'number') {
       const ap = R(0, 0), lp = P(e.leader.x, e.leader.y);
       out.push({ k: 'seg', a: ap, b: lp });
@@ -1688,7 +1722,7 @@ const Ent = (() => {
         if (e.closed && q.length > 2) out.push({ k: 'seg', a: q[q.length - 1], b: q[0] });
         return out;
       }
-      case 'attdef': { const st = tstyle(e.style); return richTextPrims(e.tag, P(e.x, e.y), e.h, e.rot || 0, { align: e.align || 'left', font: st.font, wf: e.wf != null ? e.wf : st.width }); }
+      case 'attdef': { const st = tstyle(e.style); return richTextPrims(e.tag, P(e.x, e.y), e.h, e.rot || 0, { align: e.align || 'left', font: st.font, shx: resolveShx(null, st), wf: e.wf != null ? e.wf : st.width }); }
       case 'table': return tablePrims(e);
       case 'vport': { const c = [P(e.x1, e.y1), P(e.x2, e.y1), P(e.x2, e.y2), P(e.x1, e.y2)]; return c.map((q, i) => ({ k: 'seg', a: q, b: c[(i + 1) % 4] })); }
       case 'solid': return window.Solid3D ? Solid3D.prims2D(e) : [];
@@ -1755,7 +1789,7 @@ const Ent = (() => {
       }
       case 'region': return e.loops.flatMap((l) => l.map((q, i) => ({ k: 'seg', a: q, b: l[(i + 1) % l.length] })));
       case 'arc': return [{ k: 'arc', c: P(e.cx, e.cy), r: e.r, a1: e.a1, a2: e.a2 }];
-      case 'text': { const st = tstyle(e.style); return richTextPrims(e.field ? fieldText(e) : e.text, P(e.x, e.y), e.h, e.rot || 0, { align: e.align || 'left', font: e.font || st.font, bold: !!e.bold, italic: !!e.italic || /^italic/i.test(fontNorm(st.fontFile)), wf: e.wf != null ? e.wf : st.width }); }
+      case 'text': { const st = tstyle(e.style); return richTextPrims(e.field ? fieldText(e) : e.text, P(e.x, e.y), e.h, e.rot || 0, { align: e.align || 'left', font: e.font || st.font, shx: resolveShx(e.font, st), bold: !!e.bold, italic: !!e.italic || /^italic/i.test(fontNorm(st.fontFile)), wf: e.wf != null ? e.wf : st.width }); }
       case 'mtext': return mtextPrims(e);
       case 'leader': return leaderPrims(e);
       case 'gdtol': return gdtolPrims(e);
@@ -1777,7 +1811,7 @@ const Ent = (() => {
   }
 
   function textRect(pr) {
-    const w = Math.max(measure(pr.s, pr.h, pr.font, pr.wf), pr.h * 0.3);
+    const w = Math.max(measure(pr.s, pr.h, pr.font, pr.wf, !!pr.bold, !!pr.italic, pr.shx), pr.h * 0.3);
     const x0 = pr.align === 'center' ? -w / 2 : pr.align === 'right' ? -w : 0;
     const co = Math.cos(pr.rot), si = Math.sin(pr.rot);
     return [[x0, -0.22 * pr.h], [x0 + w, -0.22 * pr.h], [x0 + w, pr.h], [x0, pr.h]].map(([x, y]) =>
@@ -2562,7 +2596,7 @@ const Ent = (() => {
     clone, fmt, measure, prims, tess, tessAll, textRect, bbox, hitDist, hitDistInfo, insideRect, crossesRect, snaps, grips,
     transform, transformInPlane, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
     geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, arrLevelPlanes, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
-    bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, dimStyleOf, addFonts, fontNames, dimExtra, dimNum, dimAngText: fmtAng, dimLabel, dimTolerance, arrowShape, insertMatrix, invAff, attribItems, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
+    bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, shxOf: resolveShx, dimStyleOf, addFonts, fontNames, dimExtra, dimNum, dimAngText: fmtAng, dimLabel, dimTolerance, arrowShape, insertMatrix, invAff, attribItems, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
     hasPlane, planeTo3D, planeFrom3D, planeNormal3: planeNorm3, displayPrims, viewPrims, dimPicture, dimPicSig, sealDimPictures,
     setStyleSource(fn) { styleSource = fn; },
     get precision() { return precision; }, set precision(v) { precision = v; },

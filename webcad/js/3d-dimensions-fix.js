@@ -67,6 +67,31 @@
           if (pxH < 2.5) continue;
           const angDeg = pRight ? (Math.atan2(pRight.y - p.y, pRight.x - p.x) * 180 / Math.PI) : 0;
 
+          if (pr.shx && typeof SHXFonts !== 'undefined' && SHXFonts.canDraw(pr.s)) {
+            const lay = SHXFonts.layout(pr.s, h, pr.shx, { wf: pr.wf || 1, align: pr.align || 'left', rot, x: pr.p.x, y: pr.p.y, italic: !!pr.italic });
+            let d = '';
+            const z0 = pr.p.z || 0;
+            for (const pl of lay.polylines) {
+              const pts = [];
+              for (const pt of pl) {
+                const sp = projectPoint(toW({ x: pt.x, y: pt.y, z: z0 }));
+                if (sp) pts.push(`${sp.x.toFixed(1)} ${sp.y.toFixed(1)}`);
+              }
+              if (pts.length >= 2) d += 'M' + pts.join('L') + ' ';
+            }
+            if (d) {
+              const path = document.createElementNS(ns, 'path');
+              path.setAttribute('d', d.trim());
+              path.setAttribute('fill', 'none');
+              path.setAttribute('stroke', pr.color || col);
+              path.setAttribute('stroke-width', Math.max(0.75, Math.min(72, pxH) * (pr.bold ? 0.095 : lay.strokeRatio)).toFixed(2));
+              path.setAttribute('stroke-linecap', 'round');
+              path.setAttribute('stroke-linejoin', 'round');
+              svg.appendChild(path);
+            }
+            continue;
+          }
+
           const text = document.createElementNS(ns, 'text');
           text.setAttribute('x', p.x.toFixed(1));
           text.setAttribute('y', p.y.toFixed(1));
