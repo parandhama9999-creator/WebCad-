@@ -361,6 +361,27 @@
     targets.forEach((e) => { const t = Ent.clone(e); t.clip = { pts: pts.map((q) => P(q.x, q.y)), off: false }; api.replace(t.id, t); });
     api.log(`Clipped ${targets.length} ${noun}(s).`);
   }
+  function* CLIP(api) {
+    const ids = (yield* sel(api, 'Select object to clip (block, xref or image)')) || [];
+    const es = ids.map((id) => api.get(id)).filter(Boolean);
+    const img = es.filter((e) => e.type === 'image'), blk = es.filter((e) => e.type === 'insert');
+    if (!img.length && !blk.length) { api.log('CLIP works on blocks, xrefs and images.'); return; }
+    const noun = img.length ? 'image' : 'block/xref';
+    const targets = img.length ? img : blk;
+    const mode = opt(yield req('keyword', 'Enter clipping option [ON/OFF/Delete/New boundary] <New boundary>', { options: ['ON', 'OFF', 'Delete', 'New boundary'], default: { option: 'New boundary' } })) || 'New boundary';
+    if (mode === 'Delete') { targets.forEach((e) => { const t = Ent.clone(e); delete t.clip; api.replace(t.id, t); }); api.log(`Clipping boundary deleted from ${targets.length} ${noun}(s).`); return; }
+    if (mode === 'ON' || mode === 'OFF') { let n = 0; targets.forEach((e) => { if (e.clip) { const t = Ent.clone(e); t.clip.off = mode === 'OFF'; api.replace(t.id, t); n++; } }); api.log(n ? `Clipping ${mode} for ${n} ${noun}(s).` : `Selected ${noun}(s) have no clipping boundary.`); return; }
+    const a = yield req('point', 'Specify first corner of clipping boundary'); if (!isPt(a)) return;
+    api.preview = (c) => [{ type: 'pline', closed: true, pts: [P(a.x, a.y), P(c.x, a.y), P(c.x, c.y), P(a.x, c.y)] }];
+    const b = yield req('point', 'Specify opposite corner', { base: a });
+    api.preview = null;
+    if (!isPt(b)) return;
+    const x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x), y1 = Math.min(a.y, b.y), y2 = Math.max(a.y, b.y);
+    if (x2 - x1 < 1e-9 || y2 - y1 < 1e-9) { api.log('Clipping rectangle cannot have zero area.'); return; }
+    const pts = [P(x1, y1), P(x2, y1), P(x2, y2), P(x1, y2)];
+    targets.forEach((e) => { const t = Ent.clone(e); t.clip = { pts: pts.map((q) => P(q.x, q.y)), off: false }; api.replace(t.id, t); });
+    api.log(`Clipped ${targets.length} ${noun}(s).`);
+  }
   function* XCLIP(api) { yield* clipEntityCmd(api, 'insert', 'block/xref'); }
   function* IMAGECLIP(api) { yield* clipEntityCmd(api, 'image', 'image'); }
   function* BURST(api) {
@@ -1017,7 +1038,7 @@
     SCALETEXT: [SCALETEXT, 'Change the height of text objects'], JUSTIFYTEXT: [JUSTIFYTEXT, 'Change text justification without moving it'],
     TEXTEDIT: [TEXTEDIT, 'Edit text, dimension text or attribute tags'], DDEDIT: [TEXTEDIT, 'Edit text'], TXT2MTXT: [TXT2MTXT, 'Combine single-line texts into multiline text'],
     TCOUNT: [TCOUNT, 'Add sequential numbering to selected text objects'], TORIENT: [TORIENT, 'Rotate text objects to most readable or a given angle'],
-    MLEADER: [MLEADER, 'Create a multileader with landing and multiline text'], XCLIP: [XCLIP, 'Clip a block or xref insert to a rectangular boundary'],
+    CLIP: [CLIP, 'Clip a block, xref or image to a rectangular boundary'], MLEADER: [MLEADER, 'Create a multileader with landing and multiline text'], XCLIP: [XCLIP, 'Clip a block or xref insert to a rectangular boundary'],
     IMAGECLIP: [IMAGECLIP, 'Clip a raster image to a rectangular boundary'], BURST: [BURST, 'Explode blocks converting attributes into text values'],
     NCOPY: [NCOPY, 'Copy nested objects from a block or xref into the drawing'], DIMBREAK: [DIMBREAK, 'Add or remove breaks where dimensions cross other objects'],
     FIND: [FIND, 'Find and replace text in the drawing'], LIST: [LIST, 'Show the properties of selected objects'], MEASUREGEOM: [MEASUREGEOM, 'Measure distance, radius, angle or area'],

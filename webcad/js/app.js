@@ -529,6 +529,14 @@
     markDirty();
     return t;
   }
+  let oopsBuf = null;
+  function oops() {
+    if (!oopsBuf || !oopsBuf.length) { log('Nothing to restore: no objects were erased.', 'muted'); return; }
+    const back = oopsBuf; oopsBuf = null;
+    const have = new Set(ents().map((x) => x && x.id));
+    recordChange(() => { back.forEach((x) => { if (!have.has(x.id)) ents().push(x); }); });
+    log(`${back.length} object(s) restored.`);
+  }
   function removeEntity(id) {
     const i = ents().findIndex((e) => e.id === id);
     if (i >= 0) { ents().splice(i, 1); selection.delete(id); markDirty(); }
@@ -536,6 +544,7 @@
   /* erase many at once: one pass over the list instead of one search per object (50 000 objects: 15 s -> instant) */
   function removeEntities(ids) {
     const set = new Set(ids), arr = ents();
+    if (cmd && cmd.name === 'ERASE') { const gone = arr.filter((x) => x && set.has(x.id)).map((x) => Ent.clone(x)); if (gone.length) oopsBuf = gone; }   // OOPS brings these back
     let w = 0;
     for (let i = 0; i < arr.length; i++) if (!(arr[i] && set.has(arr[i].id))) arr[w++] = arr[i];
     const n = arr.length - w;
@@ -703,7 +712,13 @@
 
   const IMMEDIATE = {
     UNDO: [undo, 'Reverses the most recent action'], U: [undo, 'Undo'], REDO: [redo, 'Reverses the previous UNDO'],
-    NEW: [newDrawing, 'Creates a new drawing'], OPEN: [() => (window.WebCADDesktop ? window.WebCADDesktop.open() : $('#fileInput').click()), 'Opens a drawing (.dwg / .dxf / .json)'],
+    NEW: [newDrawing, 'Creates a new drawing'], QNEW: [newDrawing, 'Creates a new drawing'],
+    CLOSE: [() => closeTab(activeTab), 'Closes the current drawing (asks to save changes)'],
+    OOPS: [oops, 'Restores the objects removed by the last ERASE'],
+    REGEN: [() => { styleVersion++; render(); }, 'Regenerates the drawing and redraws the view'], REGENALL: [() => { styleVersion++; render(); }, 'Regenerates the drawing'],
+    REDRAW: [() => render(), 'Redraws the view'], REDRAWALL: [() => render(), 'Redraws the view'],
+    DXFIN: [() => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.dxf'; inp.onchange = () => { const f = inp.files[0]; if (!f) return; if (!/\.dxf$/i.test(f.name)) { log('DXFIN opens .dxf files.', 'err'); return; } $('#fileInput').onchange({ target: { files: [f], value: '' } }); }; inp.click(); }, 'Opens a DXF file in a new drawing'],
+    QUICKPROPERTIES: [() => togglePalette('#palProps', true), 'Shows the properties of the selected objects'], QP: [() => togglePalette('#palProps', true), 'Quick properties'], OPEN: [() => (window.WebCADDesktop ? window.WebCADDesktop.open() : $('#fileInput').click()), 'Opens a drawing (.dwg / .dxf / .json)'],
     SAVE: [quickSave, 'Saves the drawing'], QSAVE: [quickSave, 'Saves the drawing'],
     SAVEAS: [saveAsDialog, 'Saves the drawing under a new name and file type (DWG, DXF, Cadora)'],
     SAVEDWG: [() => (blockEdit() ? quickSave() : window.WebCADDesktop ? window.WebCADDesktop.saveDWG() : downloadDWG()), 'Saves the drawing as a DWG file'],

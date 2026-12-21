@@ -215,6 +215,9 @@ jobs:
       - name: Dimension text position is kept and adjustable
         run: node webcad/tests/browser/dim-text-position.test.js
 
+      - name: OOPS, REGEN, QNEW, CLOSE, CLIP and other command additions
+        run: node webcad/tests/browser/lt-commands.test.js
+
       - name: Command prompt options are links
         run: node webcad/tests/browser/prompt-links.test.js
 

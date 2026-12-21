@@ -580,6 +580,6 @@
     SPLINEDIT: [SPLINEDIT, 'Edits a spline: close/open, add/delete/move fit points, reverse, convert to polyline'],
     HATCHEDIT: [HATCHEDIT, 'Changes the pattern, scale, angle or gradient of a hatch'],
   });
-  Object.assign(Commands.aliases, { VS: 'VIEWSECTION', VD: 'VIEWDETAIL', ANNOSCALE: 'CANNOSCALE', ANNO: 'ANNOTATIVE', VB: 'VIEWBASE', BASEVIEW: 'VIEWBASE', VP2: 'VIEWPROJ', PROJVIEW: 'VIEWPROJ', LAS: 'LAYERSTATE', LMAN: 'LAYERSTATE', SPE: 'SPLINEDIT', HE: 'HATCHEDIT' });
+  Object.assign(Commands.aliases, { VS: 'VIEWSECTION', VD: 'VIEWDETAIL', ANNOSCALE: 'CANNOSCALE', ANNOTATIONSCALE: 'CANNOSCALE', ANNO: 'ANNOTATIVE', VB: 'VIEWBASE', BASEVIEW: 'VIEWBASE', VP2: 'VIEWPROJ', PROJVIEW: 'VIEWPROJ', LAS: 'LAYERSTATE', LMAN: 'LAYERSTATE', SPE: 'SPLINEDIT', HE: 'HATCHEDIT' });
   window.CadoraPlus3 = { entsForView, clipToCircle, sectionGeometry, viewGeometry, projectedFrom, isoFrom, viewName };
 })();

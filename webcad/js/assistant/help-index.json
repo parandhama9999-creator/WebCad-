@@ -646,7 +646,8 @@
   {
     "name": "CANNOSCALE",
     "aliases": [
-      "ANNOSCALE"
+      "ANNOSCALE",
+      "ANNOTATIONSCALE"
     ],
     "description": "Sets the annotation scale for annotative objects in model space",
     "options": []
@@ -755,6 +756,12 @@
     "options": [
       "scriptable"
     ]
+  },
+  {
+    "name": "CLIP",
+    "aliases": [],
+    "description": "Clip a block, xref or image to a rectangular boundary",
+    "options": []
   },
   {
     "name": "COLOR",

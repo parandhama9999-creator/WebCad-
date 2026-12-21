@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.103
+
+- **Seven more familiar commands.** OOPS brings back the objects removed by the last ERASE (or the Delete key). REGEN, REGENALL, REDRAW and REDRAWALL refresh the view. QNEW opens a new drawing and CLOSE closes the current one (asking to save changes). DXFIN opens a DXF file. CLIP clips a block, xref or image to a rectangle (it picks the right one of XCLIP / IMAGECLIP for you). ANNOTATIONSCALE is a new name for the annotation scale command. QUICKPROPERTIES (QP) shows the properties of the selected objects.
+
 ## v1.2.102
 
 - **Stitch Cadora v2 AutoCAD 2027-style UI polish, typography, Start screen & prompt-links CI:**
