@@ -26,7 +26,7 @@ partial; **partial** = some of the required behaviour exists; **missing** = not 
 | Ribbon split buttons and drop-downs | present | `split:` entries in `ui.js` (e.g. Rectangle, Block) |
 | Panel flyouts ("slide-out") | missing | no flyout model in `ui.js` |
 | Panel pin/unpin | missing | no pin state |
-| Ribbon minimise cycle (full → titles → tabs → off) | partial | `#ribbonMin` is a single `.min` toggle |
+| Ribbon minimise cycle (full → titles → tabs → off) | done | `#ribbonMin` 4-state cycle; `ribbon-min.test.js` (v1.2.117) |
 | Contextual tabs on selection | partial | hatch creation/editor panel only |
 | Quick Access toolbar | present | `#qat` |
 | Application menu | present | `#appMenu` |

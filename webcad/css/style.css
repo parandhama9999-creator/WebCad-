@@ -113,6 +113,10 @@ html.ui-light #menuBar .mb-item:hover { background: #d3dae5; border-color: #b4be
 #ribbon.min #ribbonMin svg { transform: rotate(180deg); }
 #ribbonBody { height: 92px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 #ribbon.min #ribbonBody { display: none; }
+#ribbon.min1 #ribbonBody { height: auto; overflow: hidden; }
+#ribbon.min1 .rp-body { display: none; }
+#ribbon.off { display: none; }
+#ribbon.min1 #ribbonMin svg, #ribbon.off #ribbonMin svg { transform: rotate(90deg); }
 #ribbon.min.peek #ribbonBody { display: block; position: absolute; left: 0; right: 0; top: 26px; background: var(--ribbon); box-shadow: 0 8px 18px rgba(0,0,0,.5); }
 .rpage { display: none; height: 100%; }
 .rpage.active { display: flex; }

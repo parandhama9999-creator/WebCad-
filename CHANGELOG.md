@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.117
+- **Ribbon minimise cycle.** The ribbon minimise button now cycles through four states: full ribbon, panel titles only, tabs only, and hidden. The chosen state is remembered. The RIBBON command returns to the full ribbon.
+
 ## v1.2.116
 - **Surface modeling commands.** SURFSWEEP sweeps a profile curve along a path curve into a surface. SURFPATCH fills a boundary of curves with one face. SURFBLEND makes a surface between two curves. SURFNETWORK builds a surface from a network of U and V curves. SURFSCULPT sews surfaces that enclose a volume into an exact 3D solid.
 

@@ -311,3 +311,6 @@ jobs:
 
       - name: Steering wheel
         run: node webcad/tests/browser/navwheel.test.js
+
+      - name: Ribbon minimise cycle
+        run: node webcad/tests/browser/ribbon-min.test.js
