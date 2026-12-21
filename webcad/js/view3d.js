@@ -1654,6 +1654,17 @@ const View3D = (() => {
       { label: 'Standard Quality', on: st.quality === 'standard', fn: () => setQuality('standard') },
     ]);
   }
+  /* programmatic navigation for the steering wheel (pixel deltas) */
+  function navPan(dx, dy) {
+    if (!enter3D()) return; beginInteract();
+    const k = 2 * st.halfH / Math.max(1, canvas.clientHeight);
+    const right = new THREE.Vector3().crossVectors(st.up, st.dir).normalize(), up = new THREE.Vector3().crossVectors(st.dir, right).normalize();
+    st.target.addScaledVector(right, -dx * k).addScaledVector(up, dy * k); I().render(); endInteractSoon();
+  }
+  function navOrbit(dx, dy) { if (!enter3D()) return; if (!active()) setView(DEFAULT_VIEW, { instant: true }); beginInteract(); orbitBy(dx, dy); st.view = 'Custom'; I().render(); updateLabel(); endInteractSoon(); }
+  function navZoom(f) { if (!enter3D()) return; beginInteract(); st.halfH = Math.max(1e-6, st.halfH * f); I().render(); endInteractSoon(); }
+  function snapshot() { return { dir: st.dir.toArray(), up: st.up.toArray(), target: st.target.toArray(), halfH: st.halfH, view: st.view }; }
+  function restore(sn) { st.dir.fromArray(sn.dir); st.up.fromArray(sn.up); st.target.fromArray(sn.target); st.halfH = sn.halfH; st.view = sn.view; dirAnim = camAnim = null; I().render(); updateLabel(); }
   function setPersp(on) { if (!enter3D()) return; if (on && !active()) { syncFrom2D(); st.view = DEFAULT_VIEW; st.dir.set(...VIEWS[DEFAULT_VIEW]).normalize(); st.up.copy(upFor(st.dir)); if (st.style === '2D Wireframe') st.style = 'Shaded with edges'; } st.persp = !!on; finish(); }
   function setOrbit(on) { if (!enter3D()) return; if (on && !active()) setView(DEFAULT_VIEW); st.orbit = !!on; canvas.style.cursor = on ? 'grab' : ''; I().render(); }
   function toggleCube() {
@@ -1693,7 +1704,7 @@ const View3D = (() => {
   /* public */
   const api = {
     get state() { return { view: st.view, style: st.style, quality: st.quality, persp: st.persp, dir: st.dir ? st.dir.toArray() : [0, 0, 1], up: st.up ? st.up.toArray() : [0, 1, 0], target: st.target ? st.target.toArray() : [0, 0, 0], halfH: st.halfH }; },
-    VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, WS_VIEW, openCubeSettings, applyCubeSettings, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
+    VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, WS_VIEW, navPan, navOrbit, navZoom, snapshot, restore, openCubeSettings, applyCubeSettings, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
     toggleCube, syncVisibility, clearTransient, setState,
     workingPlane, planeForPoint,
     snapHit: () => snapHit, snapCount: () => snapPts.length,

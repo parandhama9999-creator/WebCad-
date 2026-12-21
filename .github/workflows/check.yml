@@ -305,3 +305,6 @@ jobs:
 
       - name: ViewCube
         run: node webcad/tests/browser/viewcube.test.js
+
+      - name: Steering wheel
+        run: node webcad/tests/browser/navwheel.test.js
