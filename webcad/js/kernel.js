@@ -418,6 +418,75 @@ const Kernel = (() => {
     mk.delete(); range.delete();
     return r;
   }
+  /* ---------------- surface modeling ---------------- */
+  /* sew faces and shells into one shape (a shell when the edges match up) */
+  function sewnShape(shapes, tol = 1e-6) {
+    const sew = new oc.BRepBuilderAPI_Sewing(tol, true, true, true, false);
+    for (const s of shapes) sew.Add(s.wrapped);
+    const range = new oc.Message_ProgressRange();
+    sew.Perform(range);
+    const out = R.cast(sew.SewedShape());
+    sew.delete(); range.delete();
+    return out;
+  }
+  /* surfaces that close a volume -> solid (SURFSCULPT) */
+  function sculptSurfaces(shapes, tol = 1e-6) {
+    const sewn = sewnShape(shapes, tol);
+    let shell = null;
+    const ex = new oc.TopExp_Explorer(sewn.wrapped, oc.TopAbs_ShapeEnum.TopAbs_SHELL);
+    if (ex.More()) shell = oc.TopoDS.Shell(ex.Current());
+    ex.delete();
+    if (!shell) throw new Error('the surfaces do not form a shell');
+    const ms = new oc.BRepBuilderAPI_MakeSolid(shell);
+    if (!ms.IsDone()) { ms.delete(); throw new Error('the surfaces are not closed (watertight)'); }
+    const so = ms.Solid(); ms.delete();
+    oc.BRepLib.OrientClosedSolid(so);
+    const r = R.cast(so);
+    if (!check(r) || !(massProps(r).volume > 1e-9)) throw new Error('the surfaces are not closed (watertight)');
+    return r;
+  }
+  /* boundary curves -> one face (SURFPATCH, SURFBLEND) */
+  function filledSurface(ents) {
+    const mk = new oc.BRepOffsetAPI_MakeFilling(3, 15, 2, false, 1e-4, 1e-4, 1e-4, 1e-2);
+    try {
+      let n = 0;
+      for (const e of ents) {
+        const w = wireOfEnt(e);
+        for (const ed of w.edges) { mk.Add(ed.wrapped, oc.GeomAbs_Shape.GeomAbs_C0); n++; }
+      }
+      if (!n) throw new Error('select curves with edges');
+      const range = new oc.Message_ProgressRange();
+      mk.Build(range);
+      range.delete();
+      if (!mk.IsDone()) throw new Error('no patch can be made from those curves (they must not cross)');
+      return R.cast(mk.Shape());
+    } finally { mk.delete(); }
+  }
+  /* network of curves (SURFNETWORK) */
+  function networkSurface(ents) {
+    const gen = new oc.BRepFill_Generator();
+    try {
+      for (const e of ents) gen.AddWire(wireOfEnt(e).wrapped);
+      const range = new oc.Message_ProgressRange();
+      gen.Perform(range);
+      range.delete();
+      return R.cast(gen.Shell());
+    } finally { gen.delete(); }
+  }
+  /* profile swept along a path (SURFSWEEP) */
+  function sweepSurface(profile, pathEnt) {
+    const spine = wireOfEnt(pathEnt), prof = wireOfEnt(profile);
+    const mk = new oc.BRepOffsetAPI_MakePipeShell(spine.wrapped);
+    try {
+      mk.SetMode(false);
+      mk.Add(prof.wrapped, false, false);
+      const range = new oc.Message_ProgressRange();
+      mk.Build(range);
+      range.delete();
+      if (!mk.IsDone()) throw new Error('the profile cannot be swept along that path');
+      return R.cast(mk.Shape());
+    } finally { mk.delete(); }
+  }
   /* surface -> solid of thickness t (negative: the other side) */
   function thicken(shape, t) {
     const mk = new oc.BRepOffsetAPI_MakeThickSolid(), range = new oc.Message_ProgressRange();
@@ -614,6 +683,6 @@ const Kernel = (() => {
   window.addEventListener('load', () => setTimeout(() => load().then((r) => { if (r && window.WebCAD) window.WebCAD.log('3D kernel (OpenCascade) ready: solids are exact.', 'muted'); }), 300));
 
   return { ok, load, attempt, shapeOf, hasBrep, toEnt, transformed, prim, faceOf, extrudeRegion, regionBoolean, sectionLoops, wireOf, extrude, extrudeDir, revolve, sweep, loftFaces, boolean, fillet, chamfer, shell, halfSpaceCut, massProps, isEmpty, toSTEP, fromSTEP, projectView, VIEWS,
-    edgeList, filletEdges, chamferEdges, faceOutline, faceAt, planarFaceAt, faceExtrude, faceTaper, separate, clean, check, interfere, planarSurface, rectSurface, extrudeSurface, revolveSurface, loftSurface, offsetSurface, thicken, meshToSolid };
+    edgeList, filletEdges, chamferEdges, faceOutline, faceAt, planarFaceAt, faceExtrude, faceTaper, separate, clean, check, interfere, planarSurface, rectSurface, extrudeSurface, revolveSurface, loftSurface, offsetSurface, sewnShape, sculptSurfaces, filledSurface, networkSurface, sweepSurface, thicken, meshToSolid };
 })();
 window.Kernel = Kernel;

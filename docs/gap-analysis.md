@@ -72,7 +72,7 @@ partial; **partial** = some of the required behaviour exists; **missing** = not 
 | Group | Status |
 |---|---|
 | Solids (39/39) | present |
-| Surfaces | present: PLANESURF, SURFEXTRUDE, SURFREVOLVE, SURFLOFT, SURFOFFSET, plus THICKEN/CONVTOSURFACE/NURBSSURF/CVEDIT. **Missing: SURFSWEEP, SURFBLEND, SURFPATCH, SURFNETWORK, SURFFILLET, SURFTRIM, SURFUNTIM, SURFEXTEND, SURFSCULPT** |
+| Surfaces | present: PLANESURF, SURFEXTRUDE, SURFREVOLVE, SURFLOFT, SURFOFFSET, plus THICKEN/CONVTOSURFACE/NURBSSURF/CVEDIT. Added in v1.2.116: **SURFSWEEP, SURFBLEND, SURFPATCH, SURFNETWORK, SURFSCULPT**. **Missing: SURFFILLET, SURFTRIM, SURFUNTIM, SURFEXTEND** |
 | Meshes | present except **MESHSPLIT** |
 | UCS | present except **DYNAMICUCS** as a named command (dynamic face planes exist) |
 | View/3D | present except **3DWALK / 3DFLY** (WALKFLY exists) |

@@ -233,8 +233,62 @@
     api.add(surfEnt(s, 'Offset surface', e));
     api.log('Offset surface created.');
   }
-  function* THICKEN(api) {
+  function* SURFSWEEP(api) {
     if (!(yield* kernelReady(api))) return;
+    const r = yield req('entity', 'Select profile curve to sweep'); if (!r || !r.id) return;
+    const profile = api.get(r.id);
+    if (!profile || !OPEN_CURVES.has(profile.type)) { api.log('Select a line, arc, polyline, spline, circle or ellipse as the profile.'); return; }
+    const r2 = yield req('entity', 'Select path curve'); if (!r2 || !r2.id) return;
+    const pathE = api.get(r2.id);
+    if (!pathE || !OPEN_CURVES.has(pathE.type)) { api.log('Select a line, arc, polyline, spline, circle or ellipse as the path.'); return; }
+    const s = K(api, 'Swept surface', () => Kernel.sweepSurface(profile, pathE)); if (!s) return;
+    api.add(surfEnt(s, 'Swept surface', profile));
+    if ((api.S.delobj ?? 1) !== 0) api.remove(profile.id);
+    api.log('Swept surface created.');
+  }
+  function* SURFPATCH(api) {
+    if (!(yield* kernelReady(api))) return;
+    const ids = yield* sel(api, 'Select boundary curves (closed loop or open chain)'); if (!ids) return;
+    const es = ids.map((id) => api.get(id)).filter((e) => e && OPEN_CURVES.has(e.type));
+    if (!es.length) { api.log('Select lines, arcs, polylines, splines, circles or ellipses.'); return; }
+    const s = K(api, 'Patch surface', () => Kernel.filledSurface(es)); if (!s) return;
+    api.add(surfEnt(s, 'Patch surface', es[0]));
+    if ((api.S.delobj ?? 1) !== 0) es.forEach((e) => api.remove(e.id));
+    api.log(`Patch surface from ${es.length} curve(s) created.`);
+  }
+  function* SURFBLEND(api) {
+    if (!(yield* kernelReady(api))) return;
+    const a = yield req('entity', 'Select first curve of the blend'); if (!a || !a.id) return;
+    const b = yield req('entity', 'Select second curve of the blend'); if (!b || !b.id) return;
+    const ea = api.get(a.id), eb = api.get(b.id);
+    if (!ea || !eb || !OPEN_CURVES.has(ea.type) || !OPEN_CURVES.has(eb.type)) { api.log('Select two open curves.'); return; }
+    const s = K(api, 'Blend surface', () => Kernel.filledSurface([ea, eb])); if (!s) return;
+    api.add(surfEnt(s, 'Blend surface', ea));
+    if ((api.S.delobj ?? 1) !== 0) { api.remove(ea.id); api.remove(eb.id); }
+    api.log('Blend surface created.');
+  }
+  function* SURFNETWORK(api) {
+    if (!(yield* kernelReady(api))) return;
+    const ids = yield* sel(api, 'Select curves in U and V directions'); if (!ids) return;
+    const es = ids.map((id) => api.get(id)).filter((e) => e && OPEN_CURVES.has(e.type));
+    if (es.length < 2) { api.log('Select at least 2 curves.'); return; }
+    const s = K(api, 'Network surface', () => Kernel.networkSurface(es)); if (!s) return;
+    api.add(surfEnt(s, 'Network surface', es[0]));
+    if ((api.S.delobj ?? 1) !== 0) es.forEach((e) => api.remove(e.id));
+    api.log(`Network surface from ${es.length} curves created.`);
+  }
+  function* SURFSCULPT(api) {
+    if (!(yield* kernelReady(api))) return;
+    const ids = yield* sel(api, 'Select surfaces that enclose a volume'); if (!ids) return;
+    const es = ids.map((id) => api.get(id)).filter((e) => e && e.surface && Kernel.hasBrep(e));
+    if (es.length < 2) { api.log('Select at least 2 surfaces (they must close a volume).'); return; }
+    const s = K(api, 'Sculpt', () => Kernel.sculptSurfaces(es.map((e) => Kernel.shapeOf(e))));
+    if (!s) { api.log('The surfaces must form a closed, watertight volume.', 'muted'); return; }
+    api.add({ ...ent(s, 'Solid'), ...keep(es[0]) });
+    if ((api.S.delobj ?? 1) !== 0) es.forEach((e) => api.remove(e.id));
+    api.log(`Sculpted a solid from ${es.length} surface(s).`);
+  }
+  function* THICKEN(api) {    if (!(yield* kernelReady(api))) return;
     const ids = yield* sel(api, 'Select surfaces to thicken'); if (!ids) return;
     const es = ids.map((id) => api.get(id)).filter((e) => e && e.surface && Kernel.hasBrep(e));
     if (!es.length) { api.log('Select surfaces (PLANESURF, SURFEXTRUDE, SURFLOFT…).'); return; }
@@ -673,6 +727,11 @@
     SURFEXTRUDE: [SURFEXTRUDE, 'Extrudes open or closed curves into surfaces'],
     SURFREVOLVE: [SURFREVOLVE, 'Revolves curves into surfaces'],
     SURFLOFT: [SURFLOFT, 'Lofts a surface through cross-section curves'],
+    SURFSWEEP: [SURFSWEEP, 'Sweeps a profile curve along a path into a surface'],
+    SURFPATCH: [SURFPATCH, 'Makes a surface patch from boundary curves'],
+    SURFBLEND: [SURFBLEND, 'Blends two curves into a surface'],
+    SURFNETWORK: [SURFNETWORK, 'Makes a surface from a network of U and V curves'],
+    SURFSCULPT: [SURFSCULPT, 'Sculpts a solid from surfaces that enclose a volume'],
     SURFOFFSET: [SURFOFFSET, 'Creates a parallel surface at a distance'],
     THICKEN: [THICKEN, 'Turns surfaces into solids of a given thickness'],
     CONVTOSURFACE: [CONVTOSURFACE, 'Converts closed 2D objects and regions into planar surfaces'],
