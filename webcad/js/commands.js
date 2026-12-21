@@ -3066,6 +3066,62 @@ const Commands = (() => {
     api.addViewport(r);
   }
 
+  /* Clip a layout viewport to a rectangle, polygon or an existing closed object. The boundary is kept
+     normalized to the viewport box (0..1), so moving or stretching the viewport moves the clip with it. */
+  function* VPCLIP(api) {
+    if (!api.inLayout()) { api.log('VPCLIP works in a layout. Click a Layout tab first.'); return; }
+    const L = api.currentLayout();
+    const vps = () => L.ents.filter((v) => v.type === 'vport');
+    if (!vps().length) { api.log('There is no viewport in this layout. Create one with MVIEW.'); return; }
+    const p = yield req('point', 'Select viewport to clip');
+    if (!isPt(p)) return;
+    const vp = [...L.ents].reverse().find((v) => v.type === 'vport' && p.x >= v.x1 && p.x <= v.x2 && p.y >= v.y1 && p.y <= v.y2);
+    if (!vp) { api.log('That point is not inside a viewport.'); return; }
+    const o = yield req('keyword', 'Enter clipping option [Rectangular/Polygonal/Object/Delete] <Rectangular>', { options: ['Rectangular', 'Polygonal', 'Object', 'Delete'], default: { option: 'Rectangular' } });
+    const mode = opt(o) || 'Rectangular';
+    const setClip = (pts) => {
+      if (!pts || pts.length < 3) return;
+      const nx = (x) => (x - vp.x1) / Math.max(1e-9, vp.x2 - vp.x1), ny = (y) => (y - vp.y1) / Math.max(1e-9, vp.y2 - vp.y1);
+      const clipN = pts.map((q) => [+nx(q.x).toFixed(6), +ny(q.y).toFixed(6)]);
+      api.replace(vp.id, { ...vp, clipN });
+      api.log(`Viewport clipped to ${clipN.length} points.`);
+    };
+    if (mode === 'Delete') { const v2 = { ...vp }; delete v2.clipN; api.replace(vp.id, v2); api.log('Viewport clipping removed.'); return; }
+    if (mode === 'Rectangular') {
+      const a = yield req('point', 'Specify first corner of clipping rectangle', { base: p, noOrtho: true });
+      if (!isPt(a)) return;
+      api.preview = (c) => [{ type: 'pline', closed: true, pts: [a, P(c.x, a.y), c, P(a.x, c.y)] }];
+      const b = yield req('point', 'Specify opposite corner', { base: a, noOrtho: true });
+      api.preview = null;
+      if (!isPt(b)) return;
+      setClip([P(Math.min(a.x, b.x), Math.min(a.y, b.y)), P(Math.max(a.x, b.x), Math.min(a.y, b.y)), P(Math.max(a.x, b.x), Math.max(a.y, b.y)), P(Math.min(a.x, b.x), Math.max(a.y, b.y))]);
+      return;
+    }
+    if (mode === 'Object') {
+      const r = yield req('entity', 'Select a closed object to use as the clipping boundary');
+      if (!r || !r.id) return;
+      const e = api.get(r.id);
+      if (!e) return;
+      let pts = [];
+      if (e.type === 'pline' || e.type === 'polygon' || e.type === 'rect') pts = (e.pts || []).map((q) => P(q.x, q.y));
+      else if (e.type === 'circle') { for (let i = 0; i < 72; i++) { const t = i / 72 * Math.PI * 2; pts.push(P(e.cx + e.r * Math.cos(t), e.cy + e.r * Math.sin(t))); } }
+      else if (e.type === 'ellipse') { for (let i = 0; i < 72; i++) { const t = i / 72 * Math.PI * 2; pts.push(P(e.cx + e.rx * Math.cos(t), e.cy + e.ry * Math.sin(t))); } }
+      if (pts.length < 3) { api.log('Select a closed polyline, rectangle, polygon, circle or ellipse.'); return; }
+      setClip(pts);
+      return;
+    }
+    const pts = [];
+    for (;;) {
+      api.preview = (c) => [{ type: 'pline', closed: pts.length >= 2, pts: [...pts, c] }];
+      const q = yield req('point', pts.length ? 'Specify next point or [Undo] <close>' : 'Specify first point of the polygon', { ...(pts.length ? { base: pts[pts.length - 1], options: ['Undo'] } : {}) });
+      if (opt(q) === 'Undo') { pts.pop(); continue; }
+      if (!isPt(q)) break;
+      pts.push(q);
+    }
+    api.preview = null;
+    setClip(pts);
+  }
+
   /* grip editing (started by clicking a grip) */
   function* GRIP(api, id, gi) {
     const orig = Ent.clone(api.get(id));
@@ -3703,6 +3759,7 @@ const Commands = (() => {
     COUNTLIST: [function*(api){ const n=(api.allEntities ? api.allEntities() : []).filter(e=>e.type==='insert').length; api.log('Block references: '+n); }, 'Counts block references'],
     ACTIVITYINSIGHTS: [function*(api){ api.log('Activity Insights: command history is shown in the command line.'); }, 'Shows drawing activity history'],
     MVIEW: [MVIEW, 'Create a layout viewport'],
+    VPCLIP: [VPCLIP, 'Clip a layout viewport to a rectangle, polygon or closed object'],
     DIMLINEAR: [DIMLINEAR, 'Horizontal / vertical dimension'],
     DIMALIGNED: [DIMALIGNED, 'Aligned dimension'],
     MOVE: [MOVE, 'Move objects'],

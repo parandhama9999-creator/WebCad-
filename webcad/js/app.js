@@ -2002,7 +2002,10 @@
           for (const vp of L.ents) {
             if (vp.type !== 'vport' || !isVisible(vp)) continue;
             const p1 = w2s(P(vp.x1, vp.y2)), p2 = w2s(P(vp.x2, vp.y1));
-            ctx.save(); ctx.beginPath(); ctx.rect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y); ctx.clip();
+            ctx.save(); ctx.beginPath();
+            if (vp.clipN && vp.clipN.length >= 3) { vp.clipN.forEach(([u, v], i) => { const q = w2s(P(vp.x1 + u * (vp.x2 - vp.x1), vp.y1 + v * (vp.y2 - vp.y1))); if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.closePath(); }
+            else ctx.rect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y);
+            ctx.clip();
             MAP = vpMap(Lm, vp);
             Ent.setAnnoFactor(vp.k > 0 ? 1 / vp.k : 1);   // annotative objects follow each viewport's scale
             drawImages(doc.entities);
@@ -2032,7 +2035,10 @@
           const e = byId(hoverId);
           if (vp && isVisible(vp) && e && isVisible(e)) {
             const p1 = w2s(P(vp.x1, vp.y2)), p2 = w2s(P(vp.x2, vp.y1));
-            ctx.save(); ctx.beginPath(); ctx.rect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y); ctx.clip();
+            ctx.save(); ctx.beginPath();
+            if (vp.clipN && vp.clipN.length >= 3) { vp.clipN.forEach(([u, v], i) => { const q = w2s(P(vp.x1 + u * (vp.x2 - vp.x1), vp.y1 + v * (vp.y2 - vp.y1))); if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }); ctx.closePath(); }
+            else ctx.rect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y);
+            ctx.clip();
             MAP = vpMap(Lm, vp);
             Ent.setAnnoFactor(vp.k > 0 ? 1 / vp.k : 1);
             drawHoverFast(e);
@@ -2050,7 +2056,11 @@
         ctx.strokeStyle = active ? '#1f6fd1' : sel ? '#1f6fd1' : (vp.id === hoverId && space.mode === 'paper' ? '#333' : '#555');
         ctx.lineWidth = active ? 3 : sel ? 2 : 1;
         ctx.setLineDash(sel ? [6, 4] : []);
-        ctx.strokeRect(p1.x + 0.5, p1.y + 0.5, p2.x - p1.x, p2.y - p1.y);
+        if (vp.clipN && vp.clipN.length >= 3) {
+          ctx.beginPath();
+          vp.clipN.forEach(([u, v], i) => { const q = w2s(P(vp.x1 + u * (vp.x2 - vp.x1), vp.y1 + v * (vp.y2 - vp.y1))); if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
+          ctx.closePath(); ctx.stroke();
+        } else ctx.strokeRect(p1.x + 0.5, p1.y + 0.5, p2.x - p1.x, p2.y - p1.y);
         ctx.setLineDash([]);
       }
       syncMap();

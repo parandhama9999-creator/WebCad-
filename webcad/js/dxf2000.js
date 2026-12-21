@@ -481,7 +481,7 @@
       }
       if (!xdDone && (ps || (e.color != null && e.trueColor != null) || (Ent.hasPlane && Ent.hasPlane(e)))) {
         const extra = {};
-        if (e.type === 'vport' && ps) extra.locked = !!e.locked;
+        if (e.type === 'vport' && ps) { extra.locked = !!e.locked; if (e.clipN && e.clipN.length >= 3) extra.clipN = e.clipN; }
         if (e.color != null && e.trueColor != null) extra.color = e.color;
         if (Ent.hasPlane && Ent.hasPlane(e) && e.type !== 'solid') extra.plane = e.plane;
         xd({ ...(Object.keys(extra).length ? { x: extra } : {}), ...(ps ? { ps: true } : {}) });

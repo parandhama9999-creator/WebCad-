@@ -54,11 +54,12 @@
     }, 40);
     try { yield req('keyword', 'Press ESC or ENTER to stop', { options: [] }); } finally { clearInterval(timer); }
   }
-  function* WALKFLY(api) {
+  function* walkFly(api, mode) {
     if (!has3D()) return;
     if (!View3D.active()) View3D.setDir([1, -1, 0.5]);
     View3D.setPersp(true);
-    api.log('Walk through the model one move at a time.', 'muted');
+    const walk = mode === 'walk';
+    api.log(walk ? 'Walk through the model: you move on the ground plane at a fixed eye height.' : 'Fly through the model: you move along the view direction.', 'muted');
     for (;;) {
       const k = yield req('keyword', 'Enter option [Forward/Back/Left/Right/Up/Down/Turn/eXit] <eXit>', { options: ['Forward', 'Back', 'Left', 'Right', 'Up', 'Down', 'Turn', 'eXit'], default: { option: 'eXit' } });
       const o = opt(k); if (!o || o === 'eXit') return;
@@ -71,10 +72,21 @@
       }
       const d = yield req('number', `Distance <${f(step0)}>`, { default: step0 }); if (typeof d !== 'number') continue;
       const look = mul(dir, -1), right = norm(cross(look, up));
-      const mv = { Forward: mul(look, d), Back: mul(look, -d), Right: mul(right, d), Left: mul(right, -d), Up: mul(up, d), Down: mul(up, -d) }[o];
+      let mv;
+      if (walk) {
+        /* walk: stay on the ground plane (XY), Up/Down only change the eye height */
+        const flat0 = norm([look[0], look[1], 0]), right0 = norm([right[0], right[1], 0]);
+        const flat = Math.hypot(flat0[0], flat0[1]) > 1e-9 ? flat0 : [1, 0, 0], fRight = Math.hypot(right0[0], right0[1]) > 1e-9 ? right0 : [0, 1, 0];
+        mv = { Forward: mul(flat, d), Back: mul(flat, -d), Right: mul(fRight, d), Left: mul(fRight, -d), Up: [0, 0, d], Down: [0, 0, -d] }[o];
+      } else {
+        mv = { Forward: mul(look, d), Back: mul(look, -d), Right: mul(right, d), Left: mul(right, -d), Up: mul(up, d), Down: mul(up, -d) }[o];
+      }
       View3D.setState({ target: { x: tg[0] + mv[0], y: tg[1] + mv[1], z: tg[2] + mv[2] } });
     }
   }
+  function* WALKFLY(api) { yield* walkFly(api, 'fly'); }
+  function* WALK3D(api) { yield* walkFly(api, 'walk'); }
+  function* FLY3D(api) { yield* walkFly(api, 'fly'); }
 
   /* ================= 3DFACE ================= */
   function* FACE3D(api) {
@@ -400,6 +412,8 @@
     CONSTRAINEDORBIT: [function* (api) { yield* Commands.defs['3DORBIT'][0](api); }, 'Rotates the 3D view around the model (kept upright)'],
     CONTINUOUSORBIT: [CONTINUOUSORBIT, 'Turns the 3D view round the model by itself until you press Esc'],
     WALKFLY: [WALKFLY, 'Moves the camera through the model step by step: forward, back, sideways, up, down, turn'],
+    '3DWALK': [WALK3D, 'Walks through the model on the ground plane at a fixed eye height'],
+    '3DFLY': [FLY3D, 'Flies through the model freely along the view direction'],
     '3DFACE': [FACE3D, 'Creates a flat three- or four-sided surface in space'],
     POLYSOLID: [POLYSOLID, 'Creates a wall-like solid of a given width and height along a path'],
     '3DALIGN': [ALIGN3D, 'Aligns objects with other objects in 3D using one, two or three pairs of points'],

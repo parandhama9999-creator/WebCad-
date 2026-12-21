@@ -234,6 +234,12 @@
     "options": []
   },
   {
+    "name": "3DFLY",
+    "aliases": [],
+    "description": "Flies through the model freely along the view direction",
+    "options": []
+  },
+  {
     "name": "3DMOVE",
     "aliases": [
       "3M"
@@ -270,6 +276,12 @@
       "3R"
     ],
     "description": "Rotates objects about the X, Y or Z axis",
+    "options": []
+  },
+  {
+    "name": "3DWALK",
+    "aliases": [],
+    "description": "Walks through the model on the ground plane at a fixed eye height",
     "options": []
   },
   {
@@ -1954,6 +1966,12 @@
     ]
   },
   {
+    "name": "MESHSPLIT",
+    "aliases": [],
+    "description": "Splits a mesh object by a plane",
+    "options": []
+  },
+  {
     "name": "MESHUNCREASE",
     "aliases": [],
     "description": "Removes creases from mesh edges",
@@ -2586,6 +2604,12 @@
     "options": []
   },
   {
+    "name": "SETVAR",
+    "aliases": [],
+    "description": "Lists, shows or changes a system variable",
+    "options": []
+  },
+  {
     "name": "SHADEMODE",
     "aliases": [],
     "description": "Sets the shading of the 3D view (wireframe, hidden, flat, gouraud, with edges)",
@@ -2659,6 +2683,12 @@
     "options": [
       "2D"
     ]
+  },
+  {
+    "name": "SOLIDCHECK",
+    "aliases": [],
+    "description": "Checks that selected 3D solids are valid",
+    "options": []
   },
   {
     "name": "SOLIDEDIT",
@@ -2871,10 +2901,8 @@
   {
     "name": "SYSVDLG",
     "aliases": [],
-    "description": "System variable dialog (list + getvar)",
-    "options": [
-      "list + getvar"
-    ]
+    "description": "System variable list and editor",
+    "options": []
   },
   {
     "name": "TABLE",
@@ -3177,6 +3205,12 @@
       "VLIDE"
     ],
     "description": "Evaluates a LISP expression",
+    "options": []
+  },
+  {
+    "name": "VPCLIP",
+    "aliases": [],
+    "description": "Clip a layout viewport to a rectangle, polygon or closed object",
     "options": []
   },
   {
