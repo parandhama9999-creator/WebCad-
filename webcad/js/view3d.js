@@ -31,7 +31,7 @@ const View3D = (() => {
   const BG = 0x212830;
   const st = { view: 'Top', style: '2D Wireframe', quality: 'enhanced', persp: false, orbit: false, target: null, dir: null, up: null, halfH: 100 };
   let ready = false, renderer, canvas, scene, camO, camP, gSolids, gFills, g2d, gPrev, gSel, gGrid, gHover, keyLight, fillLight, rimLight, raycaster;
-  let vcHi, vcHover = '', vcHome, vcWcs, vcHomeDir = null, popAt, vcRenderer, vcScene, vcCam, vcCube, vcCanvas, ucsScene, ucsCam;
+  let vcRoll = [], vcArrows = [], vcHi, vcHover = '', vcHome, vcWcs, vcHomeDir = null, popAt, vcRenderer, vcScene, vcCam, vcCube, vcCanvas, ucsScene, ucsCam;
   let studioEnv = null, shadowPlane = null, contextLost = false, interacting = false, idleTimer = null;
   let objCache = new WeakMap();
   const imgTexCache = new Map();
@@ -322,7 +322,7 @@ const View3D = (() => {
     const on = active(), showCube = W() && W().S && W().S.viewCube !== false;
     canvas.hidden = !on; $('#cv').style.visibility = on ? 'hidden' : '';
     if (vcCanvas) vcCanvas.hidden = !on || !showCube;
-    if (vcHome) vcHome.hidden = vcWcs.hidden = !on || !showCube;
+    if (vcHome) { vcHome.hidden = vcWcs.hidden = !on || !showCube; vcRoll.forEach((b) => { b.hidden = vcHome.hidden; }); if (vcHome.hidden) vcArrows.forEach((b) => { b.hidden = true; }); }
     const vc = $('#viewcube'); if (vc) vc.style.visibility = (on || !showCube) ? 'hidden' : '';
     // the 3D cursor / grip overlay is only redrawn while 3D is on: back in 2D it must go, or its last crosshair stays on screen
     if (ov) { ov.hidden = !on; if (!on) ov.getContext('2d').clearRect(0, 0, ov.width, ov.height); }
@@ -971,6 +971,23 @@ const View3D = (() => {
     const mk = (cls, html, title) => { const b = document.createElement('button'); b.className = 'vc-btn ' + cls; b.innerHTML = html; b.title = title; b.hidden = true; host.appendChild(b); b.addEventListener('pointerdown', (e) => e.stopPropagation()); return b; };
     vcHome = mk('vc3-home', '<svg viewBox="0 0 16 16"><path d="M2 8 8 2.5 14 8M4 7v6.5h3V10h2v3.5h3V7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>', 'Home view (SE Isometric)');
     vcHome.onclick = () => { if (vcHomeDir) setDir(vcHomeDir.toArray(), true); else setView(WS_VIEW); zoomExtents(); };
+    // roll arrows (rotate the view 90° about the line of sight) and the four adjacent-face arrows
+    const rollBy = (sign) => {
+      const T2 = THREE, from = st.up.clone(), to = from.clone().applyAxisAngle(st.dir, sign * Math.PI / 2); let n = 0;
+      (function stepRoll() { n++; const a = n / 8; st.up.copy(from).applyAxisAngle(st.dir, sign * a * Math.PI / 2).normalize(); st.view = 'Custom'; if (n < 8) requestAnimationFrame(stepRoll); else st.up.copy(to).normalize(); finish(); })();
+    };
+    const arc = (flip) => `<svg viewBox="0 0 16 16"${flip ? ' style="transform:scaleX(-1)"' : ''}><path d="M3 9a5 5 0 1 0 2-4.5M3 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    vcRoll = [mk('vc3-roll vc3-rl', arc(true), 'Roll view 90° counter-clockwise'), mk('vc3-roll vc3-rr', arc(false), 'Roll view 90° clockwise')];
+    vcRoll[0].onclick = () => rollBy(-1); vcRoll[1].onclick = () => rollBy(1);
+    const adj = (cls, glyph, title, fn) => { const b = mk('vc3-adj ' + cls, glyph, title); b.onclick = fn; return b; };
+    const toward = (axis, sign) => () => {   // look from the neighbouring face in that screen direction
+      const right = new THREE.Vector3().crossVectors(st.up, st.dir).normalize();
+      const ax = axis === 'x' ? st.up.clone() : right, nd = st.dir.clone().applyAxisAngle(ax, sign * Math.PI / 2);
+      const up2 = axis === 'x' ? st.up.clone() : st.dir.clone().multiplyScalar(sign);
+      const r = (v) => v.set(Math.round(v.x), Math.round(v.y), Math.round(v.z));
+      setDir(r(nd).toArray(), false); setTimeout(() => { if (Math.abs(st.dir.z) < 0.999) st.up.set(0, 0, 1); else st.up.copy(r(up2)); finish(); }, 0);
+    };
+    vcArrows = [adj('vc3-au', '▲', 'Go to the face above', toward('y', -1)), adj('vc3-ad', '▼', 'Go to the face below', toward('y', 1)), adj('vc3-al', '◀', 'Go to the face on the left', toward('x', -1)), adj('vc3-ar', '▶', 'Go to the face on the right', toward('x', 1))];
     vcWcs = mk('vc3-wcs', '<span>WCS</span><span class="vc-car">▾</span>', 'Coordinate system, projection and view options');
     vcWcs.onclick = () => {
       const d = W().doc, names = Object.keys((d && d.ucsNamed) || {}), cmd = (c) => () => W().submit(c);
@@ -1003,6 +1020,8 @@ const View3D = (() => {
     // compass ring stays in the XY plane: rotate the scene objects other than the cube
     for (const o of vcScene.children) if (o !== vcCube) { /* ring & labels are in world XY at z=-1.2 */ }
     vcRenderer.render(vcScene, vcCam);
+    const faceOn = Math.max(Math.abs(st.dir.x), Math.abs(st.dir.y), Math.abs(st.dir.z)) > 0.999;   // arrows only when looking straight at a face
+    vcArrows.forEach((b) => { b.hidden = !faceOn || vcCanvas.hidden; });
   }
 
   /* ---------------- input ---------------- */
@@ -1615,7 +1634,7 @@ const View3D = (() => {
     if (renderer) { renderer.dispose(); renderer = null; }
     if (canvas && canvas.parentNode) canvas.remove();
     if (vcCanvas && vcCanvas.parentNode) vcCanvas.remove();
-    if (vcHome) vcHome.remove(); if (vcWcs) vcWcs.remove(); vcHome = vcWcs = vcHi = null;
+    if (vcHome) vcHome.remove(); if (vcWcs) vcWcs.remove(); vcRoll.concat(vcArrows).forEach((b) => b.remove()); vcRoll = []; vcArrows = []; vcHome = vcWcs = vcHi = null;
     if (ov && ov.parentNode) ov.remove();
     canvas = null; vcCanvas = null; ov = null;
     ready = false;

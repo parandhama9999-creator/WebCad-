@@ -1377,3 +1377,12 @@ html.icons-l #navbar button { width: 38px; height: 36px; }
 .vc3-wcs { top: 150px; right: 76px; width: 56px; height: 18px; display: flex; align-items: center; justify-content: center; gap: 3px; }
 .vc3-wcs[hidden] { display: none; }
 .vc-car { font-size: 9px; }
+.vc3-roll { top: 30px; width: 20px; height: 20px; }
+.vc3-roll svg { width: 14px; height: 14px; display: block; margin: 2px auto; }
+.vc3-rl { right: 70px; } .vc3-rr { right: 46px; }
+.vc3-adj { width: 16px; height: 14px; font-size: 9px; line-height: 12px; text-align: center; }
+.vc3-au { top: 24px; right: 96px; } .vc3-ad { top: 134px; right: 96px; }
+.vc3-al { top: 80px; right: 158px; } .vc3-ar { top: 80px; right: 32px; }
+/* resting state is semi-transparent, as in AutoCAD; fully opaque on hover */
+.vc-btn { opacity: .6; } .vc-btn:hover { opacity: 1; }
+#vc3d { opacity: .7; transition: opacity .15s; } #vc3d:hover { opacity: 1; }

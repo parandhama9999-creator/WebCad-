@@ -26,6 +26,21 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   check('WCS menu items', ['Perspective', 'Parallel', 'New UCS…'].every((x) => m.includes(x)), m.join('|'));
   await page.evaluate(() => [...document.querySelectorAll('#vp3dMenu .mitem')].find((e) => e.textContent.includes('Perspective')).click()); await page.waitForTimeout(500);
   check('Perspective from WCS menu', await page.evaluate(() => View3D.state.persp === true));
+  await page.evaluate(() => View3D.setView('Front', { instant: true })); await page.waitForTimeout(500);
+  const arrowsVis = await page.$$eval('.vc3-adj', (es) => es.filter((e) => !e.hidden).length); check('4 adjacent-face arrows when looking at a face', arrowsVis === 4, String(arrowsVis));
+  await page.click('.vc3-ar'); await page.waitForTimeout(1400);
+  { const d = await page.evaluate(() => Array.from(View3D.state.dir)); check('right arrow goes to the Right face', Math.abs(d[0] - 1) < 1e-3, d.join()); }
+  await page.evaluate(() => View3D.setView('Front', { instant: true })); await page.waitForTimeout(400);
+  await page.click('.vc3-au'); await page.waitForTimeout(1400);
+  { const d = await page.evaluate(() => Array.from(View3D.state.dir)); const u = await page.evaluate(() => Array.from(View3D.state.up)); check('up arrow goes to the Top face, Back at screen top', Math.abs(d[2] - 1) < 1e-3 && Math.abs(u[1] - 1) < 1e-3, d.join() + ' up ' + u.join()); }
+  await page.evaluate(() => View3D.setView('Front', { instant: true })); await page.waitForTimeout(400);
+  const up0 = await page.evaluate(() => Array.from(View3D.state.up)); await page.click('.vc3-rr'); await page.waitForTimeout(800);
+  { const u = await page.evaluate(() => Array.from(View3D.state.up)); check('roll arrow turns the view 90°', Math.abs(u[0] * up0[0] + u[1] * up0[1] + u[2] * up0[2]) < 1e-3, u.join()); }
+  await page.evaluate(() => View3D.setView('Top', { instant: true })); await page.waitForTimeout(400);
+  const arrowsTop = await page.$$eval('.vc3-adj', (es) => es.filter((e) => !e.hidden).length); check('arrows also shown on Top face', arrowsTop === 4, String(arrowsTop));
+  await page.evaluate(() => View3D.setView('SE Isometric', { instant: true })); await page.waitForTimeout(400);
+  const arrowsIso = await page.$$eval('.vc3-adj', (es) => es.filter((e) => !e.hidden).length); check('arrows hidden in isometric view', arrowsIso === 0, String(arrowsIso));
+  await page.screenshot({ path: '/tmp/vc2.png', clip: { x: 1300, y: 200, width: 300, height: 260 } });
   check('no page errors', !errs.length, errs.join(' | '));
   await b.close(); process.exit(fails ? 1 : 0);
 })();
