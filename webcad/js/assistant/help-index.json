@@ -3097,6 +3097,12 @@
     ]
   },
   {
+    "name": "VIEWCUBESETTINGS",
+    "aliases": [],
+    "description": "Opens the ViewCube settings: position, size, opacity and behaviour",
+    "options": []
+  },
+  {
     "name": "VIEWDETAIL",
     "aliases": [
       "VD"

@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.110
+- ViewCube Settings (command VIEWCUBESETTINGS, also in the viewport [-] menu and the WCS button menu): show or hide the cube, put it in any corner, size (tiny to large), inactive opacity, fit to view on view change, snap to the closest view after dragging, compass and coordinate-system button on or off. The settings are remembered.
+
 ## v1.2.109
 - 3D navigation cube: two roll arrows turn the view 90° about the line of sight; when you look straight at a face, four arrows beside the cube step to the neighbouring face (up, down, left, right). The cube and its buttons rest semi-transparent and become solid when the pointer is over them.
 
