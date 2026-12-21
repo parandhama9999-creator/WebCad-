@@ -41,6 +41,18 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   await page.evaluate(() => View3D.setView('SE Isometric', { instant: true })); await page.waitForTimeout(400);
   const arrowsIso = await page.$$eval('.vc3-adj', (es) => es.filter((e) => !e.hidden).length); check('arrows hidden in isometric view', arrowsIso === 0, String(arrowsIso));
   await page.screenshot({ path: '/tmp/vc2.png', clip: { x: 1300, y: 200, width: 300, height: 260 } });
+  // settings dialog
+  await page.evaluate(() => WebCAD.submit('VIEWCUBESETTINGS')); await page.waitForTimeout(300);
+  check('settings dialog opens', await page.evaluate(() => !!document.querySelector('#dlgVcSet')));
+  await page.selectOption('#vcsPos', 'bl'); await page.selectOption('#vcsSize', 'large'); await page.fill('#vcsOp', '40'); await page.dispatchEvent('#vcsOp', 'input');
+  await page.uncheck('#vcsCompass'); await page.waitForTimeout(300);
+  const st = await page.evaluate(() => ({ s: WebCAD.S.vcSet, left: document.querySelector('#vc3wrap').style.left, tf: document.querySelector('#vc3wrap').style.transform, op: document.querySelector('#vc3wrap').style.getPropertyValue('--vc-op') }));
+  check('settings stored and applied', st.s.pos === 'bl' && st.s.size === 'large' && st.s.opacity === 40 && st.s.compass === false && st.left === '0px' && st.tf.includes('1.3') && st.op === '0.4', JSON.stringify(st));
+  const r = await page.evaluate(() => { const b = document.querySelector('#vc3d').getBoundingClientRect(), v = document.querySelector('#viewport').getBoundingClientRect(); return b.left < v.left + v.width / 2 && b.top > v.top + v.height / 2; });
+  check('cube moved to the bottom-left', r);
+  await page.screenshot({ path: '/tmp/vc3.png' });
+  await page.click('#vcsReset'); await page.waitForTimeout(200);
+  check('restore defaults', await page.evaluate(() => WebCAD.S.vcSet.pos === 'tr' && !document.querySelector('#dlgVcSet')));
   check('no page errors', !errs.length, errs.join(' | '));
   await b.close(); process.exit(fails ? 1 : 0);
 })();

@@ -31,7 +31,7 @@ const View3D = (() => {
   const BG = 0x212830;
   const st = { view: 'Top', style: '2D Wireframe', quality: 'enhanced', persp: false, orbit: false, target: null, dir: null, up: null, halfH: 100 };
   let ready = false, renderer, canvas, scene, camO, camP, gSolids, gFills, g2d, gPrev, gSel, gGrid, gHover, keyLight, fillLight, rimLight, raycaster;
-  let vcRoll = [], vcArrows = [], vcHi, vcHover = '', vcHome, vcWcs, vcHomeDir = null, popAt, vcRenderer, vcScene, vcCam, vcCube, vcCanvas, ucsScene, ucsCam;
+  let vcWrap, vcDecor = [], vcRoll = [], vcArrows = [], vcHi, vcHover = '', vcHome, vcWcs, vcHomeDir = null, popAt, vcRenderer, vcScene, vcCam, vcCube, vcCanvas, ucsScene, ucsCam;
   let studioEnv = null, shadowPlane = null, contextLost = false, interacting = false, idleTimer = null;
   let objCache = new WeakMap();
   const imgTexCache = new Map();
@@ -939,8 +939,9 @@ const View3D = (() => {
     x.fillStyle = '#2d3743'; x.font = 'bold 24px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(label, 64, 66);
     return new THREE.CanvasTexture(cv);
   }
-  function buildViewCube(host) {
+  function buildViewCube(host0) {
     const T = THREE;
+    vcWrap = document.createElement('div'); vcWrap.id = 'vc3wrap'; host0.appendChild(vcWrap); const host = vcWrap;
     vcCanvas = document.createElement('canvas'); vcCanvas.id = 'vc3d'; vcCanvas.hidden = true; vcCanvas.title = '3D Navigation Cube: click a face, edge or corner; drag to orbit'; host.appendChild(vcCanvas);
     vcRenderer = new T.WebGLRenderer({ canvas: vcCanvas, antialias: true, alpha: true }); vcRenderer.setPixelRatio(window.devicePixelRatio || 1); vcRenderer.setSize(120, 120, false);
     vcScene = new T.Scene(); vcCam = new T.OrthographicCamera(-1.9, 1.9, 1.9, -1.9, -10, 10);
@@ -948,9 +949,11 @@ const View3D = (() => {
     const mats = ['RIGHT', 'LEFT', 'BACK', 'FRONT', 'TOP', 'BOTTOM'].map((l) => new T.MeshBasicMaterial({ map: faceTex(l) }));
     vcCube = new T.Mesh(new T.BoxGeometry(2, 2, 2), mats);
     vcScene.add(vcCube);
-    const ring = new T.Mesh(new T.RingGeometry(1.75, 1.95, 48), new T.MeshBasicMaterial({ color: 0x5b6676, transparent: true, opacity: 0.7, side: T.DoubleSide })); ring.position.z = -1.2; vcScene.add(ring);
+    const ring = new T.Mesh(new T.RingGeometry(1.75, 1.95, 48), new T.MeshBasicMaterial({ color: 0x5b6676, transparent: true, opacity: 0.7, side: T.DoubleSide })); ring.position.z = -1.2; vcScene.add(ring); vcDecor.push(ring);
     const lbl = (txt, x, y) => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d'); c.fillStyle = '#c6ccd5'; c.font = 'bold 34px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(txt, 32, 34); const s = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(cv) })); s.position.set(x, y, -1.2); s.scale.set(0.45, 0.45, 1); vcScene.add(s); };
     lbl('N', 0, 1.85); lbl('S', 0, -1.85); lbl('E', 1.85, 0); lbl('W', -1.85, 0);
+    vcScene.children.forEach((o) => { if (o.isSprite) vcDecor.push(o); });
+    applyCubeSettings();
     // hover highlight: the face, edge or corner under the pointer lights up (26 zones, as in AutoCAD)
     vcHi = new T.Mesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial({ color: 0x2f8de4, transparent: true, opacity: 0.55, depthTest: false })); vcHi.visible = false; vcHi.renderOrder = 5; vcScene.add(vcHi);
     const zoneAt = (ev) => {
@@ -970,7 +973,7 @@ const View3D = (() => {
     // Home (top-left) and the coordinate-system button under the cube
     const mk = (cls, html, title) => { const b = document.createElement('button'); b.className = 'vc-btn ' + cls; b.innerHTML = html; b.title = title; b.hidden = true; host.appendChild(b); b.addEventListener('pointerdown', (e) => e.stopPropagation()); return b; };
     vcHome = mk('vc3-home', '<svg viewBox="0 0 16 16"><path d="M2 8 8 2.5 14 8M4 7v6.5h3V10h2v3.5h3V7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>', 'Home view (SE Isometric)');
-    vcHome.onclick = () => { if (vcHomeDir) setDir(vcHomeDir.toArray(), true); else setView(WS_VIEW); zoomExtents(); };
+    vcHome.onclick = () => { if (vcHomeDir) setDir(vcHomeDir.toArray(), true); else setView(WS_VIEW); if (cubeSet().fit) zoomExtents(); };
     // roll arrows (rotate the view 90° about the line of sight) and the four adjacent-face arrows
     const rollBy = (sign) => {
       const T2 = THREE, from = st.up.clone(), to = from.clone().applyAxisAngle(st.dir, sign * Math.PI / 2); let n = 0;
@@ -993,7 +996,7 @@ const View3D = (() => {
       const d = W().doc, names = Object.keys((d && d.ucsNamed) || {}), cmd = (c) => () => W().submit(c);
       const items = [{ label: d && d.ucs ? 'World' : 'WCS (World)', on: !(d && d.ucs), fn: cmd('UCS:WORLD') }, ...(d && d.ucs ? [{ label: 'Current UCS', on: true, fn: () => {} }] : []), ...names.map((n) => ({ label: n, fn: cmd('UCS') })),
         '-', { label: 'New UCS…', fn: cmd('UCS') }, { label: 'Parallel', on: !st.persp, fn: () => setPersp(false) }, { label: 'Perspective', on: st.persp, fn: () => setPersp(true) },
-        '-', { label: 'Set Current View as Home', fn: () => { vcHomeDir = st.dir.clone(); W().log('Home view set.', 'muted'); } }, { label: 'Reset to Default Home', fn: () => { vcHomeDir = null; } }];
+        '-', { label: 'ViewCube Settings…', fn: openCubeSettings }, { label: 'Set Current View as Home', fn: () => { vcHomeDir = st.dir.clone(); W().log('Home view set.', 'muted'); } }, { label: 'Reset to Default Home', fn: () => { vcHomeDir = null; } }];
       popAt(vcWcs, items);
     };
     let drag = null;
@@ -1009,11 +1012,57 @@ const View3D = (() => {
         const r = vcCanvas.getBoundingClientRect(), ndc = new T.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
         const rc = new T.Raycaster(); rc.setFromCamera(ndc, vcCam);
         const hit = rc.intersectObject(vcCube)[0];
-        if (hit) { const p = hit.point, d = [p.x, p.y, p.z].map((q) => (Math.abs(q) > 0.62 ? Math.sign(q) : 0)); setDir(d, true); zoomExtents(); }
+        if (hit) { const p = hit.point, d = [p.x, p.y, p.z].map((q) => (Math.abs(q) > 0.62 ? Math.sign(q) : 0)); setDir(d, true); if (cubeSet().fit) zoomExtents(); }
+      }
+      if (drag && drag.moved && cubeSet().snap) {   // snap to the closest standard view
+        let best = null, bd = 1e9;
+        for (const [n, v] of Object.entries(VIEWS)) { const dd = new T.Vector3(...v).normalize().distanceTo(st.dir); if (dd < bd) { bd = dd; best = n; } }
+        if (best && bd < 0.9) setView(best);
       }
       drag = null;
     });
     vcCanvas.addEventListener('dblclick', () => { setView(DEFAULT_VIEW); zoomExtents(); });
+  }
+  const CUBE_DEFAULTS = { pos: 'tr', size: 'normal', opacity: 70, compass: true, wcs: true, snap: true, fit: true };
+  const cubeSet = () => Object.assign({}, CUBE_DEFAULTS, W().S && W().S.vcSet);
+  function applyCubeSettings() {
+    if (!vcWrap) return;
+    const c = cubeSet(), k = { tiny: 0.6, small: 0.8, normal: 1, large: 1.3, auto: 1 }[c.size] || 1;
+    const top = c.pos[0] === 't', right = c.pos[1] === 'r';
+    Object.assign(vcWrap.style, { top: top ? '0' : 'auto', bottom: top ? 'auto' : '44px', right: right ? '0' : 'auto', left: right ? 'auto' : '0',
+      transform: `scale(${k})`, transformOrigin: `${top ? 'top' : 'bottom'} ${right ? 'right' : 'left'}` });
+    vcWrap.style.setProperty('--vc-op', String(c.opacity / 100));
+    vcDecor.forEach((o) => { o.visible = !!c.compass; });
+    if (vcWcs) vcWcs.style.display = c.wcs ? '' : 'none';
+    if (I() && I().render) I().render();
+  }
+  function openCubeSettings() {
+    let m = document.getElementById('dlgVcSet'); if (m) m.remove();
+    const c = cubeSet();
+    m = document.createElement('div'); m.id = 'dlgVcSet'; m.className = 'palette dialog';
+    const sel = (id, opts, v) => `<select id="${id}">${opts.map(([k, n]) => `<option value="${k}"${k === v ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
+    m.innerHTML = `<div class="pal-head"><span>ViewCube Settings</span><button class="pal-close">×</button></div><div class="pal-body">
+      <label><input type="checkbox" id="vcsShow"${W().S.viewCube !== false ? ' checked' : ''}> Show the ViewCube</label>
+      <label>On-screen position ${sel('vcsPos', [['tr', 'Top Right'], ['tl', 'Top Left'], ['br', 'Bottom Right'], ['bl', 'Bottom Left']], c.pos)}</label>
+      <label>ViewCube size ${sel('vcsSize', [['auto', 'Automatic'], ['tiny', 'Tiny'], ['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], c.size)}</label>
+      <label>Inactive opacity <input type="range" id="vcsOp" min="0" max="100" value="${c.opacity}"> <span id="vcsOpV">${c.opacity}%</span></label>
+      <label><input type="checkbox" id="vcsFit"${c.fit ? ' checked' : ''}> Fit to view on view change</label>
+      <label><input type="checkbox" id="vcsSnap"${c.snap ? ' checked' : ''}> Snap to the closest view when dragging</label>
+      <label><input type="checkbox" id="vcsCompass"${c.compass ? ' checked' : ''}> Show the compass below the ViewCube</label>
+      <label><input type="checkbox" id="vcsWcs"${c.wcs ? ' checked' : ''}> Show the coordinate-system button</label>
+      <div class="dlg-buttons"><button class="btn" id="vcsReset">Restore Defaults</button><button class="btn primary" id="vcsOk">OK</button></div></div>`;
+    document.body.appendChild(m); m.hidden = false;
+    const q = (i) => m.querySelector('#' + i);
+    const apply = () => {
+      const S = W().S, show = q('vcsShow').checked;
+      S.vcSet = { pos: q('vcsPos').value, size: q('vcsSize').value, opacity: +q('vcsOp').value, compass: q('vcsCompass').checked, wcs: q('vcsWcs').checked, snap: q('vcsSnap').checked, fit: q('vcsFit').checked };
+      q('vcsOpV').textContent = S.vcSet.opacity + '%';
+      if ((S.viewCube !== false) !== show) toggleCube(); else if (W()._int && W()._int.saveSettings) W()._int.saveSettings();
+      applyCubeSettings();
+    };
+    m.addEventListener('input', apply); m.addEventListener('change', apply);
+    q('vcsReset').onclick = () => { W().S.vcSet = { ...CUBE_DEFAULTS }; m.remove(); applyCubeSettings(); if (W()._int && W()._int.saveSettings) W()._int.saveSettings(); };
+    q('vcsOk').onclick = () => m.remove(); m.querySelector('.pal-close').onclick = () => m.remove();
   }
   function drawViewCube() {
     vcCam.position.copy(st.dir).multiplyScalar(5); vcCam.up.copy(st.up); vcCam.lookAt(0, 0, 0); vcCam.updateProjectionMatrix();
@@ -1580,6 +1629,7 @@ const View3D = (() => {
       { label: 'Parallel', on: !st.persp, fn: () => setPersp(false) }, { label: 'Perspective', on: st.persp, fn: () => setPersp(true) },
       '-',
       { label: 'ViewCube', on: S().viewCube !== false, fn: toggleCube },
+      { label: 'ViewCube Settings…', fn: openCubeSettings },
       { label: 'Navigation Bar', on: S().navBar !== false, fn: cmd('NAVBAR') },
       { label: 'UCS Icon', on: S().ucsIcon !== false, fn: cmd('UCSICON') },
       '-',
@@ -1634,7 +1684,7 @@ const View3D = (() => {
     if (renderer) { renderer.dispose(); renderer = null; }
     if (canvas && canvas.parentNode) canvas.remove();
     if (vcCanvas && vcCanvas.parentNode) vcCanvas.remove();
-    if (vcHome) vcHome.remove(); if (vcWcs) vcWcs.remove(); vcRoll.concat(vcArrows).forEach((b) => b.remove()); vcRoll = []; vcArrows = []; vcHome = vcWcs = vcHi = null;
+    if (vcHome) vcHome.remove(); if (vcWcs) vcWcs.remove(); vcRoll.concat(vcArrows).forEach((b) => b.remove()); vcRoll = []; vcArrows = []; if (vcWrap) vcWrap.remove(); vcWrap = null; vcDecor = []; vcHome = vcWcs = vcHi = null;
     if (ov && ov.parentNode) ov.remove();
     canvas = null; vcCanvas = null; ov = null;
     ready = false;
@@ -1643,7 +1693,7 @@ const View3D = (() => {
   /* public */
   const api = {
     get state() { return { view: st.view, style: st.style, quality: st.quality, persp: st.persp, dir: st.dir ? st.dir.toArray() : [0, 0, 1], up: st.up ? st.up.toArray() : [0, 1, 0], target: st.target ? st.target.toArray() : [0, 0, 0], halfH: st.halfH }; },
-    VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, WS_VIEW, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
+    VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, WS_VIEW, openCubeSettings, applyCubeSettings, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
     toggleCube, syncVisibility, clearTransient, setState,
     workingPlane, planeForPoint,
     snapHit: () => snapHit, snapCount: () => snapPts.length,

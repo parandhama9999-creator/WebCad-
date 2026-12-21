@@ -395,6 +395,7 @@
   Object.assign(Commands.defs, {
     VPOINT: [VPOINT, 'Sets the 3D viewing direction from a point or two angles'],
     SHADEMODE: [SHADEMODE, 'Sets the shading of the 3D view (wireframe, hidden, flat, gouraud, with edges)'],
+    VIEWCUBESETTINGS: [function* () { if (window.View3D) View3D.openCubeSettings(); }, 'Opens the ViewCube settings: position, size, opacity and behaviour'],
     VISUALSTYLES: [function* (api) { yield* Commands.defs.VSCURRENT[0](api); }, 'Sets the visual style of the 3D view'],
     CONSTRAINEDORBIT: [function* (api) { yield* Commands.defs['3DORBIT'][0](api); }, 'Rotates the 3D view around the model (kept upright)'],
     CONTINUOUSORBIT: [CONTINUOUSORBIT, 'Turns the 3D view round the model by itself until you press Esc'],
