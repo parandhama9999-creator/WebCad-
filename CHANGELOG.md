@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.108
+- 3D navigation cube: the face, edge or corner under the pointer lights up before you click it; a Home button returns to the home view (SE Isometric, or one you set); the WCS button under the cube opens a menu for the coordinate system, parallel/perspective projection and setting the home view.
+
 ## v1.2.107
 - 3D viewport labels are full menus: the [-] menu toggles ViewCube, Navigation Bar and UCS Icon and starts the orbit modes; the View menu groups Top/Bottom/… and the four isometrics, lists saved views and offers Plan View and View Manager; the Visual Style menu groups wireframe and shaded styles and opens Visual Styles.
 

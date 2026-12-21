@@ -302,3 +302,6 @@ jobs:
 
       - name: 3D viewport label menus
         run: node webcad/tests/browser/vp-label-menus.test.js
+
+      - name: ViewCube
+        run: node webcad/tests/browser/viewcube.test.js
