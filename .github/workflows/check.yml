@@ -296,3 +296,6 @@ jobs:
         run: |
           node webcad/js/assistant/gen-help-index.js
           git diff --exit-code webcad/js/assistant/help-index.json webcad/js/assistant/help-index.js
+
+      - name: 3D workspace interface
+        run: node webcad/tests/browser/ws3d-ui.test.js

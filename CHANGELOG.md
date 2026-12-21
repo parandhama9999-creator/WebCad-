@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.106
+- 3D Modeling workspace: opens in SE Isometric; new Coordinates panel (UCS, World, Face, View) on Home and Solid; new Solid Tools panel (Polysolid, Taper, Separate, Offset Edge, 3D Face, 3D Align, Rotate 3D); Surface Tools panel (revolved, tabulated, ruled, edge surfaces); Lights and Navigate panels on Visualize (spot/distant lights, constrained and continuous orbit, walk/fly, view point, shade mode).
+
 ## v1.2.105
 
 - **More 3D commands.** UCS can now be tilted in space: X / Y / Z rotation, 3-point, ZAxis, View, Object and Face (a flat face of a solid); the drawing commands then draw on that plane and the view turns to look straight at it. New: POLYSOLID (wall-like solid along a path or an existing line / polyline), 3DFACE, TAPER (draft the faces of a solid), SEPARATE (split a solid into its lumps), 3DALIGN (one, two or three point pairs), ROTATE3D (about any axis: two points, X, Y, Z, view, last), OFFSETEDGE (curve offset from the edge of a flat face), VPOINT, SHADEMODE, VISUALSTYLES, CONSTRAINEDORBIT, CONTINUOUSORBIT, WALKFLY (step by step), SPOTLIGHT, DISTANTLIGHT, and the mesh surfaces REVSURF, TABSURF, RULESURF and EDGESURF (density set by SURFTAB1 / SURFTAB2). SOLPROF, SOLVIEW and SOLDRAW run FLATSHOT, VIEWBASE and VIEWUPDATE. PLAN looks straight at the current UCS.
