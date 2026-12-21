@@ -121,6 +121,82 @@
     if (bad) api.log('For an invalid solid try SOLIDEDIT Body Clean, or rebuild it from its profile.', 'muted');
   }
 
+  /* ================= analysis ================= */
+  /* triangles of an object as [[p,q,r], ...] (flat vertices from the display mesh) */
+  function trianglesOf(e) {
+    const m = Solid3D.world(e), out = [];
+    for (let i = 0; i < m.t.length; i += 3) {
+      const k = [m.t[i], m.t[i + 1], m.t[i + 2]];
+      out.push(k.map((j) => [m.v[3 * j], m.v[3 * j + 1], m.v[3 * j + 2]]));
+    }
+    return out;
+  }
+  const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const len3 = (a) => Math.hypot(a[0], a[1], a[2]);
+  const norm3 = (a) => { const l = len3(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+  const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  /* Gaussian curvature estimate: the angle defect at each welded vertex over its mixed area */
+  function curvatureStats(e) {
+    const tris = trianglesOf(e), key = (p) => p.map((x) => Math.round(x * 1e6)).join(',');
+    const ang = new Map(), area = new Map(), pos = new Map();
+    for (const t of tris) {
+      const L = [0, 1, 2].map((i) => len3(sub3(t[(i + 1) % 3], t[i])));
+      const A = 0.5 * len3(cross3(sub3(t[1], t[0]), sub3(t[2], t[0])));
+      for (let i = 0; i < 3; i++) {
+        const a = L[(i + 2) % 3], b = L[(i + 1) % 3], c = L[i];
+        const cos = Math.max(-1, Math.min(1, (a * a + b * b - c * c) / (2 * a * b || 1e-30)));
+        const k = key(t[i]);
+        ang.set(k, (ang.get(k) || 0) + Math.acos(cos));
+        area.set(k, (area.get(k) || 0) + A / 3);
+        if (!pos.has(k)) pos.set(k, t[i]);
+      }
+    }
+    let mn = Infinity, mx = -Infinity, sum = 0, n = 0;
+    for (const [k, a] of area) {
+      if (a < 1e-12) continue;
+      const K = (2 * Math.PI - ang.get(k)) / a;
+      mn = Math.min(mn, K); mx = Math.max(mx, K); sum += Math.abs(K); n++;
+    }
+    if (!n) return null;
+    return { min: mn, max: mx, meanAbs: sum / n, radius: mx > 1e-9 ? 1 / Math.sqrt(mx) : Infinity };
+  }
+  function* CURVATURE(api) {
+    const ids = yield* sel(api, 'Select solids, surfaces or meshes to analyse'); if (!ids) return;
+    let n = 0;
+    for (const id of ids) {
+      const e = api.get(id); if (!e || e.type !== 'solid') continue;
+      const c = curvatureStats(e); if (!c) continue;
+      n++;
+      api.log(`${e.kind || 'Solid'} (id ${id}): Gaussian curvature ${f(c.min)} … ${f(c.max)} (mean |K| ${f(c.meanAbs)}); smallest radius ${isFinite(c.radius) ? f(c.radius) : 'flat'}.`);
+    }
+    api.log(n ? `${n} object(s) analysed (mesh estimate; flat faces give K = 0).` : 'Select solids, surfaces or meshes.');
+  }
+  function* DRAFTANALYSIS(api) {
+    const ids = yield* sel(api, 'Select solids or surfaces to analyse'); if (!ids) return;
+    const d = yield req('point', 'Specify the pull direction by two points or [Z] <Z>', { options: ['Z'], noSnap: true, noOrtho: true });
+    let dir = [0, 0, 1];
+    if (isPt(d)) { const e2 = yield req('point', 'Specify the second point of the pull direction', { base: d, noSnap: true, noOrtho: true }); if (!isPt(e2)) return; dir = [e2.x - d.x, e2.y - d.y, (e2.z || 0) - (d.z || 0)]; }
+    else if (d != null && opt(d) !== 'Z') return;
+    dir = norm3(dir);
+    const thr = yield req('number', 'Draft angle threshold in degrees <3>', { default: 3 }); if (typeof thr !== 'number') return;
+    for (const id of ids) {
+      const e = api.get(id); if (!e || e.type !== 'solid') continue;
+      const tris = trianglesOf(e);
+      let under = 0, near = 0, okc = 0, minDraft = Infinity;
+      for (const t of tris) {
+        const nrm = norm3(cross3(sub3(t[1], t[0]), sub3(t[2], t[0])));
+        if (!isFinite(nrm[0])) continue;
+        const draft = 90 - Math.acos(Math.max(-1, Math.min(1, dot3(nrm, dir)))) * 180 / Math.PI;
+        minDraft = Math.min(minDraft, draft);
+        if (draft < -1e-9) under++;
+        else if (draft < thr) near++;
+        else okc++;
+      }
+      api.log(`${e.kind || 'Solid'} (id ${id}): ${okc} face(s) with draft ≥ ${f(thr)}°, ${near} close to 0°, ${under} negative (undercut); minimum draft ${isFinite(minDraft) ? f(minDraft) : '-'}°.`);
+    }
+  }
+
   /* ================= INTERFERE ================= */
   function* INTERFERE(api) {
     if (!(yield* kernelReady(api))) return;
@@ -233,8 +309,62 @@
     api.add(surfEnt(s, 'Offset surface', e));
     api.log('Offset surface created.');
   }
-  function* THICKEN(api) {
+  function* SURFSWEEP(api) {
     if (!(yield* kernelReady(api))) return;
+    const r = yield req('entity', 'Select profile curve to sweep'); if (!r || !r.id) return;
+    const profile = api.get(r.id);
+    if (!profile || !OPEN_CURVES.has(profile.type)) { api.log('Select a line, arc, polyline, spline, circle or ellipse as the profile.'); return; }
+    const r2 = yield req('entity', 'Select path curve'); if (!r2 || !r2.id) return;
+    const pathE = api.get(r2.id);
+    if (!pathE || !OPEN_CURVES.has(pathE.type)) { api.log('Select a line, arc, polyline, spline, circle or ellipse as the path.'); return; }
+    const s = K(api, 'Swept surface', () => Kernel.sweepSurface(profile, pathE)); if (!s) return;
+    api.add(surfEnt(s, 'Swept surface', profile));
+    if ((api.S.delobj ?? 1) !== 0) api.remove(profile.id);
+    api.log('Swept surface created.');
+  }
+  function* SURFPATCH(api) {
+    if (!(yield* kernelReady(api))) return;
+    const ids = yield* sel(api, 'Select boundary curves (closed loop or open chain)'); if (!ids) return;
+    const es = ids.map((id) => api.get(id)).filter((e) => e && OPEN_CURVES.has(e.type));
+    if (!es.length) { api.log('Select lines, arcs, polylines, splines, circles or ellipses.'); return; }
+    const s = K(api, 'Patch surface', () => Kernel.filledSurface(es)); if (!s) return;
+    api.add(surfEnt(s, 'Patch surface', es[0]));
+    if ((api.S.delobj ?? 1) !== 0) es.forEach((e) => api.remove(e.id));
+    api.log(`Patch surface from ${es.length} curve(s) created.`);
+  }
+  function* SURFBLEND(api) {
+    if (!(yield* kernelReady(api))) return;
+    const a = yield req('entity', 'Select first curve of the blend'); if (!a || !a.id) return;
+    const b = yield req('entity', 'Select second curve of the blend'); if (!b || !b.id) return;
+    const ea = api.get(a.id), eb = api.get(b.id);
+    if (!ea || !eb || !OPEN_CURVES.has(ea.type) || !OPEN_CURVES.has(eb.type)) { api.log('Select two open curves.'); return; }
+    const s = K(api, 'Blend surface', () => Kernel.filledSurface([ea, eb])); if (!s) return;
+    api.add(surfEnt(s, 'Blend surface', ea));
+    if ((api.S.delobj ?? 1) !== 0) { api.remove(ea.id); api.remove(eb.id); }
+    api.log('Blend surface created.');
+  }
+  function* SURFNETWORK(api) {
+    if (!(yield* kernelReady(api))) return;
+    const ids = yield* sel(api, 'Select curves in U and V directions'); if (!ids) return;
+    const es = ids.map((id) => api.get(id)).filter((e) => e && OPEN_CURVES.has(e.type));
+    if (es.length < 2) { api.log('Select at least 2 curves.'); return; }
+    const s = K(api, 'Network surface', () => Kernel.networkSurface(es)); if (!s) return;
+    api.add(surfEnt(s, 'Network surface', es[0]));
+    if ((api.S.delobj ?? 1) !== 0) es.forEach((e) => api.remove(e.id));
+    api.log(`Network surface from ${es.length} curves created.`);
+  }
+  function* SURFSCULPT(api) {
+    if (!(yield* kernelReady(api))) return;
+    const ids = yield* sel(api, 'Select surfaces that enclose a volume'); if (!ids) return;
+    const es = ids.map((id) => api.get(id)).filter((e) => e && e.surface && Kernel.hasBrep(e));
+    if (es.length < 2) { api.log('Select at least 2 surfaces (they must close a volume).'); return; }
+    const s = K(api, 'Sculpt', () => Kernel.sculptSurfaces(es.map((e) => Kernel.shapeOf(e))));
+    if (!s) { api.log('The surfaces must form a closed, watertight volume.', 'muted'); return; }
+    api.add({ ...ent(s, 'Solid'), ...keep(es[0]) });
+    if ((api.S.delobj ?? 1) !== 0) es.forEach((e) => api.remove(e.id));
+    api.log(`Sculpted a solid from ${es.length} surface(s).`);
+  }
+  function* THICKEN(api) {    if (!(yield* kernelReady(api))) return;
     const ids = yield* sel(api, 'Select surfaces to thicken'); if (!ids) return;
     const es = ids.map((id) => api.get(id)).filter((e) => e && e.surface && Kernel.hasBrep(e));
     if (!es.length) { api.log('Select surfaces (PLANESURF, SURFEXTRUDE, SURFLOFT…).'); return; }
@@ -673,6 +803,11 @@
     SURFEXTRUDE: [SURFEXTRUDE, 'Extrudes open or closed curves into surfaces'],
     SURFREVOLVE: [SURFREVOLVE, 'Revolves curves into surfaces'],
     SURFLOFT: [SURFLOFT, 'Lofts a surface through cross-section curves'],
+    SURFSWEEP: [SURFSWEEP, 'Sweeps a profile curve along a path into a surface'],
+    SURFPATCH: [SURFPATCH, 'Makes a surface patch from boundary curves'],
+    SURFBLEND: [SURFBLEND, 'Blends two curves into a surface'],
+    SURFNETWORK: [SURFNETWORK, 'Makes a surface from a network of U and V curves'],
+    SURFSCULPT: [SURFSCULPT, 'Sculpts a solid from surfaces that enclose a volume'],
     SURFOFFSET: [SURFOFFSET, 'Creates a parallel surface at a distance'],
     THICKEN: [THICKEN, 'Turns surfaces into solids of a given thickness'],
     CONVTOSURFACE: [CONVTOSURFACE, 'Converts closed 2D objects and regions into planar surfaces'],
@@ -683,6 +818,8 @@
     MESHREFINE: [MESHREFINE, 'Multiplies the faces of mesh objects at the current smoothness'],
     MESHSPLIT: [MESHSPLIT, 'Splits a mesh object by a plane'],
     SOLIDCHECK: [SOLIDCHECK, 'Checks that selected 3D solids are valid'],
+    CURVATURE: [CURVATURE, 'Reports the curvature of solids and surfaces (mesh estimate)'],
+    DRAFTANALYSIS: [DRAFTANALYSIS, 'Reports the draft angle of faces for a pull direction'],
     CONVTOSOLID: [CONVTOSOLID, 'Converts closed mesh objects into 3D solids'],
     MLEADERSTYLE: [MLEADERSTYLE, 'Creates and changes multileader styles (text height, arrowhead, landing, frame)'],
     TABLESTYLE: [TABLESTYLE, 'Creates and changes table styles (text height, title size, alignment, header row)'],

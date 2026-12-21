@@ -128,6 +128,74 @@ function drive(gen, answers) {
   ok('SOLIDCHECK asks the kernel about the solid', seen === 1);
 }
 
+/* ================================ surfaces ================================ */
+{
+  const calls = [], logs = [];
+  global.Kernel = {
+    ok: () => true, load: () => Promise.resolve(), hasBrep: () => true, shapeOf: (e) => e,
+    sweepSurface: () => { calls.push('sweep'); return { k: 'sweep' }; },
+    filledSurface: (es) => { calls.push('fill:' + es.length); return { k: 'fill' }; },
+    networkSurface: (es) => { calls.push('net:' + es.length); return { k: 'net' }; },
+    sculptSurfaces: (ss) => { calls.push('sculpt:' + ss.length); return { k: 'solid' }; },
+    toEnt: (s, kind, extra) => ({ type: 'solid', kind, ...(extra || {}) }),
+  };
+  let nextId = 100;
+  const doc = { entities: [
+    { id: 11, type: 'line', x1: 0, y1: 0, x2: 10, y2: 0, layer: '0' },
+    { id: 12, type: 'line', x1: 10, y1: 0, x2: 10, y2: 10, layer: '0' },
+    { id: 13, type: 'line', x1: 10, y1: 10, x2: 0, y2: 10, layer: '0' },
+    { id: 14, type: 'arc', cx: 0, cy: 0, r: 10, a1: Math.PI / 2, a2: 0, layer: '0' },
+    { id: 15, type: 'line', x1: 0, y1: 0, x2: 0, y2: 10, layer: '0' },
+    { id: 16, type: 'line', x1: 5, y1: 0, x2: 5, y2: 10, layer: '0' },
+    { id: 20, type: 'solid', surface: true, brep: 'x', layer: '0' },
+    { id: 21, type: 'solid', surface: true, brep: 'y', layer: '0' },
+  ] };
+  const added = [];
+  const api = {
+    S: { delobj: 1 },
+    get: (id) => doc.entities.find((e) => e.id === id),
+    add: (e) => { const t = { ...e, id: nextId++ }; doc.entities.push(t); added.push(t); return t; },
+    remove: (id) => { doc.entities = doc.entities.filter((e) => e.id !== id); },
+    replace: noop, log: (m) => logs.push(m), selection: () => [], setSelection: noop,
+    allEntities: () => doc.entities, allLayers: () => [{ name: '0' }], markDirty: noop,
+  };
+  const run = (name, answers) => { drive(Commands.defs[name][0](api), answers); return added[added.length - 1]; };
+
+  const patch = run('SURFPATCH', [[11, 12, 13]]);
+  ok('SURFPATCH is registered', !!Commands.defs.SURFPATCH);
+  ok('SURFPATCH builds a patch from the boundary curves', calls.includes('fill:3') && patch && patch.surface === true && patch.kind === 'Patch surface');
+  ok('SURFPATCH removes the boundary curves when DELOBJ is 1', !doc.entities.some((e) => e.id === 11));
+  api.S.delobj = 0;
+
+  const net = run('SURFNETWORK', [[14, 15, 16]]);
+  ok('SURFNETWORK makes a network surface', calls.includes('net:3') && net && net.surface === true);
+
+  const sweep = run('SURFSWEEP', [{ id: 15, pt: { x: 0, y: 0 } }, { id: 16, pt: { x: 0, y: 0 } }]);
+  ok('SURFSWEEP sweeps a profile along a path', calls.includes('sweep') && sweep && sweep.kind === 'Swept surface');
+
+  const sculpt = run('SURFSCULPT', [[20, 21]]);
+  ok('SURFSCULPT turns closed surfaces into a solid', calls.includes('sculpt:2') && sculpt && sculpt.type === 'solid' && !sculpt.surface);
+
+  /* analysis: a cube mesh (flat vertices) */
+  const cubeMesh = () => {
+    const p = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]];
+    const q = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+    const v = [], t = [];
+    for (const f of q) { for (const i of f) v.push(...p[i]); t.push(f[0], f[1], f[2], f[0], f[2], f[3]); }
+    return { v, t };
+  };
+  global.Solid3D = { world: () => cubeMesh() };
+  const solid = { id: 30, type: 'solid', kind: 'Cube', layer: '0' };
+  doc.entities.push(solid);
+  logs.length = 0;
+  run('CURVATURE', [[30]]);
+  ok('CURVATURE is registered and reports a positive curvature at the cube corners', !!Commands.defs.CURVATURE && /Gaussian curvature/.test(logs.join(' ')) && !/ 0 … 0 /.test(logs.join(' ')));
+  logs.length = 0;
+  run('DRAFTANALYSIS', [[30], { option: 'Z' }, 3]);
+  const dl = logs.join(' ');
+  ok('DRAFTANALYSIS reports undercuts and zero-draft side faces', /undercut/.test(dl) && /minimum draft/.test(dl));
+}
+
 /* ================================ VPCLIP ================================ */
 {
   global.Ent = { fmt: (n) => String(n), closedPolygon: () => false };

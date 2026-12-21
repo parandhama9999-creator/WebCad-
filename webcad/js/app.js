@@ -127,7 +127,7 @@
     textHeight: 2.5, dimHeight: 2.5, offsetDist: 10, filletRadius: 0, chamferDist: 5, polySides: 6, lastRadius: undefined,
     hatchPattern: 'ANSI31', hatchScale: 1, hatchAngle: 0, lastBlock: null, textStyle: 'Standard', dimStyle: 'ISO-25', otrack: true, selCycling: false, t2dEngine: 'rust',
     dynPointer: true, dynDim: true, dynPrompts: true, aperture: 12, isoplane: null,
-    uiStyle: 'depth', uiMode: 'dark', view3dQuality: 'enhanced', iconSize: 'large',
+    uiStyle: 'depth', uiMode: 'dark', view3dQuality: 'enhanced', iconSize: 'large', ribbonState: '',
     plot: { printer: 'pdf', paper: 'ISO A4', orient: 'landscape', area: 'extents', fit: true, scale: '1:1', custom: 1, center: true, mono: false, plotLw: true },
   };
   function applyUiTheme() {
@@ -789,7 +789,7 @@
     GRAPHSCR: [() => { $('#cmdHistory').classList.remove('expanded'); syncCmdMini(); }, 'Switches from the text window to the drawing area'],
     HIDEPALETTES: [() => { ['#palProps', '#palLayers', '#palHatch'].forEach((s) => togglePalette(s, false)); }, 'Hides all currently displayed palettes'],
     MODEL: [() => { if (space.mode !== 'model') setSpace({ mode: 'model' }); }, 'Switches from a layout tab to the Model tab'],
-    RIBBON: [() => { const rb = $('#ribbon'); if (rb) rb.hidden = false; }, 'Shows the ribbon'],
+    RIBBON: [() => { const rb = $('#ribbon'); if (rb) rb.hidden = false; setRibbonState(''); }, 'Shows the ribbon'],
     RIBBONCLOSE: [() => { const rb = $('#ribbon'); if (rb) rb.hidden = true; }, 'Hides the ribbon'],
     JPGOUT: [() => exportJPG(), 'Saves the current view as a JPEG image'],
     COPYHIST: [() => { const txt = [...$$('#cmdHistory div')].map((d) => d.textContent).join('\n'); if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt); log('Command history copied to clipboard.'); }, 'Copies the command history text to the clipboard'],
@@ -5244,7 +5244,17 @@
     if ($('#ribbon').classList.contains('min') && !was) $('#ribbon').classList.add('peek');
   });
   $('#ribbonTabs').addEventListener('dblclick', () => { $('#ribbon').classList.toggle('min'); $('#ribbon').classList.remove('peek'); resize(); });
-  $('#ribbonMin').onclick = () => { $('#ribbon').classList.toggle('min'); $('#ribbon').classList.remove('peek'); resize(); };
+  /* Ribbon minimise cycle: full -> panel titles -> tabs only -> hidden -> full */
+  const RIBBON_STATES = ['', 'min1', 'min', 'off'];
+  const ribbonState = () => { const rb = $('#ribbon'); return RIBBON_STATES.find((c) => (c ? rb.classList.contains(c) : !rb.classList.contains('min') && !rb.classList.contains('min1') && !rb.classList.contains('off'))) || ''; };
+  const setRibbonState = (st) => {
+    const rb = $('#ribbon');
+    rb.classList.remove('min', 'min1', 'off', 'peek');
+    if (st) rb.classList.add(st);
+    S.ribbonState = st;
+    resize();
+  };
+  $('#ribbonMin').onclick = () => setRibbonState(RIBBON_STATES[(RIBBON_STATES.indexOf(ribbonState()) + 1) % RIBBON_STATES.length]);
 
   function runUiCmd(c) {
     hideMenus();
@@ -6118,6 +6128,7 @@
     const s = JSON.parse(localStorage.getItem(STORE_SET) || 'null');
     if (s) { Object.assign(S, s); S.osnapModes = { ...DEFAULT_OSNAP, ...(s.osnapModes || {}) }; }
   } catch (e) { /* ignore */ }
+  if (S.ribbonState && RIBBON_STATES.includes(S.ribbonState)) setRibbonState(S.ribbonState);
   S.autoDim = false;   // always start in regular mode; enabled only when the user clicks AD
   applyUiTheme();
   if (menuBarEl) menuBarEl.hidden = S.menuBar === false;

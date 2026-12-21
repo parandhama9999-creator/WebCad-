@@ -317,3 +317,6 @@ jobs:
 
       - name: Rust core in the browser (WebAssembly)
         run: node webcad/tests/browser/core-wasm.test.js
+
+      - name: Ribbon minimise cycle
+        run: node webcad/tests/browser/ribbon-min.test.js

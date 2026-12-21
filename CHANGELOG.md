@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.2.119
+- **Interface polish.** A calmer, more even dark palette. Ribbon tabs scroll instead of being squeezed and the active tab joins the ribbon. Title bar, quick access, file tabs, status bar buttons and separators are aligned and sized consistently. The command line and history are a little larger and easier to read.
+
+## v1.2.118
+- **Analysis commands.** CURVATURE reports the estimated Gaussian curvature (minimum, maximum, mean and the smallest radius) of the selected solids and surfaces. DRAFTANALYSIS reports, for a pull direction, how many faces have a good draft angle, are close to zero or are undercuts, with the minimum draft angle. Both work on the display mesh, so the values are estimates.
+
+## v1.2.117
+- **Ribbon minimise cycle.** The ribbon minimise button now cycles through four states: full ribbon, panel titles only, tabs only, and hidden. The chosen state is remembered. The RIBBON command returns to the full ribbon.
+
+## v1.2.116
+- **Surface modeling commands.** SURFSWEEP sweeps a profile curve along a path curve into a surface. SURFPATCH fills a boundary of curves with one face. SURFBLEND makes a surface between two curves. SURFNETWORK builds a surface from a network of U and V curves. SURFSCULPT sews surfaces that enclose a volume into an exact 3D solid.
+
 ## v1.2.115
 - Steering wheel: press and hold Rewind to see a strip of thumbnails of the earlier views (the last six). Drag onto one and release to go back to that view; a plain click still steps back one view.
 

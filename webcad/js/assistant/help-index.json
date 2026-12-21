@@ -895,6 +895,14 @@
     "options": []
   },
   {
+    "name": "CURVATURE",
+    "aliases": [],
+    "description": "Reports the curvature of solids and surfaces (mesh estimate)",
+    "options": [
+      "mesh estimate"
+    ]
+  },
+  {
     "name": "CUTBASE",
     "aliases": [],
     "description": "Cut selected objects with a base point to the clipboard",
@@ -1232,6 +1240,12 @@
       "DO"
     ],
     "description": "Filled ring or disc",
+    "options": []
+  },
+  {
+    "name": "DRAFTANALYSIS",
+    "aliases": [],
+    "description": "Reports the draft angle of faces for a pull direction",
     "options": []
   },
   {
@@ -2826,6 +2840,12 @@
     "options": []
   },
   {
+    "name": "SURFBLEND",
+    "aliases": [],
+    "description": "Blends two curves into a surface",
+    "options": []
+  },
+  {
     "name": "SURFEXTRUDE",
     "aliases": [
       "SURFEXT"
@@ -2840,15 +2860,39 @@
     "options": []
   },
   {
+    "name": "SURFNETWORK",
+    "aliases": [],
+    "description": "Makes a surface from a network of U and V curves",
+    "options": []
+  },
+  {
     "name": "SURFOFFSET",
     "aliases": [],
     "description": "Creates a parallel surface at a distance",
     "options": []
   },
   {
+    "name": "SURFPATCH",
+    "aliases": [],
+    "description": "Makes a surface patch from boundary curves",
+    "options": []
+  },
+  {
     "name": "SURFREVOLVE",
     "aliases": [],
     "description": "Revolves curves into surfaces",
+    "options": []
+  },
+  {
+    "name": "SURFSCULPT",
+    "aliases": [],
+    "description": "Sculpts a solid from surfaces that enclose a volume",
+    "options": []
+  },
+  {
+    "name": "SURFSWEEP",
+    "aliases": [],
+    "description": "Sweeps a profile curve along a path into a surface",
     "options": []
   },
   {

@@ -113,6 +113,10 @@ html.ui-light #menuBar .mb-item:hover { background: #d3dae5; border-color: #b4be
 #ribbon.min #ribbonMin svg { transform: rotate(180deg); }
 #ribbonBody { height: 92px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 #ribbon.min #ribbonBody { display: none; }
+#ribbon.min1 #ribbonBody { height: auto; overflow: hidden; }
+#ribbon.min1 .rp-body { display: none; }
+#ribbon.off { display: none; }
+#ribbon.min1 #ribbonMin svg, #ribbon.off #ribbonMin svg { transform: rotate(90deg); }
 #ribbon.min.peek #ribbonBody { display: block; position: absolute; left: 0; right: 0; top: 26px; background: var(--ribbon); box-shadow: 0 8px 18px rgba(0,0,0,.5); }
 .rpage { display: none; height: 100%; }
 .rpage.active { display: flex; }
@@ -1415,3 +1419,35 @@ html.icons-l #navbar button { width: 38px; height: 36px; }
 #navWheelStrip .nws-th.on, #navWheelStrip .nws-th:hover { border-color: #2f8de4; }
 #navWheelStrip .nws-th span { position: absolute; left: 2px; bottom: 1px; font: 10px Arial, sans-serif; color: #fff; text-shadow: 0 0 3px #000; }
 #navWheelStrip .nws-empty { color: #c6ccd5; font: 11px Arial, sans-serif; padding: 6px 10px; }
+
+/* ================= UI polish: palette, tabs, status bar, command line ================= */
+:root {
+  --title: #1f242b; --tabs: #262c34; --ribbon: #2b313a; --ribbon-hi: #353c47;
+  --panel-title: #262c34; --line: #363e49; --line-soft: #2d343e; --canvas: #1c2127;
+  --status: #20252c; --text-dim: #9aa7b8; --muted: #6b7a8f; --input: #151a20;
+}
+/* tabs scroll instead of squeezing, and the active tab joins the ribbon below it */
+#ribbonTabs { overflow-x: auto; scrollbar-width: none; }
+#ribbonTabs::-webkit-scrollbar { display: none; }
+.rtabs-row { height: 28px; }
+.rtab { height: 28px; padding: 0 12px; font-size: 12.5px; letter-spacing: .15px; }
+.rtab.active { box-shadow: inset 0 -1px 0 var(--ribbon); }
+/* title bar and quick access */
+#titlebar { gap: 2px; }
+#docTitle { font-weight: 600; letter-spacing: .2px; }
+#qat button, .tb-ic { border-radius: 4px; }
+/* file tabs */
+.ftab { height: 26px; font-size: 12px; border-radius: 5px 5px 0 0; }
+/* status bar: even buttons, quieter separators */
+#status { gap: 2px; }
+#status > button { height: 22px; min-width: 24px; border-radius: 4px; }
+#status > button.on { background: #0b3f5c; }
+.st-text { font-size: 11px; letter-spacing: .2px; }
+.ssep { background: #3b4553; margin: 0 5px; height: 14px; }
+#coords { font-size: 11.5px; color: #b8c4d4; }
+/* command line: a little larger and calmer */
+#cmdBar { background: #20252c; }
+#cmdLineInner { font-size: 13px; }
+#cmdHistory { font-size: 12.5px; line-height: 1.5; background: rgba(26, 31, 37, .95); }
+#prompt .pname { background: #0369a1; }
+#cmd::placeholder { color: #708096; }

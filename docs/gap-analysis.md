@@ -26,7 +26,7 @@ partial; **partial** = some of the required behaviour exists; **missing** = not 
 | Ribbon split buttons and drop-downs | present | `split:` entries in `ui.js` (e.g. Rectangle, Block) |
 | Panel flyouts ("slide-out") | missing | no flyout model in `ui.js` |
 | Panel pin/unpin | missing | no pin state |
-| Ribbon minimise cycle (full → titles → tabs → off) | partial | `#ribbonMin` is a single `.min` toggle |
+| Ribbon minimise cycle (full → titles → tabs → off) | done | `#ribbonMin` 4-state cycle; `ribbon-min.test.js` (v1.2.117) |
 | Contextual tabs on selection | partial | hatch creation/editor panel only |
 | Quick Access toolbar | present | `#qat` |
 | Application menu | present | `#appMenu` |
@@ -72,11 +72,11 @@ partial; **partial** = some of the required behaviour exists; **missing** = not 
 | Group | Status |
 |---|---|
 | Solids (39/39) | present |
-| Surfaces | present: PLANESURF, SURFEXTRUDE, SURFREVOLVE, SURFLOFT, SURFOFFSET, plus THICKEN/CONVTOSURFACE/NURBSSURF/CVEDIT. **Missing: SURFSWEEP, SURFBLEND, SURFPATCH, SURFNETWORK, SURFFILLET, SURFTRIM, SURFUNTIM, SURFEXTEND, SURFSCULPT** |
+| Surfaces | present: PLANESURF, SURFEXTRUDE, SURFREVOLVE, SURFLOFT, SURFOFFSET, plus THICKEN/CONVTOSURFACE/NURBSSURF/CVEDIT. Added in v1.2.116: **SURFSWEEP, SURFBLEND, SURFPATCH, SURFNETWORK, SURFSCULPT**. **Missing: SURFFILLET, SURFTRIM, SURFUNTIM, SURFEXTEND** |
 | Meshes | present except **MESHSPLIT** |
 | UCS | present except **DYNAMICUCS** as a named command (dynamic face planes exist) |
 | View/3D | present except **3DWALK / 3DFLY** (WALKFLY exists) |
-| Analysis | present: MASSPROP, INTERFERE. **Missing: CURVATURE, ZEBRA, DRAFTANALYSIS, SOLIDCHECK** |
+| Analysis | present: MASSPROP, INTERFERE, SOLIDCHECK. Added in v1.2.118: **CURVATURE, DRAFTANALYSIS** (mesh estimates, no shading display). **Missing: ZEBRA** (needs the zebra shading display) |
 
 ## D. Quality bar
 
