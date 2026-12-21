@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.109
+- 3D navigation cube: two roll arrows turn the view 90° about the line of sight; when you look straight at a face, four arrows beside the cube step to the neighbouring face (up, down, left, right). The cube and its buttons rest semi-transparent and become solid when the pointer is over them.
+
 ## v1.2.108
 - 3D navigation cube: the face, edge or corner under the pointer lights up before you click it; a Home button returns to the home view (SE Isometric, or one you set); the WCS button under the cube opens a menu for the coordinate system, parallel/perspective projection and setting the home view.
 
