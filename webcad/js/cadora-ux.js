@@ -252,51 +252,94 @@ const CadoraUX = (() => {
       const hrs = Math.round(mins / 60);
       return hrs < 24 ? `${hrs}h ago` : new Date(ts).toLocaleDateString();
     };
+    const thumbSvg = (name, idx) => {
+      const ext = (String(name || '').split('.').pop() || '').toUpperCase();
+      const colors = ['#38bdf8', '#22c55e', '#f59e0b', '#94a3b8'];
+      const c = colors[idx % colors.length];
+      if (ext === 'STEP' || ext === 'STP' || ext === 'IGES' || ext === 'IGS') {
+        return `<svg viewBox="0 0 64 64" fill="none" stroke="${c}" stroke-width="1.8"><polygon points="32,8 54,20 54,44 32,56 10,44 10,20"/><path d="M32,8 L32,32 M32,32 L54,20 M32,32 L10,20 M32,32 L32,56" opacity=".65"/></svg>`;
+      }
+      if (ext === 'DXF') {
+        return `<svg viewBox="0 0 64 64" fill="none" stroke="${c}" stroke-width="1.8"><polygon points="32,8 52,20 52,44 32,56 12,44 12,20"/><circle cx="32" cy="32" r="11"/></svg>`;
+      }
+      if (idx % 3 === 1) {
+        return `<svg viewBox="0 0 64 64" fill="none" stroke="${c}" stroke-width="1.6"><rect x="12" y="14" width="40" height="36"/><path d="M12,28 H52 M26,14 V50 M38,14 V50" opacity=".65"/></svg>`;
+      }
+      return `<svg viewBox="0 0 64 64" fill="none" stroke="${c}" stroke-width="1.6"><circle cx="32" cy="32" r="19"/><circle cx="32" cy="32" r="8"/><path d="M8,32 H56 M32,8 V56" stroke-dasharray="3 3" opacity=".7"/></svg>`;
+    };
     const recHtml = list.length
-      ? list.map((r) => `<div class="st-rec" data-open="${esc(r.path || '')}" data-rname="${esc(r.name)}"><span class="st-rname">${esc(r.name)}</span><span class="st-rpath">${esc(r.path || 'Browser session')}</span><span class="st-rage">${fmtAge(r.ts)}</span></div>`).join('')
+      ? list.map((r, i) => {
+          const ext = (String(r.name || 'DWG').split('.').pop() || 'DWG').toUpperCase().slice(0, 4);
+          return `<div class="st-rec" data-open="${esc(r.path || '')}" data-rname="${esc(r.name)}"><div class="st-thumb"><span class="st-badge">${esc(ext)}</span>${thumbSvg(r.name, i)}</div><div class="st-rec-meta"><span class="st-rname">${esc(r.name)}</span><span class="st-rage">${fmtAge(r.ts)}</span><span class="st-rpath">${esc(r.path || 'Browser session')}</span></div></div>`;
+        }).join('')
       : '<div class="muted small">No recent files recorded yet. Open or save a drawing to see it here.</div>';
     el.innerHTML = `
-      <div class="st-wrap">
-        <div class="st-head">
-          <div class="st-brand"><svg viewBox="0 0 64 64" class="st-logo" aria-hidden="true"><defs><linearGradient id="cdBgC" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b4fd8"/><stop offset="1" stop-color="#0e9fb0"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="14" fill="url(#cdBgC)"/><path d="M30 14.5h4M30 49.5h4M14.5 30v4" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.4"/><path d="M44.02 19.98A17 17 0 1 0 44.02 44.02" fill="none" stroke="#ffffff" stroke-width="7"/><path d="M32 25.5v13M25.5 32h13" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/><circle cx="32" cy="32" r="2.2" fill="none" stroke="#ffffff" stroke-width="1.4"/><rect x="40.5" y="16.5" width="7" height="7" rx="1" fill="#ffb020" stroke="#7a4a00" stroke-width=".8"/><rect x="40.5" y="40.5" width="7" height="7" rx="1" fill="#ffb020" stroke="#7a4a00" stroke-width=".8"/></svg><div>
-            <h2>Cadora</h2>
-            <div class="st-by">by Parandama Systems</div>
-            <p class="muted">Precision CAD for engineering and manufacturing</p>
+      <div class="st-shell">
+        <aside class="st-side">
+          <div class="st-brand"><svg viewBox="0 0 64 64" class="st-logo" style="width:38px;height:38px" aria-hidden="true"><defs><linearGradient id="cdBgC" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b4fd8"/><stop offset="1" stop-color="#0e9fb0"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="14" fill="url(#cdBgC)"/><path d="M30 14.5h4M30 49.5h4M14.5 30v4" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.4"/><path d="M44.02 19.98A17 17 0 1 0 44.02 44.02" fill="none" stroke="#ffffff" stroke-width="7"/><path d="M32 25.5v13M25.5 32h13" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/><circle cx="32" cy="32" r="2.2" fill="none" stroke="#ffffff" stroke-width="1.4"/><rect x="40.5" y="16.5" width="7" height="7" rx="1" fill="#ffb020" stroke="#7a4a00" stroke-width=".8"/><rect x="40.5" y="40.5" width="7" height="7" rx="1" fill="#ffb020" stroke="#7a4a00" stroke-width=".8"/></svg><div>
+            <h2 style="margin:0;font-size:17px;line-height:1.1">Cadora</h2>
+            <div class="st-by">Parandama Systems</div>
           </div></div>
-          <div class="st-top-btns">
-            <button class="btn primary" id="stNewDef">+ New Drawing</button>
-            <button class="btn" id="stOpen">Open Drawing…</button>
+          <div class="st-side-actions">
+            <button class="btn primary" id="stOpen">Open Drawing…</button>
+            <button class="btn" id="stNewDef">+ New Drawing</button>
             <button class="btn" id="stBack">Return to Drawing</button>
           </div>
-        </div>
-        <div class="st-grid">
-          <section class="st-card">
-            <h3>Templates</h3>
-            <div class="st-tpls">
+          <nav class="st-nav" aria-label="Start navigation">
+            <button type="button" class="st-nav-item on" data-stscroll="stSecRec">Recent Drawings</button>
+            <button type="button" class="st-nav-item" data-stscroll="stSecTpl">Templates</button>
+            <button type="button" class="st-nav-item" data-stscroll="stSecTools">Productivity Tools</button>
+            <button type="button" class="st-nav-item" data-stcmd="USERGUIDE">User Guide / Help</button>
+          </nav>
+          <div class="st-side-foot">
+            <b>Cadora Commercial Edition</b>
+            Precision 2D &amp; 3D CAD<br>Copyright &copy; 2026 Parandama
+          </div>
+        </aside>
+        <main class="st-main">
+          <div class="st-main-head" id="stSecRec">
+            <div>
+              <h2>Recent Drawings</h2>
+              <div class="st-main-sub">${list.length} item${list.length === 1 ? '' : 's'} — click any drawing to continue drafting</div>
+            </div>
+          </div>
+          <div class="st-rec-grid">${recHtml}</div>
+          <section id="stSecTpl">
+            <h3 class="st-sec-title">Templates</h3>
+            <div class="st-tpl-grid">
               ${TEMPLATES.map((t) => `<button class="st-tpl" data-tpl="${t.id}"><b>${esc(t.name)}</b><span>${esc(t.desc)}</span></button>`).join('')}
             </div>
           </section>
-          <section class="st-card">
-            <h3>Recent Documents</h3>
-            <div class="st-recs">${recHtml}</div>
-          </section>
-          <section class="st-card">
-            <h3>Productivity tools</h3>
-            <div class="st-tools">
-              <button class="btn" data-stcmd="QUICKMEASURE">Quick Measure (QM)</button>
-              <button class="btn" data-stcmd="COUNT">Count Palette</button>
-              <button class="btn" data-stcmd="ACTIVITYINSIGHTS">Activity Insights</button>
-              <button class="btn" data-stcmd="TRACE">Trace Review</button>
-              <button class="btn" data-stcmd="TEXT2DWG">Text to Drawing</button>
-              <button class="btn" data-stcmd="PROPERTIES">Properties (Ctrl+1)</button>
-              <button class="btn" data-stcmd="USERGUIDE">User Guide (Complete Manual)</button>
+          <section id="stSecTools" class="st-bottom-row">
+            <div>
+              <h3 class="st-sec-title">Productivity Tools</h3>
+              <div class="st-tools">
+                <button class="btn" data-stcmd="QUICKMEASURE">Quick Measure (QM)</button>
+                <button class="btn" data-stcmd="COUNT">Count Palette</button>
+                <button class="btn" data-stcmd="ACTIVITYINSIGHTS">Activity Insights</button>
+                <button class="btn" data-stcmd="TRACE">Trace Review</button>
+                <button class="btn" data-stcmd="TEXT2DWG">Text to Drawing</button>
+                <button class="btn" data-stcmd="PROPERTIES">Properties (Ctrl+1)</button>
+                <button class="btn" data-stcmd="USERGUIDE">User Guide</button>
+              </div>
+            </div>
+            <div class="st-tip">
+              <b>Quick CAD Tip</b>
+              Type <code>AD</code> to show editable solidworks-style auto dimensions, or pick <code>CAD ISOCP</code> / <code>CAD Romans</code> in Text Style for thin single-stroke lettering.
             </div>
           </section>
-        </div>
+        </main>
       </div>`;
     $('#stBack').onclick = closeStartTab;
     $('#stNewDef').onclick = () => { closeStartTab(); W().newDrawing(); };
     $('#stOpen').onclick = () => { closeStartTab(); W().startCommand('OPEN'); };
+    el.querySelectorAll('[data-stscroll]').forEach((b) => {
+      b.onclick = () => {
+        el.querySelectorAll('.st-nav-item').forEach((n) => n.classList.toggle('on', n === b));
+        const tgt = el.querySelector('#' + b.dataset.stscroll);
+        if (tgt) tgt.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+    });
     el.querySelectorAll('[data-tpl]').forEach((b) => {
       b.onclick = () => applyTemplate(b.dataset.tpl);
     });
