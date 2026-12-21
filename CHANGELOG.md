@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.113
+- The steering wheel is now the full wheel with eight wedges: Zoom, Rewind, Pan, Orbit plus Center (release over the model to make that point the centre of the view), Walk (drag to move forward/back and turn), Look (turn the view about the eye) and Up/Down (move along Z). Walk, Look and Up/Down work in 3D views. Right-click the wheel to switch to the basic four-wedge wheel; command SWBASIC opens the basic wheel directly.
+
 ## v1.2.112
 - Steering wheel (command STEERINGWHEEL, SW; button on the navigation bar): a wheel that follows the pointer with Zoom, Orbit, Pan and Rewind wedges. Drag a wedge to zoom, pan or orbit (a 2D view turns into a 3D view when you orbit); click Rewind to step back through the views the wheel changed, or drag it to scrub. Esc or the centre button closes it.
 

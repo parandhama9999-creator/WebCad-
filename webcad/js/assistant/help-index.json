@@ -2740,12 +2740,17 @@
       "NAVSWHEEL",
       "SW"
     ],
-    "description": "Shows or hides the steering wheel (zoom, rewind, pan, orbit)",
+    "description": "Shows or hides the full steering wheel (zoom, rewind, pan, orbit, center, walk, look, up/down)",
     "options": [
       "zoom",
       "rewind",
       "pan",
-      "orbit"
+      "orbit",
+      "center",
+      "walk",
+      "look",
+      "up",
+      "down"
     ]
   },
   {
@@ -2838,6 +2843,17 @@
     "description": "Mesh density of REVSURF (along the curve) and EDGESURF",
     "options": [
       "along the curve"
+    ]
+  },
+  {
+    "name": "SWBASIC",
+    "aliases": [],
+    "description": "Shows the basic steering wheel (zoom, rewind, pan, orbit)",
+    "options": [
+      "zoom",
+      "rewind",
+      "pan",
+      "orbit"
     ]
   },
   {
