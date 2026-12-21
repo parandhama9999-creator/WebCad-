@@ -278,7 +278,7 @@ const CadoraUX = (() => {
         <aside class="st-side">
           <div class="st-brand"><svg viewBox="0 0 64 64" class="st-logo" style="width:38px;height:38px" aria-hidden="true"><defs><linearGradient id="cdBgC" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b4fd8"/><stop offset="1" stop-color="#0e9fb0"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="14" fill="url(#cdBgC)"/><path d="M30 14.5h4M30 49.5h4M14.5 30v4" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.4"/><path d="M44.02 19.98A17 17 0 1 0 44.02 44.02" fill="none" stroke="#ffffff" stroke-width="7"/><path d="M32 25.5v13M25.5 32h13" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/><circle cx="32" cy="32" r="2.2" fill="none" stroke="#ffffff" stroke-width="1.4"/><rect x="40.5" y="16.5" width="7" height="7" rx="1" fill="#ffb020" stroke="#7a4a00" stroke-width=".8"/><rect x="40.5" y="40.5" width="7" height="7" rx="1" fill="#ffb020" stroke="#7a4a00" stroke-width=".8"/></svg><div>
             <h2 style="margin:0;font-size:17px;line-height:1.1">Cadora</h2>
-            <div class="st-by">Parandama Systems</div>
+            <div class="st-by">by Parandama Systems</div>
           </div></div>
           <div class="st-side-actions">
             <button class="btn primary" id="stOpen">Open Drawing…</button>
