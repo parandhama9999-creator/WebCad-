@@ -311,3 +311,9 @@ jobs:
 
       - name: Steering wheel
         run: node webcad/tests/browser/navwheel.test.js
+
+      - name: Rust core (unit tests)
+        run: cargo test --release --manifest-path webcad-core/Cargo.toml
+
+      - name: Rust core in the browser (WebAssembly)
+        run: node webcad/tests/browser/core-wasm.test.js

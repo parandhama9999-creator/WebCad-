@@ -239,11 +239,15 @@ const IO = (() => {
   }
   function fromDXF(text, opts = {}) {
     const dimEditable = opts.dimBlocks !== true;
-    const lines = text.split(/\r?\n/);
-    const pairs = [];
-    for (let i = 0; i + 1 < lines.length; i += 2) {
-      const code = parseInt(lines[i].trim(), 10), v = lines[i + 1].trim();
-      pairs.push([code, TEXT_CODES.has(code) && v.includes('^') ? dxfUncaret(v) : v]);
+    let pairs = typeof CadoraCore !== 'undefined' && CadoraCore.ready && text.length > 20000 ? CadoraCore.dxfPairs(text) : null;   // Rust tokenizer for big files
+    if (pairs) { for (let i = 0; i < pairs.length; i++) { const q = pairs[i]; if (TEXT_CODES.has(q[0]) && q[1].includes('^')) q[1] = dxfUncaret(q[1]); } }
+    else {
+      pairs = [];
+      const lines = text.split(/\r?\n/);
+      for (let i = 0; i + 1 < lines.length; i += 2) {
+        const code = parseInt(lines[i].trim(), 10), v = lines[i + 1].trim();
+        pairs.push([code, TEXT_CODES.has(code) && v.includes('^') ? dxfUncaret(v) : v]);
+      }
     }
 
     const layers = new Map();
