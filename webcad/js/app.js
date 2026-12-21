@@ -3804,6 +3804,7 @@
   function setWorkspace(ws, resetView) {
     S.workspace = UI.WORKSPACES[ws] ? ws : '2d';
     UI.setWorkspace($('#ribbonTabs'), $('#ribbonBody'), S.workspace);
+    $('#navbar').classList.toggle('ws3d', S.workspace === '3d');
     const w = $('.workspace'); if (w && w.firstChild) w.firstChild.textContent = UI.WORKSPACES[S.workspace] + ' ';
     autosave();
     if (S.workspace === '3d' && window.View3D) {

@@ -204,6 +204,8 @@ button.rp-title.rp-more:hover { background: #3b4453; color: #fff; }
 .vc-wcs { margin: -10px auto 0; width: max-content; background: #3a4351; border: 1px solid #556073; padding: 1px 8px; border-radius: 2px; font-size: 11px; color: #cfd5de; }
 #navbar { position: absolute; top: 152px; right: 30px; display: flex; flex-direction: column; background: rgba(48,55,66,.92); border: 1px solid #556073; border-radius: 3px; z-index: 4; }
 #navbar button { width: 30px; height: 28px; display: grid; place-items: center; background: transparent; border: none; border-bottom: 1px solid #424b59; }
+#navbar .n3d { display: none; }
+#navbar.ws3d .n3d { display: grid; }
 #navbar button:last-child { border-bottom: none; }
 #navbar button:hover { background: var(--ribbon-hi); }
 

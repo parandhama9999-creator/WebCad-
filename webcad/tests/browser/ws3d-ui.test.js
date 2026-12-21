@@ -23,6 +23,11 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   miss = await has('Visualize', ['SPOTLIGHT', 'DISTANTLIGHT', 'CONSTRAINEDORBIT', 'CONTINUOUSORBIT', 'WALKFLY', 'VPOINT', 'SHADEMODE']); check('Visualize tab has lights and navigation', !miss.length, miss.join());
   miss = await has('Home', ['UCS', 'UCS:FACE']); check('Home tab has Coordinates', !miss.length, miss.join());
   const v = await page.evaluate(() => View3D.state.view); check('workspace opens in SE Isometric', v === 'SE Isometric', v);
+  const nb = await page.$$eval('#navbar .n3d', (es) => es.filter((e) => e.offsetParent !== null).map((e) => e.dataset.cmd));
+  check('navigation bar shows Orbit, Constrained Orbit, Walk/Fly in 3D', ['3DORBIT', 'CONSTRAINEDORBIT', 'WALKFLY'].every((c) => nb.includes(c)), nb.join());
+  await page.evaluate(() => WebCAD._int.setWorkspace('2d', true)); await page.waitForTimeout(300);
+  const nb2 = await page.$$eval('#navbar .n3d', (es) => es.filter((e) => e.offsetParent !== null).length);
+  check('3D navigation buttons hidden in 2D workspace', nb2 === 0, String(nb2));
   check('no page errors', !errs.length, errs.join(' | '));
   await b.close(); process.exit(fails ? 1 : 0);
 })();
