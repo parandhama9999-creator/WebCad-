@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.115
+- Steering wheel: press and hold Rewind to see a strip of thumbnails of the earlier views (the last six). Drag onto one and release to go back to that view; a plain click still steps back one view.
+
 ## v1.2.114
 - **Gap-analysis commands.** SETVAR lists, shows and sets system variables (SYSVDLG now shows the current values too). VPCLIP clips a layout viewport to a rectangle, a polygon or a closed object; the clip keeps its place when the viewport moves or is stretched and it is saved in DXF. MESHSPLIT cuts a mesh object with a plane (two picked points or the XY/YZ/ZX plane). 3DWALK walks through the model on the ground plane at a fixed eye height and 3DFLY moves freely along the view direction. SOLIDCHECK checks that the selected 3D solids are valid. New tests: `webcad/tests/gaps.test.js`; `docs/gap-analysis.md` records the command and interface coverage of this review.
 
