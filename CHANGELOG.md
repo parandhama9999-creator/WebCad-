@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.112
+- Steering wheel (command STEERINGWHEEL, SW; button on the navigation bar): a wheel that follows the pointer with Zoom, Orbit, Pan and Rewind wedges. Drag a wedge to zoom, pan or orbit (a 2D view turns into a 3D view when you orbit); click Rewind to step back through the views the wheel changed, or drag it to scrub. Esc or the centre button closes it.
+
 ## v1.2.111
 - The navigation bar shows Orbit, Constrained Orbit and Walk/Fly buttons in the 3D Modeling workspace (hidden in 2D drafting).
 

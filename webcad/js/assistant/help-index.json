@@ -2735,6 +2735,20 @@
     "options": []
   },
   {
+    "name": "STEERINGWHEEL",
+    "aliases": [
+      "NAVSWHEEL",
+      "SW"
+    ],
+    "description": "Shows or hides the steering wheel (zoom, rewind, pan, orbit)",
+    "options": [
+      "zoom",
+      "rewind",
+      "pan",
+      "orbit"
+    ]
+  },
+  {
     "name": "STEPIN",
     "aliases": [],
     "description": "Imports solids from a STEP file (exact geometry)",
