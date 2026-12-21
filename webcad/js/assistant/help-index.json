@@ -895,6 +895,14 @@
     "options": []
   },
   {
+    "name": "CURVATURE",
+    "aliases": [],
+    "description": "Reports the curvature of solids and surfaces (mesh estimate)",
+    "options": [
+      "mesh estimate"
+    ]
+  },
+  {
     "name": "CUTBASE",
     "aliases": [],
     "description": "Cut selected objects with a base point to the clipboard",
@@ -1232,6 +1240,12 @@
       "DO"
     ],
     "description": "Filled ring or disc",
+    "options": []
+  },
+  {
+    "name": "DRAFTANALYSIS",
+    "aliases": [],
+    "description": "Reports the draft angle of faces for a pull direction",
     "options": []
   },
   {

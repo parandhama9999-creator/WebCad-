@@ -76,7 +76,7 @@ partial; **partial** = some of the required behaviour exists; **missing** = not 
 | Meshes | present except **MESHSPLIT** |
 | UCS | present except **DYNAMICUCS** as a named command (dynamic face planes exist) |
 | View/3D | present except **3DWALK / 3DFLY** (WALKFLY exists) |
-| Analysis | present: MASSPROP, INTERFERE. **Missing: CURVATURE, ZEBRA, DRAFTANALYSIS, SOLIDCHECK** |
+| Analysis | present: MASSPROP, INTERFERE, SOLIDCHECK. Added in v1.2.118: **CURVATURE, DRAFTANALYSIS** (mesh estimates, no shading display). **Missing: ZEBRA** (needs the zebra shading display) |
 
 ## D. Quality bar
 

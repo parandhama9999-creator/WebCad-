@@ -175,6 +175,25 @@ function drive(gen, answers) {
 
   const sculpt = run('SURFSCULPT', [[20, 21]]);
   ok('SURFSCULPT turns closed surfaces into a solid', calls.includes('sculpt:2') && sculpt && sculpt.type === 'solid' && !sculpt.surface);
+
+  /* analysis: a cube mesh (flat vertices) */
+  const cubeMesh = () => {
+    const p = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]];
+    const q = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+    const v = [], t = [];
+    for (const f of q) { for (const i of f) v.push(...p[i]); t.push(f[0], f[1], f[2], f[0], f[2], f[3]); }
+    return { v, t };
+  };
+  global.Solid3D = { world: () => cubeMesh() };
+  const solid = { id: 30, type: 'solid', kind: 'Cube', layer: '0' };
+  doc.entities.push(solid);
+  logs.length = 0;
+  run('CURVATURE', [[30]]);
+  ok('CURVATURE is registered and reports a positive curvature at the cube corners', !!Commands.defs.CURVATURE && /Gaussian curvature/.test(logs.join(' ')) && !/ 0 … 0 /.test(logs.join(' ')));
+  logs.length = 0;
+  run('DRAFTANALYSIS', [[30], { option: 'Z' }, 3]);
+  const dl = logs.join(' ');
+  ok('DRAFTANALYSIS reports undercuts and zero-draft side faces', /undercut/.test(dl) && /minimum draft/.test(dl));
 }
 
 /* ================================ VPCLIP ================================ */

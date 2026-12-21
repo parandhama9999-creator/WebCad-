@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.118
+- **Analysis commands.** CURVATURE reports the estimated Gaussian curvature (minimum, maximum, mean and the smallest radius) of the selected solids and surfaces. DRAFTANALYSIS reports, for a pull direction, how many faces have a good draft angle, are close to zero or are undercuts, with the minimum draft angle. Both work on the display mesh, so the values are estimates.
+
 ## v1.2.117
 - **Ribbon minimise cycle.** The ribbon minimise button now cycles through four states: full ribbon, panel titles only, tabs only, and hidden. The chosen state is remembered. The RIBBON command returns to the full ribbon.
 
