@@ -1526,9 +1526,31 @@ const View3D = (() => {
     };
     sp[0].style.cursor = sp[1].style.cursor = sp[2].style.cursor = 'pointer';
     if (sp[3]) sp[3].style.cursor = 'pointer';
-    sp[0].onclick = () => pop(sp[0], [{ label: 'Parallel', on: !st.persp, fn: () => setPersp(false) }, { label: 'Perspective', on: st.persp, fn: () => setPersp(true) }, '-', { label: 'Zoom Extents', fn: () => W().api.zoomExtents() }]);
-    sp[1].onclick = () => pop(sp[1], Object.keys(VIEWS).map((v) => ({ label: v, on: st.view === v, fn: () => setView(v) })));
-    sp[2].onclick = () => pop(sp[2], STYLES.map((s) => ({ label: s, on: st.style === s, fn: () => setStyle(s) })));
+    const cmd = (c) => () => W().submit(c);
+    const S = () => W().S;
+    sp[0].onclick = () => pop(sp[0], [
+      { label: 'Parallel', on: !st.persp, fn: () => setPersp(false) }, { label: 'Perspective', on: st.persp, fn: () => setPersp(true) },
+      '-',
+      { label: 'ViewCube', on: S().viewCube !== false, fn: toggleCube },
+      { label: 'Navigation Bar', on: S().navBar !== false, fn: cmd('NAVBAR') },
+      { label: 'UCS Icon', on: S().ucsIcon !== false, fn: cmd('UCSICON') },
+      '-',
+      { label: 'Orbit', on: !!st.orbit, fn: () => setOrbit(!st.orbit) },
+      { label: 'Constrained Orbit', fn: cmd('CONSTRAINEDORBIT') },
+      { label: 'Continuous Orbit', fn: cmd('CONTINUOUSORBIT') },
+      { label: 'Zoom Extents', fn: () => W().api.zoomExtents() },
+    ]);
+    sp[1].onclick = () => {
+      const named = Object.keys((W().doc && W().doc.views) || {});
+      const grp = (names) => names.map((v) => ({ label: v, on: st.view === v, fn: () => setView(v) }));
+      pop(sp[1], [...grp(['Top', 'Bottom', 'Left', 'Right', 'Front', 'Back']), '-', ...grp(['SW Isometric', 'SE Isometric', 'NE Isometric', 'NW Isometric']), '-',
+        ...named.map((n) => ({ label: n, fn: () => { Object.assign(W().view, W().doc.views[n]); W().refreshAll && W().refreshAll(); } })), ...(named.length ? ['-'] : []),
+        { label: 'Plan View (current UCS)', fn: cmd('PLAN') }, { label: 'View Manager…', fn: cmd('VIEW') }]);
+    };
+    sp[2].onclick = () => {
+      const g = (names) => names.filter((x) => STYLES.includes(x)).map((x) => ({ label: x, on: st.style === x, fn: () => setStyle(x) }));
+      pop(sp[2], [...g(['2D Wireframe', 'Wireframe', 'Hidden']), '-', ...g(['Conceptual', 'Realistic', 'Shaded', 'Shaded with edges', 'Shades of Gray', 'X-ray']), '-', { label: 'Visual Styles…', fn: cmd('VISUALSTYLES') }]);
+    };
     if (sp[3]) sp[3].onclick = () => pop(sp[3], [
       { label: 'Enhanced Quality', on: st.quality === 'enhanced', fn: () => setQuality('enhanced') },
       { label: 'Standard Quality', on: st.quality === 'standard', fn: () => setQuality('standard') },
