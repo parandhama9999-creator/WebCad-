@@ -221,6 +221,9 @@ jobs:
       - name: TOOLPALETTES, WORKSPACE, DVIEW, MVSETUP, DYNBLOCK
         run: node webcad/tests/browser/lt-commands2.test.js
 
+      - name: 3D commands (UCS, POLYSOLID, TAPER, surfaces, lights ...)
+        run: node webcad/tests/browser/lt-3d.test.js
+
       - name: Command prompt options are links
         run: node webcad/tests/browser/prompt-links.test.js
 

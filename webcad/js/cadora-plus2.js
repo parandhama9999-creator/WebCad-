@@ -282,28 +282,99 @@
     api.log(`Multiline created (${pts.length - (closed ? 0 : 1) + (closed ? 1 : 0)} segment(s), group ${gname}).`);
   }
 
-  /* ---------------- UCS ---------------- */
+  /* ---------------- UCS ----------------
+     doc.ucs = { ox, oy, ang }  origin and rotation in the XY plane (the classic 2D user coordinate system), or
+     doc.ucs = { ox:0, oy:0, ang:0, pl:{ o, x, y } }  a tilted one: a plane in space that the drawing commands draw on
+     (like a sketch plane, see FeatureMgr.activePlane). */
+  const v3 = { add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], mul: (a, k) => [a[0] * k, a[1] * k, a[2] * k],
+    dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+    len: (a) => Math.hypot(a[0], a[1], a[2]), norm: (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; } };
+  const arr3 = (p) => [p.x, p.y, p.z || 0], obj3 = (a) => ({ x: a[0], y: a[1], z: a[2] });
+  function ucsFrame(u) {   // { o, x, y } as arrays
+    if (u && u.pl) return { o: arr3(u.pl.o), x: arr3(u.pl.x), y: arr3(u.pl.y) };
+    const a = u ? u.ang || 0 : 0;
+    return { o: [u ? u.ox : 0, u ? u.oy : 0, 0], x: [Math.cos(a), Math.sin(a), 0], y: [-Math.sin(a), Math.cos(a), 0] };
+  }
+  function frameToUcs(fr) {   // back to the stored form: the plain 2D form when the plane is the XY plane facing up
+    const z = v3.cross(fr.x, fr.y);
+    if (z[2] > 1 - 1e-9 && Math.abs(fr.o[2]) < 1e-9) return { ox: fr.o[0], oy: fr.o[1], ang: Math.atan2(fr.x[1], fr.x[0]) };
+    return { ox: 0, oy: 0, ang: 0, pl: { o: obj3(fr.o), x: obj3(fr.x), y: obj3(fr.y) } };
+  }
   function* UCS(api, preset) {
     const d = W().doc, cur = d.ucs;
-    if (preset === 'WORLD') { d.ucsPrev = [...(d.ucsPrev || []), cur || null].slice(-10); d.ucs = null; api.markDirty(); api.log('UCS is World.'); return; }
-    const set = (u) => { d.ucsPrev = [...(d.ucsPrev || []), cur || null].slice(-10); d.ucs = u && (Math.abs(u.ox) > 1e-12 || Math.abs(u.oy) > 1e-12 || Math.abs(u.ang) > 1e-12) ? u : null; api.markDirty(); };
-    const r = yield req('point', 'Specify origin of UCS or [Named/Object/Previous/View/World/Z/ZAxis] <World>', { options: ['Named', 'Object', 'Previous', 'World', 'Z', 'ZAxis', 'View'], default: { option: 'World' }, noOrtho: true });
+    const push = () => { d.ucsPrev = [...(d.ucsPrev || []), cur || null].slice(-10); };
+    if (preset === 'WORLD') { push(); d.ucs = null; api.markDirty(); api.log('UCS is World.'); return; }
+    const isIdent = (u) => u && !u.pl && Math.abs(u.ox) < 1e-12 && Math.abs(u.oy) < 1e-12 && Math.abs(u.ang) < 1e-12;
+    const set = (u) => { push(); d.ucs = u && !isIdent(u) ? u : null; api.markDirty(); };
+    const setFrame = (fr) => set(frameToUcs(fr));
+    const faceOn = () => {   // a tilted UCS is drawn on from a view that looks straight at it
+      const u = d.ucs; if (!u || !u.pl || !window.View3D) return;
+      const z = v3.norm(v3.cross(arr3(u.pl.x), arr3(u.pl.y)));
+      View3D.setDir(z);
+    };
+    const r = yield req('point', 'Specify origin of UCS or [Face/Named/OBject/Previous/View/World/X/Y/Z/ZAxis] <World>', { options: ['Face', 'Named', 'Object', 'Previous', 'World', 'X', 'Y', 'Z', 'ZAxis', 'View'], default: { option: 'World' }, noOrtho: true });
     if (r == null) return;
     const now = cur || { ox: 0, oy: 0, ang: 0 };
-    const describe = () => { const u = d.ucs; api.log(u ? `UCS: origin ${f(u.ox)}, ${f(u.oy)}; X axis at ${f(G.deg(u.ang))}°.` : 'UCS is World.'); };
+    const fr0 = ucsFrame(cur);
+    const describe = () => {
+      const u = d.ucs;
+      if (!u) api.log('UCS is World.');
+      else if (u.pl) { const z = v3.norm(v3.cross(arr3(u.pl.x), arr3(u.pl.y))); api.log(`UCS: origin ${f(u.pl.o.x)}, ${f(u.pl.o.y)}, ${f(u.pl.o.z || 0)}; Z axis ${f(z[0])}, ${f(z[1])}, ${f(z[2])}. Drawing commands now draw on this plane.`); }
+      else api.log(`UCS: origin ${f(u.ox)}, ${f(u.oy)}; X axis at ${f(G.deg(u.ang))}°.`);
+    };
+    const rot = (fr, axis, a) => {   // turn the frame about one of its own axes
+      const c = Math.cos(a), s = Math.sin(a), z = v3.cross(fr.x, fr.y);
+      if (axis === 'X') return { o: fr.o, x: fr.x, y: v3.add(v3.mul(fr.y, c), v3.mul(z, s)) };
+      if (axis === 'Y') return { o: fr.o, x: v3.add(v3.mul(fr.x, c), v3.mul(z, -s)), y: fr.y };
+      return { o: fr.o, x: v3.add(v3.mul(fr.x, c), v3.mul(fr.y, s)), y: v3.add(v3.mul(fr.x, -s), v3.mul(fr.y, c)) };
+    };
+    const fromZ = (o, z, xHint) => {
+      z = v3.norm(z);
+      let x = v3.sub(xHint, v3.mul(z, v3.dot(xHint, z)));
+      if (v3.len(x) < 1e-9) { const alt = Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]; x = v3.sub(alt, v3.mul(z, v3.dot(alt, z))); }
+      x = v3.norm(x);
+      return { o, x, y: v3.cross(z, x) };
+    };
     switch (opt(r)) {
       case 'World': set(null); break;
-      case 'View': set({ ...now, ang: 0 }); break;
-      case 'Previous': { const st = d.ucsPrev || []; if (!st.length) { api.log('No previous UCS.'); return; } d.ucs = st.pop(); d.ucsPrev = st; api.markDirty(); break; }
-      case 'Z': {
-        const a = yield req('number', 'Specify rotation angle about Z axis <90>', { default: 90 });
-        if (typeof a !== 'number') return;
-        set({ ...now, ang: G.normAng((now.ang || 0) + G.rad(a)) }); break;
+      case 'View': {
+        if (window.View3D && View3D.active && View3D.active()) {
+          const st = View3D.state, z = st.dir, up = st.up, x = v3.norm(v3.cross(up, z));
+          setFrame({ o: fr0.o, x, y: v3.cross(z, x) });
+        } else set({ ...now, ang: 0 });
+        break;
       }
-      case 'ZAxis': api.log('Only XY-plane UCSs are supported (origin and rotation about Z).'); return;
+      case 'Previous': { const st = d.ucsPrev || []; if (!st.length) { api.log('No previous UCS.'); return; } d.ucs = st.pop(); d.ucsPrev = st; api.markDirty(); break; }
+      case 'X': case 'Y': case 'Z': {
+        const a = yield req('number', `Specify rotation angle about ${opt(r)} axis <90>`, { default: 90 });
+        if (typeof a !== 'number') return;
+        setFrame(rot(fr0, opt(r), G.rad(a))); break;
+      }
+      case 'ZAxis': {
+        const o = yield req('point', 'Specify new origin point <0,0,0>', { default: { x: 0, y: 0, z: 0 } }); if (!isPt(o)) return;
+        const zp = yield req('point', 'Specify point on positive portion of Z-axis', { base: o }); if (!isPt(zp)) return;
+        const z = v3.sub(arr3(zp), arr3(o)); if (v3.len(z) < 1e-9) return;
+        setFrame(fromZ(arr3(o), z, fr0.x)); break;
+      }
+      case 'Face': {
+        if (!window.Kernel || !Kernel.ok || !Kernel.ok()) { api.log('Face needs an exact 3D solid and the 3D kernel; make or open a solid in a 3D view first.'); return; }
+        const p = yield req('point', 'Select a point on the face of a solid', { noSnap: true }); if (!isPt(p)) return;
+        const st = window.View3D && View3D.active && View3D.active() ? View3D.state : null, hint = st ? st.dir : null;
+        let hit = null;
+        for (const e of api.allEntities()) {
+          if (e.type !== 'solid' || e.surface || e.isMesh || !Kernel.hasBrep(e)) continue;
+          let shape; try { shape = Kernel.shapeOf(e); } catch (x) { continue; }
+          let fc = null; try { fc = Kernel.planarFaceAt(shape, [p.x, p.y, p.z || 0], hint); } catch (x) { fc = null; }
+          if (fc) { hit = fc; break; }
+        }
+        if (!hit) { api.log('No flat face of an exact solid at that point.'); return; }
+        const n = v3.norm(hit.n), pt = arr3(p), o = v3.sub(pt, v3.mul(n, v3.dot(v3.sub(pt, hit.c), n)));
+        setFrame(fromZ(o, n, [1, 0, 0])); break;
+      }
       case 'Object': {
         const pick = yield req('entity', 'Select object to align UCS'); if (!pick || !pick.id) return;
         const e = api.get(pick.id);
+        if (e && window.Ent && Ent.hasPlane && Ent.hasPlane(e)) { setFrame({ o: arr3(e.plane.o), x: arr3(e.plane.x), y: arr3(e.plane.y) }); break; }
         let o, a = 0;
         if (e.type === 'line') { o = P(e.x1, e.y1); a = Math.atan2(e.y2 - e.y1, e.x2 - e.x1); }
         else if (e.type === 'pline') { o = e.pts[0]; a = G.angle(e.pts[0], e.pts[1]); }
@@ -319,21 +390,26 @@
         if (opt(k) === '?') { const n = Object.keys(d.ucsNamed); api.log(n.length ? `Named UCSs: ${n.join(', ')}` : 'No named UCSs.'); return; }
         if (!opt(k)) return;
         const nm = String((yield req('string', `Enter name of UCS to ${opt(k).toLowerCase()}`)) || '').trim(); if (!nm) return;
-        if (opt(k) === 'Save') { d.ucsNamed = { ...d.ucsNamed, [nm]: cur ? { ...cur } : null }; api.markDirty(); api.log(`UCS "${nm}" saved.`); return; }
+        if (opt(k) === 'Save') { d.ucsNamed = { ...d.ucsNamed, [nm]: cur ? JSON.parse(JSON.stringify(cur)) : null }; api.markDirty(); api.log(`UCS "${nm}" saved.`); return; }
         const key = Object.keys(d.ucsNamed).find((n) => n.toUpperCase() === nm.toUpperCase());
         if (!key) { api.log(`UCS "${nm}" not found.`); return; }
         if (opt(k) === 'Delete') { const c = { ...d.ucsNamed }; delete c[key]; d.ucsNamed = c; api.markDirty(); api.log(`UCS "${key}" deleted.`); return; }
-        set(d.ucsNamed[key] ? { ...d.ucsNamed[key] } : null); break;
+        set(d.ucsNamed[key] ? JSON.parse(JSON.stringify(d.ucsNamed[key])) : null); break;
       }
       default: {
         if (!isPt(r)) return;
-        // 3-point UCS: origin, then a point on the positive X axis (Enter keeps the current rotation)
+        // 3-point UCS: origin, a point on the positive X axis, a point on the positive-Y side of the XY plane
         const x = yield req('point', 'Specify point on X-axis or <Accept>', { base: r });
-        const ang = isPt(x) && G.dist(x, r) > 1e-9 ? G.angle(r, x) : now.ang || 0;
-        if (isPt(x)) yield req('point', 'Specify point on the XY plane or <Accept>', { base: r });
-        set({ ox: r.x, oy: r.y, ang });
+        if (!isPt(x) || G.dist(x, r) < 1e-9) { set({ ox: r.x, oy: r.y, ang: now.ang || 0 }); break; }
+        const o = arr3(r), xa = v3.norm(v3.sub(arr3(x), o));
+        const yp = yield req('point', 'Specify point on the XY plane or <Accept>', { base: r });
+        if (!isPt(yp)) { if (!(x.z || r.z)) set({ ox: r.x, oy: r.y, ang: G.angle(r, x) }); else setFrame(fromZ(o, v3.cross(xa, fr0.y), xa)); break; }
+        const w = v3.sub(arr3(yp), o), ya = v3.sub(w, v3.mul(xa, v3.dot(w, xa)));
+        if (v3.len(ya) < 1e-9) { api.log('The three points lie on one line.'); return; }
+        setFrame({ o, x: xa, y: v3.norm(ya) });
       }
     }
+    faceOn();
     describe();
   }
 

@@ -61,12 +61,12 @@
     api.preview = null;
     return { shape, faces };
   }
-  function* SOLIDEDIT(api) {
+  function* SOLIDEDIT(api, preset) {
     if (!(yield* kernelReady(api))) return;
-    const k = yield req('keyword', 'Enter a solids editing option [Face/Body/eXit] <eXit>', { options: ['Face', 'Body', 'eXit'], default: { option: 'eXit' } });
+    const k = preset ? { option: preset === 'Taper' ? 'Face' : 'Body' } : yield req('keyword', 'Enter a solids editing option [Face/Body/eXit] <eXit>', { options: ['Face', 'Body', 'eXit'], default: { option: 'eXit' } });
     const o = opt(k); if (!o || o === 'eXit') return;
     if (o === 'Face') {
-      const fk = yield req('keyword', 'Enter a face editing option [Extrude/Move/Offset/Taper/Delete/eXit] <eXit>', { options: ['Extrude', 'Move', 'Offset', 'Taper', 'Delete', 'eXit'], default: { option: 'eXit' } });
+      const fk = preset === 'Taper' ? { option: 'Taper' } : yield req('keyword', 'Enter a face editing option [Extrude/Move/Offset/Taper/Delete/eXit] <eXit>', { options: ['Extrude', 'Move', 'Offset', 'Taper', 'Delete', 'eXit'], default: { option: 'eXit' } });
       const fo = opt(fk); if (!fo || fo === 'eXit') return;
       if (fo === 'Delete') { api.log('Deleting faces is not available in this version of the 3D kernel. To fill a hole, draw a cylinder in it and UNION; to remove a fillet, rebuild that edge.'); return; }
       const e = yield* pickSolid(api, 'Select solid'); if (!e) return;
@@ -92,7 +92,7 @@
       api.log(`${faces.length} face(s) changed (${fo.toLowerCase()}).`);
       return;
     }
-    const bk = yield req('keyword', 'Enter a body editing option [Separate/Clean/Check/Shell/eXit] <eXit>', { options: ['Separate', 'Clean', 'Check', 'Shell', 'eXit'], default: { option: 'eXit' } });
+    const bk = preset === 'Separate' ? { option: 'Separate' } : yield req('keyword', 'Enter a body editing option [Separate/Clean/Check/Shell/eXit] <eXit>', { options: ['Separate', 'Clean', 'Check', 'Shell', 'eXit'], default: { option: 'eXit' } });
     const bo = opt(bk); if (!bo || bo === 'eXit') return;
     if (bo === 'Shell') { api.startCommand('SHELL'); return; }
     const e = yield* pickSolid(api, 'Select a 3D solid'); if (!e) return;
@@ -574,6 +574,8 @@
   }
 
   Object.assign(Commands.defs, {
+    TAPER: [function* (api) { yield* SOLIDEDIT(api, 'Taper'); }, 'Tapers (drafts) faces of a 3D solid by an angle'],
+    SEPARATE: [function* (api) { yield* SOLIDEDIT(api, 'Separate'); }, 'Separates a 3D solid made of several lumps into individual solids'],
     SOLIDEDIT: [SOLIDEDIT, 'Edits faces (extrude, move, offset, taper) and bodies (separate, clean, check, shell) of 3D solids'],
     INTERFERE: [INTERFERE, 'Finds where 3D solids overlap, reports the volume and creates interference solids'],
     PLANESURF: [PLANESURF, 'Creates a planar surface from two corners or closed objects'],

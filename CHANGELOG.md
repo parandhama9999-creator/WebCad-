@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.105
+
+- **More 3D commands.** UCS can now be tilted in space: X / Y / Z rotation, 3-point, ZAxis, View, Object and Face (a flat face of a solid); the drawing commands then draw on that plane and the view turns to look straight at it. New: POLYSOLID (wall-like solid along a path or an existing line / polyline), 3DFACE, TAPER (draft the faces of a solid), SEPARATE (split a solid into its lumps), 3DALIGN (one, two or three point pairs), ROTATE3D (about any axis: two points, X, Y, Z, view, last), OFFSETEDGE (curve offset from the edge of a flat face), VPOINT, SHADEMODE, VISUALSTYLES, CONSTRAINEDORBIT, CONTINUOUSORBIT, WALKFLY (step by step), SPOTLIGHT, DISTANTLIGHT, and the mesh surfaces REVSURF, TABSURF, RULESURF and EDGESURF (density set by SURFTAB1 / SURFTAB2). SOLPROF, SOLVIEW and SOLDRAW run FLATSHOT, VIEWBASE and VIEWUPDATE. PLAN looks straight at the current UCS.
+
 ## v1.2.104
 
 - **Five more commands.** TOOLPALETTES (TP) opens a palette of draw, modify and annotate tools plus the blocks of the drawing; a click starts the tool or inserts the block. WORKSPACE switches between Drafting and 3D Modeling. DVIEW sets the 3D viewpoint by camera angles and switches perspective, hidden lines and zoom. MVSETUP sets up a layout in one go: paper size, orientation, a viewport at a chosen scale and a border. DYNBLOCK opens the dynamic-block properties of a block reference (same as DYNPROPS).

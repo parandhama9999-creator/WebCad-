@@ -60,8 +60,8 @@
   /* ---------------- lights ---------------- */
   const lights = () => (W().doc.lights = W().doc.lights || []);
   const P3 = (p) => [p.x, p.y, p.z || 0];
-  function* LIGHT(api) {
-    const k = yield req('keyword', `Enter light type [Point/Spot/Distant/List/Delete/Default] <Point>${lights().length ? ` (${lights().length} light(s))` : ''}`, { options: ['Point', 'Spot', 'Distant', 'List', 'Delete', 'Default'], default: { option: 'Point' } });
+  function* LIGHT(api, preset) {
+    const k = preset ? { option: preset } : yield req('keyword', `Enter light type [Point/Spot/Distant/List/Delete/Default] <Point>${lights().length ? ` (${lights().length} light(s))` : ''}`, { options: ['Point', 'Spot', 'Distant', 'List', 'Delete', 'Default'], default: { option: 'Point' } });
     const o = opt(k) || 'Point';
     if (o === 'List') { api.log(lights().length ? lights().map((l, i) => `${i + 1}: ${l.type} ${l.name || ''} intensity ${f(l.intensity)}`).join('; ') : 'No lights: RENDER uses the default lighting.'); return; }
     if (o === 'Default') { W().doc.lights = []; api.markDirty(); api.log('User lights removed; RENDER uses the default lighting.'); return; }
@@ -255,10 +255,12 @@
   Object.assign(Commands.defs, {
     MATERIALS: [MATERIALS, 'Assigns physical materials (steel, brass, glass, plastic…) to solids for rendering'],
     LIGHT: [LIGHT, 'Adds point, spot and distant lights for rendering'],
+    SPOTLIGHT: [function* (api) { yield* LIGHT(api, 'Spot'); }, 'Adds a spot light (source, target, cone angle) for rendering'],
+    DISTANTLIGHT: [function* (api) { yield* LIGHT(api, 'Distant'); }, 'Adds a distant (sun-like) light with a direction for rendering'],
     RENDERENVIRONMENT: [RENDERENVIRONMENT, 'Sets the render background, ground shadows and exposure'],
     RENDER: [RENDER, 'Creates a photorealistic image of the 3D model with materials, lights and shadows'],
     CAMERA: [CAMERA, 'Saves and restores named 3D camera views'],
   });
-  Object.assign(Commands.aliases, { RR: 'RENDER', MAT: 'MATERIALS', MATBROWSEROPEN: 'MATERIALS', RENDERENV: 'RENDERENVIRONMENT', CAM: 'CAMERA', POINTLIGHT: 'LIGHT' });
+  Object.assign(Commands.aliases, { RR: 'RENDER', MAT: 'MATERIALS', MATBROWSEROPEN: 'MATERIALS', RENDERENV: 'RENDERENVIRONMENT', CAM: 'CAMERA', POINTLIGHT: 'LIGHT', SOLPROF: 'FLATSHOT', SOLVIEW: 'VIEWBASE', SOLDRAW: 'VIEWUPDATE' });
   window.Render3D = { renderImage, PRESETS, showWindow };
 })();

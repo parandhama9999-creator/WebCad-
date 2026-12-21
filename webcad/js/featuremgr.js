@@ -54,7 +54,10 @@ const FeatureMgr = (() => {
   /* ---------------- sketch mode ---------------- */
   let active = null;   // { id, name, planeName, off, plane, startId, editing }
   const activePlane = (cmdName) => {
-    if (!active) return undefined;
+    if (!active) {   // a tilted UCS (see UCS) acts like a sketch plane for the drawing commands
+      const u = W().doc && W().doc.ucs;
+      return u && u.pl && DRAW.has(cmdName) ? u.pl : undefined;
+    }
     return DRAW.has(cmdName) ? active.plane : undefined;
   };
   const DRAW = new Set(['LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'ARC', 'POLYGON', 'ELLIPSE', 'SPLINE', 'DONUT', 'POINT', 'XLINE', 'RAY', 'SLOT', 'TEXT', 'MTEXT', 'TTR', 'FILLET', 'CHAMFER', 'OFFSET', 'TRIM', 'EXTEND', 'MIRROR', 'COPY', 'MOVE', 'ROTATE', 'SCALE', 'ARRAY', 'ARRAYRECT', 'ARRAYPOLAR', 'STRETCH', 'BREAK', 'JOIN', 'EXPLODE', 'ERASE', 'REGION', 'BOUNDARY', 'HATCH', 'GRADIENT', 'REVCLOUD', 'WIPEOUT', 'LEADER', 'MLEADER', 'TABLE', 'DIM', 'DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMDIAMETER', 'DIMANGULAR', 'DIMARC', 'DIMORDINATE', 'DIMJOGGED', 'DLI']);

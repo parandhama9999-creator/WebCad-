@@ -1362,13 +1362,13 @@ const Solid3D = (() => {
     STLOUT: [STLOUT, 'Exports solids to a binary STL file (3D printing)'], FLATSHOT: [FLATSHOT, 'Creates a 2D drawing (block) of the solids as seen in the current view, with hidden lines'],
     '-VIEW': [VIEWCMD, 'Sets a standard 3D view (Top, Front, SE Isometric…)'], VSCURRENT: [VSCURRENT, 'Sets the visual style (Wireframe, Hidden, Shaded, Conceptual, Realistic…)'],
     PERSPECTIVE: [PERSPECTIVE, 'Switches between parallel and perspective projection'], '3DORBIT': [ORBIT3D, 'Rotates the 3D view with the mouse'],
-    PLAN: [function* () { View3D.setStyle('2D Wireframe'); View3D.setView('Top'); }, 'Returns to the 2D plan view (Top, 2D Wireframe)'],
+    PLAN: [function* () { const u = W().doc.ucs; if (u && u.pl) { const a = u.pl.x, b = u.pl.y; const z = [a.y * (b.z || 0) - (a.z || 0) * b.y, (a.z || 0) * b.x - a.x * (b.z || 0), a.x * b.y - a.y * b.x]; View3D.setDir(z); return; } View3D.setStyle('2D Wireframe'); View3D.setView('Top'); }, 'Looks straight at the current UCS plane; with no tilted UCS, returns to the 2D plan view (Top, 2D Wireframe)'],
   });
   for (const [k, v] of Object.entries(VIEWKEYS)) D['VIEW' + k] = [function* () { View3D.setView(v, { fit: true }); }, `${v} view`];
   Object.assign(A, { EXT: 'EXTRUDE', PP: 'PRESSPULL', REV: 'REVOLVE', UNI: 'UNION', SU: 'SUBTRACT', IN: 'INTERSECT', SL: 'SLICE', '3M': '3DMOVE', '3R': '3DROTATE', '3DO': '3DORBIT', ORBIT: '3DORBIT',
     FIL: 'FILLETEDGE', CHA: 'CHAMFEREDGE', SH: 'SHELL', '3DMIRROR': 'MIRROR3D',
     VS: 'VSCURRENT', CYL: 'CYLINDER', PYR: 'PYRAMID', TOR: 'TORUS', V3D: '-VIEW', SEISO: 'VIEWSEISO', SWISO: 'VIEWSWISO', NEISO: 'VIEWNEISO', NWISO: 'VIEWNWISO', FSHOT: 'FLATSHOT' });
 
-  return { world, edgeSegs, prims2D, snaps2D, centers, applyAffine, solidEnt, isSolid: isSolidEnt, helixPath, helixPrims, helixTransform, loopOf, pathOf, boolean, flatLines, mmul, rotateAxis, mirrorPlane, translate, I4 };
+  return { world, edgeSegs, prims2D, snaps2D, centers, applyAffine, solidEnt, isSolid: isSolidEnt, helixPath, helixPrims, helixTransform, loopOf, pathOf, boolean, flatLines, mmul, rotateAxis, mirrorPlane, translate, I4, transformEnt3D, apply3D, planeMat, planeNormal3, meshOnPlane, xformPt3 };
 })();
 window.Solid3D = Solid3D;

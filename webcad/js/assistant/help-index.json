@@ -210,11 +210,27 @@
     "options": []
   },
   {
+    "name": "3DALIGN",
+    "aliases": [
+      "3AL"
+    ],
+    "description": "Aligns objects with other objects in 3D using one, two or three pairs of points",
+    "options": []
+  },
+  {
     "name": "3DARRAY",
     "aliases": [
       "3A"
     ],
     "description": "Rectangular or polar array of solids in 3D",
+    "options": []
+  },
+  {
+    "name": "3DFACE",
+    "aliases": [
+      "3F"
+    ],
+    "description": "Creates a flat three- or four-sided surface in space",
     "options": []
   },
   {
@@ -778,11 +794,27 @@
     "options": []
   },
   {
+    "name": "CONSTRAINEDORBIT",
+    "aliases": [],
+    "description": "Rotates the 3D view around the model (kept upright)",
+    "options": [
+      "kept upright"
+    ]
+  },
+  {
     "name": "CONSTRAINTBAR",
     "aliases": [
       "CBAR"
     ],
     "description": "Shows or hides the geometric constraint markers",
+    "options": []
+  },
+  {
+    "name": "CONTINUOUSORBIT",
+    "aliases": [
+      "COORBIT"
+    ],
+    "description": "Turns the 3D view round the model by itself until you press Esc",
     "options": []
   },
   {
@@ -1167,6 +1199,14 @@
     "options": []
   },
   {
+    "name": "DISTANTLIGHT",
+    "aliases": [],
+    "description": "Adds a distant (sun-like) light with a direction for rendering",
+    "options": [
+      "sun-like"
+    ]
+  },
+  {
     "name": "DIVIDE",
     "aliases": [
       "DIV"
@@ -1221,6 +1261,12 @@
       "ATTEDIT"
     ],
     "description": "Edit the attribute values of a block",
+    "options": []
+  },
+  {
+    "name": "EDGESURF",
+    "aliases": [],
+    "description": "Creates a Coons surface patch from four edges that meet at their ends",
     "options": []
   },
   {
@@ -1377,7 +1423,8 @@
   {
     "name": "FLATSHOT",
     "aliases": [
-      "FSHOT"
+      "FSHOT",
+      "SOLPROF"
     ],
     "description": "Creates a 2D drawing (block) of the solids as seen in the current view, with hidden lines",
     "options": [
@@ -2073,6 +2120,12 @@
     "options": []
   },
   {
+    "name": "OFFSETEDGE",
+    "aliases": [],
+    "description": "Draws a closed curve offset from the edge of a flat face of a 3D solid",
+    "options": []
+  },
+  {
     "name": "OVERKILL",
     "aliases": [
       "OV"
@@ -2161,7 +2214,7 @@
   {
     "name": "PLAN",
     "aliases": [],
-    "description": "Returns to the 2D plan view (Top, 2D Wireframe)",
+    "description": "Looks straight at the current UCS plane; with no tilted UCS, returns to the 2D plan view (Top, 2D Wireframe)",
     "options": [
       "Top",
       "2D Wireframe"
@@ -2252,6 +2305,14 @@
     "options": [
       "across corners"
     ]
+  },
+  {
+    "name": "POLYSOLID",
+    "aliases": [
+      "PSOLID"
+    ],
+    "description": "Creates a wall-like solid of a given width and height along a path",
+    "options": []
   },
   {
     "name": "PRESSPULL",
@@ -2417,11 +2478,37 @@
     "options": []
   },
   {
+    "name": "REVSURF",
+    "aliases": [],
+    "description": "Creates a mesh surface by revolving a curve about an axis",
+    "options": []
+  },
+  {
     "name": "ROTATE",
     "aliases": [
       "RO"
     ],
     "description": "Rotate objects",
+    "options": []
+  },
+  {
+    "name": "ROTATE3D",
+    "aliases": [
+      "R3D"
+    ],
+    "description": "Rotates objects about any axis in 3D (two points, X, Y, Z, view or last axis)",
+    "options": [
+      "two points",
+      "X",
+      "Y",
+      "Z",
+      "view or last axis"
+    ]
+  },
+  {
+    "name": "RULESURF",
+    "aliases": [],
+    "description": "Creates a mesh surface between two curves",
     "options": []
   },
   {
@@ -2487,10 +2574,28 @@
     "options": []
   },
   {
+    "name": "SEPARATE",
+    "aliases": [],
+    "description": "Separates a 3D solid made of several lumps into individual solids",
+    "options": []
+  },
+  {
     "name": "SETBYLAYER",
     "aliases": [],
     "description": "Set selected objects to BYLAYER color/linetype/lineweight",
     "options": []
+  },
+  {
+    "name": "SHADEMODE",
+    "aliases": [],
+    "description": "Sets the shading of the 3D view (wireframe, hidden, flat, gouraud, with edges)",
+    "options": [
+      "wireframe",
+      "hidden",
+      "flat",
+      "gouraud",
+      "with edges"
+    ]
   },
   {
     "name": "SHAFT",
@@ -2595,6 +2700,16 @@
     "options": []
   },
   {
+    "name": "SPOTLIGHT",
+    "aliases": [],
+    "description": "Adds a spot light (source, target, cone angle) for rendering",
+    "options": [
+      "source",
+      "target",
+      "cone angle"
+    ]
+  },
+  {
     "name": "START",
     "aliases": [
       "STARTTAB"
@@ -2696,6 +2811,22 @@
     ]
   },
   {
+    "name": "SURFTAB1",
+    "aliases": [],
+    "description": "Mesh density of RULESURF, TABSURF, REVSURF (around) and EDGESURF",
+    "options": [
+      "around"
+    ]
+  },
+  {
+    "name": "SURFTAB2",
+    "aliases": [],
+    "description": "Mesh density of REVSURF (along the curve) and EDGESURF",
+    "options": [
+      "along the curve"
+    ]
+  },
+  {
     "name": "SWEEP",
     "aliases": [],
     "description": "Sweeps closed 2D profiles along a path (line, arc, polyline, spline, helix)",
@@ -2746,6 +2877,20 @@
       "title size",
       "alignment",
       "header row"
+    ]
+  },
+  {
+    "name": "TABSURF",
+    "aliases": [],
+    "description": "Creates a mesh surface by sweeping a curve along a direction vector",
+    "options": []
+  },
+  {
+    "name": "TAPER",
+    "aliases": [],
+    "description": "Tapers (drafts) faces of a 3D solid by an angle",
+    "options": [
+      "drafts"
     ]
   },
   {
@@ -2943,6 +3088,7 @@
     "name": "VIEWBASE",
     "aliases": [
       "BASEVIEW",
+      "SOLVIEW",
       "VB"
     ],
     "description": "Creates a base drawing view and projected views (hidden lines removed) from 3D solids",
@@ -2977,8 +3123,16 @@
   },
   {
     "name": "VIEWUPDATE",
-    "aliases": [],
+    "aliases": [
+      "SOLDRAW"
+    ],
     "description": "Updates the drawing views after the 3D model changed",
+    "options": []
+  },
+  {
+    "name": "VISUALSTYLES",
+    "aliases": [],
+    "description": "Sets the visual style of the 3D view",
     "options": []
   },
   {
@@ -2993,6 +3147,14 @@
     "name": "VPLAYER",
     "aliases": [],
     "description": "Freeze, thaw, reset or list viewport-frozen layers",
+    "options": []
+  },
+  {
+    "name": "VPOINT",
+    "aliases": [
+      "VP"
+    ],
+    "description": "Sets the 3D viewing direction from a point or two angles",
     "options": []
   },
   {
@@ -3014,6 +3176,12 @@
       "Conceptual",
       "Realistic…"
     ]
+  },
+  {
+    "name": "WALKFLY",
+    "aliases": [],
+    "description": "Moves the camera through the model step by step: forward, back, sideways, up, down, turn",
+    "options": []
   },
   {
     "name": "WBLOCK",
