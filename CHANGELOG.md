@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.119
+- **Interface polish.** A calmer, more even dark palette. Ribbon tabs scroll instead of being squeezed and the active tab joins the ribbon. Title bar, quick access, file tabs, status bar buttons and separators are aligned and sized consistently. The command line and history are a little larger and easier to read.
+
 ## v1.2.118
 - **Analysis commands.** CURVATURE reports the estimated Gaussian curvature (minimum, maximum, mean and the smallest radius) of the selected solids and surfaces. DRAFTANALYSIS reports, for a pull direction, how many faces have a good draft angle, are close to zero or are undercuts, with the minimum draft angle. Both work on the display mesh, so the values are estimates.
 
