@@ -1663,6 +1663,24 @@ const View3D = (() => {
   }
   function navOrbit(dx, dy) { if (!enter3D()) return; if (!active()) setView(DEFAULT_VIEW, { instant: true }); beginInteract(); orbitBy(dx, dy); st.view = 'Custom'; I().render(); updateLabel(); endInteractSoon(); }
   function navZoom(f) { if (!enter3D()) return; beginInteract(); st.halfH = Math.max(1e-6, st.halfH * f); I().render(); endInteractSoon(); }
+  function navCenter(cx, cy) { if (!enter3D()) return; const p = planeAtTarget(cx, cy); st.target.copy(p); I().render(); }
+  function navWalk(dx, dy) {   // forward/back along the ground, turn left/right about the vertical axis through the target
+    if (!enter3D()) return; beginInteract();
+    const k = 2 * st.halfH / Math.max(1, canvas.clientHeight), Z = new THREE.Vector3(0, 0, 1);
+    const fwd = new THREE.Vector3(-st.dir.x, -st.dir.y, 0); if (fwd.lengthSq() < 1e-9) fwd.copy(st.up).setZ(0); fwd.normalize();
+    st.target.addScaledVector(fwd, -dy * k);
+    if (dx) { st.dir.applyAxisAngle(Z, -dx * 0.006); st.up.applyAxisAngle(Z, -dx * 0.006); st.dir.normalize(); }
+    st.view = 'Custom'; I().render(); updateLabel(); endInteractSoon();
+  }
+  function navLook(dx, dy) {   // turn the view about the camera position instead of the target
+    if (!enter3D()) return; beginInteract();
+    const L = st.halfH * 3, eye = st.target.clone().addScaledVector(st.dir, L), Z = new THREE.Vector3(0, 0, 1);
+    st.dir.applyAxisAngle(Z, dx * 0.005); st.up.applyAxisAngle(Z, dx * 0.005);
+    const right = new THREE.Vector3().crossVectors(st.up, st.dir).normalize(), nd = st.dir.clone().applyAxisAngle(right, dy * 0.005);
+    if (Math.abs(nd.z) < 0.999) st.dir.copy(nd);
+    st.dir.normalize(); st.target.copy(eye).addScaledVector(st.dir, -L); st.view = 'Custom'; I().render(); updateLabel(); endInteractSoon();
+  }
+  function navUpDown(dy) { if (!enter3D()) return; beginInteract(); st.target.z += -dy * 2 * st.halfH / Math.max(1, canvas.clientHeight); I().render(); endInteractSoon(); }
   function snapshot() { return { dir: st.dir.toArray(), up: st.up.toArray(), target: st.target.toArray(), halfH: st.halfH, view: st.view }; }
   function restore(sn) { st.dir.fromArray(sn.dir); st.up.fromArray(sn.up); st.target.fromArray(sn.target); st.halfH = sn.halfH; st.view = sn.view; dirAnim = camAnim = null; I().render(); updateLabel(); }
   function setPersp(on) { if (!enter3D()) return; if (on && !active()) { syncFrom2D(); st.view = DEFAULT_VIEW; st.dir.set(...VIEWS[DEFAULT_VIEW]).normalize(); st.up.copy(upFor(st.dir)); if (st.style === '2D Wireframe') st.style = 'Shaded with edges'; } st.persp = !!on; finish(); }
@@ -1704,7 +1722,7 @@ const View3D = (() => {
   /* public */
   const api = {
     get state() { return { view: st.view, style: st.style, quality: st.quality, persp: st.persp, dir: st.dir ? st.dir.toArray() : [0, 0, 1], up: st.up ? st.up.toArray() : [0, 1, 0], target: st.target ? st.target.toArray() : [0, 0, 0], halfH: st.halfH }; },
-    VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, WS_VIEW, navPan, navOrbit, navZoom, snapshot, restore, openCubeSettings, applyCubeSettings, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
+    VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, WS_VIEW, navPan, navOrbit, navZoom, navCenter, navWalk, navLook, navUpDown, snapshot, restore, openCubeSettings, applyCubeSettings, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
     toggleCube, syncVisibility, clearTransient, setState,
     workingPlane, planeForPoint,
     snapHit: () => snapHit, snapCount: () => snapPts.length,
