@@ -368,8 +368,11 @@ const Lisp = (() => {
     CDATE: [() => { const t = new Date(); return +`${t.getFullYear()}${String(t.getMonth() + 1).padStart(2, '0')}${String(t.getDate()).padStart(2, '0')}.${String(t.getHours()).padStart(2, '0')}${String(t.getMinutes()).padStart(2, '0')}`; }, () => err('CDATE is read-only')],
     CMDECHO: [() => vars.get('CMDECHO') || int(1), (v) => vars.set('CMDECHO', v)],
   };
-  def('GETVAR', (n) => { const k = String(n).toUpperCase(); return SYSVARS[k] ? SYSVARS[k][0]() : (vars.has(k) ? vars.get(k) : nil); });
-  def('SETVAR', (n, v) => { const k = String(n).toUpperCase(); if (SYSVARS[k]) SYSVARS[k][1](v); else vars.set(k, v); return v; });
+  const getvar = (n) => { const k = String(n).toUpperCase(); return SYSVARS[k] ? SYSVARS[k][0]() : (vars.has(k) ? vars.get(k) : null); };
+  const setvar = (n, v) => { const k = String(n).toUpperCase(); if (SYSVARS[k]) SYSVARS[k][1](v); else vars.set(k, v); return v; };
+  const varNames = () => [...Object.keys(SYSVARS), ...vars.keys()].sort();
+  def('GETVAR', (n) => { const v = getvar(n); return v == null ? nil : v; });
+  def('SETVAR', (n, v) => setvar(n, v));
 
   /* ---------------- (command …): drive a Cadora command with LISP values ---------------- */
   function matchOpt(options, text) {
@@ -532,7 +535,7 @@ const Lisp = (() => {
   });
   Object.assign(Commands.aliases, { AP: 'APPLOAD', VLIDE: 'VLISP' });
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('load', () => setTimeout(() => { for (const f of suite()) { try { load(f.name, f.src); } catch (e) { console.warn('Startup Suite', f.name, e); } } }, 800));
-  return { read, show, evalSync, evalLine, load, sym, int, LInt, Ename, SSet, globals, runCommand, toInput };
+  return { read, show, evalSync, evalLine, load, sym, int, LInt, Ename, SSet, globals, runCommand, toInput, getvar, setvar, varNames };
 })();
 if (typeof window !== 'undefined') window.Lisp = Lisp;
 if (typeof module !== 'undefined') module.exports = Lisp;

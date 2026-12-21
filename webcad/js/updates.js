@@ -363,16 +363,43 @@
 
   function* SYSVDLG(api) {
     const w = W();
-    const names = ['CLAYER', 'OSMODE', 'ORTHOMODE', 'TEXTSIZE', 'FILLETRAD', 'LTSCALE', 'DWGNAME'];
-    for (const n of names) {
-      let cur = null;
-      try { cur = w.Lisp && w.Lisp.evalSync ? null : null; } catch (e) { /* ignore */ }
-      api.log(`${n} (use SETVAR to change)`, 'muted');
-    }
-    const name = yield req('string', 'System variable name (or Enter to list)');
+    const L = w.Lisp;
+    const names = L && L.varNames ? L.varNames() : [];
+    api.log('System variables (SETVAR changes one):', 'muted');
+    if (L) for (const n of names) { let v; try { v = L.getvar(n); } catch (e) { v = '?'; } api.log(`  ${n} = ${L.show ? L.show(v, true) : v}`, 'mono'); }
+    const name = yield req('string', 'System variable name (or Enter to close)');
     const n = String(name || '').trim().toUpperCase();
     if (!n) return;
-    if (w.Lisp && w.Lisp.evalLine) { w.Lisp.evalLine(`(getvar "${n}")`); }
+    if (!L) { api.log('System variables are not available.', 'err'); return; }
+    if (!L.varNames().includes(n)) { api.log(`Unknown system variable "${n}".`, 'err'); return; }
+    const cur = L.getvar(n);
+    const shown = L.show ? L.show(cur, true) : String(cur);
+    const v = yield req('string', `Enter new value for ${n} <${shown}>`, { default: shown });
+    if (v == null || String(v).trim() === '') return;
+    const txt = String(v).trim(), val = /^[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?$/.test(txt) ? Number(txt) : txt;
+    try { L.setvar(n, val); api.log(`${n} = ${L.show ? L.show(L.getvar(n), true) : val}`); } catch (e) { api.log(`${n}: ${(e && e.message) || e}`, 'err'); }
+  }
+
+  function* SETVAR(api) {
+    const L = W().Lisp;
+    if (!L || !L.getvar) { api.log('System variables are not available.', 'err'); return; }
+    const name = yield req('string', 'Enter variable name or [?] to list');
+    if (name == null) return;
+    const n = String(name).trim().toUpperCase();
+    if (!n) return;
+    if (n === '?') {
+      const names = L.varNames();
+      api.log(`${names.length} system variable(s):`, 'muted');
+      for (const k of names) { let v; try { v = L.getvar(k); } catch (e) { v = '?'; } api.log(`  ${k} = ${L.show ? L.show(v, true) : v}`, 'mono'); }
+      return;
+    }
+    const cur = L.getvar(n);
+    if (cur == null) { api.log(`Unknown variable "${n}". Type SETVAR then ? for the list.`, 'err'); return; }
+    const shown = L.show ? L.show(cur, true) : String(cur);
+    const v = yield req('string', `Enter new value for ${n} <${shown}>`, { default: shown });
+    if (v == null || String(v).trim() === '') return;
+    const txt = String(v).trim(), val = /^[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?$/.test(txt) ? Number(txt) : txt;
+    try { L.setvar(n, val); api.log(`${n} = ${L.show ? L.show(L.getvar(n), true) : val}`); } catch (e) { api.log(`${n}: ${(e && e.message) || e}`, 'err'); }
   }
 
   /* ================= Files ================= */
@@ -1127,7 +1154,8 @@
     FLATTEN: [FLATTEN, 'Flatten selected objects to Z=0'],
     LAYERTRANSLATOR: [LAYERTRANSLATOR, 'Translate layer names to a standard (Map/Check)'],
     STDCHECK: [function* (api) { yield* STDCHECK(api); }, 'Check the drawing against built-in CAD standards rules'],
-    SYSVDLG: [SYSVDLG, 'System variable dialog (list + getvar)'],
+    SYSVDLG: [SYSVDLG, 'System variable list and editor'],
+    SETVAR: [SETVAR, 'Lists, shows or changes a system variable'],
     PDFUNDERLAY: [PDFUNDERLAY, 'Attach a PDF page as an underlay reference'],
     OBJOUT: [OBJOUT, 'Export selected solids as Wavefront OBJ'],
     BPARAMETER2: [BPARAMETER2, 'Dynamic block authoring: Polar/XY/Alignment/Lookup/Scale/Array actions'],

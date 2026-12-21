@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.114
+- **Gap-analysis commands.** SETVAR lists, shows and sets system variables (SYSVDLG now shows the current values too). VPCLIP clips a layout viewport to a rectangle, a polygon or a closed object; the clip keeps its place when the viewport moves or is stretched and it is saved in DXF. MESHSPLIT cuts a mesh object with a plane (two picked points or the XY/YZ/ZX plane). 3DWALK walks through the model on the ground plane at a fixed eye height and 3DFLY moves freely along the view direction. SOLIDCHECK checks that the selected 3D solids are valid. New tests: `webcad/tests/gaps.test.js`; `docs/gap-analysis.md` records the command and interface coverage of this review.
+
 ## v1.2.113
 - The steering wheel is now the full wheel with eight wedges: Zoom, Rewind, Pan, Orbit plus Center (release over the model to make that point the centre of the view), Walk (drag to move forward/back and turn), Look (turn the view about the eye) and Up/Down (move along Z). Walk, Look and Up/Down work in 3D views. Right-click the wheel to switch to the basic four-wedge wheel; command SWBASIC opens the basic wheel directly.
 

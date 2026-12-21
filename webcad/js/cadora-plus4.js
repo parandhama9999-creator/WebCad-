@@ -106,6 +106,21 @@
     api.log(`Separated into ${parts.length} solids.`);
   }
 
+  /* ================= SOLIDCHECK ================= */
+  function* SOLIDCHECK(api) {
+    if (!(yield* kernelReady(api))) return;
+    const ids = yield* sel(api, 'Select 3D solids to check'); if (!ids) return;
+    let good = 0, bad = 0, skipped = 0;
+    for (const id of ids) {
+      const e = api.get(id);
+      if (!e || e.type !== 'solid' || e.isMesh || !Kernel.hasBrep(e)) { skipped++; continue; }
+      const valid = K(api, 'Solid check', () => Kernel.check(Kernel.shapeOf(e)));
+      if (valid) good++; else { bad++; api.log(`  ${e.kind || 'Solid'} (id ${id}) is not valid.`, 'err'); }
+    }
+    api.log(`SOLIDCHECK: ${good} valid, ${bad} invalid${skipped ? `, ${skipped} skipped (not exact solids)` : ''}.`);
+    if (bad) api.log('For an invalid solid try SOLIDEDIT Body Clean, or rebuild it from its profile.', 'muted');
+  }
+
   /* ================= INTERFERE ================= */
   function* INTERFERE(api) {
     if (!(yield* kernelReady(api))) return;
@@ -408,6 +423,82 @@
     }
     api.log(`${n} mesh object(s) converted to solids.`);
   }
+  /* Split a polygon mesh by a plane. Faces are clipped to each side; the new vertices on an edge are
+     shared by both faces that meet there, so each half stays welded. */
+  function splitMeshByPlane(pm, p0, n) {
+    const EPS = 1e-9;
+    const V = pm.v, F = pm.f;
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const d = V.map((v) => dot([v[0] - p0[0], v[1] - p0[1], v[2] - p0[2]], n));
+    const side = () => ({ v: [], f: [], vmap: new Map(), emap: new Map() });
+    const A = side(), B = side();
+    const addV = (s, i) => {
+      let k = s.vmap.get(i);
+      if (k == null) { k = s.v.length; s.v.push(V[i].slice()); s.vmap.set(i, k); }
+      return k;
+    };
+    const addEdge = (s, i, j) => {
+      const a = Math.min(i, j), b = Math.max(i, j), key = `${a}:${b}`;
+      let k = s.emap.get(key);
+      if (k == null) {
+        const t = d[a] / (d[a] - d[b]);
+        k = s.v.length;
+        s.v.push([V[a][0] + (V[b][0] - V[a][0]) * t, V[a][1] + (V[b][1] - V[a][1]) * t, V[a][2] + (V[b][2] - V[a][2]) * t]);
+        s.emap.set(key, k);
+      }
+      return k;
+    };
+    const clip = (s, poly, ds, positive) => {
+      const inside = (x) => (positive ? x >= -EPS : x <= EPS);
+      const out = [];
+      const push = (k) => { if (out[out.length - 1] !== k) out.push(k); };
+      for (let i = 0; i < poly.length; i++) {
+        const j = (i + 1) % poly.length, da = ds[i], db = ds[j];
+        const ia = inside(da), ib = inside(db);
+        if (ia) push(addV(s, poly[i]));
+        if (ia !== ib) push(addEdge(s, poly[i], poly[j]));
+      }
+      if (out.length > 1 && out[0] === out[out.length - 1]) out.pop();
+      return out;
+    };
+    for (const fc of F) {
+      const ds = fc.map((i) => d[i]);
+      const pos = ds.some((x) => x > EPS), neg = ds.some((x) => x < -EPS);
+      if (!neg) { A.f.push(fc.map((i) => addV(A, i))); continue; }
+      if (!pos) { B.f.push(fc.map((i) => addV(B, i))); continue; }
+      const pa = clip(A, fc, ds, true); if (pa.length >= 3) A.f.push(pa);
+      const pb = clip(B, fc, ds, false); if (pb.length >= 3) B.f.push(pb);
+    }
+    return [A, B].map((s) => ({ v: s.v, f: s.f })).filter((m) => m.f.length);
+  }
+  function* MESHSPLIT(api) {
+    const es = yield* pickMeshes(api, 'Select mesh objects to split'); if (!es.length) return;
+    const e = es[0];
+    const k = yield req('keyword', 'Specify the cutting plane [2Points/XY/YZ/ZX] <2Points>', { options: ['2Points', 'XY', 'YZ', 'ZX'], default: { option: '2Points' } });
+    const o = opt(k) || '2Points';
+    let p0, n;
+    if (o === 'XY' || o === 'YZ' || o === 'ZX') {
+      n = o === 'XY' ? [0, 0, 1] : o === 'YZ' ? [1, 0, 0] : [0, 1, 0];
+      const at = yield req('point', `Specify a point on the ${o} plane`);
+      if (!isPt(at)) return;
+      p0 = [at.x, at.y, at.z || 0];
+    } else {
+      const a = yield req('point', 'Specify first point on the cutting line');
+      if (!isPt(a)) return;
+      const b = yield req('point', 'Specify second point on the cutting line', { base: a });
+      if (!isPt(b) || G.dist(a, b) < 1e-9) return;
+      const line = [b.x - a.x, b.y - a.y, (b.z || 0) - (a.z || 0)];
+      const vd = (window.View3D && View3D.active && View3D.active() && View3D.state) ? View3D.state.dir : [0, 0, -1];
+      n = [line[1] * vd[2] - line[2] * vd[1], line[2] * vd[0] - line[0] * vd[2], line[0] * vd[1] - line[1] * vd[0]];
+      if (Math.hypot(n[0], n[1], n[2]) < 1e-9) n = [-line[1], line[0], 0];   // plan view: a vertical plane through the line
+      p0 = [a.x, a.y, a.z || 0];
+    }
+    const parts = splitMeshByPlane(e.pmesh, p0, n);
+    if (parts.length < 2) { api.log('The cutting plane does not cross the mesh; nothing split.'); return; }
+    api.remove(e.id);
+    for (const p of parts) api.add({ ...meshEntity(p, 0), ...keep(e) });
+    api.log(`Mesh split into ${parts.length} parts.`);
+  }
 
   /* ================= MLEADERSTYLE / TABLESTYLE ================= */
   const ARROWS = ['Closed', 'Open', 'Dot', 'Oblique', 'None'];
@@ -590,6 +681,8 @@
     MESHSMOOTHMORE: [MESHSMOOTHMORE, 'Increases the smoothness of mesh objects (Catmull-Clark subdivision)'],
     MESHSMOOTHLESS: [MESHSMOOTHLESS, 'Decreases the smoothness of mesh objects'],
     MESHREFINE: [MESHREFINE, 'Multiplies the faces of mesh objects at the current smoothness'],
+    MESHSPLIT: [MESHSPLIT, 'Splits a mesh object by a plane'],
+    SOLIDCHECK: [SOLIDCHECK, 'Checks that selected 3D solids are valid'],
     CONVTOSOLID: [CONVTOSOLID, 'Converts closed mesh objects into 3D solids'],
     MLEADERSTYLE: [MLEADERSTYLE, 'Creates and changes multileader styles (text height, arrowhead, landing, frame)'],
     TABLESTYLE: [TABLESTYLE, 'Creates and changes table styles (text height, title size, alignment, header row)'],
