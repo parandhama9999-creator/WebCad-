@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.111
+- The navigation bar shows Orbit, Constrained Orbit and Walk/Fly buttons in the 3D Modeling workspace (hidden in 2D drafting).
+
 ## v1.2.110
 - ViewCube Settings (command VIEWCUBESETTINGS, also in the viewport [-] menu and the WCS button menu): show or hide the cube, put it in any corner, size (tiny to large), inactive opacity, fit to view on view change, snap to the closest view after dragging, compass and coordinate-system button on or off. The settings are remembered.
 
