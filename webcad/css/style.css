@@ -1367,3 +1367,13 @@ html.icons-l #navbar button { width: 38px; height: 36px; }
 .tp-list button { text-align: left; background: #2b323d; border: 1px solid transparent; padding: 4px 8px; }
 .tp-list button:hover { background: var(--ribbon-hi); border-color: #5d6a80; }
 .tp-list .muted { padding: 6px; }
+
+/* ViewCube companions: Home button and the WCS menu button */
+.vc-btn { position: absolute; z-index: 5; background: rgba(60,68,82,.85); color: #dfe4ec; border: 1px solid #6b778c; border-radius: 4px; cursor: pointer; padding: 0; font: 11px Arial, sans-serif; }
+.vc-btn[hidden] { display: none; }
+.vc-btn:hover { background: #2f8de4; border-color: #7bbcff; color: #fff; }
+.vc3-home { top: 30px; right: 146px; width: 22px; height: 22px; }
+.vc3-home svg { width: 16px; height: 16px; display: block; margin: 2px auto; }
+.vc3-wcs { top: 150px; right: 76px; width: 56px; height: 18px; display: flex; align-items: center; justify-content: center; gap: 3px; }
+.vc3-wcs[hidden] { display: none; }
+.vc-car { font-size: 9px; }

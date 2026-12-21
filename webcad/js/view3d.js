@@ -31,7 +31,7 @@ const View3D = (() => {
   const BG = 0x212830;
   const st = { view: 'Top', style: '2D Wireframe', quality: 'enhanced', persp: false, orbit: false, target: null, dir: null, up: null, halfH: 100 };
   let ready = false, renderer, canvas, scene, camO, camP, gSolids, gFills, g2d, gPrev, gSel, gGrid, gHover, keyLight, fillLight, rimLight, raycaster;
-  let vcRenderer, vcScene, vcCam, vcCube, vcCanvas, ucsScene, ucsCam;
+  let vcHi, vcHover = '', vcHome, vcWcs, vcHomeDir = null, popAt, vcRenderer, vcScene, vcCam, vcCube, vcCanvas, ucsScene, ucsCam;
   let studioEnv = null, shadowPlane = null, contextLost = false, interacting = false, idleTimer = null;
   let objCache = new WeakMap();
   const imgTexCache = new Map();
@@ -322,6 +322,7 @@ const View3D = (() => {
     const on = active(), showCube = W() && W().S && W().S.viewCube !== false;
     canvas.hidden = !on; $('#cv').style.visibility = on ? 'hidden' : '';
     if (vcCanvas) vcCanvas.hidden = !on || !showCube;
+    if (vcHome) vcHome.hidden = vcWcs.hidden = !on || !showCube;
     const vc = $('#viewcube'); if (vc) vc.style.visibility = (on || !showCube) ? 'hidden' : '';
     // the 3D cursor / grip overlay is only redrawn while 3D is on: back in 2D it must go, or its last crosshair stays on screen
     if (ov) { ov.hidden = !on; if (!on) ov.getContext('2d').clearRect(0, 0, ov.width, ov.height); }
@@ -950,6 +951,34 @@ const View3D = (() => {
     const ring = new T.Mesh(new T.RingGeometry(1.75, 1.95, 48), new T.MeshBasicMaterial({ color: 0x5b6676, transparent: true, opacity: 0.7, side: T.DoubleSide })); ring.position.z = -1.2; vcScene.add(ring);
     const lbl = (txt, x, y) => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d'); c.fillStyle = '#c6ccd5'; c.font = 'bold 34px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(txt, 32, 34); const s = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(cv) })); s.position.set(x, y, -1.2); s.scale.set(0.45, 0.45, 1); vcScene.add(s); };
     lbl('N', 0, 1.85); lbl('S', 0, -1.85); lbl('E', 1.85, 0); lbl('W', -1.85, 0);
+    // hover highlight: the face, edge or corner under the pointer lights up (26 zones, as in AutoCAD)
+    vcHi = new T.Mesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial({ color: 0x2f8de4, transparent: true, opacity: 0.55, depthTest: false })); vcHi.visible = false; vcHi.renderOrder = 5; vcScene.add(vcHi);
+    const zoneAt = (ev) => {
+      const r = vcCanvas.getBoundingClientRect(), ndc = new T.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+      const rc = new T.Raycaster(); rc.setFromCamera(ndc, vcCam); const hit = rc.intersectObject(vcCube)[0];
+      if (!hit) return null; const p = hit.point; return [p.x, p.y, p.z].map((q) => (Math.abs(q) > 0.62 ? Math.sign(q) : 0));
+    };
+    const setHover = (d) => {
+      const k = d ? d.join() : '';
+      if (k === vcHover) return; vcHover = k;
+      if (!d) vcHi.visible = false;
+      else { vcHi.visible = true; const sc = [], ps = []; d.forEach((q) => { sc.push(q ? 0.4 : 1.2); ps.push(q ? q * 0.8 : 0); }); vcHi.scale.set(sc[0] + 0.02, sc[1] + 0.02, sc[2] + 0.02); vcHi.position.set(ps[0] + (d[0] ? d[0] * 0.01 : 0), ps[1] + (d[1] ? d[1] * 0.01 : 0), ps[2] + (d[2] ? d[2] * 0.01 : 0)); }
+      I().render();
+    };
+    vcCanvas.addEventListener('pointerleave', () => setHover(null));
+    vcCanvas.addEventListener('pointermove', (ev) => { if (!ev.buttons) setHover(zoneAt(ev)); });
+    // Home (top-left) and the coordinate-system button under the cube
+    const mk = (cls, html, title) => { const b = document.createElement('button'); b.className = 'vc-btn ' + cls; b.innerHTML = html; b.title = title; b.hidden = true; host.appendChild(b); b.addEventListener('pointerdown', (e) => e.stopPropagation()); return b; };
+    vcHome = mk('vc3-home', '<svg viewBox="0 0 16 16"><path d="M2 8 8 2.5 14 8M4 7v6.5h3V10h2v3.5h3V7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>', 'Home view (SE Isometric)');
+    vcHome.onclick = () => { if (vcHomeDir) setDir(vcHomeDir.toArray(), true); else setView(WS_VIEW); zoomExtents(); };
+    vcWcs = mk('vc3-wcs', '<span>WCS</span><span class="vc-car">▾</span>', 'Coordinate system, projection and view options');
+    vcWcs.onclick = () => {
+      const d = W().doc, names = Object.keys((d && d.ucsNamed) || {}), cmd = (c) => () => W().submit(c);
+      const items = [{ label: d && d.ucs ? 'World' : 'WCS (World)', on: !(d && d.ucs), fn: cmd('UCS:WORLD') }, ...(d && d.ucs ? [{ label: 'Current UCS', on: true, fn: () => {} }] : []), ...names.map((n) => ({ label: n, fn: cmd('UCS') })),
+        '-', { label: 'New UCS…', fn: cmd('UCS') }, { label: 'Parallel', on: !st.persp, fn: () => setPersp(false) }, { label: 'Perspective', on: st.persp, fn: () => setPersp(true) },
+        '-', { label: 'Set Current View as Home', fn: () => { vcHomeDir = st.dir.clone(); W().log('Home view set.', 'muted'); } }, { label: 'Reset to Default Home', fn: () => { vcHomeDir = null; } }];
+      popAt(vcWcs, items);
+    };
     let drag = null;
     vcCanvas.addEventListener('pointerdown', (ev) => { drag = { x: ev.clientX, y: ev.clientY, moved: false }; vcCanvas.setPointerCapture(ev.pointerId); ev.stopPropagation(); });
     vcCanvas.addEventListener('pointermove', (ev) => {
@@ -1516,7 +1545,7 @@ const View3D = (() => {
   function labelMenus() {
     const el = $('#vpLabel'); if (!el) return;
     const sp = el.querySelectorAll('span');
-    const pop = (anchor, items) => {
+    const pop = popAt = (anchor, items) => {
       let m = document.getElementById('vp3dMenu');
       if (!m) { m = document.createElement('div'); m.id = 'vp3dMenu'; m.className = 'popmenu'; document.body.appendChild(m); }
       m.innerHTML = items.map((it, i) => (it === '-' ? '<div class="msep"></div>' : `<div class="mitem${it.on ? ' on' : ''}" data-i="${i}"><span class="ico">${it.on ? '✓' : ''}</span><span>${it.label}</span></div>`)).join('');
@@ -1586,6 +1615,7 @@ const View3D = (() => {
     if (renderer) { renderer.dispose(); renderer = null; }
     if (canvas && canvas.parentNode) canvas.remove();
     if (vcCanvas && vcCanvas.parentNode) vcCanvas.remove();
+    if (vcHome) vcHome.remove(); if (vcWcs) vcWcs.remove(); vcHome = vcWcs = vcHi = null;
     if (ov && ov.parentNode) ov.remove();
     canvas = null; vcCanvas = null; ov = null;
     ready = false;
