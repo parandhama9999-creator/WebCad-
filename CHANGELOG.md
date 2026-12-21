@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.107
+- 3D viewport labels are full menus: the [-] menu toggles ViewCube, Navigation Bar and UCS Icon and starts the orbit modes; the View menu groups Top/Bottom/… and the four isometrics, lists saved views and offers Plan View and View Manager; the Visual Style menu groups wireframe and shaded styles and opens Visual Styles.
+
 ## v1.2.106
 - 3D Modeling workspace: opens in SE Isometric; new Coordinates panel (UCS, World, Face, View) on Home and Solid; new Solid Tools panel (Polysolid, Taper, Separate, Offset Edge, 3D Face, 3D Align, Rotate 3D); Surface Tools panel (revolved, tabulated, ruled, edge surfaces); Lights and Navigate panels on Visualize (spot/distant lights, constrained and continuous orbit, walk/fly, view point, shade mode).
 
