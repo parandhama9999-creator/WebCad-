@@ -5,7 +5,7 @@ with Rust and Tauri 2.
 
 - **Desktop version:** `webcad-desktop/` — native windows, file dialogs, recent files, crash
   recovery, single-instance file opening and Rust 3D CSG / T2D engines.
-- **Version:** 1.2.101
+- **Version:** 1.2.102
 - **User Guide:** See [docs/USER-GUIDE.md](docs/USER-GUIDE.md) or the packaged interactive guide in [`webcad/user-guide.html`](webcad/user-guide.html) (`Help -> User Guide...` / `USERGUIDE`).
 - **Licence:** Commercial End-User License Agreement (EULA). See `LICENSE`,
   `NOTICE` and `THIRD_PARTY_LICENSES.md`.

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.102
+
+- **Stitch Cadora v2 AutoCAD 2027-style UI polish, typography, Start screen & prompt-links CI:**
+  - Upgraded the dark drafting palette (`#1d2228` canvas, `#22262e` title bar, `#292e37`/`#2e343d` ribbon, `#242931` status bar, `#3a414d` 1px borders, `#38bdf8`/`#0284c7` active accents, `#f59e0b` amber, `#22c55e` green) and unified typography (**Inter** across UI chrome, **Google Sans Code** tabular monospace strictly for Command Line & coordinates).
+  - Updated the dark-mode command bar with pill-style clickable option links (`[Undo/Polyline/Radius/Trim/mUltiple]`), kept white-body/black-text dialog interiors with crisp dark `#262b33` title headers, and fixed Light Mode `Home`/`Start`/`Drawing1` tab contrast.
+  - Redesigned the `Start` tab as a two-column workspace with `Open…` / `+ New Drawing` sidebar, **by Parandama Systems** branding, inline wireframe SVG preview cards for recent drawings (`DWG`/`DXF`/`STEP` badges), templates grid, productivity chips, and Quick CAD Tip card.
+  - Wired `prompt-links.test.js` (`FILLET` updated option links check) into GitHub Actions CI.
+
 ## v1.2.101
 
 - **Clean-room single-stroke CAD (SHX-style) vector fonts (`ISOCP`, `Romans`, `Simplex`, `Txt`).** Built original single-stroke vector glyph definitions (`webcad/js/shxfonts.js`) with thin CAD stroke thickness and SHX-calibrated character advance widths across the 2D canvas, Text Style & Dimension Style previews, PDF/SVG vector plot output, DXF export (`isocp.shx`/`romans.shx`/`simplex.shx`/`txt.shx`), and the 3D SVG dimension/text overlay, while falling back smoothly to system TTF fonts for non-Latin scripts such as Telugu.
