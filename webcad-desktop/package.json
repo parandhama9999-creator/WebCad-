@@ -1,7 +1,7 @@
 {
   "name": "webcad-desktop",
   "private": true,
-  "version": "1.2.119",
+  "version": "1.2.120",
   "description": "Cadora (by Parandama Systems) desktop CAD application (Rust + Tauri) with native file dialogs and DWG support",
   "license": "LicenseRef-Proprietary",
   "scripts": {

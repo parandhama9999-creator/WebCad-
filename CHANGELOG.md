@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.120
+- First part of the Rust core: a new `webcad-core` crate compiled to WebAssembly (`webcad/wasm/cadora_core.wasm`, rebuilt with `webcad-core/build.sh`). Opening large DXF files now splits the file into group-code/value pairs in Rust (about twice as fast on a 1.3-million-pair file); the JavaScript path stays as the fallback, and both give identical drawings.
+
 ## v1.2.119
 - **Interface polish.** A calmer, more even dark palette. Ribbon tabs scroll instead of being squeezed and the active tab joins the ribbon. Title bar, quick access, file tabs, status bar buttons and separators are aligned and sized consistently. The command line and history are a little larger and easier to read.
 
