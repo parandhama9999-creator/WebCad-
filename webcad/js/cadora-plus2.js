@@ -312,7 +312,7 @@
       const z = v3.norm(v3.cross(arr3(u.pl.x), arr3(u.pl.y)));
       View3D.setDir(z);
     };
-    const r = yield req('point', 'Specify origin of UCS or [Face/Named/OBject/Previous/View/World/X/Y/Z/ZAxis] <World>', { options: ['Face', 'Named', 'Object', 'Previous', 'World', 'X', 'Y', 'Z', 'ZAxis', 'View'], default: { option: 'World' }, noOrtho: true });
+    const r = preset && preset !== 'WORLD' ? { option: preset[0] + preset.slice(1).toLowerCase() } : yield req('point', 'Specify origin of UCS or [Face/Named/OBject/Previous/View/World/X/Y/Z/ZAxis] <World>', { options: ['Face', 'Named', 'Object', 'Previous', 'World', 'X', 'Y', 'Z', 'ZAxis', 'View'], default: { option: 'World' }, noOrtho: true });
     if (r == null) return;
     const now = cur || { ox: 0, oy: 0, ang: 0 };
     const fr0 = ucsFrame(cur);

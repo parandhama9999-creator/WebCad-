@@ -14,7 +14,8 @@ const View3D = (() => {
   };
   const STYLES = ['2D Wireframe', 'Conceptual', 'Hidden', 'Realistic', 'Shaded', 'Shaded with edges', 'Shades of Gray', 'Wireframe', 'X-ray'];
   const QUALITIES = ['enhanced', 'standard'];
-  const DEFAULT_VIEW = 'Right';   // view used when the drawing first goes into 3D (workspace, orbit, perspective, home)
+  const DEFAULT_VIEW = 'Right';
+  const WS_VIEW = 'SE Isometric';   // view when the 3D Modeling workspace is switched on   // view used when the drawing first goes into 3D (workspace, orbit, perspective, home)
   const MATERIAL_PBR = {
     steel:     { metalness: 0.85, roughness: 0.28, tint: 0xb4bec9, env: 1.25 },
     stainless: { metalness: 0.90, roughness: 0.20, tint: 0xd0d7e0, env: 1.35 },
@@ -1571,7 +1572,7 @@ const View3D = (() => {
   /* public */
   const api = {
     get state() { return { view: st.view, style: st.style, quality: st.quality, persp: st.persp, dir: st.dir ? st.dir.toArray() : [0, 0, 1], up: st.up ? st.up.toArray() : [0, 1, 0], target: st.target ? st.target.toArray() : [0, 0, 0], halfH: st.halfH }; },
-    VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
+    VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, WS_VIEW, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
     toggleCube, syncVisibility, clearTransient, setState,
     workingPlane, planeForPoint,
     snapHit: () => snapHit, snapCount: () => snapPts.length,

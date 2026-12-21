@@ -3808,7 +3808,7 @@
     autosave();
     if (S.workspace === '3d' && window.View3D) {
       if (!View3D.active() || View3D.state.view === 'Top') {
-        View3D.setView(View3D.DEFAULT_VIEW || 'Right', { fit: true, instant: true });
+        View3D.setView(View3D.VIEWS[View3D.WS_VIEW] ? View3D.WS_VIEW : (View3D.DEFAULT_VIEW || 'Right'), { fit: true, instant: true });
         if (View3D.state.style === '2D Wireframe') View3D.setStyle('Shaded with edges');
       }
     } else if (resetView && S.workspace === '2d' && window.View3D && View3D.active()) {

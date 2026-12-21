@@ -787,6 +787,8 @@ const UI = (() => {
         { t: 'col', items: [S('CIRCLE', 'Circle', 'circle', 'Creates a circle.'), S('RECTANG', 'Rectangle', 'rect', 'Creates a rectangle.'), S('HELIX', 'Helix', 'm3helix', 'Creates a 3D spiral.')] }] },
       { name: 'Modify', items: [{ t: 'col', items: [S('3DMOVE', '3D Move', 'move', 'Moves objects in X, Y and Z.'), S('3DROTATE', '3D Rotate', 'rotate', 'Rotates objects about the X, Y or Z axis.'), S('MIRROR3D', '3D Mirror', 'mirror', 'Mirrors objects about a plane.')] },
         { t: 'col', items: [S('3DARRAY', '3D Array', 'array', 'Rectangular or polar array of solids in 3D.'), S('COPY', 'Copy', 'copy', 'Copies objects.'), S('ERASE', 'Erase', 'erase', 'Removes objects.')] }] },
+      { name: 'Coordinates', items: [L('UCS', 'UCS', 'ucs', 'Sets a user coordinate system: on a face, by axis rotation, by view, by object or by three points.'),
+        { t: 'col', items: [S('UCS:WORLD', 'World', 'ucs', 'Returns to the World coordinate system.'), S('UCS:FACE', 'Face', 'ucs', 'Aligns the UCS to a flat face of a solid.'), S('UCS:VIEW', 'View', 'ucs', 'Aligns the UCS to the screen.')] }] },
       pnl('View'),
     ] };
     const visualize = { tab: 'Visualize', ws: ['3d'], panels: [pnl('View'),
@@ -808,6 +810,17 @@ const UI = (() => {
         { t: 'col', items: [S('MESHCREASE', 'Add Crease', 'm3box', 'Keeps the selected edges sharp when the mesh is smoothed (MESHUNCREASE removes it).'), S('MESHMERGE', 'Merge Faces', 'm3box', 'Merges neighbouring faces into one.'), S('MESHCOLLAPSE', 'Collapse Face', 'm3box', 'Collapses a face to its centre point.')] }] },
       { name: 'Convert Mesh', items: [L('CONVTOSOLID', 'Convert\nto Solid', 'm3box', 'Turns closed mesh objects into exact 3D solids.')] },
     ] };
+    solid.panels.splice(solid.panels.indexOf(pnl('Modify')), 0,
+      { name: 'Solid Tools', items: [L('POLYSOLID', 'Polysolid', 'm3box', 'Draws a wall-like solid along a polyline path with a set width and height.'),
+        { t: 'col', items: [S('TAPER', 'Taper Faces', 'm3ext', 'Drafts the side faces of a solid by an angle.'), S('SEPARATE', 'Separate', 'm3sub', 'Splits a solid made of disjoint parts into separate solids.'), S('OFFSETEDGE', 'Offset Edge', 'offset', 'Offsets the edges of a face on the same plane.')] },
+        { t: 'col', items: [S('3DFACE', '3D Face', 'rect', 'Creates a flat three- or four-sided face anywhere in 3D.'), S('3DALIGN', '3D Align', 'move', 'Aligns objects to others with up to three point pairs.'), S('ROTATE3D', 'Rotate 3D', 'rotate', 'Rotates objects about any axis.')] }] },
+      { name: 'Coordinates', items: [L('UCS', 'UCS', 'ucs', 'Sets a user coordinate system.'),
+        { t: 'col', items: [S('UCS:WORLD', 'World', 'ucs', 'Returns to the World coordinate system.'), S('UCS:FACE', 'Face', 'ucs', 'Aligns the UCS to a flat face of a solid.'), S('UCS:VIEW', 'View', 'ucs', 'Aligns the UCS to the screen.')] }] });
+    surface.panels.splice(1, 0, { name: 'Surface Tools', items: [{ t: 'col', items: [S('REVSURF', 'Revolved Surface', 'm3rev', 'Revolves a curve about an axis into a mesh surface.'), S('TABSURF', 'Tabulated Surface', 'm3ext', 'Sweeps a curve along a direction vector.'), S('RULESURF', 'Ruled Surface', 'm3ext', 'Joins two curves with a ruled surface.')] },
+      { t: 'col', items: [S('EDGESURF', 'Edge Surface', 'rect', 'Coons patch between four edges.'), S('SURFTAB1', 'Mesh Density M', 'gear', 'Sets the mesh density in the first direction.'), S('SURFTAB2', 'Mesh Density N', 'gear', 'Sets the mesh density in the second direction.')] }] });
+    visualize.panels.splice(2, 0, { name: 'Lights', items: [{ t: 'col', items: [S('LIGHT', 'Point', 'm3sphere', 'Adds a point light.'), S('SPOTLIGHT', 'Spot', 'm3sphere', 'Adds a spot light with a cone.'), S('DISTANTLIGHT', 'Distant', 'm3sphere', 'Adds a distant (sun-like) light.')] }] },
+      { name: 'Navigate', items: [{ t: 'col', items: [S('CONSTRAINEDORBIT', 'Constrained Orbit', 'v3orbit', 'Orbits keeping the vertical axis upright.'), S('CONTINUOUSORBIT', 'Continuous Orbit', 'v3orbit', 'Keeps the model spinning until you stop it.'), S('WALKFLY', 'Walk / Fly', 'v3orbit', 'Moves through the model step by step.')] },
+        { t: 'col', items: [S('VPOINT', 'View Point', 'v3iso', 'Sets the view direction from a point or angles.'), S('SHADEMODE', 'Shade Mode', 'vsshade', 'Quickly picks a visual style.'), S('VISUALSTYLES', 'Visual Styles', 'vsshade', 'Manages visual styles.')] }] });
     const at = RIBBON.indexOf(solid);
     RIBBON.splice(at, 1);
     RIBBON.splice(1, 0, home3d, solid, surface, mesh, visualize);
