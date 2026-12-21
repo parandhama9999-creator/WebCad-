@@ -43,6 +43,19 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   { const r = await dd('look', 40, 10); check('Look turns the view about the eye', r.dd); }
   { const r = await dd('updown', 0, 30); check('Up/Down moves along Z', Math.abs(r.b1.t[2] - r.b0.t[2]) > 1e-6, `${r.b0.t[2]} -> ${r.b1.t[2]}`); }
   await page.screenshot({ path: '/tmp/wheel.png' });
+  // thumbnails strip: three recorded views, scrub to the first one
+  await page.evaluate(() => View3D.setView('SE Isometric', { instant: true })); await page.waitForTimeout(300);
+  const dirA = await page.evaluate(() => Array.from(View3D.state.dir));
+  await drag('orbit', 60, 0); await drag('orbit', 0, 40); await page.waitForTimeout(200);
+  const th = await page.evaluate(() => NavWheel.thumbs()); check('views are recorded with thumbnails', th.length >= 3 && th.every((t) => t.startsWith('data:image/jpeg')) && th[th.length - 1].length > 800, String(th.length));
+  const dirsBefore = await page.evaluate(() => NavWheel.dirs());
+  { const q = await c('rewind'); await page.mouse.move(q.x, q.y); await page.mouse.down(); await page.mouse.move(q.x + 2, q.y - 30, { steps: 3 }); await page.waitForTimeout(150);
+    const n = await page.$$eval('#navWheelStrip .nws-th', (es) => es.length); check('strip shows thumbnails while Rewind is held', n >= 3, String(n));
+    await page.screenshot({ path: '/tmp/strip.png' });
+    const pos = await page.evaluate(() => { const e = [...document.querySelectorAll('#navWheelStrip .nws-th')].find((x) => +x.dataset.i === 0 || x === document.querySelector('#navWheelStrip .nws-th')); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, i: +e.dataset.i }; });
+    await page.mouse.move(pos.x, pos.y, { steps: 5 }); await page.waitForTimeout(150); await page.mouse.up(); await page.waitForTimeout(300);
+    const dnow = await page.evaluate(() => Array.from(View3D.state.dir)); const want = dirsBefore[pos.i]; check('releasing over a thumbnail returns to that view', !!want && dnow.every((v, i) => Math.abs(v - want[i]) < 1e-3), dnow.join() + ' want ' + (want || []).join());
+    check('strip hides after release', await page.evaluate(() => getComputedStyle(document.querySelector('#navWheelStrip')).display === 'none')); }
   { const q = await c('zoom'); await page.mouse.move(q.x, q.y); await page.mouse.click(q.x, q.y, { button: 'right' }); await page.waitForTimeout(200); }
   check('right-click switches to the basic wheel', await page.evaluate(() => NavWheel.mode() === 'basic' && document.querySelectorAll('#navWheel .nw-wedge').length === 4));
   { const q = await c('close'); await page.mouse.move(q.x, q.y); await page.mouse.down(); await page.mouse.up(); } await page.waitForTimeout(100);

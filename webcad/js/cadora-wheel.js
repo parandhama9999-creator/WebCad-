@@ -11,7 +11,22 @@
   const R = 86;
   const snap = () => (V3() && V3().active() ? { k: '3d', s: V3().snapshot() } : { k: '2d', s: { ...W().view } });
   const put = (h) => { if (h.k === '3d' && V3()) V3().restore(h.s); else if (h.k === '2d') { if (V3() && V3().active()) V3().setView('Top', { instant: true }); Object.assign(W().view, h.s); W().refreshAll && W().refreshAll(); } W().api.redraw && W().api.redraw(); };
-  const push = () => { hist.push(snap()); if (hist.length > 40) hist.shift(); };
+  const thumb = () => {   // a small picture of the view as it is now
+    const c = document.createElement('canvas'); c.width = 96; c.height = 60; const x = c.getContext('2d');
+    x.fillStyle = '#1c222b'; x.fillRect(0, 0, 96, 60);
+    try { for (const id of is3() ? ['#cv3d', '#cv3dov'] : ['#cv']) { const src = document.querySelector(id); if (src && src.width && !src.hidden) x.drawImage(src, 0, 0, src.width, src.height, 0, 0, 96, 60); } } catch (e) { /* blank thumbnail */ }
+    return c.toDataURL('image/jpeg', 0.6);
+  };
+  let strip = null;
+  const showStrip = (sel) => {
+    if (!strip) { strip = document.createElement('div'); strip.id = 'navWheelStrip'; document.body.appendChild(strip); }
+    const list = hist.slice(-6), off = hist.length - list.length;
+    strip.innerHTML = list.map((h, i) => `<div class="nws-th${off + i === sel ? ' on' : ''}" data-i="${off + i}" style="background-image:url(${h.img})"><span>${off + i + 1}</span></div>`).join('') || '<div class="nws-empty">No earlier views</div>';
+    const r = el.getBoundingClientRect(); strip.style.display = 'flex';
+    const w = strip.offsetWidth; strip.style.left = Math.max(4, Math.min(innerWidth - w - 4, r.left + R - w / 2)) + 'px'; strip.style.top = Math.max(4, r.top - 74) + 'px';
+  };
+  const hideStrip = () => { if (strip) strip.style.display = 'none'; };
+  const push = () => { hist.push({ ...snap(), img: thumb() }); if (hist.length > 40) hist.shift(); };
   const wedge = (a0, a1) => { const p = (a, r) => [R + r * Math.cos(a), R + r * Math.sin(a)]; const [x0, y0] = p(a0, R - 2), [x1, y1] = p(a1, R - 2), [x2, y2] = p(a1, 24), [x3, y3] = p(a0, 24); return `M${x0} ${y0}A${R - 2} ${R - 2} 0 0 1 ${x1} ${y1}L${x2} ${y2}A24 24 0 0 0 ${x3} ${y3}Z`; };
   const D = Math.PI / 180;
   const ICON = {
@@ -52,6 +67,7 @@
       if (id !== 'rewind') push();
       drag = { id, x: ev.clientX, y: ev.clientY, moved: false, n: hist.length };
       lastX = ev.clientX; lastY = ev.clientY; el.setPointerCapture(ev.pointerId); el.classList.add('down');
+      if (id === 'rewind') showStrip(-1);
     });
     el.addEventListener('pointermove', (ev) => {
       if (!drag) return;
@@ -64,7 +80,11 @@
       else if (drag.id === 'walk') V3().navWalk(dx, dy);
       else if (drag.id === 'look') V3().navLook(dx, dy);
       else if (drag.id === 'updown') V3().navUpDown(dy);
-      else if (drag.id === 'rewind') { const step = Math.round((ev.clientX - drag.x) / 24); const idx = Math.max(0, Math.min(hist.length - 1, drag.n - 1 + step)); if (hist[idx]) put(hist[idx]); }
+      else if (drag.id === 'rewind') {
+        const t = document.elementFromPoint(ev.clientX, ev.clientY), th = t && t.closest && t.closest('.nws-th');
+        const idx = th ? +th.dataset.i : -1; drag.sel = idx;
+        if (idx >= 0 && hist[idx]) { put(hist[idx]); showStrip(idx); }
+      }
     });
     const up = (ev) => {
       if (!drag) return;
@@ -74,7 +94,8 @@
         else { const v = W().view; v.cx += (ev.clientX - r.left - r.width / 2) / v.scale; v.cy -= (ev.clientY - r.top - r.height / 2) / v.scale; W().refreshAll && W().refreshAll(); }
       }
       if (drag.id === 'rewind' && !drag.moved) { const h = hist.pop(); if (h) put(h); else W().log('No earlier view to go back to.', 'muted'); }
-      if (drag.id === 'rewind' && drag.moved) hist.length = Math.max(0, Math.min(hist.length, drag.n - 1 + Math.round((ev.clientX - drag.x) / 24)));
+      if (drag.id === 'rewind') hideStrip();
+      if (drag.id === 'rewind' && drag.moved && drag.sel >= 0) hist.length = drag.sel;
       drag = null; el.classList.remove('down');
     };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
@@ -93,7 +114,7 @@
     if (on) { const r = document.querySelector('#viewport').getBoundingClientRect(); place(r.left + r.width / 2, r.top + r.height / 2); W().log('Steering wheel on: drag a wedge to zoom, pan or orbit; Esc or ✕ closes it.', 'muted'); }
     const b = document.querySelector('#navbar [data-cmd="STEERINGWHEEL"]'); if (b) b.classList.toggle('on', on);
   }
-  window.NavWheel = { show, mode: () => mode, isOn: () => on, history: () => hist.length };
+  window.NavWheel = { show, dirs: () => hist.map((h) => (h.s && h.s.dir) || null), thumbs: () => hist.map((h) => h.img), mode: () => mode, isOn: () => on, history: () => hist.length };
   if (typeof Commands !== 'undefined') {
     Commands.defs.SWBASIC = [function* () { show(undefined, 'basic'); }, 'Shows the basic steering wheel (zoom, rewind, pan, orbit)'];
     Commands.defs.STEERINGWHEEL = [function* () { show(undefined, 'full'); }, 'Shows or hides the full steering wheel (zoom, rewind, pan, orbit, center, walk, look, up/down)'];
