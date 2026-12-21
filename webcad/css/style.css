@@ -1356,3 +1356,14 @@ html.icons-l #navbar button { width: 38px; height: 36px; }
 #dlgPlot #plPrinter { width: 100%; }
 #dlgPlot fieldset label:has(#plPrinter) { flex-direction: column; align-items: stretch; }
 @media (max-width: 860px) { #dlgPlot .pal-body.pl { grid-template-columns: 1fr; grid-template-rows: auto minmax(240px, 1fr) auto; overflow-y: auto; } }
+
+/* Tool palettes */
+#palTools { top: 60px; right: 14px; width: 230px; height: 420px; resize: both; overflow: hidden; min-width: 180px; min-height: 200px; }
+.pal-body.tp { display: flex; flex-direction: column; gap: 6px; padding: 6px; overflow: hidden; }
+.tp-tabs { display: flex; flex-wrap: wrap; gap: 2px; }
+.tp-tabs button { background: #2b323d; border: 1px solid #4b5565; padding: 2px 8px; color: var(--text-dim); }
+.tp-tabs button.on { background: #1f6fd1; border-color: #3b88e6; color: #fff; }
+.tp-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.tp-list button { text-align: left; background: #2b323d; border: 1px solid transparent; padding: 4px 8px; }
+.tp-list button:hover { background: var(--ribbon-hi); border-color: #5d6a80; }
+.tp-list .muted { padding: 6px; }

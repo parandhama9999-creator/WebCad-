@@ -529,6 +529,21 @@
     markDirty();
     return t;
   }
+  let tpTab = 'Draw';
+  const TOOL_GROUPS = {
+    Draw: [['Line', 'LINE'], ['Polyline', 'PLINE'], ['Circle', 'CIRCLE'], ['Arc', 'ARC'], ['Rectangle', 'RECTANG'], ['Polygon', 'POLYGON'], ['Ellipse', 'ELLIPSE'], ['Spline', 'SPLINE'], ['Hatch', 'HATCH'], ['Point', 'POINT'], ['Multiline text', 'MTEXT'], ['Single-line text', 'TEXT']],
+    Modify: [['Move', 'MOVE'], ['Copy', 'COPY'], ['Rotate', 'ROTATE'], ['Scale', 'SCALE'], ['Mirror', 'MIRROR'], ['Offset', 'OFFSET'], ['Trim', 'TRIM'], ['Extend', 'EXTEND'], ['Fillet', 'FILLET'], ['Chamfer', 'CHAMFER'], ['Stretch', 'STRETCH'], ['Array', 'ARRAY'], ['Explode', 'EXPLODE'], ['Erase', 'ERASE']],
+    Annotate: [['Linear dimension', 'DIMLINEAR'], ['Aligned dimension', 'DIMALIGNED'], ['Radius', 'DIMRADIUS'], ['Diameter', 'DIMDIAMETER'], ['Angular', 'DIMANGULAR'], ['Multileader', 'MLEADER'], ['Tolerance', 'TOLERANCE'], ['Table', 'TABLE']],
+  };
+  function buildToolPalette() {
+    const tabs = [...Object.keys(TOOL_GROUPS), 'Blocks'];
+    if (!tabs.includes(tpTab)) tpTab = 'Draw';
+    $('#tpTabs').innerHTML = tabs.map((t) => `<button data-t="${t}" class="${t === tpTab ? 'on' : ''}">${t}</button>`).join('');
+    const items = tpTab === 'Blocks' ? Object.keys(doc.blocks || {}).filter((n) => !n.startsWith('*')).sort().map((n) => [n, 'INSERT:' + n]) : TOOL_GROUPS[tpTab];
+    $('#tpList').innerHTML = items.length ? items.map(([l, c]) => `<button data-c="${esc(c)}">${esc(l)}</button>`).join('') : '<div class="muted small">No blocks in this drawing.</div>';
+  }
+  $('#tpTabs').addEventListener('click', (ev) => { const b = ev.target.closest('button[data-t]'); if (b) { tpTab = b.dataset.t; buildToolPalette(); } });
+  $('#tpList').addEventListener('click', (ev) => { const b = ev.target.closest('button[data-c]'); if (b) startCommand(b.dataset.c); });
   let oopsBuf = null;
   function oops() {
     if (!oopsBuf || !oopsBuf.length) { log('Nothing to restore: no objects were erased.', 'muted'); return; }
@@ -643,7 +658,7 @@
     inLayout: () => space.mode !== 'model',
     currentLayout: () => curLayout(),
     layoutPrintable: () => { const [pw, ph] = paperSize(curLayout()); return { x1: 10, y1: 10, x2: pw - 10, y2: ph - 10 }; },
-    addViewport: (r) => { addViewportTo(curLayout(), r); markDirty(); },
+    addViewport: (r) => { const vp = addViewportTo(curLayout(), r); markDirty(); return vp; },
   };
 
   /* ================================ Command engine ================================ */
@@ -714,6 +729,8 @@
     UNDO: [undo, 'Reverses the most recent action'], U: [undo, 'Undo'], REDO: [redo, 'Reverses the previous UNDO'],
     NEW: [newDrawing, 'Creates a new drawing'], QNEW: [newDrawing, 'Creates a new drawing'],
     CLOSE: [() => closeTab(activeTab), 'Closes the current drawing (asks to save changes)'],
+    TOOLPALETTES: [() => { togglePalette('#palTools'); if (!$('#palTools').hidden) buildToolPalette(); }, 'Shows or hides the Tool Palettes (draw, modify, annotate, blocks)'], TP: [() => { togglePalette('#palTools', true); buildToolPalette(); }, 'Tool Palettes'],
+    TOOLPALETTESCLOSE: [() => togglePalette('#palTools', false), 'Closes the Tool Palettes'],
     OOPS: [oops, 'Restores the objects removed by the last ERASE'],
     REGEN: [() => { styleVersion++; render(); }, 'Regenerates the drawing and redraws the view'], REGENALL: [() => { styleVersion++; render(); }, 'Regenerates the drawing'],
     REDRAW: [() => render(), 'Redraws the view'], REDRAWALL: [() => render(), 'Redraws the view'],

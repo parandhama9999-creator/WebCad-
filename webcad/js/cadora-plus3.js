@@ -566,7 +566,69 @@
     api.log(`ARRAY, ARRAYPOLAR and ARRAYPATH now make ${api.S.arrayAssoc ? 'associative arrays (one editable object)' : 'separate copies'}.`);
   }
 
+  /* ================= DVIEW: set the 3D viewpoint by angles ================= */
+  function* DVIEW(api) {
+    if (!window.View3D) { api.log('The 3D view is not available.'); return; }
+    for (;;) {
+      const k = yield req('keyword', 'Enter option [CAmera/Distance/Hide/Off/Zoom/eXit] <eXit>', { options: ['CAmera', 'Distance', 'Hide', 'Off', 'Zoom', 'eXit'], default: { option: 'eXit' } });
+      const o = opt(k);
+      if (!o || o === 'eXit') return;
+      if (o === 'CAmera') {
+        const a = yield req('number', 'Enter angle from XY plane (-90 to 90) <35>', { default: 35 });
+        if (typeof a !== 'number') continue;
+        const b = yield req('number', 'Enter angle in XY plane from X axis <-45>', { default: -45 });
+        if (typeof b !== 'number') continue;
+        const A = Math.max(-90, Math.min(90, a)) * Math.PI / 180, B = b * Math.PI / 180;
+        View3D.setDir([Math.cos(A) * Math.cos(B), Math.cos(A) * Math.sin(B), Math.sin(A)]);
+        api.log(`Camera: ${a}° above the XY plane, ${b}° from the X axis.`);
+      } else if (o === 'Distance') { View3D.setPersp(true); api.log('Perspective view on. The camera distance follows the zoom.'); }
+      else if (o === 'Off') { View3D.setPersp(false); api.log('Perspective view off (parallel projection).'); }
+      else if (o === 'Hide') { View3D.setStyle('Hidden'); api.log('Hidden lines removed.'); }
+      else if (o === 'Zoom') {
+        const f = yield req('number', 'Specify magnification <1>', { default: 1 });
+        if (typeof f === 'number' && f > 0) { const s = View3D.state; View3D.setState({ halfH: s.halfH / f }); }
+      }
+    }
+  }
+
+  /* ================= MVSETUP: set up a layout (paper, viewport at a scale, border) ================= */
+  function* MVSETUP(api) {
+    if (!api.inLayout()) { api.log('MVSETUP sets up a layout. Click a Layout tab first.'); return; }
+    const L = api.currentLayout();
+    const keys = { A4: 'ISO A4', A3: 'ISO A3', A2: 'ISO A2', A1: 'ISO A1', A0: 'ISO A0', Letter: 'ANSI A (Letter)', Tabloid: 'ANSI B (Tabloid)' };
+    const ps = yield req('keyword', 'Enter paper size [A4/A3/A2/A1/A0/Letter/Tabloid] <A3>', { options: Object.keys(keys), default: { option: 'A3' } });
+    const paper = keys[opt(ps) || 'A3'];
+    const orn = yield req('keyword', 'Orientation [Landscape/Portrait] <Landscape>', { options: ['Landscape', 'Portrait'], default: { option: 'Landscape' } });
+    const orient = (opt(orn) || 'Landscape').toLowerCase();
+    const sc = yield req('number', 'Enter the drawing scale 1:N, give N (0 = fit the whole drawing) <1>', { default: 1 });
+    if (typeof sc !== 'number' || sc < 0) return;
+    const bd = yield req('keyword', 'Draw a border [Yes/No] <Yes>', { options: ['Yes', 'No'], default: { option: 'Yes' } });
+    L.paper = paper; L.orient = orient; L.view = null;
+    api.allEntities().filter((e) => e.type === 'vport').forEach((e) => api.remove(e.id));
+    const r = api.layoutPrintable();
+    const vp = api.addViewport(r);
+    if (vp && sc > 0) { vp.k = 1 / sc; }
+    if (opt(bd) !== 'No') {
+      const m = 5, w = r.x2 + 10 - m, h = r.y2 + 10 - m;
+      api.add({ type: 'pline', closed: true, pts: [{ x: m, y: m }, { x: w, y: m }, { x: w, y: h }, { x: m, y: h }] });
+    }
+    api.markDirty();
+    api.log(`Layout set up: ${paper} ${orient}, scale ${sc > 0 ? '1:' + sc : 'fit'}.`);
+  }
+
+  /* ================= WORKSPACE ================= */
+  function* WORKSPACE(api) {
+    const cur = api.S.workspace === '3d' ? '3D Modeling' : 'Drafting';
+    const k = yield req('keyword', `Enter workspace [Drafting/3D modeling] <${cur}>`, { options: ['Drafting', '3D modeling'], default: { option: cur === 'Drafting' ? 'Drafting' : '3D modeling' } });
+    const o = opt(k); if (!o) return;
+    W()._int.setWorkspace(o === 'Drafting' ? '2d' : '3d', true);
+    api.log(`Workspace: ${o === 'Drafting' ? 'Drafting & Annotation' : '3D Modeling'}.`);
+  }
+
   Object.assign(Commands.defs, {
+    DVIEW: [DVIEW, 'Sets the 3D viewpoint by camera angles; perspective, hidden lines, zoom'],
+    MVSETUP: [MVSETUP, 'Sets up a layout: paper size, orientation, viewport scale and border'],
+    WORKSPACE: [WORKSPACE, 'Switches between the Drafting and 3D Modeling workspaces'],
     ARRAYASSOC: [ARRAYASSOC, 'Sets whether new arrays are associative'],
     CANNOSCALE: [CANNOSCALE, 'Sets the annotation scale for annotative objects in model space'],
     SCALELISTEDIT: [SCALELISTEDIT, 'Adds, deletes or resets scales in the annotation scale list'],
@@ -580,6 +642,6 @@
     SPLINEDIT: [SPLINEDIT, 'Edits a spline: close/open, add/delete/move fit points, reverse, convert to polyline'],
     HATCHEDIT: [HATCHEDIT, 'Changes the pattern, scale, angle or gradient of a hatch'],
   });
-  Object.assign(Commands.aliases, { VS: 'VIEWSECTION', VD: 'VIEWDETAIL', ANNOSCALE: 'CANNOSCALE', ANNOTATIONSCALE: 'CANNOSCALE', ANNO: 'ANNOTATIVE', VB: 'VIEWBASE', BASEVIEW: 'VIEWBASE', VP2: 'VIEWPROJ', PROJVIEW: 'VIEWPROJ', LAS: 'LAYERSTATE', LMAN: 'LAYERSTATE', SPE: 'SPLINEDIT', HE: 'HATCHEDIT' });
+  Object.assign(Commands.aliases, { VS: 'VIEWSECTION', VD: 'VIEWDETAIL', ANNOSCALE: 'CANNOSCALE', ANNOTATIONSCALE: 'CANNOSCALE', DYNBLOCK: 'DYNPROPS', DV: 'DVIEW', WS: 'WORKSPACE', WSCURRENT: 'WORKSPACE', ANNO: 'ANNOTATIVE', VB: 'VIEWBASE', BASEVIEW: 'VIEWBASE', VP2: 'VIEWPROJ', PROJVIEW: 'VIEWPROJ', LAS: 'LAYERSTATE', LMAN: 'LAYERSTATE', SPE: 'SPLINEDIT', HE: 'HATCHEDIT' });
   window.CadoraPlus3 = { entsForView, clipToCircle, sectionGeometry, viewGeometry, projectedFrom, isoFrom, viewName };
 })();

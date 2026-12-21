@@ -1191,6 +1191,14 @@
     "options": []
   },
   {
+    "name": "DVIEW",
+    "aliases": [
+      "DV"
+    ],
+    "description": "Sets the 3D viewpoint by camera angles; perspective, hidden lines, zoom",
+    "options": []
+  },
+  {
     "name": "DWGCOMPARE",
     "aliases": [
       "COMPARE"
@@ -1200,7 +1208,9 @@
   },
   {
     "name": "DYNPROPS",
-    "aliases": [],
+    "aliases": [
+      "DYNBLOCK"
+    ],
     "description": "Changes the parameter values of a dynamic block reference",
     "options": []
   },
@@ -2018,6 +2028,12 @@
       "MV"
     ],
     "description": "Create a layout viewport",
+    "options": []
+  },
+  {
+    "name": "MVSETUP",
+    "aliases": [],
+    "description": "Sets up a layout: paper size, orientation, viewport scale and border",
     "options": []
   },
   {
@@ -3037,6 +3053,15 @@
       "WN"
     ],
     "description": "Electrical: renumber wire numbers top to bottom",
+    "options": []
+  },
+  {
+    "name": "WORKSPACE",
+    "aliases": [
+      "WS",
+      "WSCURRENT"
+    ],
+    "description": "Switches between the Drafting and 3D Modeling workspaces",
     "options": []
   },
   {

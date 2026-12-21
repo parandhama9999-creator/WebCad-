@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.104
+
+- **Five more commands.** TOOLPALETTES (TP) opens a palette of draw, modify and annotate tools plus the blocks of the drawing; a click starts the tool or inserts the block. WORKSPACE switches between Drafting and 3D Modeling. DVIEW sets the 3D viewpoint by camera angles and switches perspective, hidden lines and zoom. MVSETUP sets up a layout in one go: paper size, orientation, a viewport at a chosen scale and a border. DYNBLOCK opens the dynamic-block properties of a block reference (same as DYNPROPS).
+
 ## v1.2.103
 
 - **Seven more familiar commands.** OOPS brings back the objects removed by the last ERASE (or the Delete key). REGEN, REGENALL, REDRAW and REDRAWALL refresh the view. QNEW opens a new drawing and CLOSE closes the current one (asking to save changes). DXFIN opens a DXF file. CLIP clips a block, xref or image to a rectangle (it picks the right one of XCLIP / IMAGECLIP for you). ANNOTATIONSCALE is a new name for the annotation scale command. QUICKPROPERTIES (QP) shows the properties of the selected objects.

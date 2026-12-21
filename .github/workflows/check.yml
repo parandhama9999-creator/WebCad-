@@ -218,6 +218,9 @@ jobs:
       - name: OOPS, REGEN, QNEW, CLOSE, CLIP and other command additions
         run: node webcad/tests/browser/lt-commands.test.js
 
+      - name: TOOLPALETTES, WORKSPACE, DVIEW, MVSETUP, DYNBLOCK
+        run: node webcad/tests/browser/lt-commands2.test.js
+
       - name: Command prompt options are links
         run: node webcad/tests/browser/prompt-links.test.js
 
