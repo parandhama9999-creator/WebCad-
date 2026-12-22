@@ -65,6 +65,9 @@ ok('View3D syncPreview uses cursor3.z instead of dead cursor3.z0', !view3dSrc.in
 ok('View3D SOLID_CMDS includes booleans, 3DARRAY, SCALE3D, 3DPOLY, SHELL, IMPRINT, MESH, NURBS',
   /3DARRAY/.test(view3dSrc) && /SCALE3D/.test(view3dSrc) && /3DPOLY/.test(view3dSrc) && /UNION/.test(view3dSrc) && /IMPRINT/.test(view3dSrc) && /NURBSSURF/.test(view3dSrc));
 ok('View3D wraps api.zoomWindow for 3D', /api\.zoomWindow = /.test(view3dSrc));
+ok('kernel validShape never calls an undefined isShape helper (fillet/chamfer would throw)',
+  !/\bisShape\s*\(/.test(kernelSrc) && /out && out\.wrapped && out\.shapeType === 'solid'/.test(kernelSrc));
+ok('Dynamic UCS follows the solid face plane under the cursor', /S\.dynamicUcs/.test(view3dSrc) && /planeFromNormal/.test(view3dSrc));
 ok('app.js inLayout handles mspace as well as paper', /inLayout: \(\) => space\.mode !== 'model'/.test(appSrc));
 ok('app.js setSpace syncs View3D visibility when entering layout', /View3D\.syncVisibility\(\)/.test(appSrc));
 ok('app.js restore clears transient 3D drag/hover state', /View3D\.clearTransient\(\)/.test(appSrc));

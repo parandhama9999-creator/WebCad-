@@ -74,7 +74,7 @@ partial; **partial** = some of the required behaviour exists; **missing** = not 
 | Solids (39/39) | present |
 | Surfaces | present: PLANESURF, SURFEXTRUDE, SURFREVOLVE, SURFLOFT, SURFOFFSET, plus THICKEN/CONVTOSURFACE/NURBSSURF/CVEDIT. Added in v1.2.116: **SURFSWEEP, SURFBLEND, SURFPATCH, SURFNETWORK, SURFSCULPT**. Added in v1.2.126: **SURFTRIM, SURFUNTRIM, SURFEXTEND, SURFFILLET** (OCCT kernel wrappers; fillet works on shared-edge surface shells/solids, trim uses surface cutters). |
 | Meshes | present (MESHSPLIT implemented) |
-| UCS | present except **DYNAMICUCS** as a named command (dynamic face planes exist) |
+| UCS | present (DYNAMICUCS/DUCS toggle; v1.2.128 makes drawing follow the solid face under the cursor) |
 | View/3D | present (3DWALK/3DFLY aliases + WALKFLY) |
 | Analysis | present: MASSPROP, INTERFERE, SOLIDCHECK. Added in v1.2.118: **CURVATURE, DRAFTANALYSIS** (mesh estimates, no shading display). Added in v1.2.126: **ZEBRA** visual style command (shader stripe display; mesh-based, not exact NURBS curvature lines). |
 

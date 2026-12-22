@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.129
+- 3D: Dynamic UCS now works. With DYNAMICUCS on, drawing a 2D command in the 3D view follows the plane of the solid face under the cursor instead of the fixed view plane.
+
 ## v1.2.128
 - 3D view: commands are smoother too. The rubber band and ghost shapes shown while a command runs are now drawn on their own light layer, so moving the mouse no longer redraws the whole 3D scene. In our test on a 1 MB drawing the cost of each pointer move during a LINE command fell from about 97 ms to about 36 ms. The preview is no longer hidden behind solids, and its lines are slightly less smooth at the edges.
 - Fixed a crash in solid fillets and in the history rebuild that came from an unfinished check of the result shape.

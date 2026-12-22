@@ -56,6 +56,15 @@ const View3D = (() => {
     if (c && c.plane !== undefined && c.plane !== null) return c.plane;
     return VIEW_PLANES[st.view] || null;
   };
+  /* plane through a world point with a world normal (dynamic UCS on a solid face) */
+  function planeFromNormal(o, n) {
+    const N = new THREE.Vector3(n[0], n[1], n[2]).normalize();
+    if (N.lengthSq() < 1e-12) return null;
+    const ref = Math.abs(N.z) < 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
+    const X = new THREE.Vector3().crossVectors(ref, N).normalize();
+    const Y = new THREE.Vector3().crossVectors(N, X).normalize();
+    return { o: V(o[0], o[1], o[2]), x: V(X.x, X.y, X.z), y: V(Y.x, Y.y, Y.z) };
+  }
   function planeForPoint(p3) {
     const base = VIEW_PLANES[st.view];
     if (base) {
@@ -1329,6 +1338,15 @@ const View3D = (() => {
       return new THREE.Vector3(w3.x, w3.y, w3.z || 0);
     };
     if (cobj && cobj.plane !== undefined) return applyGridOrthoPolar(planePoint(cx, cy, cobj.plane), cobj.plane);
+    /* Dynamic UCS: while drawing a 2D command in 3D, follow the solid face under the cursor */
+    if (W().S && W().S.dynamicUcs && (!cobj || !SOLID_CMDS.has(cobj.name))) {
+      const h = pickSolid(cx, cy);
+      if (h && h.face) {
+        const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+        const pl = planeFromNormal([h.point.x, h.point.y, h.point.z], [n.x, n.y, n.z]);
+        if (pl) return applyGridOrthoPolar(planePoint(cx, cy, pl), pl);
+      }
+    }
     const vp = VIEW_PLANES[st.view];
     if (vp && (!cobj || !SOLID_CMDS.has(cobj.name))) return applyGridOrthoPolar(planePoint(cx, cy, vp), vp);
     const h = pickSolid(cx, cy);
