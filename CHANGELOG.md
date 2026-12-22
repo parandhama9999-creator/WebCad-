@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.121
+- Rust core: when a large DXF file is opened, lines, circles, arcs, points and lightweight polylines that carry only plain properties are now read entirely in Rust, without building text for each of their properties. A 6 MB drawing with 120 000 objects opens about twice as fast. Every other object type, and any of these with unusual properties, still goes through the existing reader, and both routes give identical drawings.
+
 ## v1.2.120
 - First part of the Rust core: a new `webcad-core` crate compiled to WebAssembly (`webcad/wasm/cadora_core.wasm`, rebuilt with `webcad-core/build.sh`). Opening large DXF files now splits the file into group-code/value pairs in Rust (about twice as fast on a 1.3-million-pair file); the JavaScript path stays as the fallback, and both give identical drawings.
 
