@@ -5450,7 +5450,12 @@
     inp.onchange = async () => {
       const f = inp.files[0]; if (!f) return;
       try {
-        if (/\.dwg$/i.test(f.name)) { log(`Reading ${f.name}…`, 'muted'); if (window.__TAURI__) { log('DWG open requires the desktop app file dialog. Use Open to select a DWG file.', 'err'); } else { log('DWG support requires the Cadora desktop app.', 'err'); } }
+        if (/\.dwg$/i.test(f.name)) {
+          // the built-in converter turns the DWG into DXF text, which is then attached like any other DXF
+          if (typeof DWG === 'undefined' || !DWG.toDXF) { log('DWG support is not available in this build.', 'err'); return; }
+          log(`Reading ${f.name}…`, 'muted');
+          attachFrom(f, await DWG.toDXF(new Uint8Array(await f.arrayBuffer())), true);
+        }
         else attachFrom(f, await f.text(), /\.dxf$/i.test(f.name));
       } catch (err) { log(`Could not read ${f.name}: ${err.message || err}`, 'err'); }
     };

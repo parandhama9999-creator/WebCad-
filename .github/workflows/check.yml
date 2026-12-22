@@ -320,3 +320,6 @@ jobs:
 
       - name: Ribbon minimise cycle
         run: node webcad/tests/browser/ribbon-min.test.js
+
+      - name: XATTACH accepts a DWG file
+        run: node webcad/tests/browser/xattach-dwg.test.js
