@@ -1,0 +1,51 @@
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
+/* 3D view: moving the mouse with no command running must not redraw the whole WebGL scene or rebuild the
+ * dimension-text overlay (that made the pointer crawl on slow graphics). A running command still redraws.
+ * Run with: node webcad/tests/browser/cursor-3d-fast.test.js */
+'use strict';
+const { chromium } = require('playwright'); const fs = require('fs'); const path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' };
+let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (x ? '  ' + x : '')); if (!ok) fails++; };
+(async () => {
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] });
+  const page = await b.newPage({ viewport: { width: 1400, height: 900 } });
+  const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  await page.route('http://webcad.test/**', (r) => { const p = path.join(ROOT, decodeURIComponent(new URL(r.request().url()).pathname)); fs.existsSync(p) ? r.fulfill({ contentType: MIME[path.extname(p)] || 'text/plain', body: fs.readFileSync(p) }) : r.fulfill({ status: 404, body: '' }); });
+  await page.goto('http://webcad.test/index.html'); await page.waitForTimeout(2500);
+  await page.evaluate(() => {
+    const ents = [];
+    for (let i = 0; i < 30; i++) ents.push({ id: i + 1, type: 'line', layer: '0', x1: i * 10, y1: 0, x2: i * 10 + 8, y2: 30 }, { id: 100 + i, type: 'text', layer: '0', x: i * 10, y: 40, h: 3, rot: 0, text: 'T' + i, align: 'left', style: 'Standard' });
+    ents.push({ id: 500, type: 'dim', kind: 'linear', layer: '0', x1: 0, y1: 0, x2: 100, y2: 0, ox: 50, oy: -15, rot: 0 });
+    WebCAD.loadText('a.json', JSON.stringify({ entities: ents, layers: [{ name: '0', color: 7 }], blocks: {}, units: 'mm' }));
+    WebCAD.submit('ZE'); WebCAD._int.setWorkspace('3d', true);
+  });
+  await page.waitForTimeout(3000);
+  const moves = (n) => page.evaluate(async (n) => {
+    const cv = document.getElementById('cv3d'), rc = cv.getBoundingClientRect();
+    for (let i = 0; i < n; i++) { cv.dispatchEvent(new PointerEvent('pointermove', { clientX: rc.left + 200 + i * 5, clientY: rc.top + 500 + (i % 3), bubbles: true })); await new Promise((r) => requestAnimationFrame(r)); }
+  }, n);
+  await page.evaluate(() => { window.__renders = 0; const o = View3D.draw; View3D.draw = function (...a) { window.__renders++; return o.apply(this, a); }; });
+  await page.evaluate(() => { window.__renders = 0; WebCAD._int.render(); });
+  await page.waitForTimeout(400);
+  check('spy sees a forced redraw', (await page.evaluate(() => window.__renders)) >= 1);
+  await moves(3); await page.waitForTimeout(300);
+  const ov0 = await page.evaluate(() => { const s = document.getElementById('dim3dOverlay'); return { n: s ? s.childNodes.length : -1, first: s && s.firstChild ? 1 : 0 }; });
+  await page.evaluate(() => { window.__renders = 0; window.__first = document.getElementById('dim3dOverlay').firstChild; });
+  await moves(30); await page.waitForTimeout(200);
+  const idle = await page.evaluate(() => ({ renders: window.__renders, same: document.getElementById('dim3dOverlay').firstChild === window.__first }));
+  check('overlay has dimension text to protect', ov0.n > 0, JSON.stringify(ov0));
+  check('plain mouse moves do not redraw the WebGL scene', idle.renders <= 2, 'renders=' + idle.renders);
+  check('plain mouse moves keep the dimension-text overlay', idle.same);
+  // a running command still redraws (rubber band preview)
+  await page.evaluate(() => { WebCAD.submit('LINE'); WebCAD.submit('0,0,0'); window.__renders = 0; });
+  await moves(10); await page.waitForTimeout(200);
+  const cmd = await page.evaluate(() => window.__renders);
+  check('a running command still redraws the scene', cmd >= 5, 'renders=' + cmd);
+  // the cursor layer follows the mouse
+  const cur = await page.evaluate(() => { const o = document.getElementById('cv3dov'); return !!o && !o.hidden; });
+  check('cursor layer visible', cur);
+  check('no page errors', errs.length === 0, errs.join('|'));
+  await b.close();
+  process.exit(fails ? 1 : 0);
+})();

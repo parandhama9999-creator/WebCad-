@@ -1470,9 +1470,13 @@ const View3D = (() => {
           } else setCursor(p);
           const wantPick = !r || r.type === 'select' || r.type === 'entity';
           const hv = wantPick && !win ? pickEntity(clientX, clientY) : null;
+          const prevHover = hoverId;
           if (hv !== hoverId) hoverId = hv;
           const hg = !r && !win ? gripAt3D(clientX, clientY) : null;
           if (I().sync3dCursor) I().sync3dCursor(cursor3, snapHit, clientX, clientY, hoverId, hg, r && r.zDir ? cursor3.h : null);
+          // nothing but the cursor moved (no command, no window, same hovered object): redraw the 2D cursor layer only,
+          // not the whole WebGL scene - this is what keeps the pointer smooth on slow graphics
+          if (!r && !win && hv === prevHover && !anim && !interacting) { drawCursor(); return; }
           I().render();
         });
       }

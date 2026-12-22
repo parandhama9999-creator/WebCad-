@@ -326,3 +326,6 @@ jobs:
 
       - name: XATTACH accepts a DWG file
         run: node webcad/tests/browser/xattach-dwg.test.js
+
+      - name: 3D cursor moves stay light
+        run: node webcad/tests/browser/cursor-3d-fast.test.js
