@@ -340,7 +340,7 @@ const IO = (() => {
     /* entity record r of the Rust fast lane -> the same object parseEntity would have built from its group */
     const NONE32 = 0xFFFFFFFF;
     const buildFast = (r) => {
-      const f = fastRecs, N = f.num, U = f.u, o = r * 10, u = r * 8;
+      const f = fastRecs, N = f.num, U = f.u, o = r * 16, u = r * 12;
       const b = { layer: U[u + 3] === NONE32 ? '0' : f.strs[U[u + 3]] };
       const c = N[o]; if (c > 0 && c < 256) b.color = c;
       const tc = N[o + 1]; if (tc > 0) b.trueColor = tc;
@@ -353,6 +353,56 @@ const IO = (() => {
         case 2: return { ...b, type: 'circle', cx: N[o + 4], cy: N[o + 5], r: N[o + 6] };
         case 3: return { ...b, type: 'arc', cx: N[o + 4], cy: N[o + 5], r: N[o + 6], a1: G.rad(N[o + 7]), a2: G.rad(N[o + 8]) };
         case 4: return { ...b, type: 'point', x: N[o + 4], y: N[o + 5] };
+        case 6: {   // TEXT (same rules as parseEntity)
+          const al = N[o + 12], val = N[o + 13], style = U[u + 7] === NONE32 ? 'Standard' : f.strs[U[u + 7]] || 'Standard';
+          const sh = textStyles[style] && textStyles[style].height ? textStyles[style].height : 0;
+          const h = (N[o + 8] === N[o + 8] ? N[o + 8] : (sh || 2.5)) || 2.5;
+          let rot = G.rad(N[o + 9]);
+          const has11 = N[o + 11] === 1;
+          if ((al === 3 || al === 5) && has11) {
+            const dx = N[o + 6] - N[o + 4], dy = N[o + 7] - N[o + 5];
+            if (Math.hypot(dx, dy) > 1e-9) rot = Math.atan2(dy, dx);
+          }
+          const useAlignPt = has11 && (al === 1 || al === 2 || al === 4 || (al === 0 && val !== 0));
+          let x = useAlignPt ? N[o + 6] : N[o + 4];
+          let y = useAlignPt ? N[o + 7] : N[o + 5];
+          const dyOff = (al === 4 || val === 2) ? -0.35 * h : (val === 3 ? -0.75 * h : 0);
+          if (dyOff) { x -= dyOff * Math.sin(rot); y += dyOff * Math.cos(rot); }
+          const out = { ...b, type: 'text', x, y, h, rot, text: decodeEsc(cleanText(f.text(r))), align: al === 2 ? 'right' : (al === 1 || al === 4) ? 'center' : 'left', style };
+          const wf = N[o + 10];
+          if (wf === wf && Math.abs(wf - ((textStyles[style] && textStyles[style].width) || 1)) > 1e-9) out.wf = wf;
+          return out;
+        }
+        case 7: {   // MTEXT
+          const txt = decodeEsc(cleanMText(f.text(r)));
+          const att = N[o + 12] || 1;
+          const style = U[u + 7] === NONE32 ? 'Standard' : f.strs[U[u + 7]] || 'Standard';
+          const sh = textStyles[style] && textStyles[style].height ? textStyles[style].height : 0;
+          const h = (N[o + 6] === N[o + 6] ? N[o + 6] : (sh || 2.5)) || 2.5;
+          let rot = G.rad(N[o + 8]);
+          if (N[o + 9] === 1) rot = Math.atan2(N[o + 11], N[o + 10]);
+          const col = (att - 1) % 3, row = Math.floor((att - 1) / 3);
+          const w = N[o + 7];
+          let align = col === 1 ? 'center' : col === 2 ? 'right' : 'left';
+          if (col === 0 && w > 0) {
+            const pm = /\\p(?:[^;]*[,x])?q([lcrj])[^;]*;/i.exec(txt);
+            if (pm) align = pm[1].toLowerCase() === 'c' ? 'center' : pm[1].toLowerCase() === 'r' ? 'right' : 'left';
+          }
+          let shiftY = 0;   // the line count is only needed when the text hangs from its middle or bottom
+          if (row !== 0) { const totalH = h + (Ent.wrapLines(txt, h, w).length - 1) * h * 1.667; shiftY = row === 1 ? totalH / 2 : row === 2 ? totalH : 0; }
+          const shiftX = w ? (col === 1 ? -w / 2 : col === 2 ? -w : 0) : 0;
+          const co = Math.cos(rot), si = Math.sin(rot);
+          return { ...b, type: 'mtext', x: N[o + 4] + shiftX * co - shiftY * si, y: N[o + 5] + shiftX * si + shiftY * co, h, w, rot, text: txt, align, style };
+        }
+        case 8: {   // INSERT (no attributes follow)
+          const name = f.strs[U[u + 7]];
+          let sx = N[o + 7], sy = N[o + 8], rot = G.rad(N[o + 9]);
+          if (sy < 0) { sy = -sy; sx = -sx; rot += Math.PI; }
+          const z = N[o + 6];
+          const ins = { ...b, type: 'insert', name, x: N[o + 4], y: N[o + 5], sx, sy, rot, ...(z ? { z } : {}) };
+          if (!blocks[name]) Object.defineProperty(ins, '_rawRec', { value: { type: 'INSERT', groups: f.group(r), owner: undefined }, enumerable: false, configurable: true, writable: true });
+          return ins;
+        }
         default: {
           const s0 = N[o + 4], n = N[o + 5], verts = [];
           for (let k = 0; k < n; k++) verts.push({ x: f.vx[s0 + k], y: f.vy[s0 + k], b: f.vb[s0 + k] });
@@ -896,9 +946,9 @@ const IO = (() => {
       } else if (section !== 'ENTITIES') { readEntity(); continue; }
 
       if (fastRecs) {
-        while (fastAt < fastRecs.n && fastRecs.u[fastAt * 8] < i) fastAt++;
-        if (fastAt < fastRecs.n && fastRecs.u[fastAt * 8] === i) {   // parsed by the Rust fast lane
-          const fe = buildFast(fastAt); i = fastRecs.u[fastAt * 8 + 1]; fastAt++;
+        while (fastAt < fastRecs.n && fastRecs.u[fastAt * 12] < i) fastAt++;
+        if (fastAt < fastRecs.n && fastRecs.u[fastAt * 12] === i) {   // parsed by the Rust fast lane
+          const fe = buildFast(fastAt); i = fastRecs.u[fastAt * 12 + 1]; fastAt++;
           if (section === 'BLOCKS' && curBlock) curBlock.ents.push(fe); else entities.push(fe);
           continue;
         }

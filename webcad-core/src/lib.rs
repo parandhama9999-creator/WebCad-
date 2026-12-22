@@ -97,15 +97,20 @@ pub const T_CIRCLE: u32 = 2;
 pub const T_ARC: u32 = 3;
 pub const T_POINT: u32 = 4;
 pub const T_LWPOLY: u32 = 5;
+pub const T_TEXT: u32 = 6;
+pub const T_MTEXT: u32 = 7;
+pub const T_INSERT: u32 = 8;
 pub const NONE: u32 = u32::MAX;
-pub const NSTRIDE: usize = 10; // f64 per record: color, trueColor, ltScale, lw, v0..v5
-pub const USTRIDE: usize = 8; // u32 per record: start, end, type, layerId, ltId, handleOff, handleLen, extra
+pub const NSTRIDE: usize = 16; // f64 per record: color, trueColor, ltScale, lw, v0..v11
+pub const USTRIDE: usize = 12; // u32 per record: start, end, type, layerId, ltId, handleOff, handleLen, extraId, segStart, segCount, byteStart, byteEnd
 
 static R_NUM: Cell<Vec<f64>> = Cell::new(Vec::new());
 static R_U32: Cell<Vec<u32>> = Cell::new(Vec::new());
 static V_X: Cell<Vec<f64>> = Cell::new(Vec::new());
 static V_Y: Cell<Vec<f64>> = Cell::new(Vec::new());
 static V_B: Cell<Vec<f64>> = Cell::new(Vec::new());
+static SEG_O: Cell<Vec<u32>> = Cell::new(Vec::new());
+static SEG_L: Cell<Vec<u32>> = Cell::new(Vec::new());
 static S_OFFS: Cell<Vec<u32>> = Cell::new(Vec::new());
 static S_LENS: Cell<Vec<u32>> = Cell::new(Vec::new());
 
@@ -153,69 +158,119 @@ impl<'a> Interner<'a> {
 }
 
 fn type_of(v: &[u8]) -> u32 {
-    match v { b"LINE" => T_LINE, b"CIRCLE" => T_CIRCLE, b"ARC" => T_ARC, b"POINT" => T_POINT, b"LWPOLYLINE" => T_LWPOLY, _ => 0 }
+    match v { b"LINE" => T_LINE, b"CIRCLE" => T_CIRCLE, b"ARC" => T_ARC, b"POINT" => T_POINT, b"LWPOLYLINE" => T_LWPOLY, b"TEXT" => T_TEXT, b"MTEXT" => T_MTEXT, b"INSERT" => T_INSERT, _ => 0 }
+}
+
+struct Spec { floats: &'static [i32], ints: &'static [i32], ignore: &'static [i32] }
+fn spec_of(t: u32) -> Spec {
+    match t {
+        T_LINE => Spec { floats: &[10, 20, 30, 11, 21, 31], ints: &[], ignore: &[100, 39, 38] },
+        T_CIRCLE => Spec { floats: &[10, 20, 30, 40], ints: &[], ignore: &[100, 39, 38] },
+        T_ARC => Spec { floats: &[10, 20, 30, 40, 50, 51], ints: &[], ignore: &[100, 39, 38] },
+        T_POINT => Spec { floats: &[10, 20, 30], ints: &[], ignore: &[100, 39, 38] },
+        T_LWPOLY => Spec { floats: &[10, 20, 42, 40, 41, 43], ints: &[70, 90], ignore: &[100, 39, 38] },
+        T_TEXT => Spec { floats: &[10, 20, 30, 11, 21, 31, 40, 41, 50, 51], ints: &[72, 73], ignore: &[100, 39, 38, 71] },
+        T_MTEXT => Spec { floats: &[10, 20, 30, 40, 41, 42, 43, 44, 45, 46, 50, 11, 21, 31], ints: &[71, 72, 73, 63, 90], ignore: &[100, 39, 38] },
+        _ => Spec { floats: &[10, 20, 30, 41, 42, 43, 44, 45, 50], ints: &[66, 70, 71], ignore: &[100, 39, 38] }, // INSERT
+    }
 }
 
 /// Parses one group body (pairs p0..p1). Returns false when it must go to the slow lane.
 #[allow(clippy::too_many_arguments)]
-fn fast_group<'a>(b: &'a [u8], toks: &[(i32, u32, u32)], p0: usize, p1: usize, t: u32, it: &mut Interner<'a>, rec_n: &mut [f64; NSTRIDE], rec_u: &mut [u32; USTRIDE], vx: &mut Vec<f64>, vy: &mut Vec<f64>, vb: &mut Vec<f64>) -> bool {
+fn fast_group<'a>(b: &'a [u8], toks: &[(i32, u32, u32)], p0: usize, p1: usize, t: u32, it: &mut Interner<'a>, rec_n: &mut [f64; NSTRIDE], rec_u: &mut [u32; USTRIDE], vx: &mut Vec<f64>, vy: &mut Vec<f64>, vb: &mut Vec<f64>, seg_o: &mut Vec<u32>, seg_l: &mut Vec<u32>) -> bool {
     let val = |k: usize| -> &'a [u8] { let (_, o, l) = toks[k]; &b[o as usize..(o + l) as usize] };
+    let sp = spec_of(t);
     let mut seen = [false; 6]; // 8, 6, 62, 420, 48, 370
     let mut have5 = false;
-    let mut first = [f64::NAN; 64]; // first occurrence of codes 10..=59 handled below by index code-10
+    let mut first = [0f64; 64];
     let mut have = [false; 64];
-    let mut flag70: Option<i64> = None;
+    let mut ifirst = [0i64; 40];
+    let mut ihave = [false; 40];
+    let (mut have7, mut have2, mut have1) = (false, false, false);
     let nv0 = vx.len();
-    rec_n[0] = f64::NAN; rec_n[1] = f64::NAN; rec_n[2] = f64::NAN; rec_n[3] = f64::NAN;
-    rec_u[3] = NONE; rec_u[4] = NONE; rec_u[5] = 0; rec_u[6] = 0;
-    let allow: &[i32] = match t {
-        T_LINE => &[10, 20, 30, 11, 21, 31],
-        T_CIRCLE => &[10, 20, 30, 40],
-        T_ARC => &[10, 20, 30, 40, 50, 51],
-        T_POINT => &[10, 20, 30],
-        _ => &[10, 20, 42, 70, 90, 43, 38, 39, 40, 41],
-    };
+    let sg0 = seg_o.len();
+    let mut first1: Option<(u32, u32)> = None;
+    for x in rec_n.iter_mut() { *x = f64::NAN; }
+    rec_u[3] = NONE; rec_u[4] = NONE; rec_u[5] = 0; rec_u[6] = 0; rec_u[7] = NONE; rec_u[8] = sg0 as u32; rec_u[9] = 0;
+    let mut ok = true;
     for k in p0..p1 {
         let code = toks[k].0;
         let v = val(k);
+        if sp.ignore.contains(&code) { continue; }
         match code {
-            100 | 39 | 38 if t != T_LWPOLY || code == 100 || code == 39 || code == 38 => {}
-            5 => { if !have5 { if v.contains(&b'^') { return false; } have5 = true; rec_u[5] = toks[k].1; rec_u[6] = toks[k].2; } }
-            8 => { if !seen[0] { if v.contains(&b'^') { return false; } seen[0] = true; rec_u[3] = it.id(v); } }
-            6 => { if !seen[1] { if v.contains(&b'^') { return false; } seen[1] = true; rec_u[4] = it.id(v); } }
+            5 => { if !have5 { if v.contains(&b'^') { ok = false; break; } have5 = true; rec_u[5] = toks[k].1; rec_u[6] = toks[k].2; } }
+            8 => { if !seen[0] { if v.contains(&b'^') { ok = false; break; } seen[0] = true; rec_u[3] = it.id(v); } }
+            6 => { if !seen[1] { if v.contains(&b'^') { ok = false; break; } seen[1] = true; rec_u[4] = it.id(v); } }
+            7 if t == T_TEXT || t == T_MTEXT => { if !have7 { if v.contains(&b'^') { ok = false; break; } have7 = true; rec_u[7] = it.id(v); } }
+            2 if t == T_INSERT => { if !have2 { if v.contains(&b'^') || v.is_empty() { ok = false; break; } have2 = true; rec_u[7] = it.id(v); } }
+            1 if t == T_TEXT || t == T_MTEXT => { if !have1 { if v.contains(&b'^') { ok = false; break; } have1 = true; first1 = Some((toks[k].1, toks[k].2)); } }
+            3 if t == T_MTEXT => { if v.contains(&b'^') { ok = false; break; } seg_o.push(toks[k].1); seg_l.push(toks[k].2); }
             62 | 420 | 48 | 370 => {
                 let (slot, idx) = match code { 62 => (0usize, 2usize), 420 => (1, 3), 48 => (2, 4), _ => (3, 5) };
-                if !seen[idx] { seen[idx] = true; match strict_f64(v) { Some(x) => rec_n[slot] = x, None => return false } }
+                if !seen[idx] { seen[idx] = true; match strict_f64(v) { Some(x) => rec_n[slot] = x, None => { ok = false; break; } } }
             }
-            c if allow.contains(&c) => {
-                if t == T_LWPOLY {
-                    match c {
-                        10 => { match strict_f64(v) { Some(x) => { vx.push(x); vy.push(0.0); vb.push(0.0); } None => return false } }
-                        20 => { if vx.len() > nv0 { match strict_f64(v) { Some(x) => { let l = vy.len() - 1; vy[l] = x; } None => return false } } }
-                        42 => { if vx.len() > nv0 { match strict_f64(v) { Some(x) => { let l = vb.len() - 1; vb[l] = x; } None => return false } } }
-                        70 => { if flag70.is_none() { match strict_int(v) { Some(x) => flag70 = Some(x), None => return false } } }
-                        _ => {} // 90, 43, 38, 39, 40, 41: the JavaScript parser ignores them
-                    }
-                } else {
-                    let idx = (c - 10) as usize;
-                    if !have[idx] { have[idx] = true; match strict_f64(v) { Some(x) => first[idx] = x, None => return false } }
+            c if t == T_LWPOLY && (c == 10 || c == 20 || c == 42) => {
+                match c {
+                    10 => match strict_f64(v) { Some(x) => { vx.push(x); vy.push(0.0); vb.push(0.0); } None => { ok = false; break; } },
+                    20 => { if vx.len() > nv0 { match strict_f64(v) { Some(x) => { let l = vy.len() - 1; vy[l] = x; } None => { ok = false; break; } } } }
+                    _ => { if vx.len() > nv0 { match strict_f64(v) { Some(x) => { let l = vb.len() - 1; vb[l] = x; } None => { ok = false; break; } } } }
                 }
             }
-            _ => return false,
+            c if sp.floats.contains(&c) => {
+                let idx = (c - 10) as usize;
+                if !have[idx] { have[idx] = true; match strict_f64(v) { Some(x) => first[idx] = x, None => { ok = false; break; } } }
+            }
+            c if sp.ints.contains(&c) => {
+                let idx = (c - 60) as usize;
+                if idx < 40 && !ihave[idx] { ihave[idx] = true; match strict_int(v) { Some(x) => ifirst[idx] = x, None => { ok = false; break; } } }
+            }
+            _ => { ok = false; break; }
         }
     }
+    if !ok { vx.truncate(nv0); vy.truncate(nv0); vb.truncate(nv0); seg_o.truncate(sg0); seg_l.truncate(sg0); return false; }
     let g = |c: usize| -> f64 { let i = c - 10; if have[i] { first[i] } else { 0.0 } };
+    let gi = |c: usize, d: i64| -> i64 { let i = c - 60; if ihave[i] { ifirst[i] } else { d } };
+    let fail = |vx: &mut Vec<f64>, vy: &mut Vec<f64>, vb: &mut Vec<f64>, so: &mut Vec<u32>, sl: &mut Vec<u32>| { vx.truncate(nv0); vy.truncate(nv0); vb.truncate(nv0); so.truncate(sg0); sl.truncate(sg0); false };
     match t {
         T_LINE => { rec_n[4] = g(10); rec_n[5] = g(20); rec_n[6] = g(11); rec_n[7] = g(21); }
         T_CIRCLE => { rec_n[4] = g(10); rec_n[5] = g(20); rec_n[6] = g(40); }
         T_ARC => { rec_n[4] = g(10); rec_n[5] = g(20); rec_n[6] = g(40); rec_n[7] = g(50); rec_n[8] = g(51); }
         T_POINT => { rec_n[4] = g(10); rec_n[5] = g(20); }
-        _ => {
+        T_LWPOLY => {
             let n = vx.len() - nv0;
-            if n < 2 { vx.truncate(nv0); vy.truncate(nv0); vb.truncate(nv0); return false; }
-            rec_n[4] = nv0 as f64; rec_n[5] = n as f64; rec_n[6] = if flag70.map_or(false, |f| f & 1 == 1) { 1.0 } else { 0.0 };
+            if n < 2 { return fail(vx, vy, vb, seg_o, seg_l); }
+            rec_n[4] = nv0 as f64; rec_n[5] = n as f64; rec_n[6] = if gi(70, 0) & 1 == 1 { 1.0 } else { 0.0 };
         }
+        T_TEXT => {
+            if !have1 { /* get(g, 1, '') -> empty text */ } else if let Some((o, l)) = first1 { seg_o.push(o); seg_l.push(l); }
+            rec_n[4] = g(10); rec_n[5] = g(20); rec_n[6] = g(11); rec_n[7] = g(21);
+            rec_n[8] = if have[30] { first[30] } else { f64::NAN }; // code 40 -> h (NaN when absent)
+            rec_n[9] = g(50);
+            rec_n[10] = if have[31] { first[31] } else { f64::NAN }; // code 41 -> wf
+            rec_n[11] = if have[1] { 1.0 } else { 0.0 }; // has11
+            rec_n[12] = gi(72, 0) as f64; rec_n[13] = gi(73, 0) as f64;
+        }
+        T_MTEXT => {
+            if let Some((o, l)) = first1 { seg_o.push(o); seg_l.push(l); }
+            rec_n[4] = g(10); rec_n[5] = g(20);
+            rec_n[6] = if have[30] { first[30] } else { f64::NAN }; // 40 -> h
+            rec_n[7] = if have[31] { first[31] } else { 0.0 };     // 41 -> w
+            rec_n[8] = g(50);
+            rec_n[9] = if have[1] { 1.0 } else { 0.0 };            // has11
+            rec_n[10] = g(11); rec_n[11] = g(21);
+            rec_n[12] = gi(71, 1) as f64;
+        }
+        T_INSERT => {
+            if have2 && gi(66, 0) != 0 { return fail(vx, vy, vb, seg_o, seg_l); }
+            if !have2 { return fail(vx, vy, vb, seg_o, seg_l); }
+            rec_n[4] = g(10); rec_n[5] = g(20); rec_n[6] = g(30);
+            rec_n[7] = if have[31] { first[31] } else { 1.0 }; // 41
+            rec_n[8] = if have[32] { first[32] } else { 1.0 }; // 42
+            rec_n[9] = g(50);
+        }
+        _ => return fail(vx, vy, vb, seg_o, seg_l),
     }
+    rec_u[9] = (seg_o.len() - sg0) as u32;
     true
 }
 
@@ -229,7 +284,8 @@ pub unsafe extern "C" fn dxf_parse(ptr: *const u8, len: usize) -> i32 {
     c.clear(); o.clear(); l.clear();
     for (code, off, ln) in &toks { c.push(*code); o.push(*off); l.push(*ln); }
     let (rn, ru, vx, vy, vb) = (R_NUM.get(), R_U32.get(), V_X.get(), V_Y.get(), V_B.get());
-    rn.clear(); ru.clear(); vx.clear(); vy.clear(); vb.clear();
+    let (sgo, sgl) = (SEG_O.get(), SEG_L.get());
+    rn.clear(); ru.clear(); vx.clear(); vy.clear(); vb.clear(); sgo.clear(); sgl.clear();
     let mut it = Interner { map: std::collections::HashMap::new(), offs: Vec::new(), lens: Vec::new(), base: b.as_ptr() };
     let n = toks.len();
     let mut p = 0usize;
@@ -242,8 +298,8 @@ pub unsafe extern "C" fn dxf_parse(ptr: *const u8, len: usize) -> i32 {
         if t != 0 {
             let mut rn_ = [0f64; NSTRIDE];
             let mut ru_ = [0u32; USTRIDE];
-            if fast_group(b, &toks, p + 1, e, t, &mut it, &mut rn_, &mut ru_, vx, vy, vb) {
-                ru_[0] = p as u32; ru_[1] = e as u32; ru_[2] = t; ru_[7] = 0;
+            if fast_group(b, &toks, p + 1, e, t, &mut it, &mut rn_, &mut ru_, vx, vy, vb, sgo, sgl) {
+                ru_[0] = p as u32; ru_[1] = e as u32; ru_[2] = t; ru_[10] = toks[p].1; ru_[11] = { let (_, o, l) = toks[e - 1]; o + l };
                 rn.extend_from_slice(&rn_); ru.extend_from_slice(&ru_);
             }
         }
@@ -266,6 +322,12 @@ pub extern "C" fn dxf_vx_ptr() -> *const f64 { V_X.get().as_ptr() }
 pub extern "C" fn dxf_vy_ptr() -> *const f64 { V_Y.get().as_ptr() }
 #[no_mangle]
 pub extern "C" fn dxf_vb_ptr() -> *const f64 { V_B.get().as_ptr() }
+#[no_mangle]
+pub extern "C" fn dxf_seg_count() -> u32 { SEG_O.get().len() as u32 }
+#[no_mangle]
+pub extern "C" fn dxf_seg_offs_ptr() -> *const u32 { SEG_O.get().as_ptr() }
+#[no_mangle]
+pub extern "C" fn dxf_seg_lens_ptr() -> *const u32 { SEG_L.get().as_ptr() }
 #[no_mangle]
 pub extern "C" fn dxf_str_count() -> u32 { S_OFFS.get().len() as u32 }
 #[no_mangle]

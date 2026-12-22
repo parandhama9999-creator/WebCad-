@@ -62,6 +62,43 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
     return { len: txt.length, n: withCore.entities.length, same: a === b, rawSame: ra === rb, aLen: a.length, firstDiff: a === b ? -1 : [...a].findIndex((ch, i) => ch !== b[i]) };
   });
   check('mixed fast/slow-lane drawing is identical with and without the Rust parser', m.same && m.rawSame && m.n > 3000, JSON.stringify(m));
+  // TEXT, MTEXT and INSERT: every alignment, style, size, attachment, width, rotation, mirrored and undefined-block insert
+  const t = await page.evaluate(() => {
+    const L = [];
+    const w = (c, v) => L.push(String(c), String(v));
+    w(0, 'SECTION'); w(2, 'TABLES'); w(0, 'TABLE'); w(2, 'STYLE');
+    w(0, 'STYLE'); w(2, 'Standard'); w(40, 0); w(41, 1); w(3, 'txt');
+    w(0, 'STYLE'); w(2, 'Tall'); w(40, 4); w(41, 0.8); w(3, 'arial.ttf');
+    w(0, 'ENDTAB'); w(0, 'ENDSEC');
+    w(0, 'SECTION'); w(2, 'BLOCKS');
+    w(0, 'BLOCK'); w(2, 'B1'); w(10, 0); w(20, 0); w(0, 'LINE'); w(8, '0'); w(10, 0); w(20, 0); w(11, 1); w(21, 1);
+    w(0, 'TEXT'); w(8, '0'); w(10, 1); w(20, 1); w(40, 2); w(1, 'in block');
+    w(0, 'INSERT'); w(2, 'B1'); w(10, 5); w(20, 5);
+    w(0, 'ENDBLK'); w(0, 'ENDSEC');
+    w(0, 'SECTION'); w(2, 'ENTITIES');
+    for (let i = 0; i < 400; i++) {
+      const al = i % 6, vt = i % 4, st = ['Standard', 'Tall', 'Missing'][i % 3];
+      w(0, 'TEXT'); w(5, 'A' + i.toString(16)); w(8, ['0', 'TXT'][i % 2]); w(100, 'AcDbEntity'); w(100, 'AcDbText');
+      w(10, i * 2); w(20, i); w(30, 0); if (i % 5) w(40, [0, 2.5, 1.75, 5][i % 4]); w(1, ['Hello %%c25 %%d %%p', 'Abc \\U+00D8 {x}', '', 'Ünï ' + i][i % 4]); w(50, (i * 13) % 360);
+      if (i % 3 === 0) w(41, [0.8, 1, 1.3][i % 3 + (i % 2)] || 1); w(7, st); w(72, al); if (al) { w(11, i * 2 + 1); w(21, i + 2); w(31, 0); } w(73, vt); w(100, 'AcDbText'); w(51, 0);
+      w(0, 'MTEXT'); w(8, 'M'); w(100, 'AcDbMText'); w(10, i); w(20, -i); w(30, 0); if (i % 4) w(40, [2.5, 3, 0, 1.2][i % 4]); w(41, [0, 30, 55.5][i % 3]); w(71, (i % 9) + 1); w(72, 5);
+      w(3, 'Part one '); w(3, 'part two\\P'); w(1, i % 2 ? '\\pxqc;Centered ' + i + ' \\Pline two' : 'plain ' + i); if (i % 5 === 0) { w(11, 0.7); w(21, 0.7); w(31, 0); } else w(50, (i * 5) % 360); w(7, st);
+      w(0, 'INSERT'); w(5, 'B' + i.toString(16)); w(8, 'I'); w(100, 'AcDbBlockReference'); w(2, i % 7 === 0 ? 'NOPE' : 'B1'); w(10, i); w(20, i * 3); w(30, i % 3 ? 0 : 1.5); if (i % 2) w(41, 1.5); if (i % 3 === 1) w(42, i % 2 ? -2 : 0.5); w(50, (i * 7) % 360); if (i % 9 === 0) w(66, 0); if (i % 11 === 0) w(43, 1); if (i % 13 === 0) { w(70, 2); w(71, 3); w(44, 5); w(45, 6); }
+      if (i % 17 === 0) { w(0, 'INSERT'); w(2, 'B1'); w(10, 1); w(20, 1); w(66, 1); w(0, 'ATTRIB'); w(8, '0'); w(10, 1); w(20, 1); w(40, 1); w(1, 'v'); w(2, 'TAG'); w(0, 'SEQEND'); }
+      if (i % 19 === 0) { w(0, 'TEXT'); w(8, '0'); w(10, 1); w(20, 1); w(40, 2); w(1, 'caret ^J here'); }
+      if (i % 23 === 0) { w(0, 'INSERT'); w(2, ''); w(10, 1); w(20, 1); }
+    }
+    w(0, 'ENDSEC'); w(0, 'EOF');
+    const txt = L.join('\r\n') + '\r\n';
+    const withCore = IO.fromDXF(txt), ready = CadoraCore.ready; CadoraCore.ready = false;
+    const without = IO.fromDXF(txt); CadoraCore.ready = ready;
+    const ser = (o) => JSON.stringify([o.entities, o.blocks, o.raw, o.textStyles || null]);
+    const a = ser(withCore), b = ser(without);
+    const fp = CadoraCore.dxfParse(txt).fast, fc = {}; for (let r = 0; r < fp.n; r++) { const k = fp.u[r * 12 + 2]; fc[k] = (fc[k] || 0) + 1; }
+    const types = {}; withCore.entities.forEach((e) => { types[e.type] = (types[e.type] || 0) + 1; });
+    return { len: txt.length, same: a === b, types, fast: fc, firstDiff: a === b ? -1 : [...a].findIndex((ch, i) => ch !== b[i]), ctx: a === b ? '' : a.slice(0, 0) };
+  });
+  check('TEXT / MTEXT / INSERT drawing identical with and without the Rust parser', t.same && t.types.text > 300 && t.types.mtext > 300 && t.types.insert > 300 && t.fast[6] > 250 && t.fast[7] > 250 && t.fast[8] > 250, JSON.stringify(t));
   check('no page errors', !errs.length, errs.join(' | '));
   await b.close(); process.exit(fails ? 1 : 0);
 })();
