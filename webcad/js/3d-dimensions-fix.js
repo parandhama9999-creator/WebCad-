@@ -42,8 +42,8 @@
     /* The text overlay only changes with the drawing or the camera. A mouse move redraws the 3D view many times a second,
        so rebuild it only when its inputs changed. */
     const S3 = View3D.state, W3 = WebCAD._int && WebCAD._int.sceneToken ? WebCAD._int.sceneToken() : '';
-    const key = [W3, S3.persp ? 1 : 0, S3.halfH, S3.dir.join(','), S3.up.join(','), S3.target.join(','), svg.parentElement ? svg.parentElement.clientWidth + 'x' + svg.parentElement.clientHeight : ''].join('|');
-    if (svg._key === key && svg.firstChild) return;
+    const key = !S3 ? '' : [W3, S3.persp ? 1 : 0, S3.halfH, S3.dir.join(','), S3.up.join(','), S3.target.join(','), svg.parentElement ? svg.parentElement.clientWidth + 'x' + svg.parentElement.clientHeight : ''].join('|');
+    if (S3 && svg._key === key && svg.firstChild) return;
     svg._key = key;
     svg.replaceChildren();
     const ns = 'http://www.w3.org/2000/svg';

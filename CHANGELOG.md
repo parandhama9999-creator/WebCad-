@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.126
+- 3D view: the mouse pointer is much smoother. Moving it with no command running used to redraw the whole 3D scene and rebuild all dimension texts on every move, which crawled on computers with slow graphics. Now only the cursor layer is redrawn, and the dimension texts are rebuilt only when the drawing or the camera changes. On a 1 MB drawing the cost per pointer move fell from about 94 ms to about 19 ms in our test.
+
 ## v1.2.125
 - **DWG drawings made in an elevation (side-view) UCS now open in one piece.** When a drawing was saved with the model-space UCS tuned to a side or front view (for example, UCS X = world Y and UCS Y = world Z), the file stores points in two different orientations: circles, arcs, hatches, polylines, blocks and simple text were already in the drawing plane, while line ends, notes, leaders, tolerances and dimension points sat in a different world plane, and dimensions carried measurements computed in that plane. The built-in DWG converter now recognises that UCS from the file's header, maps those world-plane points into the drawing plane and fixes the linear dimension measurements. Hatches and fills, notes, leaders, tolerances and all dimensions now appear together at their correct places, and dimensions are imported as editable dimensions instead of pictures. Drawings with a normal plan-view UCS are untouched.
 
