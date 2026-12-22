@@ -88,6 +88,9 @@ jobs:
       - name: Run DWG text-encoding tests
         run: node webcad/tests/dwg-unicode.test.js
 
+      - name: Run DWG elevation-UCS import tests
+        run: node webcad/tests/dwg-ucs-plane.test.js
+
       - name: Run older-AutoCAD import tests (nested blocks, attributes, layouts, xrefs)
         run: node webcad/tests/legacy-import.test.js
 

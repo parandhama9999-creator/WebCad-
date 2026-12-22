@@ -85,7 +85,8 @@ partial; **partial** = some of the required behaviour exists; **missing** = not 
   per-command audit is ongoing.
 - Performance target (100 000 entities at 30 fps) is not benchmarked here.
 - DXF round-trip has regression tests (`roundtrip`, `dxf-*` tests); DWG import is tested through
-  `dwg-*` tests. No third-party drawings are used.
+  `dwg-*` tests (including `dwg-ucs-plane.test.js` for drawings authored in an elevation UCS,
+  v1.2.124). No third-party drawings are used.
 
 ## Work order
 

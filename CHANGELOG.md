@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.125
+- **DWG drawings made in an elevation (side-view) UCS now open in one piece.** When a drawing was saved with the model-space UCS tuned to a side or front view (for example, UCS X = world Y and UCS Y = world Z), the file stores points in two different orientations: circles, arcs, hatches, polylines, blocks and simple text were already in the drawing plane, while line ends, notes, leaders, tolerances and dimension points sat in a different world plane, and dimensions carried measurements computed in that plane. The built-in DWG converter now recognises that UCS from the file's header, maps those world-plane points into the drawing plane and fixes the linear dimension measurements. Hatches and fills, notes, leaders, tolerances and all dimensions now appear together at their correct places, and dimensions are imported as editable dimensions instead of pictures. Drawings with a normal plan-view UCS are untouched.
+
 ## v1.2.124
 - Attaching a drawing (XATTACH) now accepts DWG files in the desktop app. Before, it stopped with a message asking you to use Open instead.
 
