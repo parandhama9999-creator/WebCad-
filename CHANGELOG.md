@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.123
+- **The licence key survives uninstalling.** The key is also kept in a small backup outside the application data folder, so ticking "Delete the application data" in the uninstaller no longer loses the licence: after a reinstall the app finds it again. Deactivate (removing the key) still deletes both copies.
+
 ## v1.2.122
 - Rust core: single-line text, multi-line text and block insertions in large DXF files are now also read in Rust. Files full of notes and labels open up to about 3.5 times faster. Text with unusual properties, and block insertions that carry attributes, still use the existing reader, and both routes give identical drawings.
 

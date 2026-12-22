@@ -233,6 +233,35 @@ fn key_file(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_config_dir().ok().map(|d| d.join("licence-key.txt"))
 }
 
+/// A copy of the licence key outside the application data folder, so uninstalling
+/// (also with "Delete the application data" ticked) does not lose the licence.
+fn key_backup_file() -> Option<PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+        .or_else(|| std::env::var_os("XDG_DATA_HOME").map(PathBuf::from))
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
+        .or_else(|| std::env::var_os("APPDATA").map(PathBuf::from))?;
+    Some(base.join("Cadora").join("licence-key.txt"))
+}
+
+/// The stored key: the app config copy, or the backup (which is then restored).
+fn read_stored_key(app: &AppHandle) -> Option<String> {
+    if let Some(kf) = key_file(app) {
+        if let Ok(s) = std::fs::read_to_string(&kf) {
+            let s = s.trim();
+            if !s.is_empty() { return Some(s.to_string()); }
+        }
+    }
+    let bf = key_backup_file()?;
+    let s = std::fs::read_to_string(&bf).ok()?;
+    let s = s.trim();
+    if s.is_empty() { return None; }
+    if let Some(kf) = key_file(app) {
+        if let Some(p) = kf.parent() { let _ = std::fs::create_dir_all(p); }
+        let _ = std::fs::write(&kf, s);
+    }
+    Some(s.to_string())
+}
+
 fn read_trial_file(path: &PathBuf) -> Option<(TrialStateFile, bool)> {
     let text = std::fs::read_to_string(path).ok()?;
     let st: TrialStateFile = serde_json::from_str(&text).ok()?;
@@ -289,11 +318,10 @@ pub fn trial_status(app: &AppHandle) -> (i64, bool, i64, i64) {
 
 fn status_inner(app: &AppHandle) -> LicenceStatus {
     // Stored key wins when valid; otherwise trial/invalid reporting.
-    if let Some(kf) = key_file(app) {
-        if let Ok(stored) = std::fs::read_to_string(&kf) {
-            let stored = stored.trim();
-            if !stored.is_empty() {
-                return match verify_key(stored) {
+    if let Some(stored) = read_stored_key(app) {
+        let stored = stored.as_str();
+        if !stored.is_empty() {
+            return match verify_key(stored) {
                     Ok(p) => LicenceStatus {
                         mode: "licensed".into(),
                         name: Some(p.name.clone()),
@@ -322,7 +350,6 @@ fn status_inner(app: &AppHandle) -> LicenceStatus {
                     },
                 };
             }
-        }
     }
     let (days_left, expired, first, _) = trial_status(app);
     let tampered = expired && days_left > 0; // days_left>0 but expired ⇒ MAC tamper
@@ -381,6 +408,13 @@ pub fn licence_activate(app: AppHandle, key: String) -> Result<Payload, String> 
         }
         std::fs::write(&kf, &cleaned).map_err(|e| format!("cannot save licence key: {e}"))?;
     }
+    // Keep a copy outside the application data folder so uninstalling does not lose the licence.
+    if let Some(bf) = key_backup_file() {
+        if let Some(parent) = bf.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&bf, &cleaned);
+    }
     Ok(payload)
 }
 
@@ -388,6 +422,9 @@ pub fn licence_activate(app: AppHandle, key: String) -> Result<Payload, String> 
 pub fn licence_remove_key(app: AppHandle) {
     if let Some(kf) = key_file(&app) {
         let _ = std::fs::remove_file(kf);
+    }
+    if let Some(bf) = key_backup_file() {
+        let _ = std::fs::remove_file(bf);
     }
     // Trial files are deliberately NOT touched: removing a key never resets the trial.
 }
