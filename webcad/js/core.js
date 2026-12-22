@@ -23,6 +23,33 @@
       return out;
     } finally { X.cc_free(p, b.length); }
   };
+  /* DXF text -> { pairs, fast }.  `pairs` is the usual [[code, value], ...] list, except that the body of every entity the
+   * Rust fast lane parsed (LINE, CIRCLE, ARC, POINT, LWPOLYLINE with only plain codes) is one shared placeholder pair, so no
+   * strings are built for it. `fast` describes those entities; see fromDXF in io.js. */
+  const FAST_PAIR = Object.freeze([-1, '']);
+  C.FAST_PAIR = FAST_PAIR;
+  C.dxfParse = function (text) {
+    if (!X) return null;
+    const b = enc.encode(text), p = X.cc_alloc(b.length);
+    try {
+      new Uint8Array(X.memory.buffer, p, b.length).set(b);
+      const n = X.dxf_parse(p, b.length);
+      if (n < 0) return null;
+      const mem = X.memory.buffer, nr = X.dxf_rec_count(), ns = X.dxf_str_count();
+      const codes = new Int32Array(mem, X.dxf_codes_ptr(), n), offs = new Uint32Array(mem, X.dxf_offs_ptr(), n), lens = new Uint32Array(mem, X.dxf_lens_ptr(), n);
+      const num = new Float64Array(mem, X.dxf_rec_num_ptr(), nr * 10).slice(), u = new Uint32Array(mem, X.dxf_rec_u32_ptr(), nr * 8).slice();
+      let totalV = 0; for (let r = 0; r < nr; r++) if (u[r * 8 + 2] === 5) totalV += num[r * 10 + 5];
+      const vx = new Float64Array(mem, X.dxf_vx_ptr(), totalV).slice(), vy = new Float64Array(mem, X.dxf_vy_ptr(), totalV).slice(), vb = new Float64Array(mem, X.dxf_vb_ptr(), totalV).slice();
+      const so = new Uint32Array(mem, X.dxf_str_offs_ptr(), ns), sl = new Uint32Array(mem, X.dxf_str_lens_ptr(), ns), strs = new Array(ns);
+      for (let k = 0; k < ns; k++) strs[k] = dec.decode(b.subarray(so[k], so[k] + sl[k]));
+      const pairs = new Array(n); let r = 0;
+      for (let i = 0; i < n; i++) {
+        while (r < nr && u[r * 8 + 1] <= i) r++;
+        pairs[i] = r < nr && i > u[r * 8] ? FAST_PAIR : [codes[i] === NAN_CODE ? NaN : codes[i], dec.decode(b.subarray(offs[i], offs[i] + lens[i]))];
+      }
+      return { pairs, fast: { n: nr, num, u, vx, vy, vb, strs, handle: (rec) => { const o = u[rec * 8 + 5], l = u[rec * 8 + 6]; return l ? dec.decode(b.subarray(o, o + l)) : ''; } } };
+    } finally { X.cc_free(p, b.length); }
+  };
   C.load = function (url) {
     if (typeof WebAssembly === 'undefined' || typeof fetch === 'undefined') return Promise.resolve(false);
     return fetch(url || 'wasm/cadora_core.wasm').then((r) => r.arrayBuffer()).then((buf) => WebAssembly.instantiate(buf, {}))

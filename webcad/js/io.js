@@ -239,7 +239,10 @@ const IO = (() => {
   }
   function fromDXF(text, opts = {}) {
     const dimEditable = opts.dimBlocks !== true;
-    let pairs = typeof CadoraCore !== 'undefined' && CadoraCore.ready && text.length > 20000 ? CadoraCore.dxfPairs(text) : null;   // Rust tokenizer for big files
+    const parsed = typeof CadoraCore !== 'undefined' && CadoraCore.ready && text.length > 20000 ? CadoraCore.dxfParse(text) : null;   // Rust parser for big files
+    let pairs = parsed ? parsed.pairs : null;
+    const fastRecs = parsed ? parsed.fast : null;
+    let fastAt = 0;
     if (pairs) { for (let i = 0; i < pairs.length; i++) { const q = pairs[i]; if (TEXT_CODES.has(q[0]) && q[1].includes('^')) q[1] = dxfUncaret(q[1]); } }
     else {
       pairs = [];
@@ -334,6 +337,29 @@ const IO = (() => {
       return 'Arial';   // an unknown SHX font still falls back to Arial
     };
     /* Cadora private XDATA: 1001 WEBCAD + JSON split over 1000 chunks (chunks are kept in order). */
+    /* entity record r of the Rust fast lane -> the same object parseEntity would have built from its group */
+    const NONE32 = 0xFFFFFFFF;
+    const buildFast = (r) => {
+      const f = fastRecs, N = f.num, U = f.u, o = r * 10, u = r * 8;
+      const b = { layer: U[u + 3] === NONE32 ? '0' : f.strs[U[u + 3]] };
+      const c = N[o]; if (c > 0 && c < 256) b.color = c;
+      const tc = N[o + 1]; if (tc > 0) b.trueColor = tc;
+      if (U[u + 4] !== NONE32) { const lt = f.strs[U[u + 4]].toUpperCase(); if (LINETYPES[lt]) b.lt = lt; }
+      const lts = N[o + 2]; if (lts > 0 && lts !== 1) b.ltScale = lts;
+      const lw = N[o + 3]; if (lw > 0) { b.lw = lwOf(lw); b._lwDxf = lw; }
+      if (U[u + 6]) b._dxfHandle = f.handle(r);
+      switch (U[u + 2]) {
+        case 1: return { ...b, type: 'line', x1: N[o + 4], y1: N[o + 5], x2: N[o + 6], y2: N[o + 7] };
+        case 2: return { ...b, type: 'circle', cx: N[o + 4], cy: N[o + 5], r: N[o + 6] };
+        case 3: return { ...b, type: 'arc', cx: N[o + 4], cy: N[o + 5], r: N[o + 6], a1: G.rad(N[o + 7]), a2: G.rad(N[o + 8]) };
+        case 4: return { ...b, type: 'point', x: N[o + 4], y: N[o + 5] };
+        default: {
+          const s0 = N[o + 4], n = N[o + 5], verts = [];
+          for (let k = 0; k < n; k++) verts.push({ x: f.vx[s0 + k], y: f.vy[s0 + k], b: f.vb[s0 + k] });
+          return plineFrom(b, verts, N[o + 6] === 1);
+        }
+      }
+    };
     const sidecar = (g) => {
       const i0 = g.findIndex((p) => p[0] === 1001 && p[1] === 'WEBCAD');
       if (i0 < 0) return null;
@@ -869,6 +895,14 @@ const IO = (() => {
         if (!curBlock) { readEntity(); continue; }
       } else if (section !== 'ENTITIES') { readEntity(); continue; }
 
+      if (fastRecs) {
+        while (fastAt < fastRecs.n && fastRecs.u[fastAt * 8] < i) fastAt++;
+        if (fastAt < fastRecs.n && fastRecs.u[fastAt * 8] === i) {   // parsed by the Rust fast lane
+          const fe = buildFast(fastAt); i = fastRecs.u[fastAt * 8 + 1]; fastAt++;
+          if (section === 'BLOCKS' && curBlock) curBlock.ents.push(fe); else entities.push(fe);
+          continue;
+        }
+      }
       const { type, g } = readEntity();
       const side = sidecar(g);
       let e = null;

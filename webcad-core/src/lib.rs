@@ -88,6 +88,191 @@ pub extern "C" fn dxf_offs_ptr() -> *const u32 { DXF_OFFS.get().as_ptr() }
 #[no_mangle]
 pub extern "C" fn dxf_lens_ptr() -> *const u32 { DXF_LENS.get().as_ptr() }
 
+/* ------------------------- DXF entity fast lane ---------------------------- */
+/// Entities that carry only a known set of group codes (LINE, CIRCLE, ARC, POINT, LWPOLYLINE) are parsed here,
+/// straight from the tokens, so JavaScript never has to build string pairs for them. A group with any code,
+/// value or shape this lane does not handle exactly like the JavaScript parser is left alone ("slow lane").
+pub const T_LINE: u32 = 1;
+pub const T_CIRCLE: u32 = 2;
+pub const T_ARC: u32 = 3;
+pub const T_POINT: u32 = 4;
+pub const T_LWPOLY: u32 = 5;
+pub const NONE: u32 = u32::MAX;
+pub const NSTRIDE: usize = 10; // f64 per record: color, trueColor, ltScale, lw, v0..v5
+pub const USTRIDE: usize = 8; // u32 per record: start, end, type, layerId, ltId, handleOff, handleLen, extra
+
+static R_NUM: Cell<Vec<f64>> = Cell::new(Vec::new());
+static R_U32: Cell<Vec<u32>> = Cell::new(Vec::new());
+static V_X: Cell<Vec<f64>> = Cell::new(Vec::new());
+static V_Y: Cell<Vec<f64>> = Cell::new(Vec::new());
+static V_B: Cell<Vec<f64>> = Cell::new(Vec::new());
+static S_OFFS: Cell<Vec<u32>> = Cell::new(Vec::new());
+static S_LENS: Cell<Vec<u32>> = Cell::new(Vec::new());
+
+/// Strict decimal number: [+-]digits[.digits][e[+-]digits] (also ".5" and "5."). Anything else -> None.
+pub fn strict_f64(b: &[u8]) -> Option<f64> {
+    let n = b.len();
+    if n == 0 { return None; }
+    let mut i = 0;
+    if b[i] == b'+' || b[i] == b'-' { i += 1; }
+    let ds = i;
+    while i < n && b[i].is_ascii_digit() { i += 1; }
+    let mut digits = i - ds;
+    if i < n && b[i] == b'.' { i += 1; let fs = i; while i < n && b[i].is_ascii_digit() { i += 1; } digits += i - fs; }
+    if digits == 0 { return None; }
+    if i < n && (b[i] == b'e' || b[i] == b'E') {
+        i += 1;
+        if i < n && (b[i] == b'+' || b[i] == b'-') { i += 1; }
+        let es = i;
+        while i < n && b[i].is_ascii_digit() { i += 1; }
+        if i == es { return None; }
+    }
+    if i != n { return None; }
+    std::str::from_utf8(b).ok()?.parse::<f64>().ok().filter(|v| v.is_finite())
+}
+fn strict_int(b: &[u8]) -> Option<i64> {
+    let n = b.len();
+    if n == 0 || n > 10 { return None; }
+    let (neg, s) = if b[0] == b'-' { (true, 1) } else if b[0] == b'+' { (false, 1) } else { (false, 0) };
+    if s == n { return None; }
+    let mut v: i64 = 0;
+    for &c in &b[s..] { if !c.is_ascii_digit() { return None; } v = v * 10 + (c - b'0') as i64; }
+    Some(if neg { -v } else { v })
+}
+
+struct Interner<'a> { map: std::collections::HashMap<&'a [u8], u32>, offs: Vec<u32>, lens: Vec<u32>, base: *const u8 }
+impl<'a> Interner<'a> {
+    fn id(&mut self, s: &'a [u8]) -> u32 {
+        if let Some(&i) = self.map.get(s) { return i; }
+        let i = self.offs.len() as u32;
+        self.map.insert(s, i);
+        self.offs.push((s.as_ptr() as usize - self.base as usize) as u32);
+        self.lens.push(s.len() as u32);
+        i
+    }
+}
+
+fn type_of(v: &[u8]) -> u32 {
+    match v { b"LINE" => T_LINE, b"CIRCLE" => T_CIRCLE, b"ARC" => T_ARC, b"POINT" => T_POINT, b"LWPOLYLINE" => T_LWPOLY, _ => 0 }
+}
+
+/// Parses one group body (pairs p0..p1). Returns false when it must go to the slow lane.
+#[allow(clippy::too_many_arguments)]
+fn fast_group<'a>(b: &'a [u8], toks: &[(i32, u32, u32)], p0: usize, p1: usize, t: u32, it: &mut Interner<'a>, rec_n: &mut [f64; NSTRIDE], rec_u: &mut [u32; USTRIDE], vx: &mut Vec<f64>, vy: &mut Vec<f64>, vb: &mut Vec<f64>) -> bool {
+    let val = |k: usize| -> &'a [u8] { let (_, o, l) = toks[k]; &b[o as usize..(o + l) as usize] };
+    let mut seen = [false; 6]; // 8, 6, 62, 420, 48, 370
+    let mut have5 = false;
+    let mut first = [f64::NAN; 64]; // first occurrence of codes 10..=59 handled below by index code-10
+    let mut have = [false; 64];
+    let mut flag70: Option<i64> = None;
+    let nv0 = vx.len();
+    rec_n[0] = f64::NAN; rec_n[1] = f64::NAN; rec_n[2] = f64::NAN; rec_n[3] = f64::NAN;
+    rec_u[3] = NONE; rec_u[4] = NONE; rec_u[5] = 0; rec_u[6] = 0;
+    let allow: &[i32] = match t {
+        T_LINE => &[10, 20, 30, 11, 21, 31],
+        T_CIRCLE => &[10, 20, 30, 40],
+        T_ARC => &[10, 20, 30, 40, 50, 51],
+        T_POINT => &[10, 20, 30],
+        _ => &[10, 20, 42, 70, 90, 43, 38, 39, 40, 41],
+    };
+    for k in p0..p1 {
+        let code = toks[k].0;
+        let v = val(k);
+        match code {
+            100 | 39 | 38 if t != T_LWPOLY || code == 100 || code == 39 || code == 38 => {}
+            5 => { if !have5 { if v.contains(&b'^') { return false; } have5 = true; rec_u[5] = toks[k].1; rec_u[6] = toks[k].2; } }
+            8 => { if !seen[0] { if v.contains(&b'^') { return false; } seen[0] = true; rec_u[3] = it.id(v); } }
+            6 => { if !seen[1] { if v.contains(&b'^') { return false; } seen[1] = true; rec_u[4] = it.id(v); } }
+            62 | 420 | 48 | 370 => {
+                let (slot, idx) = match code { 62 => (0usize, 2usize), 420 => (1, 3), 48 => (2, 4), _ => (3, 5) };
+                if !seen[idx] { seen[idx] = true; match strict_f64(v) { Some(x) => rec_n[slot] = x, None => return false } }
+            }
+            c if allow.contains(&c) => {
+                if t == T_LWPOLY {
+                    match c {
+                        10 => { match strict_f64(v) { Some(x) => { vx.push(x); vy.push(0.0); vb.push(0.0); } None => return false } }
+                        20 => { if vx.len() > nv0 { match strict_f64(v) { Some(x) => { let l = vy.len() - 1; vy[l] = x; } None => return false } } }
+                        42 => { if vx.len() > nv0 { match strict_f64(v) { Some(x) => { let l = vb.len() - 1; vb[l] = x; } None => return false } } }
+                        70 => { if flag70.is_none() { match strict_int(v) { Some(x) => flag70 = Some(x), None => return false } } }
+                        _ => {} // 90, 43, 38, 39, 40, 41: the JavaScript parser ignores them
+                    }
+                } else {
+                    let idx = (c - 10) as usize;
+                    if !have[idx] { have[idx] = true; match strict_f64(v) { Some(x) => first[idx] = x, None => return false } }
+                }
+            }
+            _ => return false,
+        }
+    }
+    let g = |c: usize| -> f64 { let i = c - 10; if have[i] { first[i] } else { 0.0 } };
+    match t {
+        T_LINE => { rec_n[4] = g(10); rec_n[5] = g(20); rec_n[6] = g(11); rec_n[7] = g(21); }
+        T_CIRCLE => { rec_n[4] = g(10); rec_n[5] = g(20); rec_n[6] = g(40); }
+        T_ARC => { rec_n[4] = g(10); rec_n[5] = g(20); rec_n[6] = g(40); rec_n[7] = g(50); rec_n[8] = g(51); }
+        T_POINT => { rec_n[4] = g(10); rec_n[5] = g(20); }
+        _ => {
+            let n = vx.len() - nv0;
+            if n < 2 { vx.truncate(nv0); vy.truncate(nv0); vb.truncate(nv0); return false; }
+            rec_n[4] = nv0 as f64; rec_n[5] = n as f64; rec_n[6] = if flag70.map_or(false, |f| f & 1 == 1) { 1.0 } else { 0.0 };
+        }
+    }
+    true
+}
+
+/// Tokenizes `ptr..len` and finds the fast-lane groups. Returns the token count (or -1 for invalid UTF-8).
+#[no_mangle]
+pub unsafe extern "C" fn dxf_parse(ptr: *const u8, len: usize) -> i32 {
+    let b = std::slice::from_raw_parts(ptr, len);
+    if std::str::from_utf8(b).is_err() { return -1; }
+    let toks = dxf_tokenize_bytes(b);
+    let (c, o, l) = (DXF_CODES.get(), DXF_OFFS.get(), DXF_LENS.get());
+    c.clear(); o.clear(); l.clear();
+    for (code, off, ln) in &toks { c.push(*code); o.push(*off); l.push(*ln); }
+    let (rn, ru, vx, vy, vb) = (R_NUM.get(), R_U32.get(), V_X.get(), V_Y.get(), V_B.get());
+    rn.clear(); ru.clear(); vx.clear(); vy.clear(); vb.clear();
+    let mut it = Interner { map: std::collections::HashMap::new(), offs: Vec::new(), lens: Vec::new(), base: b.as_ptr() };
+    let n = toks.len();
+    let mut p = 0usize;
+    while p < n {
+        if toks[p].0 != 0 { p += 1; continue; }
+        let mut e = p + 1;
+        while e < n && toks[e].0 != 0 { e += 1; }
+        let tv = &b[toks[p].1 as usize..(toks[p].1 + toks[p].2) as usize];
+        let t = type_of(tv);
+        if t != 0 {
+            let mut rn_ = [0f64; NSTRIDE];
+            let mut ru_ = [0u32; USTRIDE];
+            if fast_group(b, &toks, p + 1, e, t, &mut it, &mut rn_, &mut ru_, vx, vy, vb) {
+                ru_[0] = p as u32; ru_[1] = e as u32; ru_[2] = t; ru_[7] = 0;
+                rn.extend_from_slice(&rn_); ru.extend_from_slice(&ru_);
+            }
+        }
+        p = e;
+    }
+    // interned layer and linetype strings: ids in the records index these tables
+    let (so, sl) = (S_OFFS.get(), S_LENS.get());
+    so.clear(); sl.clear(); so.extend_from_slice(&it.offs); sl.extend_from_slice(&it.lens);
+    n as i32
+}
+#[no_mangle]
+pub extern "C" fn dxf_rec_count() -> u32 { (R_U32.get().len() / USTRIDE) as u32 }
+#[no_mangle]
+pub extern "C" fn dxf_rec_num_ptr() -> *const f64 { R_NUM.get().as_ptr() }
+#[no_mangle]
+pub extern "C" fn dxf_rec_u32_ptr() -> *const u32 { R_U32.get().as_ptr() }
+#[no_mangle]
+pub extern "C" fn dxf_vx_ptr() -> *const f64 { V_X.get().as_ptr() }
+#[no_mangle]
+pub extern "C" fn dxf_vy_ptr() -> *const f64 { V_Y.get().as_ptr() }
+#[no_mangle]
+pub extern "C" fn dxf_vb_ptr() -> *const f64 { V_B.get().as_ptr() }
+#[no_mangle]
+pub extern "C" fn dxf_str_count() -> u32 { S_OFFS.get().len() as u32 }
+#[no_mangle]
+pub extern "C" fn dxf_str_offs_ptr() -> *const u32 { S_OFFS.get().as_ptr() }
+#[no_mangle]
+pub extern "C" fn dxf_str_lens_ptr() -> *const u32 { S_LENS.get().as_ptr() }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,4 +286,28 @@ mod tests {
     fn odd_trailing_line_is_dropped() { assert_eq!(dxf_tokenize_bytes(b"0\nLINE\n8").len(), 1); }
     #[test]
     fn non_numeric_code_is_nan() { assert_eq!(dxf_tokenize_bytes(b"xx\nA\n")[0].0, i32::MIN); }
+
+    #[test]
+    fn strict_numbers() {
+        for (t, v) in [("1.5", 1.5), ("-.5", -0.5), ("5.", 5.0), ("+2", 2.0), ("1e3", 1000.0), ("1.5E-2", 0.015), ("0", 0.0)] { assert_eq!(strict_f64(t.as_bytes()), Some(v), "{}", t); }
+        for t in ["", "abc", "1.5abc", "1e", "0x10", "inf", "nan", "--1", "."] { assert_eq!(strict_f64(t.as_bytes()), None, "{}", t); }
+    }
+    fn run(txt: &str) -> (u32, Vec<f64>, Vec<u32>) {
+        let n = unsafe { dxf_parse(txt.as_ptr(), txt.len()) };
+        assert!(n >= 0);
+        (dxf_rec_count(), R_NUM.get().clone(), R_U32.get().clone())
+    }
+    #[test]
+    fn fast_line_and_slow_extrusion() {
+        let (n, num, u) = run("0\nLINE\n8\nA\n10\n1\n20\n2\n11\n3\n21\n4\n0\nLINE\n8\nA\n210\n1\n0\nCIRCLE\n10\n5\n20\n6\n40\n7\n");
+        assert_eq!(n, 2);
+        assert_eq!(&num[4..8], &[1.0, 2.0, 3.0, 4.0]);
+        assert_eq!(u[2], T_LINE); assert_eq!(u[USTRIDE + 2], T_CIRCLE);
+        assert_eq!(&num[NSTRIDE + 4..NSTRIDE + 7], &[5.0, 6.0, 7.0]);
+    }
+    #[test]
+    fn lwpolyline_needs_two_vertices() {
+        let (n, _, _) = run("0\nLWPOLYLINE\n90\n1\n10\n0\n20\n0\n0\nLWPOLYLINE\n70\n1\n10\n0\n20\n0\n10\n5\n20\n5\n42\n0.5\n");
+        assert_eq!(n, 1);
+    }
 }

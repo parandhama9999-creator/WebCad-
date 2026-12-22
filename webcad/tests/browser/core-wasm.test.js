@@ -34,6 +34,34 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
     return { len: txt.length, n1: withCore.entities.length, n2: without.entities.length, eq: strip(withCore) === strip(without) };
   });
   check('fromDXF gives the same drawing with and without the Rust core', d.eq && d.n1 === d.n2 && d.n1 > 100, JSON.stringify(d));
+  // mixed drawing: fast-lane entities and slow-lane ones (extrusion, xdata, owner handles, paper space, bad numbers) side by side
+  const m = await page.evaluate(() => {
+    const L = [];
+    const w = (c, v) => L.push(String(c), String(v));
+    w(0, 'SECTION'); w(2, 'ENTITIES');
+    for (let i = 0; i < 700; i++) {
+      const lay = ['0', 'WALLS', 'Dim^J', 'Ünï'][i % 4];
+      w(0, 'LINE'); w(5, (0x100 + i).toString(16).toUpperCase()); w(100, 'AcDbEntity'); w(8, lay); if (i % 3 === 0) w(62, (i % 255) + 1); if (i % 5 === 0) w(6, i % 2 ? 'dashed' : 'CONTINUOUS'); if (i % 7 === 0) w(370, 25 + (i % 6) * 10); if (i % 11 === 0) w(48, 0.5 + (i % 3)); if (i % 13 === 0) w(420, 16711680 + i);
+      w(100, 'AcDbLine'); w(10, i * 1.25); w(20, -i * 0.5); w(30, 0); w(11, i * 1.25 + 3); w(21, 7e-3 * i); w(31, 0); if (i % 17 === 0) { w(210, 0); w(220, 0); w(230, -1); }
+      w(0, 'CIRCLE'); w(8, lay); w(10, i); w(20, i); w(40, 1 + i / 3); if (i % 19 === 0) w(330, 'ABC');
+      w(0, 'ARC'); w(8, lay); w(10, i); w(20, 2); w(40, 5); w(50, i % 360); w(51, (i * 7) % 360);
+      w(0, 'POINT'); w(8, lay); w(10, i); w(20, 1.5);
+      w(0, 'LWPOLYLINE'); w(8, lay); w(90, 3); w(70, i % 2); w(10, 0); w(20, 0); w(42, 0.25 * (i % 3)); w(10, 5); w(20, 0); w(10, 5 + i); w(20, 5); w(43, 0);
+      w(0, 'LWPOLYLINE'); w(8, lay); w(90, 1); w(10, 0); w(20, 0);
+      w(0, 'LINE'); w(8, lay); w(10, 'abc'); w(20, 1); w(11, 2); w(21, 2);
+      w(0, 'LINE'); w(8, lay); w(67, 1); w(10, 1); w(20, 1); w(11, 2); w(21, 2);
+      w(0, 'LINE'); w(8, lay); w(10, '1.5e2'); w(20, '.5'); w(11, '5.'); w(21, '+7');
+      w(0, 'TEXT'); w(8, lay); w(10, i); w(20, i); w(40, 2.5); w(1, 'Hello ^J ' + i);
+    }
+    w(0, 'ENDSEC'); w(0, 'EOF');
+    const txt = L.join('\r\n') + '\r\n';
+    const withCore = IO.fromDXF(txt), ready = CadoraCore.ready; CadoraCore.ready = false;
+    const without = IO.fromDXF(txt); CadoraCore.ready = ready;
+    const a = JSON.stringify(withCore.entities), b = JSON.stringify(without.entities);
+    const ra = JSON.stringify(withCore.raw || null), rb = JSON.stringify(without.raw || null);
+    return { len: txt.length, n: withCore.entities.length, same: a === b, rawSame: ra === rb, aLen: a.length, firstDiff: a === b ? -1 : [...a].findIndex((ch, i) => ch !== b[i]) };
+  });
+  check('mixed fast/slow-lane drawing is identical with and without the Rust parser', m.same && m.rawSame && m.n > 3000, JSON.stringify(m));
   check('no page errors', !errs.length, errs.join(' | '));
   await b.close(); process.exit(fails ? 1 : 0);
 })();
