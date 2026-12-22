@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.128
+- 3D view: commands are smoother too. The rubber band and ghost shapes shown while a command runs are now drawn on their own light layer, so moving the mouse no longer redraws the whole 3D scene. In our test on a 1 MB drawing the cost of each pointer move during a LINE command fell from about 97 ms to about 36 ms. The preview is no longer hidden behind solids, and its lines are slightly less smooth at the edges.
+- Fixed a crash in solid fillets and in the history rebuild that came from an unfinished check of the result shape.
+
 ## v1.2.127
 
 - Surfaces: added SURFTRIM (trim a surface with another surface), SURFUNTRIM (restore natural bounds), SURFEXTEND (extend surface bounds by distance), and SURFFILLET (fillet shared-edge surface/shell/solid edges via OCCT). These use the existing OpenCascade/replicad kernel; surface fillet depends on OCCT edge/face compatibility and may fail on some open-shell edge cases (reported honestly in command line).

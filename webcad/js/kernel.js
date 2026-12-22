@@ -252,7 +252,7 @@ const Kernel = (() => {
   }
   function validShape(s) {
     const out = R.cast(s);
-    if (isShape(out) && out.shapeType === 'solid' && !check(out)) throw new Error('the result is not a valid solid');
+    if (out && out.wrapped && out.shapeType === 'solid' && !check(out)) throw new Error('the result is not a valid solid');
     return out;
   }
   function filletEdges(shape, r, edges) {
