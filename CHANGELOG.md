@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.122
+- Rust core: single-line text, multi-line text and block insertions in large DXF files are now also read in Rust. Files full of notes and labels open up to about 3.5 times faster. Text with unusual properties, and block insertions that carry attributes, still use the existing reader, and both routes give identical drawings.
+
 ## v1.2.121
 - Rust core: when a large DXF file is opened, lines, circles, arcs, points and lightweight polylines that carry only plain properties are now read entirely in Rust, without building text for each of their properties. A 6 MB drawing with 120 000 objects opens about twice as fast. Every other object type, and any of these with unusual properties, still goes through the existing reader, and both routes give identical drawings.
 
