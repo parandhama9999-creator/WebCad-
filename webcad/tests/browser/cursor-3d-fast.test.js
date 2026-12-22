@@ -37,11 +37,24 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   check('overlay has dimension text to protect', ov0.n > 0, JSON.stringify(ov0));
   check('plain mouse moves do not redraw the WebGL scene', idle.renders <= 2, 'renders=' + idle.renders);
   check('plain mouse moves keep the dimension-text overlay', idle.same);
-  // a running command still redraws (rubber band preview)
-  await page.evaluate(() => { WebCAD.submit('LINE'); WebCAD.submit('0,0,0'); window.__renders = 0; });
-  await moves(10); await page.waitForTimeout(200);
-  const cmd = await page.evaluate(() => window.__renders);
-  check('a running command still redraws the scene', cmd >= 5, 'renders=' + cmd);
+  // a running command: the rubber band is drawn on its own layer, the scene is not redrawn on every move
+  await page.evaluate(() => { WebCAD.submit('LINE'); WebCAD.submit('0,0,0'); });
+  await page.waitForTimeout(400);
+  await page.evaluate(() => { window.__renders = 0; });
+  await moves(20); await page.waitForTimeout(200);
+  const cmd = await page.evaluate(() => {
+    const pv = document.getElementById('cv3dpv'), g = document.createElement('canvas'); g.width = pv.width; g.height = pv.height;
+    const x = g.getContext('2d'); x.drawImage(pv, 0, 0);
+    const d = x.getImageData(0, 0, g.width, g.height).data; let lit = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) lit++;
+    return { renders: window.__renders, lit };
+  });
+  check('rubber band is drawn on the preview layer', cmd.lit > 20, JSON.stringify(cmd));
+  check('command mouse moves do not redraw the whole scene', cmd.renders <= 3, 'renders=' + cmd.renders);
+  // finishing the command clears the rubber band
+  await page.evaluate(() => { WebCAD.submit('3,3,0'); WebCAD.submit(''); });
+  await page.waitForTimeout(500);
+  const gone = await page.evaluate(() => { const pv = document.getElementById('cv3dpv'), g = document.createElement('canvas'); g.width = pv.width; g.height = pv.height; const x = g.getContext('2d'); x.drawImage(pv, 0, 0); const d = x.getImageData(0, 0, g.width, g.height).data; let lit = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) lit++; return lit; });
+  check('preview layer is empty after the command ends', gone < 5, 'lit=' + gone);
   // the cursor layer follows the mouse
   const cur = await page.evaluate(() => { const o = document.getElementById('cv3dov'); return !!o && !o.hidden; });
   check('cursor layer visible', cur);

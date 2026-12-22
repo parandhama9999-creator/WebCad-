@@ -30,7 +30,7 @@ const View3D = (() => {
   };
   const BG = 0x212830;
   const st = { view: 'Top', style: '2D Wireframe', quality: 'enhanced', persp: false, orbit: false, target: null, dir: null, up: null, halfH: 100 };
-  let ready = false, renderer, canvas, scene, camO, camP, gSolids, gFills, g2d, gPrev, gSel, gGrid, gHover, keyLight, fillLight, rimLight, raycaster;
+  let ready = false, renderer, canvas, scene, pvRenderer, pvCanvas, pvScene, lastHideSig = '', camO, camP, gSolids, gFills, g2d, gPrev, gSel, gGrid, gHover, keyLight, fillLight, rimLight, raycaster;
   let vcWrap, vcDecor = [], vcRoll = [], vcArrows = [], vcHi, vcHover = '', vcHome, vcWcs, vcHomeDir = null, popAt, vcRenderer, vcScene, vcCam, vcCube, vcCanvas, ucsScene, ucsCam;
   let studioEnv = null, shadowPlane = null, contextLost = false, interacting = false, idleTimer = null;
   let objCache = new WeakMap();
@@ -211,7 +211,18 @@ const View3D = (() => {
     shadowPlane.renderOrder = -5;
     scene.add(shadowPlane);
     gGrid = new T.Group(); gFills = new T.Group(); gSolids = new T.Group(); g2d = new T.Group(); gPrev = new T.Group(); gSel = new T.Group(); gHover = new T.Group();
-    scene.add(gGrid, gFills, g2d, gSolids, gSel, gHover, gPrev);
+    scene.add(gGrid, gFills, g2d, gSolids, gSel, gHover);
+    /* The command preview (rubber band, ghost solids) lives on its own transparent canvas over the main one, so a mouse move
+       while a command runs redraws only that small layer, not the whole scene. */
+    try {
+      pvCanvas = document.createElement('canvas'); pvCanvas.id = 'cv3dpv'; pvCanvas.hidden = true; host.appendChild(pvCanvas);
+      pvRenderer = new T.WebGLRenderer({ canvas: pvCanvas, antialias: false, alpha: true, preserveDrawingBuffer: true });
+      pvRenderer.setClearColor(0x000000, 0);
+      pvScene = new T.Scene();
+      pvScene.add(new T.HemisphereLight(0xdce6f5, 0x262d38, 0.9), new T.AmbientLight(0xffffff, 0.35));
+      const pvKey = new T.DirectionalLight(0xffffff, 0.6); pvKey.position.set(1, -1.5, 2); pvScene.add(pvKey);
+      pvScene.add(gPrev);
+    } catch (e) { pvRenderer = null; pvCanvas = null; pvScene = null; scene.add(gPrev); }
     raycaster = new T.Raycaster(); raycaster.params.Line.threshold = 0;
     st.target = new T.Vector3(); st.dir = new T.Vector3(0, 0, 1); st.up = new T.Vector3(0, 1, 0);
     if (W() && W().S && W().S.view3dQuality) st.quality = W().S.view3dQuality === 'standard' ? 'standard' : 'enhanced';
@@ -244,6 +255,7 @@ const View3D = (() => {
     renderer.setPixelRatio(dpr);
     renderer.setSize(Math.max(1, r.width), Math.max(1, r.height), false);
     canvas.style.width = r.width + 'px'; canvas.style.height = r.height + 'px';
+    if (pvRenderer) { pvRenderer.setPixelRatio(dpr); pvRenderer.setSize(Math.max(1, r.width), Math.max(1, r.height), false); pvCanvas.style.width = r.width + 'px'; pvCanvas.style.height = r.height + 'px'; }
   }
   function wrapApi() {
     const api = W().api;
@@ -320,7 +332,7 @@ const View3D = (() => {
   function finish() {
     if (!ready) return;
     const on = active(), showCube = W() && W().S && W().S.viewCube !== false;
-    canvas.hidden = !on; $('#cv').style.visibility = on ? 'hidden' : '';
+    canvas.hidden = !on; if (pvCanvas) pvCanvas.hidden = !on; $('#cv').style.visibility = on ? 'hidden' : '';
     if (vcCanvas) vcCanvas.hidden = !on || !showCube;
     if (vcHome) { vcHome.hidden = vcWcs.hidden = !on || !showCube; vcRoll.forEach((b) => { b.hidden = vcHome.hidden; }); if (vcHome.hidden) vcArrows.forEach((b) => { b.hidden = true; }); }
     const vc = $('#viewcube'); if (vc) vc.style.visibility = (on || !showCube) ? 'hidden' : '';
@@ -878,6 +890,21 @@ const View3D = (() => {
   }
 
   /* ---------------- drawing ---------------- */
+  const hideSig = () => { const h = W().api.previewHide; return h && h.size ? [...h].join(',') : ''; };
+  function renderPreview(c) {
+    if (!pvRenderer) return;
+    pvRenderer.setViewport(0, 0, pvCanvas.width / pvRenderer.getPixelRatio(), pvCanvas.height / pvRenderer.getPixelRatio());
+    pvRenderer.render(pvScene, c || cam());
+  }
+  /* Only the command preview and the cursor changed: redraw those two layers. Returns false when the scene itself
+     must be redrawn too (the solids hidden by the preview changed). */
+  function drawPreviewOnly() {
+    if (!active() || contextLost || !pvRenderer) return false;
+    if (hideSig() !== lastHideSig) return false;
+    const c = cam();
+    syncPreview(); renderPreview(c); drawCursor();
+    return true;
+  }
   function draw() {
     if (!active() || contextLost) return;
     if (anim) anim();
@@ -889,7 +916,7 @@ const View3D = (() => {
     if (!interacting || totalTris <= 15000) {
       for (const o of gSolids.children) if (o.children[2].visible) updateSilhouette(o, st.persp ? st.target.clone().sub(c.position).negate().normalize() : dir);
     }
-    syncSelection(); syncGrid(); syncPreview();
+    syncSelection(); syncGrid(); syncPreview(); lastHideSig = hideSig();
     const right = new THREE.Vector3().crossVectors(st.up, st.dir).normalize();
     const up = new THREE.Vector3().crossVectors(st.dir, right).normalize();
     const dist = Math.max(st.halfH * 2, 100);
@@ -924,6 +951,7 @@ const View3D = (() => {
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, canvas.width / renderer.getPixelRatio(), canvas.height / renderer.getPixelRatio());
     renderer.render(scene, c);
+    renderPreview(c);
     drawUCS();
     drawViewCube();
     drawCursor();
@@ -1496,7 +1524,10 @@ const View3D = (() => {
           if (I().sync3dCursor) I().sync3dCursor(cursor3, snapHit, clientX, clientY, hoverId, hg, r && r.zDir ? cursor3.h : null);
           // nothing but the cursor moved (no command, no window, same hovered object): redraw the 2D cursor layer only,
           // not the whole WebGL scene - this is what keeps the pointer smooth on slow graphics
-          if (!r && !win && hv === prevHover && !anim && !interacting) { drawCursor(); return; }
+          if (!win && hv === prevHover && !anim && !interacting) {
+            if (!r) { drawCursor(); return; }
+            if (drawPreviewOnly()) return;
+          }
           I().render();
         });
       }
