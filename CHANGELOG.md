@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.124
+- Attaching a drawing (XATTACH) now accepts DWG files in the desktop app. Before, it stopped with a message asking you to use Open instead.
+
 ## v1.2.123
 - **The licence key survives uninstalling.** The key is also kept in a small backup outside the application data folder, so ticking "Delete the application data" in the uninstaller no longer loses the licence: after a reinstall the app finds it again. Deactivate (removing the key) still deletes both copies.
 
