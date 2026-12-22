@@ -12,7 +12,7 @@ const View3D = (() => {
     Top: [0, 0, 1], Bottom: [0, 0, -1], Left: [-1, 0, 0], Right: [1, 0, 0], Front: [0, -1, 0], Back: [0, 1, 0],
     'SW Isometric': [-1, -1, 1], 'SE Isometric': [1, -1, 1], 'NE Isometric': [1, 1, 1], 'NW Isometric': [-1, 1, 1],
   };
-  const STYLES = ['2D Wireframe', 'Conceptual', 'Hidden', 'Realistic', 'Shaded', 'Shaded with edges', 'Shades of Gray', 'Wireframe', 'X-ray'];
+  const STYLES = ['2D Wireframe', 'Conceptual', 'Hidden', 'Realistic', 'Shaded', 'Shaded with edges', 'Shades of Gray', 'Wireframe', 'X-ray', 'Zebra'];
   const QUALITIES = ['enhanced', 'standard'];
   const DEFAULT_VIEW = 'Right';
   const WS_VIEW = 'SE Isometric';   // view when the 3D Modeling workspace is switched on   // view used when the drawing first goes into 3D (workspace, orbit, perspective, home)
@@ -470,7 +470,27 @@ const View3D = (() => {
       ? { metalness: rMat.metalness != null ? rMat.metalness : 0.14, roughness: rMat.roughness != null ? rMat.roughness : 0.42, tint: rMat.color || null, env: rMat.metalness > 0.5 ? 1.25 : 0.95, opacity: rMat.opacity != null ? rMat.opacity : 1 }
       : (MATERIAL_PBR[matKey] || null);
     const isWhite = c.r > 0.92 && c.g > 0.92 && c.b > 0.92;
-    if (enh && ['Realistic', 'Shaded', 'Shaded with edges', 'Conceptual', 'Shades of Gray'].includes(s)) {
+    if (s === 'Zebra') {
+      mesh.material = new T.MeshPhongMaterial({ color: 0xf4f4f4, shininess: 120, specular: 0x888888, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+      mesh.material.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vZebraPos;')
+          .replace('void main() {', 'void main() {');
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vZebraPos;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvZebraPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <output_fragment>',
+          `float zebraStripe = sin((vZebraPos.x + vZebraPos.y * 0.35 + vZebraPos.z) * 1.6) * 0.5 + 0.5;
+           float zebraBand = smoothstep(0.42, 0.58, zebraStripe);
+           vec3 zebraCol = mix(vec3(0.05,0.08,0.12), vec3(0.92,0.95,0.98), zebraBand);
+           outgoingLight = mix(outgoingLight, zebraCol, 0.78);
+           #include <output_fragment>`
+        );
+      };
+      mesh.material.customProgramCacheKey = () => 'zebra';
+      ec = dark; showE = true; edgeOp = 0.35;
+    } else if (enh && ['Realistic', 'Shaded', 'Shaded with edges', 'Conceptual', 'Shades of Gray'].includes(s)) {
       let rc;
       if (s === 'Shades of Gray') rc = new T.Color(0xb4b4b4);
       else if (s === 'Conceptual') rc = c.clone().lerp(new T.Color(0xf2e6c9), 0.35);
@@ -1162,7 +1182,7 @@ const View3D = (() => {
     'SLICE', 'EXTRUDE', 'PRESSPULL', 'REVOLVE', 'SWEEP', 'LOFT',
     'UNION', 'SUBTRACT', 'INTERSECT', 'SHELL', 'IMPRINT', 'SECTIONPLANE', 'FLATSHOT', 'INTERFERE',
     'FILLETEDGE', 'CHAMFEREDGE', 'SOLIDEDIT', 'MASSPROP', 'STLOUT', 'POLY3D', '3DPOLY',
-    'CONVTOSOLID', 'CONVTOSURFACE', 'SURFEXTRUDE', 'SURFREVOLVE', 'SURFLOFT', 'SURFOFFSET', 'PLANESURF', 'THICKEN', 'SURFSWEEP', 'SURFPATCH', 'SURFBLEND', 'SURFNETWORK', 'SURFSCULPT',
+    'CONVTOSOLID', 'CONVTOSURFACE', 'SURFEXTRUDE', 'SURFREVOLVE', 'SURFLOFT', 'SURFOFFSET', 'PLANESURF', 'THICKEN', 'SURFSWEEP', 'SURFPATCH', 'SURFBLEND', 'SURFNETWORK', 'SURFSCULPT', 'SURFTRIM', 'SURFUNTRIM', 'SURFEXTEND', 'SURFFILLET',
     'NURBSSURF', 'CONVTONURBS', 'CVEDIT', 'CVREBUILD', 'CVSHOW', 'CVHIDE',
     'MESH', 'MESHEXTRUDE', 'MESHMERGE', 'MESHCOLLAPSE', 'MESHCREASE', 'MESHUNCREASE', 'MESHSMOOTH', 'MESHSMOOTHMORE', 'MESHSMOOTHLESS', 'MESHREFINE',
     'CAMERA', '3DORBIT', 'POINT', 'ID', 'DIST', 'AREA',
@@ -1651,7 +1671,7 @@ const View3D = (() => {
     };
     sp[2].onclick = () => {
       const g = (names) => names.filter((x) => STYLES.includes(x)).map((x) => ({ label: x, on: st.style === x, fn: () => setStyle(x) }));
-      pop(sp[2], [...g(['2D Wireframe', 'Wireframe', 'Hidden']), '-', ...g(['Conceptual', 'Realistic', 'Shaded', 'Shaded with edges', 'Shades of Gray', 'X-ray']), '-', { label: 'Visual Styles…', fn: cmd('VISUALSTYLES') }]);
+      pop(sp[2], [...g(['2D Wireframe', 'Wireframe', 'Hidden']), '-', ...g(['Conceptual', 'Realistic', 'Shaded', 'Shaded with edges', 'Shades of Gray', 'X-ray', 'Zebra']), '-', { label: 'Visual Styles…', fn: cmd('VISUALSTYLES') }]);
     };
     if (sp[3]) sp[3].onclick = () => pop(sp[3], [
       { label: 'Enhanced Quality', on: st.quality === 'enhanced', fn: () => setQuality('enhanced') },
@@ -1744,7 +1764,8 @@ const View3D = (() => {
 window.View3D = View3D;
 /* visual style commands for the ribbon */
 (() => {
-  const M = { VS_CONCEPTUAL: 'Conceptual', VS_SHADEDEDGES: 'Shaded with edges', VS_SHADED: 'Shaded', VS_REALISTIC: 'Realistic', VS_HIDDEN: 'Hidden', VS_WIREFRAME: 'Wireframe', VS_XRAY: 'X-ray', VS_GRAY: 'Shades of Gray', VS_2D: '2D Wireframe' };
+  const M = { VS_CONCEPTUAL: 'Conceptual', VS_SHADEDEDGES: 'Shaded with edges', VS_SHADED: 'Shaded', VS_REALISTIC: 'Realistic', VS_HIDDEN: 'Hidden', VS_WIREFRAME: 'Wireframe', VS_XRAY: 'X-ray', VS_GRAY: 'Shades of Gray', VS_2D: '2D Wireframe', VS_ZEBRA: 'Zebra' };
   for (const [k, v] of Object.entries(M)) Commands.defs[k] = [function* () { View3D.setStyle(v); }, `Visual style: ${v}`];
+  Commands.defs.ZEBRA = [function* () { if (!View3D.active()) View3D.setDir([1, -1, 0.8]); View3D.setStyle('Zebra'); WebCAD && WebCAD.log && WebCAD.log('Zebra analysis: stripe continuity shows surface smoothness (mesh display).', 'muted'); }, 'Shows zebra stripes to evaluate surface continuity'];
 })();
 try { View3D.labelMenus(); } catch (e) { /* ignore */ }

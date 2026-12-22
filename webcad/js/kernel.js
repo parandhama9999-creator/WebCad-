@@ -250,14 +250,19 @@ const Kernel = (() => {
     }
     return out;
   }
-  function validSolid(s) {
+  function validShape(s) {
     const out = R.cast(s);
-    if (!check(out)) throw new Error('the result is not a valid solid');
+    if (isShape(out) && out.shapeType === 'solid' && !check(out)) throw new Error('the result is not a valid solid');
     return out;
   }
   function filletEdges(shape, r, edges) {
     const mk = new oc.BRepFilletAPI_MakeFillet(shape.wrapped, oc.ChFi3d_FilletShape.ChFi3d_Rational);
-    try { for (const e of edges) mk.Add(r, e.wrapped); return validSolid(mk.Shape()); } finally { mk.delete(); }
+    try {
+      for (const e of edges) mk.Add(r, e.wrapped || e);
+      mk.Build(new oc.Message_ProgressRange());
+      if (!mk.IsDone()) throw new Error('fillet could not be built for the selected edge(s)');
+      return validShape(mk.Shape());
+    } finally { mk.delete(); }
   }
   /* picks: [{ edge, near: [x,y,z] }]; d1 is measured on the face next to the edge nearest `near` (the base surface) */
   function chamferEdges(shape, d1, d2, picks) {
@@ -272,7 +277,7 @@ const Kernel = (() => {
         if (!best) { mk.Add(d1, edge.wrapped); continue; }
         mk.Add(d1, d2, edge.wrapped, best.wrapped);
       }
-      return validSolid(mk.Shape());
+      return validShape(mk.Shape());
     } finally { mk.delete(); }
   }
   /* outline points of a face (for highlighting) */
@@ -499,6 +504,124 @@ const Kernel = (() => {
     mk.delete(); range.delete();
     return r;
   }
+
+  /* split/trim a face or shell by cutting shapes (faces/shells/solids/wires). keep keeps faces whose centre is on that side of the cutter. */
+  function splitShape(shape, cutters, keep /* 'inside' | 'outside' | 'all' */ = 'all') {
+    const List = oc.TopTools_ListOfShape_1 || oc.NCollection_List_TopoDS_Shape;
+    const args = new List(); args.Append(shape.wrapped);
+    const tools = new List();
+    for (const c of (Array.isArray(cutters) ? cutters : [cutters])) tools.Append(c.wrapped || c);
+    const spl = new oc.BRepAlgoAPI_Splitter();
+    spl.SetArguments(args); spl.SetTools(tools); spl.Build(new oc.Message_ProgressRange());
+    if (spl.HasErrors()) { spl.delete(); args.delete(); tools.delete(); throw new Error('the surface could not be trimmed by that object'); }
+    const out = spl.Shape();
+    spl.delete(); args.delete(); tools.delete();
+    let faces = [];
+    const exp = new oc.TopExp_Explorer(out, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+    while (exp.More()) { faces.push(oc.TopoDS.Face_1 ? oc.TopoDS.Face_1(exp.Current()) : oc.TopoDS.Face(exp.Current())); exp.Next(); }
+    exp.delete();
+    if (!faces.length) throw new Error('the trim removed the whole surface');
+    if (keep !== 'all' && cutters && cutters.length && oc.BRepClass3d_SolidClassifier) {
+      try {
+        const cutter = Array.isArray(cutters) ? (cutters.length === 1 ? cutters[0] : sewnShape(cutters)) : cutters;
+        const cls = new oc.BRepClass3d_SolidClassifier(cutter.wrapped);
+        const kept = [];
+        for (const f of faces) {
+          try {
+            const pnt = R.cast(f).center;
+            const gp = new oc.gp_Pnt_3(pnt.x, pnt.y, pnt.z);
+            cls.Perform(gp, 1e-7);
+            const st = cls.State();
+            const inside = st === oc.TopAbs_State.TopAbs_IN || st === oc.TopAbs_State.TopAbs_ON;
+            gp.delete();
+            if ((keep === 'inside' && inside) || (keep === 'outside' && !inside)) kept.push(f);
+          } catch (e) { kept.push(f); }
+        }
+        cls.delete();
+        if (kept.length) faces = kept;
+      } catch (e) { /* keep all faces when classification is unavailable */ }
+    }
+    if (faces.length === 1) return R.cast(faces[0]);
+    return sewnShape(faces.map((f) => R.cast(f)));
+  }
+
+  function trimSurface(shape, cutter, keep /* 'inside'|'outside' */ = 'outside') {
+    return splitShape(shape, [cutter], keep);
+  }
+  function untrimSurface(shape) {
+    // rebuild each face to its natural bounds
+    const exp = new oc.TopExp_Explorer(shape.wrapped, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+    const faces = [];
+    while (exp.More()) {
+      const f = oc.TopoDS.Face(exp.Current());
+      try {
+        const surf = oc.BRep_Tool.Surface_2(f);
+        const mk = new oc.BRepBuilderAPI_MakeFace_8(surf, 1e-6);
+        if (mk.IsDone()) faces.push(R.cast(mk.Face()));
+        else faces.push(R.cast(f));
+        mk.delete();
+      } catch (e) { faces.push(R.cast(f)); }
+      exp.Next();
+    }
+    exp.delete();
+    if (!faces.length) throw new Error('no faces found to untrim');
+    return faces.length === 1 ? faces[0] : sewnShape(faces);
+  }
+
+  function extendSurface(shape, distance) {
+    const d = Math.abs(Number(distance) || 0);
+    if (!(d > 1e-9)) throw new Error('extend distance must be positive');
+    const exp = new oc.TopExp_Explorer(shape.wrapped, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+    const faces = [];
+    while (exp.More()) {
+      const f = oc.TopoDS.Face(exp.Current());
+      try {
+        const srf = oc.BRep_Tool.Surface_2(f);
+        let u1=0,u2=0,v1=0,v2=0; // eslint-disable-line
+        // Use BRepAdaptor to get bounds
+        const ad = new oc.BRepAdaptor_Surface_2(f, true);
+        const u1v = ad.FirstUParameter(), u2v = ad.LastUParameter(), v1v = ad.FirstVParameter(), v2v = ad.LastVParameter();
+        const bb = R.cast(f).boundingBox.bounds; const sz = Math.max(1e-6, Math.hypot(bb[1][0]-bb[0][0], bb[1][1]-bb[0][1], bb[1][2]-bb[0][2]));
+        const uSpan = Math.abs(u2v - u1v), vSpan = Math.abs(v2v - v1v);
+        const du = uSpan > 1e-9 && isFinite(uSpan) ? d * (uSpan / sz) : d;
+        const dv = vSpan > 1e-9 && isFinite(vSpan) ? d * (vSpan / sz) : d;
+        const u1n = isFinite(u1v) ? u1v - du : -d, u2n = isFinite(u2v) ? u2v + du : d;
+        const v1n = isFinite(v1v) ? v1v - dv : -d, v2n = isFinite(v2v) ? v2v + dv : d;
+        const mk = new oc.BRepBuilderAPI_MakeFace_8(srf, u1n, u2n, v1n, v2n, 1e-6);
+        if (mk.IsDone()) faces.push(R.cast(mk.Face())); else faces.push(R.cast(f));
+        mk.delete(); ad.delete();
+      } catch (e) { faces.push(R.cast(f)); }
+      exp.Next();
+    }
+    exp.delete();
+    if (!faces.length) throw new Error('no faces found to extend');
+    return faces.length === 1 ? faces[0] : sewnShape(faces);
+  }
+
+  function filletSurface(shape, radius, edgeIndices) {
+    const r = Number(radius);
+    if (!(r > 1e-9)) throw new Error('fillet radius must be positive');
+    let edges = edgeList(shape);
+    if (Array.isArray(edgeIndices) && edgeIndices.length) {
+      const set = new Set(edgeIndices.map(Number));
+      edges = edges.filter((e) => set.has(e.index));
+    }
+    if (!edges.length) throw new Error('no edges found to fillet');
+    // Try OCCT fillet maker directly (works for solids/shells when edge set is valid).
+    try { return filletEdges(shape, r, edges.map((e) => e.edge || e)); }
+    catch (e) {
+      // Fall back: try adding edges one by one (some edges on open shells are not filletable).
+      const mk = new oc.BRepFilletAPI_MakeFillet(shape.wrapped, oc.ChFi3d_FilletShape.ChFi3d_Rational);
+      let added = 0;
+      try {
+        for (const e0 of edges) { try { mk.Add(r, e0.edge ? e0.edge.wrapped : (e0.wrapped || e0)); added++; } catch (_) { /* skip unsupported edge */ } }
+        if (!added) throw (e && e.message ? e : new Error('fillet could not be built for the selected edge(s)'));
+        mk.Build(new oc.Message_ProgressRange());
+        if (!mk.IsDone()) throw (e && e.message ? e : new Error('fillet could not be built for the selected edge(s)'));
+        return validShape(mk.Shape());
+      } finally { mk.delete(); }
+    }
+  }
   /* closed triangle mesh -> exact solid (sewn planar triangles, coplanar ones merged) */
   function meshToSolid(m) {
     const v = m.v, t = m.t, sew = new oc.BRepBuilderAPI_Sewing(1e-6, true, true, true, false);
@@ -683,6 +806,7 @@ const Kernel = (() => {
   window.addEventListener('load', () => setTimeout(() => load().then((r) => { if (r && window.WebCAD) window.WebCAD.log('3D kernel (OpenCascade) ready: solids are exact.', 'muted'); }), 300));
 
   return { ok, load, attempt, shapeOf, hasBrep, toEnt, transformed, prim, faceOf, extrudeRegion, regionBoolean, sectionLoops, wireOf, extrude, extrudeDir, revolve, sweep, loftFaces, boolean, fillet, chamfer, shell, halfSpaceCut, massProps, isEmpty, toSTEP, fromSTEP, projectView, VIEWS,
-    edgeList, filletEdges, chamferEdges, faceOutline, faceAt, planarFaceAt, faceExtrude, faceTaper, separate, clean, check, interfere, planarSurface, rectSurface, extrudeSurface, revolveSurface, loftSurface, offsetSurface, sewnShape, sculptSurfaces, filledSurface, networkSurface, sweepSurface, thicken, meshToSolid };
+    edgeList, filletEdges, chamferEdges, faceOutline, faceAt, planarFaceAt, faceExtrude, faceTaper, separate, clean, check, interfere, planarSurface, rectSurface, extrudeSurface, revolveSurface, loftSurface, offsetSurface, sewnShape, sculptSurfaces, filledSurface, networkSurface, sweepSurface, thicken, meshToSolid,
+    splitShape, trimSurface, untrimSurface, extendSurface, filletSurface };
 })();
 window.Kernel = Kernel;

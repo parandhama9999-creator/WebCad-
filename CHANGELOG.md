@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.127
+
+- Surfaces: added SURFTRIM (trim a surface with another surface), SURFUNTRIM (restore natural bounds), SURFEXTEND (extend surface bounds by distance), and SURFFILLET (fillet shared-edge surface/shell/solid edges via OCCT). These use the existing OpenCascade/replicad kernel; surface fillet depends on OCCT edge/face compatibility and may fail on some open-shell edge cases (reported honestly in command line).
+- Analysis/display: added ZEBRA visual style/command (zebra-stripe shader on 3D mesh display to inspect surface continuity; mesh-based display, not exact NURBS curvature lines).
+- Commands/UI: added DYNAMICUCS/DUCS toggle command and OLE/INSERTOBJ fallback command (OLE embedding not supported; existing DWG/DXF OLE pictures are still read/displayed when readable).
+- Tests/docs: extended gaps.test.js for new surface commands (stubbed kernel) and updated gap analysis.
+
 ## v1.2.126
 - 3D view: the mouse pointer is much smoother. Moving it with no command running used to redraw the whole 3D scene and rebuild all dimension texts on every move, which crawled on computers with slow graphics. Now only the cursor layer is redrawn, and the dimension texts are rebuilt only when the drawing or the camera changes. On a 1 MB drawing the cost per pointer move fell from about 94 ms to about 19 ms in our test.
 

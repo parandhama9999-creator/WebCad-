@@ -364,6 +364,65 @@
     if ((api.S.delobj ?? 1) !== 0) es.forEach((e) => api.remove(e.id));
     api.log(`Sculpted a solid from ${es.length} surface(s).`);
   }
+  function* SURFTRIM(api) {
+    if (!(yield* kernelReady(api))) return;
+    const r = yield req('entity', 'Select surface or region to trim'); if (!r || !r.id) return;
+    const e = api.get(r.id);
+    if (!e || !e.surface || !Kernel.hasBrep(e)) { api.log('Select a surface.'); return; }
+    const c = yield req('entity', 'Select cutting surface/curve'); if (!c || !c.id) return;
+    const ce = api.get(c.id);
+    if (!ce) return;
+    let cutter = null;
+    if (ce.surface && Kernel.hasBrep(ce)) cutter = Kernel.shapeOf(ce);
+    else if (OPEN_CURVES.has(ce.type) && Kernel.planarSurface) {
+      // project curve into a thin cutter by extruding as surface? fallback: ask for surface
+      api.log('Select a surface as the cutting object (curve projection trim is not supported yet).'); return;
+    } else { api.log('Select a surface as the cutting object.'); return; }
+    const k = yield req('keyword', 'Portion to keep [Inside/Outside] <Outside>', { options: ['Inside', 'Outside'], default: { option: 'Outside' } });
+    const keepSide = (opt(k) || 'Outside').toLowerCase();
+    const s = K(api, 'Trim surface', () => Kernel.trimSurface(Kernel.shapeOf(e), cutter, keepSide)); if (!s) return;
+    api.add(surfEnt(s, 'Trimmed surface', e));
+    if ((api.S.delobj ?? 1) !== 0) api.remove(e.id);
+    api.log('Surface trimmed.');
+  }
+  function* SURFUNTRIM(api) {
+    if (!(yield* kernelReady(api))) return;
+    const r = yield req('entity', 'Select trimmed surface to untrim'); if (!r || !r.id) return;
+    const e = api.get(r.id);
+    if (!e || !e.surface || !Kernel.hasBrep(e)) { api.log('Select a surface.'); return; }
+    const s = K(api, 'Untrim surface', () => Kernel.untrimSurface(Kernel.shapeOf(e))); if (!s) return;
+    api.add(surfEnt(s, 'Surface', e));
+    if ((api.S.delobj ?? 1) !== 0) api.remove(e.id);
+    api.log('Surface untrimmed.');
+  }
+  function* SURFEXTEND(api) {
+    if (!(yield* kernelReady(api))) return;
+    const r = yield req('entity', 'Select surface to extend'); if (!r || !r.id) return;
+    const e = api.get(r.id);
+    if (!e || !e.surface || !Kernel.hasBrep(e)) { api.log('Select a surface.'); return; }
+    const d = yield req('distance', 'Specify extension distance <10>', { default: 10 }); if (typeof d !== 'number' || Math.abs(d) < 1e-9) return;
+    const s = K(api, 'Extend surface', () => Kernel.extendSurface(Kernel.shapeOf(e), d)); if (!s) return;
+    api.add(surfEnt(s, 'Extended surface', e));
+    if ((api.S.delobj ?? 1) !== 0) api.remove(e.id);
+    api.log('Surface extended.');
+  }
+  function* SURFFILLET(api) {
+    if (!(yield* kernelReady(api))) return;
+    const ids = yield* sel(api, 'Select surfaces to fillet (surfaces that share an edge)'); if (!ids) return;
+    const es = ids.map((id) => api.get(id)).filter((e) => e && e.surface && Kernel.hasBrep(e));
+    if (es.length < 2) { api.log('Select at least 2 surfaces that share an edge.'); return; }
+    const rad = yield req('distance', `Specify fillet radius <${f(api.S.surfFilletR || 5)}>`, { default: api.S.surfFilletR || 5 });
+    if (typeof rad !== 'number' || rad <= 0) return;
+    api.S.surfFilletR = rad;
+    const s = K(api, 'Surface fillet', () => {
+      const sewn = Kernel.sewnShape(es.map((e) => Kernel.shapeOf(e)));
+      return Kernel.filletSurface(sewn, rad);
+    });
+    if (!s) return;
+    api.add(surfEnt(s, 'Fillet surface', es[0]));
+    if ((api.S.delobj ?? 1) !== 0) es.forEach((e) => api.remove(e.id));
+    api.log('Surface fillet created.');
+  }
   function* THICKEN(api) {    if (!(yield* kernelReady(api))) return;
     const ids = yield* sel(api, 'Select surfaces to thicken'); if (!ids) return;
     const es = ids.map((id) => api.get(id)).filter((e) => e && e.surface && Kernel.hasBrep(e));
@@ -808,6 +867,10 @@
     SURFBLEND: [SURFBLEND, 'Blends two curves into a surface'],
     SURFNETWORK: [SURFNETWORK, 'Makes a surface from a network of U and V curves'],
     SURFSCULPT: [SURFSCULPT, 'Sculpts a solid from surfaces that enclose a volume'],
+    SURFTRIM: [SURFTRIM, 'Trims a surface with another surface'],
+    SURFUNTRIM: [SURFUNTRIM, 'Restores a trimmed surface to its natural boundary'],
+    SURFEXTEND: [SURFEXTEND, 'Extends a surface by a distance'],
+    SURFFILLET: [SURFFILLET, 'Fillets surfaces that share an edge'],
     SURFOFFSET: [SURFOFFSET, 'Creates a parallel surface at a distance'],
     THICKEN: [THICKEN, 'Turns surfaces into solids of a given thickness'],
     CONVTOSURFACE: [CONVTOSURFACE, 'Converts closed 2D objects and regions into planar surfaces'],

@@ -194,6 +194,40 @@ function drive(gen, answers) {
   run('DRAFTANALYSIS', [[30], { option: 'Z' }, 3]);
   const dl = logs.join(' ');
   ok('DRAFTANALYSIS reports undercuts and zero-draft side faces', /undercut/.test(dl) && /minimum draft/.test(dl));
+
+  // surface trim/extend/untrim/fillet commands (stubbed kernel, no OCCT needed)
+  calls.length = 0;
+  const surf = (id) => ({ id, type: 'solid', surface: true, kind: 'Surface' });
+  global.Kernel = {
+    ok: () => true, load: () => Promise.resolve(), hasBrep: (e) => !!(e && e.surface),
+    shapeOf: (e) => ({ id: e.id }),
+    trimSurface: (shape, cutter, keep) => { calls.push(`trim:${shape.id}:${cutter.id}:${keep}`); return { s: 'trimmed' }; },
+    untrimSurface: (shape) => { calls.push(`untrim:${shape.id}`); return { s: 'untrimmed' }; },
+    extendSurface: (shape, d) => { calls.push(`extend:${shape.id}:${d}`); return { s: 'extended' }; },
+    filletSurface: (shape, r) => { calls.push(`fillet:${r}`); return { s: 'filleted' }; },
+    sewnShape: (shapes) => { calls.push(`sewn:${shapes.length}`); return { sewn: true }; },
+    toEnt: () => ({ type: 'solid', surface: true, kind: 'Surface', mesh: { v: [0,0,0,1,0,0,0,1,0], t: [0,1,2] }, edges: [0,0,0,1,0,0] }),
+  };
+  global.Ent = { fmt: (n) => String(n), closedPolygon: () => false, hasPlane: () => false, planeNormal3: () => ({ x: 0, y: 0, z: 1 }) };
+  const runSurf = (name, answers) => {
+    const docS = { entities: [surf(40), surf(41)] };
+    const apiS = { S: { delobj: 1 }, get: (id) => docS.entities.find((e) => e.id === id), add: (e) => { const t = { ...e, id: (docS.entities.reduce((m, x) => Math.max(m, x.id), 0) + 1) }; docS.entities.push(t); return t; }, remove: (id) => { docS.entities = docS.entities.filter((e) => e.id !== id); }, replace: () => {}, log: () => {}, selection: () => [], setSelection: noop, allEntities: () => docS.entities, allLayers: () => [{ name: '0' }], markDirty: noop };
+    drive(Commands.defs[name][0](apiS), answers);
+    return docS.entities;
+  };
+  runSurf('SURFTRIM', [{ id: 40 }, { id: 41 }, { option: 'Outside' }]);
+  ok('SURFTRIM calls kernel.trimSurface with keep side', calls.includes('trim:40:41:outside'));
+  calls.length = 0;
+  runSurf('SURFUNTRIM', [{ id: 40 }]);
+  ok('SURFUNTRIM calls kernel.untrimSurface', calls.includes('untrim:40'));
+  calls.length = 0;
+  runSurf('SURFEXTEND', [{ id: 40 }, 5]);
+  ok('SURFEXTEND calls kernel.extendSurface', calls.includes('extend:40:5'));
+  calls.length = 0;
+  runSurf('SURFFILLET', [[40, 41], 2]);
+  ok('SURFFILLET sews and fillets surfaces', calls.includes('sewn:2') && calls.includes('fillet:2'));
+  delete global.Kernel;
+  delete global.Ent;
 }
 
 /* ================================ VPCLIP ================================ */

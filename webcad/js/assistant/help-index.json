@@ -2846,11 +2846,23 @@
     "options": []
   },
   {
+    "name": "SURFEXTEND",
+    "aliases": [],
+    "description": "Extends a surface by a distance",
+    "options": []
+  },
+  {
     "name": "SURFEXTRUDE",
     "aliases": [
       "SURFEXT"
     ],
     "description": "Extrudes open or closed curves into surfaces",
+    "options": []
+  },
+  {
+    "name": "SURFFILLET",
+    "aliases": [],
+    "description": "Fillets surfaces that share an edge",
     "options": []
   },
   {
@@ -2918,6 +2930,18 @@
     "options": [
       "along the curve"
     ]
+  },
+  {
+    "name": "SURFTRIM",
+    "aliases": [],
+    "description": "Trims a surface with another surface",
+    "options": []
+  },
+  {
+    "name": "SURFUNTRIM",
+    "aliases": [],
+    "description": "Restores a trimmed surface to its natural boundary",
+    "options": []
   },
   {
     "name": "SWBASIC",
@@ -3376,6 +3400,12 @@
       "XR"
     ],
     "description": "List, attach or detach referenced drawings",
+    "options": []
+  },
+  {
+    "name": "ZEBRA",
+    "aliases": [],
+    "description": "Shows zebra stripes to evaluate surface continuity",
     "options": []
   },
   {

@@ -64,19 +64,19 @@ partial; **partial** = some of the required behaviour exists; **missing** = not 
 | Modify (MOVE … QSELECT, 33/33) | present |
 | Annotate (DIM … CANNOSCALE, 19/19) | present |
 | Blocks/refs | present except **OLE** (missing as a command; OLE pictures are read by `ole.js`) |
-| Inquiry | present except **SETVAR** (missing; `SYSVDLG` is a stub) |
-| Layouts | present except **VPCLIP** (missing) |
+| Inquiry | present (SETVAR implemented) |
+| Layouts | present (VPCLIP implemented) |
 
 ## C. 3D commands
 
 | Group | Status |
 |---|---|
 | Solids (39/39) | present |
-| Surfaces | present: PLANESURF, SURFEXTRUDE, SURFREVOLVE, SURFLOFT, SURFOFFSET, plus THICKEN/CONVTOSURFACE/NURBSSURF/CVEDIT. Added in v1.2.116: **SURFSWEEP, SURFBLEND, SURFPATCH, SURFNETWORK, SURFSCULPT**. **Missing: SURFFILLET, SURFTRIM, SURFUNTIM, SURFEXTEND** |
-| Meshes | present except **MESHSPLIT** |
+| Surfaces | present: PLANESURF, SURFEXTRUDE, SURFREVOLVE, SURFLOFT, SURFOFFSET, plus THICKEN/CONVTOSURFACE/NURBSSURF/CVEDIT. Added in v1.2.116: **SURFSWEEP, SURFBLEND, SURFPATCH, SURFNETWORK, SURFSCULPT**. Added in v1.2.126: **SURFTRIM, SURFUNTRIM, SURFEXTEND, SURFFILLET** (OCCT kernel wrappers; fillet works on shared-edge surface shells/solids, trim uses surface cutters). |
+| Meshes | present (MESHSPLIT implemented) |
 | UCS | present except **DYNAMICUCS** as a named command (dynamic face planes exist) |
-| View/3D | present except **3DWALK / 3DFLY** (WALKFLY exists) |
-| Analysis | present: MASSPROP, INTERFERE, SOLIDCHECK. Added in v1.2.118: **CURVATURE, DRAFTANALYSIS** (mesh estimates, no shading display). **Missing: ZEBRA** (needs the zebra shading display) |
+| View/3D | present (3DWALK/3DFLY aliases + WALKFLY) |
+| Analysis | present: MASSPROP, INTERFERE, SOLIDCHECK. Added in v1.2.118: **CURVATURE, DRAFTANALYSIS** (mesh estimates, no shading display). Added in v1.2.126: **ZEBRA** visual style command (shader stripe display; mesh-based, not exact NURBS curvature lines). |
 
 ## D. Quality bar
 
@@ -86,11 +86,14 @@ partial; **partial** = some of the required behaviour exists; **missing** = not 
 - Performance target (100 000 entities at 30 fps) is not benchmarked here.
 - DXF round-trip has regression tests (`roundtrip`, `dxf-*` tests); DWG import is tested through
   `dwg-*` tests (including `dwg-ucs-plane.test.js` for drawings authored in an elevation UCS,
-  v1.2.124). No third-party drawings are used.
+  v1.2.125). No third-party drawings are used.
 
 ## Work order
 
-1. Everyday 2D/utility gaps (SETVAR, VPCLIP, MESHSPLIT, 3DWALK/3DFLY, SOLIDCHECK).
-2. Surface gaps.
-3. UI depth (flyouts, pinning, minimise cycle, steering wheel, rewind, dynamic input fields).
-4. Analysis displays (curvature, zebra, draft).
+1. Everyday 2D/utility gaps (SETVAR, VPCLIP, MESHSPLIT, 3DWALK/3DFLY, SOLIDCHECK) — done.
+2. Surface gaps — SURFTRIM/SURFUNTRIM/SURFEXTEND/SURFFILLET added (v1.2.126).
+3. UI depth (flyouts, pinning, minimise cycle, steering wheel, rewind, dynamic input fields) — still partial.
+4. Analysis displays — ZEBRA added (v1.2.126, mesh display); curvature/draft remain mesh estimates.
+
+Note (v1.2.125): DWG import flattens drawings authored in an elevated model-space UCS into WCS so
+geometry/dimensions appear in plan view (self-made regression `dwg-ucs-plane.test.js`).
