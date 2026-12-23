@@ -68,6 +68,14 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   });
   check('texts are hidden while orbiting', orb.during.hidden && orb.during.interacting, JSON.stringify(orb.during));
   check('texts come back when the view stops', !orb.after.hidden && orb.after.n > 0 && !orb.after.interacting, JSON.stringify(orb.after));
+  // zoom: thirty wheel notches in and out rebuild the grid only a few times, not on every notch
+  const zoom = await page.evaluate(async () => {
+    const cv = document.getElementById('cv3d'), rc = cv.getBoundingClientRect(), g0 = View3D.gridBuilds;
+    for (let i = 0; i < 30; i++) { cv.dispatchEvent(new WheelEvent('wheel', { clientX: rc.left + 500, clientY: rc.top + 300, deltaY: i % 2 ? -50 : 50, bubbles: true, cancelable: true })); await new Promise((r) => requestAnimationFrame(r)); }
+    await new Promise((r) => setTimeout(r, 500));
+    return { builds: View3D.gridBuilds - g0, interacting: View3D.interacting };
+  });
+  check('grid is not rebuilt on every wheel notch', zoom.builds <= 3 && !zoom.interacting, JSON.stringify(zoom));
   // the cursor layer follows the mouse
   const cur = await page.evaluate(() => { const o = document.getElementById('cv3dov'); return !!o && !o.hidden; });
   check('cursor layer visible', cur);

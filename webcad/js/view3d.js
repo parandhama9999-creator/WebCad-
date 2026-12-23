@@ -776,6 +776,7 @@ const View3D = (() => {
      stronger major lines, the plane's two axes in their world-axis colours (X red, Y green, Z blue),
      and a soft fade toward the edge of the grid so it never ends in a hard border. Rebuilt only when it changes. */
   let gridKey = '';
+  let gridBuilds = 0;
   function syncGrid() {
     const S = W().S;
     if (!S.grid) { gridKey = ''; clearGrid(); return; }
@@ -798,12 +799,15 @@ const View3D = (() => {
     const MAXL = 260;                              // lines per direction
     while (R / minor > MAXL) { minor *= majorK; majorK = 5; }
     const major = minor * majorK;
+    /* The grid is built a bit larger than the screen, in steps of doubling size, so zooming does not rebuild it (and recompile
+       its materials) on every wheel notch. */
+    R = major * Math.pow(2, Math.ceil(Math.log2(Math.max(1e-9, R / major))));
     const dx = st.target.x - ox, dy = st.target.y - oy, dz = st.target.z - oz;
     const cu = Math.round((dx * ax.x + dy * ax.y + dz * ax.z) / major) * major;
     const cv = Math.round((dx * ay.x + dy * ay.y + dz * ay.z) / major) * major;
     const key = [minor, major, cu, cv, Math.round(R / major), ox, oy, oz, ax.x, ax.y, ax.z, ay.x, ay.y, ay.z, scene.background && scene.background.getHex()].join('|');
     if (key === gridKey && gGrid.children.length) return;
-    gridKey = key;
+    gridKey = key; gridBuilds++;
     clearGrid();
 
     const bg = scene.background ? scene.background.clone() : new THREE.Color(BG);
@@ -1811,6 +1815,7 @@ const View3D = (() => {
   /* public */
   const api = {
     get interacting() { return interacting; },
+    get gridBuilds() { return gridBuilds; },
     get state() { return { view: st.view, style: st.style, quality: st.quality, persp: st.persp, dir: st.dir ? st.dir.toArray() : [0, 0, 1], up: st.up ? st.up.toArray() : [0, 1, 0], target: st.target ? st.target.toArray() : [0, 0, 0], halfH: st.halfH }; },
     VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, WS_VIEW, navPan, navOrbit, navZoom, navCenter, navWalk, navLook, navUpDown, snapshot, restore, openCubeSettings, applyCubeSettings, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
     toggleCube, syncVisibility, clearTransient, setState,
