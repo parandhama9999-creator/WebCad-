@@ -132,7 +132,7 @@ const View3D = (() => {
     imgTexCache.clear();
     objCache = new WeakMap();
     lines2d = null; seg2d = null; segIds = []; textBoxes = []; snapPts = [];
-    lastEnts = []; lastSelKey = ''; lastSceneTok = ''; gridKey = '';
+    lastEnts = []; lastSelKey = ''; lastSelOnly = null; lastHoverOnly = null; lastSceneTok = ''; gridKey = '';
   }
   /* renderer, environment and shadow switches only (cheap: no materials are rebuilt) */
   function applyShadows() {
@@ -707,7 +707,9 @@ const View3D = (() => {
     for (const e of ents) {
       if (e.type === 'solid') continue;
       const c = colorOf(e);
-      const add = (a, b) => { pos.push(a.x, a.y, a.z || 0, b.x, b.y, b.z || 0); col.push(c.r, c.g, c.b, c.r, c.g, c.b); ids.push(e.id); };
+      const add = (a, b, cc) => { const k = cc || c; pos.push(a.x, a.y, a.z || 0, b.x, b.y, b.z || 0); col.push(k.r, k.g, k.b, k.r, k.g, k.b); ids.push(e.id); };
+      // dimension styles and imported dimension pictures carry their own line colours: 3D shows them like 2D does
+      const primColour = (q) => { if (q._c) return q._c; if (!q.color) return null; let k = primCols.get(q.color); if (k === undefined) { try { k = new THREE.Color(q.color); } catch (er) { k = null; } primCols.set(q.color, k); } return k; };
       if (e.type === 'helix') {
         const p = Solid3D.helixPath(e);
         if (p.length) {
@@ -718,7 +720,15 @@ const View3D = (() => {
         continue;
       }
       if (e.type === 'image') addImageQuad(e);
-      let pr; try { pr = Ent.prims(e); } catch (er) { continue; }
+      let pr;
+      try {
+        pr = Ent.prims(e);
+        /* An imported dimension that has not been edited is shown from its original picture (own line colours, text position),
+           exactly as the 2D view does; without this 3D redrew it from its numbers and it looked different. */
+        const pic = e.type === 'dim' && e._pic ? Ent.dimPicture(e) : null;
+        const src = pic || (e.type === 'insert' && !e.z && !(e.arr && (e.arr.levels | 0) > 1) ? e : null);
+        if (src) { const out = []; for (const k of Ent.children(src)) { const ck = colorOf(k); for (const q of Ent.prims(k)) out.push({ ...q, _c: ck }); } pr = out; }
+      } catch (er) { continue; }
       // an array with levels (or an insert with an elevation) is drawn once per level plane
       const lvl = e.type === 'insert' && (e.z || (e.arr && (e.arr.levels | 0) > 1)) && Ent.arrLevelPlanes ? Ent.arrLevelPlanes(e) : null;
       for (const lp of lvl || [undefined]) {
@@ -726,7 +736,8 @@ const View3D = (() => {
         for (const q of pr) {
           if (q.k === 'text') { try { textBoxes.push({ id: e.id, poly: Ent.textRect(q).map((w) => pt3(E, w)) }); } catch (er) {} continue; }
           if (q.k === 'fill' && (!lvl || lp === lvl[0])) addFillMesh(e, q, c);
-          for (const pl of Ent.tessAll(q)) for (let i = 0; i < pl.length - 1; i++) add(pt3(E, pl[i]), pt3(E, pl[i + 1]));
+          const qc = primColour(q);
+          for (const pl of Ent.tessAll(q)) for (let i = 0; i < pl.length - 1; i++) add(pt3(E, pl[i]), pt3(E, pl[i + 1]), qc);
         }
         if (snapPts.length < 40000) try { for (const s of Ent.snaps(e)) {
           // snaps of an entity with a plane are already 3D: shift them to the level; others go onto the level plane
@@ -754,23 +765,42 @@ const View3D = (() => {
     const b = bounds(); sceneR = b.isEmpty() ? 100 : Math.max(1, b.getSize(new THREE.Vector3()).length());
     return true;
   }
+  /* segment numbers of each object, built once per scene: highlighting N selected objects scanned every segment N times */
+  let segIndex = null, segIndexFor = null;
+  const primCols = new Map();
+  function segsOf(id) {
+    if (segIndexFor !== segIds) {
+      segIndexFor = segIds; segIndex = new Map();
+      for (let k = 0; k < segIds.length; k++) { const a = segIndex.get(segIds[k]); if (a) a.push(k); else segIndex.set(segIds[k], [k]); }
+    }
+    return segIndex.get(id);
+  }
+  /* Selection and hover highlights: every selected object goes into ONE pair of line objects (a hundred selected objects used to
+     mean two hundred draw calls and materials), and the selection is rebuilt only when it changes, not on every hover change. */
+  let lastSelOnly = null, lastHoverOnly = null;
   function syncSelection() {
-    const sel = W().selection, key = [...sel].join(',') + '|' + (hoverId || '');
-    if (key === lastSelKey) return;
-    lastSelKey = key;
-    for (const gg of [gSel, gHover]) while (gg.children.length) { const c = gg.children.pop(); c.geometry.dispose(); if (c.material) c.material.dispose(); }
-    const addHi = (id, grp, color, op) => {
-      const pos = [];
-      const o = gSolids.children.find((x) => x.userData.id === id);
-      if (o) { const p = o.children[1].geometry.attributes.position.array; for (const x of p) pos.push(x); const s = o.children[2].geometry.attributes.position; if (s) for (const x of s.array) pos.push(x); }
-      else for (let k = 0; k < segIds.length; k++) if (segIds[k] === id) for (let j = 0; j < 6; j++) pos.push(seg2d[6 * k + j]);
+    const sel = W().selection, selKey = [...sel].join(','), hovKey = hoverId || '';
+    const selChanged = selKey !== lastSelOnly, hovChanged = hovKey !== lastHoverOnly || (selChanged && hoverId);
+    if (!selChanged && !hovChanged) return;
+    lastSelOnly = selKey; lastHoverOnly = hovKey;
+    lastSelKey = selKey + '|' + hovKey;
+    const clear = (gg) => { while (gg.children.length) { const c = gg.children.pop(); if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); } };
+    const collect = (ids, pos) => {
+      for (const id of ids) {
+        const o = gSolids.children.find((x) => x.userData.id === id);
+        if (o) { for (const x of o.children[1].geometry.attributes.position.array) pos.push(x); const s2 = o.children[2].geometry.attributes.position; if (s2) for (const x of s2.array) pos.push(x); }
+        else { const ks = segsOf(id); if (ks) for (const k of ks) for (let j = 0; j < 6; j++) pos.push(seg2d[6 * k + j]); }
+      }
+    };
+    const build = (grp, pos, color, op) => {
       if (!pos.length) return;
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       grp.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, depthTest: true, transparent: true, opacity: op })));
       grp.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true, opacity: op * 0.25 })));
     };
-    for (const id of sel) addHi(id, gSel, 0x4da3ff, 0.95);
-    if (hoverId && !sel.has(hoverId)) addHi(hoverId, gHover, 0x9fd0ff, 0.6);
+    if (selChanged) { clear(gSel); const pos = []; collect(sel, pos); build(gSel, pos, 0x4da3ff, 0.95); }
+    clear(gHover);
+    if (hoverId && !sel.has(hoverId)) { const pos = []; collect([hoverId], pos); build(gHover, pos, 0x9fd0ff, 0.6); }
   }
   /* Working-plane grid: covers the whole viewport, minor lines every 1/2/5×10ⁿ units (at least ~12 px apart),
      stronger major lines, the plane's two axes in their world-axis colours (X red, Y green, Z blue),
@@ -1269,15 +1299,24 @@ const View3D = (() => {
     if (!seg2d) return null;
     const r = rects().cv, sx = cx - r.left, sy = cy - r.top, c = cam();
     let best = null, bd = 7, bz = Infinity;
-    const v = new THREE.Vector3(), v2 = new THREE.Vector3();
+    const v = new THREE.Vector3();
+    /* projection matrix times view matrix, applied by hand: this runs over every segment of the drawing on each hover and click */
+    c.updateMatrixWorld(); c.matrixWorldInverse.copy(c.matrixWorld).invert();
+    const PV = new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse).elements;
+    const W2 = r.width / 2, H2 = r.height / 2;
+    let px0 = 0, py0 = 0, pz0 = 0, ok0 = false;
     for (let k = 0; k < segIds.length; k++) {
-      v.set(seg2d[6 * k], seg2d[6 * k + 1], seg2d[6 * k + 2]).project(c);
-      v2.set(seg2d[6 * k + 3], seg2d[6 * k + 4], seg2d[6 * k + 5]).project(c);
-      if (v.z < -1 || v.z > 1 || v2.z < -1 || v2.z > 1) continue;
-      const ax = (v.x + 1) / 2 * r.width, ay = (1 - v.y) / 2 * r.height;
-      const bx = (v2.x + 1) / 2 * r.width, by = (1 - v2.y) / 2 * r.height;
+      const o = 6 * k, x1 = seg2d[o], y1 = seg2d[o + 1], z1 = seg2d[o + 2], x2 = seg2d[o + 3], y2 = seg2d[o + 4], z2 = seg2d[o + 5];
+      const w1 = PV[3] * x1 + PV[7] * y1 + PV[11] * z1 + PV[15], w2 = PV[3] * x2 + PV[7] * y2 + PV[11] * z2 + PV[15];
+      const n1x = (PV[0] * x1 + PV[4] * y1 + PV[8] * z1 + PV[12]) / w1, n1y = (PV[1] * x1 + PV[5] * y1 + PV[9] * z1 + PV[13]) / w1, n1z = (PV[2] * x1 + PV[6] * y1 + PV[10] * z1 + PV[14]) / w1;
+      const n2z = (PV[2] * x2 + PV[6] * y2 + PV[10] * z2 + PV[14]) / w2;
+      if (n1z < -1 || n1z > 1 || n2z < -1 || n2z > 1) continue;
+      const n2x = (PV[0] * x2 + PV[4] * y2 + PV[8] * z2 + PV[12]) / w2, n2y = (PV[1] * x2 + PV[5] * y2 + PV[9] * z2 + PV[13]) / w2;
+      const ax = (n1x + 1) * W2, ay = (1 - n1y) * H2, bx = (n2x + 1) * W2, by = (1 - n2y) * H2;
+      // far from the pointer in x or y: cannot be within bd pixels
+      if ((ax < sx - bd && bx < sx - bd) || (ax > sx + bd && bx > sx + bd) || (ay < sy - bd && by < sy - bd) || (ay > sy + bd && by > sy + bd)) continue;
       const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((sx - ax) * dx + (sy - ay) * dy) / L2)) : 0;
-      const d = Math.hypot(sx - ax - t * dx, sy - ay - t * dy), z = v.z + t * (v2.z - v.z);
+      const d = Math.hypot(sx - ax - t * dx, sy - ay - t * dy), z = n1z + t * (n2z - n1z);
       if (d < bd || (Math.abs(d - bd) < 0.5 && (z < bz - 1e-4 || (Math.abs(z - bz) <= 1e-4 && segIds[k] > best)))) { bd = d; bz = z; best = segIds[k]; }
     }
     if (best != null) return { id: best, z: bz };
@@ -1637,6 +1676,28 @@ const View3D = (() => {
       else if (e.type === 'solid') { const o = objCache.get(e); if (!o) continue; const b = o.userData.box; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) pts.push([x, y, z]); }
       else {
         // drawn objects: test their real outline on screen (a crossing window must touch the object, not its box)
+        /* quick test on the object's box first: a box wholly outside the window cannot be hit, one wholly inside is hit,
+           so the exact outline (expensive for dimensions and text) is only built for objects on the window edge */
+        let boxState = 0;   // 1 outside, 2 inside
+        if (e.type !== 'hatch' && e.type !== 'insert') {
+          try {
+            const bx = Ent.bbox(e);
+            if (bx && isFinite(bx.x1 + bx.x2 + bx.y1 + bx.y2)) {
+              let mnx = Infinity, mxx = -Infinity, mny = Infinity, mxy = -Infinity, front = true;
+              for (const q of [{ x: bx.x1, y: bx.y1 }, { x: bx.x2, y: bx.y1 }, { x: bx.x1, y: bx.y2 }, { x: bx.x2, y: bx.y2 }]) {
+                const w3 = Ent.hasPlane(e) ? pt3(e, q) : { x: q.x, y: q.y, z: e.z || 0 }, sc = toScreen([w3.x, w3.y, w3.z || 0]);
+                if (sc[2] < -1 || sc[2] > 1) front = false;
+                mnx = Math.min(mnx, sc[0]); mxx = Math.max(mxx, sc[0]); mny = Math.min(mny, sc[1]); mxy = Math.max(mxy, sc[1]);
+              }
+              if (front) {
+                if (mxx < L || mnx > R0 || mxy < Tt || mny > B) boxState = 1;
+                else if (mnx >= L && mxx <= R0 && mny >= Tt && mxy <= B) boxState = 2;
+              }
+            }
+          } catch (x) { boxState = 0; }
+        }
+        if (boxState === 1) continue;
+        if (boxState === 2) { for (const g of I().groupMembers(e.id)) { if (remove) sel.delete(g); else sel.add(g); } n++; continue; }
         const pl = e.type === 'hatch' || e.type === 'insert' ? [] : screenPolys(e, false);
         if (pl.length) {
           const R = rectOf(L, Tt, R0, B), sp = pl.map((o) => o.pts.map((q) => q.s));
