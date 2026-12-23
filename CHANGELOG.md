@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.130
+- 3D view: orbit and pan are lighter. While you drag the view, dimension and annotation texts are hidden and come back when you stop (projecting every label on every frame was the main cost), layout measurements are read once per frame, and a drawing with a very large number of lines shows every second line during the drag and all of them again afterwards. On a large test drawing the cost of each orbit or pan frame fell from about 92 ms to about 45 ms.
+
 ## v1.2.129
 - 3D: Dynamic UCS now works. With DYNAMICUCS on, drawing a 2D command in the 3D view follows the plane of the solid face under the cursor instead of the fixed view plane.
 
