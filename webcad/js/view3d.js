@@ -168,10 +168,15 @@ const View3D = (() => {
     if (!quiet && ready && active()) I().render();
     return next;
   }
+  function liteLines(on) {
+    if (!lines2d || !lines2d.userData.lite) return;
+    lines2d.geometry.setIndex(on ? new THREE.BufferAttribute(lines2d.userData.lite, 1) : null);
+  }
   function beginInteract() {
     clearTimeout(idleTimer);
     if (!interacting) {
       interacting = true;
+      liteLines(true);
       if (renderer) renderer.shadowMap.enabled = false;
       if (keyLight) keyLight.castShadow = false;
       if (shadowPlane) shadowPlane.visible = false;
@@ -182,6 +187,7 @@ const View3D = (() => {
     idleTimer = setTimeout(() => {
       if (!interacting) return;
       interacting = false;
+      liteLines(false);
       applyShadows();   // materials already carry the quality; rebuilding them here recompiled shaders after every zoom
       if (active()) I().render();
     }, 150);
@@ -259,6 +265,7 @@ const View3D = (() => {
   }
   function resize() {
     if (!renderer || !canvas) return;
+    rectCache = null;
     const r = $('#viewport').getBoundingClientRect();
     const dpr = Math.max(1, window.devicePixelRatio || 1);
     renderer.setPixelRatio(dpr);
@@ -277,7 +284,7 @@ const View3D = (() => {
       const wp = (cobj && cobj.plane !== undefined) ? cobj.plane : workingPlane();
       const pa = a && a.z != null ? a : (wp ? Ent.planeTo3D(wp, a) : { x: a.x, y: a.y, z: 0 });
       const pb = b && b.z != null ? b : (wp ? Ent.planeTo3D(wp, b) : { x: b.x, y: b.y, z: 0 });
-      const r = canvas.getBoundingClientRect(), asp = Math.max(1, r.width) / Math.max(1, r.height);
+      const r = rects().cv, asp = Math.max(1, r.width) / Math.max(1, r.height);
       const dx = Math.abs(pb.x - pa.x), dy = Math.abs(pb.y - pa.y), dz = Math.abs((pb.z || 0) - (pa.z || 0));
       const span = Math.max(1e-6, Math.hypot(dx, dy, dz) / 2);
       st.target.set((pa.x + pb.x) / 2, (pa.y + pb.y) / 2, ((pa.z || 0) + (pb.z || 0)) / 2);
@@ -373,8 +380,12 @@ const View3D = (() => {
     };
     anim = stepAnims;
   }
+  /* Layout reads are slow right after the page changed (the dimension-text overlay does that every frame): read the viewport
+     and canvas boxes once per animation frame and reuse them. */
+  let rectCache = null;
+  const rects = () => { if (!rectCache) { rectCache = { vp: $('#viewport').getBoundingClientRect(), cv: canvas.getBoundingClientRect() }; requestAnimationFrame(() => { rectCache = null; }); } return rectCache; };
   function cam() {
-    const r = $('#viewport').getBoundingClientRect(), asp = r.width / Math.max(1, r.height);
+    const r = rects().vp, asp = r.width / Math.max(1, r.height);
     const R = Math.max(st.halfH * 4, sceneRadius() * 3, 10);
     if (st.persp) {
       const dist = st.halfH / Math.tan(THREE.MathUtils.degToRad(20));
@@ -734,6 +745,11 @@ const View3D = (() => {
     if (lines2d) { g2d.remove(lines2d); lines2d.geometry.dispose(); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     lines2d = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true })); g2d.add(lines2d);
+    /* A drawing with very many line segments draws only every second one while the view is orbited or panned (lite index),
+       and everything again when it stops. */
+    lines2d.userData.lite = null;
+    if (pos.length / 3 > 120000) { const n = Math.floor(pos.length / 6), ix = new Uint32Array(Math.ceil(n / 2) * 2); let k = 0; for (let m = 0; m < n; m += 2) { ix[k++] = 2 * m; ix[k++] = 2 * m + 1; } lines2d.userData.lite = ix.subarray(0, k); }
+    if (interacting) liteLines(true);
     seg2d = pos; segIds = ids;
     const b = bounds(); sceneR = b.isEmpty() ? 100 : Math.max(1, b.getSize(new THREE.Vector3()).length());
     return true;
@@ -1132,8 +1148,8 @@ const View3D = (() => {
 
   /* ---------------- input ---------------- */
   let cursor3 = null, snapHit = null, mouse = { x: 0, y: 0, in: false }, panDrag = null, orbitDrag = null, win = null;
-  const ndcOf = (x, y) => { const r = canvas.getBoundingClientRect(); return new THREE.Vector2((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1); };
-  function toScreen(p) { const v = new THREE.Vector3(p[0], p[1], p[2]).project(cam()), r = canvas.getBoundingClientRect(); return [(v.x + 1) / 2 * r.width, (1 - v.y) / 2 * r.height, v.z]; }
+  const ndcOf = (x, y) => { const r = rects().cv; return new THREE.Vector2((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1); };
+  function toScreen(p) { const v = new THREE.Vector3(p[0], p[1], p[2]).project(cam()), r = rects().cv; return [(v.x + 1) / 2 * r.width, (1 - v.y) / 2 * r.height, v.z]; }
   /* an object as screen polylines, each point keeping its own (plane) coordinates, so a window,
      lasso or fence drawn in any view can be tested on screen and mapped back to the object */
   function screenPolys(e, trimOnly) {
@@ -1196,7 +1212,7 @@ const View3D = (() => {
     return out;
   }
   const rectOf = (x1, y1, x2, y2) => ({ x1: Math.min(x1, x2), y1: Math.min(y1, y2), x2: Math.max(x1, x2), y2: Math.max(y1, y2) });
-  function localXY(cx, cy) { const r = canvas.getBoundingClientRect(); return [cx - r.left, cy - r.top]; }
+  function localXY(cx, cy) { const r = rects().cv; return [cx - r.left, cy - r.top]; }
   /* the fence or window being dragged for TRIM / EXTEND, as picks (for the live preview) */
   function dragPicks() {
     if (!win || !win.fence || !active()) return null;
@@ -1227,7 +1243,7 @@ const View3D = (() => {
   /* index of the polyline (array of [x,y,z]) nearest the mouse on screen, within tol pixels: { i, d } or null */
   function nearestPoly(polys, tol = 10) {
     if (!active() || !mouse.in) return null;
-    const r = canvas.getBoundingClientRect(), sx = mouse.x - r.left, sy = mouse.y - r.top, c = cam(), v = new THREE.Vector3();
+    const r = rects().cv, sx = mouse.x - r.left, sy = mouse.y - r.top, c = cam(), v = new THREE.Vector3();
     const scr = (p) => { v.set(p[0], p[1], p[2]).project(c); return [(v.x + 1) / 2 * r.width, (1 - v.y) / 2 * r.height, v.z]; };
     let best = null;
     polys.forEach((poly, i) => {
@@ -1247,7 +1263,7 @@ const View3D = (() => {
   }
   function pick2D(cx, cy) {
     if (!seg2d) return null;
-    const r = canvas.getBoundingClientRect(), sx = cx - r.left, sy = cy - r.top, c = cam();
+    const r = rects().cv, sx = cx - r.left, sy = cy - r.top, c = cam();
     let best = null, bd = 7, bz = Infinity;
     const v = new THREE.Vector3(), v2 = new THREE.Vector3();
     for (let k = 0; k < segIds.length; k++) {
@@ -1295,7 +1311,7 @@ const View3D = (() => {
   }
   function compute3DPoint(cx, cy) {
     snapHit = null;
-    const r = canvas.getBoundingClientRect(), sx = cx - r.left, sy = cy - r.top;
+    const r = rects().cv, sx = cx - r.left, sy = cy - r.top;
     const one = I().oneShot ? I().oneShot() : null;   // a typed or picked one-time snap (MID, END, NONE ...)
     if ((W().S.osnap || one) && one !== 'none' && snapPts.length) {
       let best = null, bd = 11;
@@ -1357,7 +1373,7 @@ const View3D = (() => {
   function gripAt3D(cx, cy) {
     const sel = W().selection;
     if (!sel.size || sel.size > 50) return null;
-    const r = canvas.getBoundingClientRect(), sx = cx - r.left, sy = cy - r.top;
+    const r = rects().cv, sx = cx - r.left, sy = cy - r.top;
     for (const id of sel) {
       const e = W().api.get(id);
       if (!e || !W().api.editable(id) || e.type === 'solid') continue;
@@ -1509,7 +1525,7 @@ const View3D = (() => {
       if (orbitDrag) { beginInteract(); orbitBy(ev.clientX - orbitDrag.x, ev.clientY - orbitDrag.y); orbitDrag.x = ev.clientX; orbitDrag.y = ev.clientY; return; }
       if (panDrag) {
         beginInteract();
-        const r = canvas.getBoundingClientRect(), k = 2 * st.halfH / r.height;
+        const r = rects().cv, k = 2 * st.halfH / r.height;
         const right = new THREE.Vector3().crossVectors(st.up, st.dir).normalize(), up = new THREE.Vector3().crossVectors(st.dir, right).normalize();
         st.target.copy(panDrag.t).addScaledVector(right, -(ev.clientX - panDrag.x) * k).addScaledVector(up, (ev.clientY - panDrag.y) * k);
         I().render(); return;
@@ -1607,7 +1623,7 @@ const View3D = (() => {
     return (bb * e - c * d) / den;
   }
   function windowSelect(x1, y1, x2, y2, remove) {
-    const r = canvas.getBoundingClientRect(), crossing = x2 < x1;
+    const r = rects().cv, crossing = x2 < x1;
     const L = Math.min(x1, x2) - r.left, R0 = Math.max(x1, x2) - r.left, Tt = Math.min(y1, y2) - r.top, B = Math.max(y1, y2) - r.top;
     const sel = W().selection; let n = 0;
     for (const e of lastEnts) {
@@ -1642,7 +1658,7 @@ const View3D = (() => {
   let ov = null;
   function drawCursor() {
     if (!ov) { ov = document.createElement('canvas'); ov.id = 'cv3dov'; $('#viewport').appendChild(ov); }
-    const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    const r = rects().cv, dpr = window.devicePixelRatio || 1;
     ov.hidden = !active();
     if (ov.width !== Math.round(r.width * dpr)) { ov.width = Math.round(r.width * dpr); ov.height = Math.round(r.height * dpr); ov.style.width = r.width + 'px'; ov.style.height = r.height + 'px'; }
     const x = ov.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, r.width, r.height);
@@ -1794,6 +1810,7 @@ const View3D = (() => {
 
   /* public */
   const api = {
+    get interacting() { return interacting; },
     get state() { return { view: st.view, style: st.style, quality: st.quality, persp: st.persp, dir: st.dir ? st.dir.toArray() : [0, 0, 1], up: st.up ? st.up.toArray() : [0, 1, 0], target: st.target ? st.target.toArray() : [0, 0, 0], halfH: st.halfH }; },
     VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, WS_VIEW, navPan, navOrbit, navZoom, navCenter, navWalk, navLook, navUpDown, snapshot, restore, openCubeSettings, applyCubeSettings, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
     toggleCube, syncVisibility, clearTransient, setState,

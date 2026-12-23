@@ -55,6 +55,19 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   await page.waitForTimeout(500);
   const gone = await page.evaluate(() => { const pv = document.getElementById('cv3dpv'), g = document.createElement('canvas'); g.width = pv.width; g.height = pv.height; const x = g.getContext('2d'); x.drawImage(pv, 0, 0); const d = x.getImageData(0, 0, g.width, g.height).data; let lit = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) lit++; return lit; });
   check('preview layer is empty after the command ends', gone < 5, 'lit=' + gone);
+  // orbit / pan: the dimension texts are not rebuilt every frame; they come back when the view stops
+  const orb = await page.evaluate(async () => {
+    const cv = document.getElementById('cv3d'), rc = cv.getBoundingClientRect(), svg = document.getElementById('dim3dOverlay');
+    const o = (t, x, y, down) => cv.dispatchEvent(new PointerEvent(t, { clientX: rc.left + x, clientY: rc.top + y, bubbles: true, button: t === 'pointermove' ? -1 : 1, buttons: down ? 4 : 0, shiftKey: true, pointerId: 1, isPrimary: true }));
+    o('pointerdown', 400, 400, true);
+    for (let i = 1; i <= 8; i++) { o('pointermove', 400 + i * 10, 400 + i * 3, true); await new Promise((r) => requestAnimationFrame(r)); }
+    const during = { hidden: svg.style.visibility === 'hidden', interacting: View3D.interacting };
+    o('pointerup', 480, 424, false);
+    await new Promise((r) => setTimeout(r, 600));
+    return { during, after: { hidden: svg.style.visibility === 'hidden', n: svg.childNodes.length, interacting: View3D.interacting } };
+  });
+  check('texts are hidden while orbiting', orb.during.hidden && orb.during.interacting, JSON.stringify(orb.during));
+  check('texts come back when the view stops', !orb.after.hidden && orb.after.n > 0 && !orb.after.interacting, JSON.stringify(orb.after));
   // the cursor layer follows the mouse
   const cur = await page.evaluate(() => { const o = document.getElementById('cv3dov'); return !!o && !o.hidden; });
   check('cursor layer visible', cur);

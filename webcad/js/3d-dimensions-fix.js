@@ -38,6 +38,10 @@
     }
     const svg = ensureOverlay();
     if (!svg || typeof WebCAD === 'undefined' || typeof Ent === 'undefined') return;
+    /* While the view is being orbited or panned the texts are hidden and rebuilt when it stops: projecting every label
+       each frame is what made orbit and pan crawl on big drawings. */
+    if (View3D.interacting) { svg.style.visibility = 'hidden'; return; }
+    svg.style.visibility = '';
 
     /* The text overlay only changes with the drawing or the camera. A mouse move redraws the 3D view many times a second,
        so rebuild it only when its inputs changed. */
