@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.133
+- Security hardening in the desktop app: reading a recovered backup is now limited to files inside Cadora's own backup folder, so the page cannot ask the app to read any other file.
+
 ## v1.2.132
 - 3D view: selecting is lighter. All selected objects are highlighted with one pair of line objects instead of two per object, hover no longer rebuilds the selection highlight, picking under the pointer skips far-away segments, and a selection window first tests each object's box so exact outlines are only built for objects on the window edge.
 - 3D view: imported dimensions and blocks now look the same as in 2D when you switch to 3D. Dimensions are drawn from their original picture with their own line colours (for example red extension lines), and block contents keep their own colours instead of all taking the block's colour.
