@@ -571,8 +571,15 @@ fn recover_list(app: AppHandle, state: State<AppState>) -> Vec<RecoveryItem> {
 }
 
 #[tauri::command]
-fn recover_read(path: String) -> Result<String, String> {
-    let s = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+fn recover_read(app: AppHandle, path: String) -> Result<String, String> {
+    // only files inside the backups folder may be read (the page must not be able to read arbitrary files)
+    let root = backups_root(&app).ok_or("no backup folder")?;
+    let root = std::fs::canonicalize(&root).map_err(|e| e.to_string())?;
+    let p = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
+    if !p.starts_with(&root) || p.extension().map(|e| e != "json").unwrap_or(true) {
+        return Err("Refusing to read a file outside the backup folder.".into());
+    }
+    let s = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
     let b: BackupFile = serde_json::from_str(&s).map_err(|e| e.to_string())?;
     Ok(b.doc)
 }
