@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.135
+- Licence: one key now works on one computer only. The activation window shows this computer's Computer ID (with a Copy button); send it to the software author, who issues a key for that ID. A key issued for another computer, or an older key with no Computer ID, is refused with a clear message. Existing keys without a Computer ID stop working after this update, so request new ones.
+
 ## v1.2.134
 - 3D view: hatch and gradient fills are lighter. All fills of a drawing are now drawn as a single mesh (one draw call and one material) instead of one per hatch, which also makes zoom, orbit and pan cheaper on drawings with many hatches.
 
