@@ -548,6 +548,7 @@ const IO = (() => {
         }
         if (G.dist(p1, v) < 1e-12 || G.dist(p2, v) < 1e-12) return null;
         e = { ...o, kind: 'ang', vx: v.x, vy: v.y, x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, ox: arcAt.x, oy: arcAt.y };
+        if ((t70 & 128) && has(11)) { const tp = pt(11); if (isFinite(tp.x) && isFinite(tp.y)) { e.tpx = tp.x; e.tpy = tp.y; } }   // the text was placed by hand
       } else if (kindN === 6) {
         const b0 = pt(10), f = pt(13), l = pt(14);
         e = { ...o, kind: 'ord', x1: f.x, y1: f.y, ox: l.x, oy: l.y, axis: (t70 & 64) ? 'x' : 'y', bx: b0.x, by: b0.y };
@@ -1066,6 +1067,22 @@ const IO = (() => {
       if (name && !layers.has(name)) layers.set(name, { name, color: 7, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 });
     }
     if (!layers.has('0')) layers.set('0', { name: '0', color: 7, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 });
+    /* A radius / diameter dimension of an arc: learn which arc it measures (the arc with the same centre and radius), so that when its
+       text sits on the far side of the circle the dimension line is carried round to the real arc by a thin extension arc, as
+       AutoCAD does, instead of floating beside empty space. The generated drawing replaces the stored picture in that case. */
+    {
+      const arcs = allEnts.filter((x) => x.type === 'arc');
+      if (arcs.length) for (const d of allEnts) {
+        if (d.type !== 'dim' || (d.kind !== 'rad' && d.kind !== 'dia') || d.a1 != null) continue;
+        const tol = 1e-3 * Math.max(1, d.r);
+        const a = arcs.find((q) => Math.abs(q.cx - d.x1) < tol && Math.abs(q.cy - d.y1) < tol && Math.abs(q.r - d.r) < tol);
+        if (!a) continue;
+        d.a1 = a.a1; d.a2 = a.a2;
+        const dir = Math.atan2(d.oy - d.y1, d.ox - d.x1);
+        const inside = (ang) => G.angInArc(G.normAng(ang), G.normAng(a.a1), G.normAng(a.a2));
+        if (d._pic && !inside(dir) && !(d.kind === 'dia' && inside(dir + Math.PI))) delete d._pic;
+      }
+    }
     // anonymous dimension blocks (*D...) that nothing references any more: the dimensions are drawn from their own data
     const used = new Set();
     const mark = (e) => {

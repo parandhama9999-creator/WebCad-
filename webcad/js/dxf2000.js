@@ -407,7 +407,7 @@
             P3(10, def10); P3(11, tp); W(70, type | 32); W(1, e.text || ''); W(3, ds);
             W(100, e.kind === 'rad' ? 'AcDbRadialDimension' : 'AcDbDiametricDimension'); P3(15, pa); W(40, 0);
           } else if (e.kind === 'ang') {
-            P3(10, { x: e.x2, y: e.y2 }); P3(11, tp); W(70, 2 | 32); W(1, e.text || ''); W(3, ds);
+            P3(10, { x: e.x2, y: e.y2 }); P3(11, e.tpx != null ? { x: e.tpx, y: e.tpy } : tp); W(70, 2 | 32 | (e.tpx != null ? 128 : 0)); W(1, e.text || ''); W(3, ds);
             W(100, 'AcDb2LineAngularDimension'); P3(13, { x: e.vx, y: e.vy }); P3(14, { x: e.x1, y: e.y1 }); P3(15, { x: e.vx, y: e.vy }); P3(16, { x: e.ox, y: e.oy });
           } else if (e.kind === 'ord') {
             P3(10, { x: e.bx || 0, y: e.by || 0 }); P3(11, tp); W(70, 6 | 32 | (e.axis === 'y' ? 0 : 64)); W(1, e.text || ''); W(3, ds);

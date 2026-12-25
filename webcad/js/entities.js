@@ -496,7 +496,8 @@ const Ent = (() => {
       const tr = readable(m - Math.PI / 2);
       const up = P(-Math.sin(tr), Math.cos(tr));
       /* Text pos vert = Centered (DIMTAD 0): the text sits on the arc, which is broken around it */
-      const centered = ds.tad === 'centered';
+      const handText = e.tpx != null && isFinite(e.tpx) && isFinite(e.tpy);   // text dragged by its grip: the arc then runs whole
+      const centered = ds.tad === 'centered' && !handText;
       const gapA = centered ? (measure(plain, h, ds.font, ds.wf, false, false, ds.shx) / 2 + h * 0.4) / R : 0;
       if (centered && span / 2 > gapA) out.push({ k: 'arc', c: v, r: R, a1: s0, a2: m - gapA }, { k: 'arc', c: v, r: R, a1: m + gapA, a2: s1 });
       else out.push({ k: 'arc', c: v, r: R, a1: s0, a2: s1 });
@@ -514,7 +515,8 @@ const Ent = (() => {
       arrow(G.polar(v, s0, R), P(-Math.sin(s0), Math.cos(s0)), al, 1);
       arrow(G.polar(v, s1, R), P(Math.sin(s1), -Math.cos(s1)), al, 2);
       let tpos;
-      if (centered) tpos = G.add(G.polar(v, m, R), G.mul(up, -h / 2));
+      if (handText) tpos = G.add(P(e.tpx, e.tpy), G.mul(up, -h / 2));
+      else if (centered) tpos = G.add(G.polar(v, m, R), G.mul(up, -h / 2));
       else {
         const tp = G.polar(v, m, R + h * 0.4);
         const off = G.dot(up, P(Math.cos(m), Math.sin(m))) >= 0 ? 0 : h;
@@ -2131,6 +2133,17 @@ const Ent = (() => {
 
   /* ================= Grips ================= */
   /* Visual landing point for rad/dia dimensions: clamps initial/un-moved clicks near the arc unless user dragged it freely (_free). */
+  /* where an angular / arc-length dimension's text sits when it was not placed by hand (the point its grip starts from) */
+  function angTextPoint(e, ds) {
+    const h = ds.txt;
+    let v, R, s0, s1, ends;
+    if (e.kind === 'ang') { const g = angGeom(e); v = g.v; R = g.r; s0 = g.s; s1 = g.en; ends = [g.p1, g.p2]; }
+    else { v = P(e.cx, e.cy); R = Math.max(G.dist(v, P(e.ox, e.oy)), 1e-9); s0 = e.a1; s1 = e.a2; ends = [G.polar(v, e.a1, e.r), G.polar(v, e.a2, e.r)]; }
+    const reachO = e.kind === 'ang' ? Math.max(G.dist(v, ends[0]), G.dist(v, ends[1])) : e.r;
+    R = Math.min(R, reachO + Math.max(2 * ds.asz, 2.5 * h));
+    const m = s0 + G.arcSpan(s0, s1) / 2, tr = readable(m - Math.PI / 2), up = P(-Math.sin(tr), Math.cos(tr));
+    return G.polar(v, m, R + h * 1.4);   // just outside the text, clear of the arc-middle grip
+  }
   function radVisualOut(e, ds) {
     ds = ds || dimStyleOf(e);
     const c = P(e.x1, e.y1);
@@ -2223,6 +2236,8 @@ const Ent = (() => {
           tr(c.x + Math.cos(e.a2) * e.r, c.y + Math.sin(e.a2) * e.r, (t, p) => { if (G.dist(p, c) > 1e-9) t.a2 = Math.atan2(p.y - c.y, p.x - c.x); });
           tr(e.ox, e.oy, (t, p) => { t.ox = p.x; t.oy = p.y; });
           mover(c.x, c.y);
+          const tpl = e.tpx != null ? P(e.tpx, e.tpy) : angTextPoint(e, dimStyleOf(e));
+          tr(tpl.x, tpl.y, (t, p) => { t.tpx = p.x; t.tpy = p.y; });
         } else if (e.kind === 'ord') {
           tr(e.x1, e.y1, (t, p) => { t.x1 = p.x; t.y1 = p.y; });
           tr(e.ox, e.oy, (t, p) => { t.ox = p.x; t.oy = p.y; });
@@ -2230,13 +2245,15 @@ const Ent = (() => {
           const ag = angGeom(e), am = ag.s + G.arcSpan(ag.s, ag.en) / 2;
           const onArc = (a) => P(ag.v.x + Math.cos(a) * ag.r, ag.v.y + Math.sin(a) * ag.r);
           const mid = onArc(am), a1 = onArc(ag.s), a2 = onArc(ag.en);
-          tr(mid.x, mid.y, (t, p) => { t.ox = p.x; t.oy = p.y; });                              // arc midpoint (text): moves the dimension arc
+          tr(mid.x, mid.y, (t, p) => { t.ox = p.x; t.oy = p.y; });                              // arc midpoint: moves the dimension arc
           tr(e.x1, e.y1, (t, p) => { if (G.dist(p, P(e.vx, e.vy)) > 1e-9) { t.x1 = p.x; t.y1 = p.y; } });   // first line point
           tr(e.x2, e.y2, (t, p) => { if (G.dist(p, P(e.vx, e.vy)) > 1e-9) { t.x2 = p.x; t.y2 = p.y; } });   // second line point
-          tr(e.vx, e.vy, (t, p) => { const dx = p.x - e.vx, dy = p.y - e.vy; Object.assign(t, { vx: e.vx + dx, vy: e.vy + dy, x1: e.x1 + dx, y1: e.y1 + dy, x2: e.x2 + dx, y2: e.y2 + dy, ox: e.ox + dx, oy: e.oy + dy }); });
+          tr(e.vx, e.vy, (t, p) => { const dx = p.x - e.vx, dy = p.y - e.vy; Object.assign(t, { vx: e.vx + dx, vy: e.vy + dy, x1: e.x1 + dx, y1: e.y1 + dy, x2: e.x2 + dx, y2: e.y2 + dy, ox: e.ox + dx, oy: e.oy + dy }); if (e.tpx != null) { t.tpx = e.tpx + dx; t.tpy = e.tpy + dy; } });
           // arc ends: change the arc radius only (the measured angle stays the same side)
           const radius = (t, p) => { const r = G.dist(p, ag.v); if (r > 1e-9) { t.ox = ag.v.x + Math.cos(am) * r; t.oy = ag.v.y + Math.sin(am) * r; } };
           tr(a1.x, a1.y, radius); tr(a2.x, a2.y, radius);
+          const tpa = e.tpx != null ? P(e.tpx, e.tpy) : angTextPoint(e, dimStyleOf(e));
+          tr(tpa.x, tpa.y, (t, p) => { t.tpx = p.x; t.tpy = p.y; });                            // the text: drag it anywhere
         } else {
           // linear / aligned: the two definition points, then the dimension line at its midpoint (text)
           // and at both ends (arrow tips); each of these three drags the dimension line through the point
@@ -2356,6 +2373,7 @@ const Ent = (() => {
           let a1 = dirAng(e.a1), a2 = dirAng(e.a2);
           if (mirrored) [a1, a2] = [a2, a1];
           Object.assign(t, { cx: c.x, cy: c.y, r: e.r * s, a1, a2, ox: o.x, oy: o.y });
+          if (e.tpx != null) { const q = mp(e.tpx, e.tpy); t.tpx = q.x; t.tpy = q.y; }
           if (e.h) t.h = e.h * s;
         } else if (e.kind === 'rad' || e.kind === 'dia') {
           const c = mp(e.x1, e.y1), o = mp(e.ox, e.oy);
@@ -2364,6 +2382,7 @@ const Ent = (() => {
         } else if (e.kind === 'ang') {
           const v = mp(e.vx, e.vy), a = mp(e.x1, e.y1), b = mp(e.x2, e.y2), o = mp(e.ox, e.oy);
           Object.assign(t, { vx: v.x, vy: v.y, x1: a.x, y1: a.y, x2: b.x, y2: b.y, ox: o.x, oy: o.y, h: (e.h || 3.5) * s });
+          if (e.tpx != null) { const q = mp(e.tpx, e.tpy); t.tpx = q.x; t.tpy = q.y; }
         } else {
           const a = mp(e.x1, e.y1), b = mp(e.x2, e.y2), o = mp(e.ox, e.oy);
           Object.assign(t, { x1: a.x, y1: a.y, x2: b.x, y2: b.y, ox: o.x, oy: o.y, h: (e.h || 3.5) * s });
@@ -2476,8 +2495,8 @@ const Ent = (() => {
       case 'gdtol': case 'datum': mv(t, 'x', 'y'); if (t.leader && inR(t.leader.x, t.leader.y)) t.leader = P(t.leader.x + dx, t.leader.y + dy); break;
       case 'dim':
         if (e.kind === 'rad' || e.kind === 'dia' || e.kind === 'ord') { mv(t, 'x1', 'y1'); mv(t, 'ox', 'oy'); }
-        else if (e.kind === 'arcl') { mv(t, 'cx', 'cy'); mv(t, 'ox', 'oy'); }
-        else if (e.kind === 'ang') { mv(t, 'vx', 'vy'); mv(t, 'x1', 'y1'); mv(t, 'x2', 'y2'); mv(t, 'ox', 'oy'); }
+        else if (e.kind === 'arcl') { mv(t, 'cx', 'cy'); mv(t, 'ox', 'oy'); if (t.tpx != null) mv(t, 'tpx', 'tpy'); }
+        else if (e.kind === 'ang') { mv(t, 'vx', 'vy'); mv(t, 'x1', 'y1'); mv(t, 'x2', 'y2'); mv(t, 'ox', 'oy'); if (t.tpx != null) mv(t, 'tpx', 'tpy'); }
         else { mv(t, 'x1', 'y1'); mv(t, 'x2', 'y2'); mv(t, 'ox', 'oy'); if (t.tpx != null) mv(t, 'tpx', 'tpy'); }
         break;
     }

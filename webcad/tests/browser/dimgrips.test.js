@@ -90,7 +90,7 @@ const near = (a, b, t = 1e-6) => Math.abs(a - b) < t;
     const g = Ent.grips(e), t = JSON.parse(JSON.stringify(e)); g[2].move(t, { x: 0, y: 20 });
     return { n: g.length, t };
   });
-  check('angular dimension has 6 grips (arc middle, both line points, vertex, both arc ends)', ag.n === 6, String(ag.n));
+  check('angular dimension has 7 grips (arc middle, both line points, vertex, both arc ends, text)', ag.n === 7, String(ag.n));
   check('angular line-point grip changes only that point', ag.t.x2 === 0 && ag.t.y2 === 20 && ag.t.x1 === 10);
   const agEnds = await page.evaluate(() => {
     const e = { type: 'dim', kind: 'ang', vx: 0, vy: 0, x1: 10, y1: 0, x2: 0, y2: 10, ox: 7, oy: 7 };
@@ -125,7 +125,7 @@ const near = (a, b, t = 1e-6) => Math.abs(a - b) < t;
     const g = Ent.grips(e), t = JSON.parse(JSON.stringify(e)); g[1].move(t, { x: -5, y: 5 });
     return { n: g.length, a2: t.a2, r: t.r };
   });
-  check('arc length dimension has 4 grips, end grip slides along the arc', al.n === 4 && near(al.a2, 3 * Math.PI / 4) && al.r === 10, JSON.stringify(al));
+  check('arc length dimension has 5 grips (incl. text), end grip slides along the arc', al.n === 5 && near(al.a2, 3 * Math.PI / 4) && al.r === 10, JSON.stringify(al));
 
   // AI-created radius dimension uses the centre fields the drawing code reads
   const aiDim = await page.evaluate(() => { try { const p = Ent.prims({ type: 'dim', kind: 'rad', x1: 0, y1: 0, r: 4, ox: 8, oy: 0 }); return p.every((q) => !JSON.stringify(q).includes('null')); } catch (e) { return false; } });
@@ -153,6 +153,34 @@ const near = (a, b, t = 1e-6) => Math.abs(a - b) < t;
     return { n: pl.length, pts: pl[0] && pl[0].pts.length, bul: pl[0] && pl[0].bulges, line: W.doc.entities.some((e) => e.id === 60), errs };
   }).catch((e) => ({ err: e.message }));
   check('JOIN polyline-with-arc + line works', joined.n === 1 && !joined.line && joined.pts === 5 && joined.bul && joined.bul.some((x) => Math.abs(x - tq) < 1e-6), JSON.stringify(joined));
+
+  // angular dimension: the text can be dragged by its own grip; the arc then runs whole
+  const angT = await page.evaluate(() => {
+    const e = { type: 'dim', kind: 'ang', vx: 0, vy: 0, x1: 10, y1: 0, x2: 0, y2: 10, ox: 7, oy: 7, dimstyle: window.WebCAD.S.dimStyle };
+    const g = Ent.grips(e), tg = g[g.length - 1], t = JSON.parse(JSON.stringify(e));
+    tg.move(t, { x: 20, y: 20 });
+    const before = Ent.prims(e).filter((p) => p.k === 'arc').length, after = Ent.prims(t).filter((p) => p.k === 'arc').length;
+    const txt = Ent.prims(t).filter((p) => p.k === 'text');
+    const cx = txt.reduce((m, p) => m + p.p.x, 0) / (txt.length || 1), cy = txt.reduce((m, p) => m + p.p.y, 0) / (txt.length || 1);
+    const m2 = Ent.transform(t, [1, 0, 0, 1, 5, 7]);
+    const dup = Ent.transform(t, [1, 0, 0, 1, 0, 0]);
+    return { tp: [t.tpx, t.tpy], before, after, cx, cy, mv: [m2.tpx, m2.tpy], keep: dup.tpx === t.tpx, ox: t.ox, oy: t.oy };
+  });
+  check('angular text grip sets the text position', near(angT.tp[0], 20) && near(angT.tp[1], 20), JSON.stringify(angT));
+  check('angular text moves to the dragged place and the arc is not left unchanged', Math.hypot(angT.cx - 20, angT.cy - 20) < 6 && near(angT.ox, 7) && near(angT.oy, 7), JSON.stringify(angT));
+  check('angular text position follows a move and a transform', near(angT.mv[0], 25) && near(angT.mv[1], 27) && angT.keep);
+
+  // a radius dimension imported from DXF learns its arc, so the line is carried round to it
+  const imp = await page.evaluate(() => {
+    const dxf = ['0','SECTION','2','ENTITIES',
+      '0','ARC','8','0','10','10','20','10','30','0','40','9','50','90','51','180',
+      '0','DIMENSION','8','0','2','*D1','70','4','10','10','20','10','30','0','11','-10','21','30','31','0','15','10','25','19','35','0','1','<>',
+      '0','ENDSEC','0','EOF'].join('\n');
+    const d = IO.fromDXF(dxf);
+    const dim = d.entities.find((e) => e.type === 'dim');
+    return dim ? { a1: dim.a1, a2: dim.a2, kind: dim.kind, arcs: Ent.prims(dim).filter((p) => p.k === 'arc').length } : null;
+  });
+  check('imported radius dimension learns the arc it measures', imp && imp.kind === 'rad' && near(imp.a1, Math.PI / 2, 1e-3) && near(imp.a2, Math.PI, 1e-3), JSON.stringify(imp));
 
   await page.screenshot({ path: path.join(require('os').tmpdir(), 'webcad-dimgrips.png') });
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
