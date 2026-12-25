@@ -2,7 +2,7 @@
 /* Vendor tool (NOT shipped in WebCAD): mint signed licence keys and print the app public key.
  *
  * Usage:
- *   node tools/licence-keygen.js --name "Acme Ltd" --email a@b.com [--days 365] [--seats 1]
+ *   node tools/licence-keygen.js --name "Acme Ltd" --email a@b.com [--days 365] --machine XXXX-XXXX-XXXX-XXXX
  *   node tools/licence-keygen.js --name "Acme Ltd" --lifetime
  *   node tools/licence-keygen.js --public-key            # what to paste into licence.js
  *
@@ -82,13 +82,16 @@ function main() {
   }
 
   const name = args.name;
-  if (!name) { console.error('Usage: --name "Customer" (--lifetime | --days N) [--email x] [--seats n]'); process.exit(1); }
+  if (!name) { console.error('Usage: --name "Customer" (--lifetime | --days N) --machine XXXX-XXXX-XXXX-XXXX [--email x]'); process.exit(1); }
+  // One key = one computer: the customer sends the Computer ID shown in the app's activation window.
+  const mid = String(args.machine || '').replace(/[^0-9a-z]/gi, '').toUpperCase();
+  if (!/^[0-9A-F]{16}$/.test(mid)) { console.error('Give the customer\'s Computer ID with --machine XXXX-XXXX-XXXX-XXXX (16 hex digits, shown in the app\'s activation window).'); process.exit(1); }
   const privateKey = loadPrivateKey();
   if (!privateKey) { console.error('No vendor private key found. Run with --generate first, or set LICENCE_VENDOR_PRIVATE_KEY.'); process.exit(1); }
 
   const days = args.days != null ? parseInt(args.days, 10) : null;
   if (!args.lifetime && (!days || days <= 0)) { console.error('Specify --lifetime or --days N (positive).'); process.exit(1); }
-  const seats = args.seats != null ? Math.max(1, parseInt(args.seats, 10) || 1) : 1;
+  const seats = 1;   // one key works on one computer only
   const serial = 'WC-' + crypto.randomBytes(4).toString('hex').toUpperCase();
   const payload = {
     v: 1,
@@ -100,6 +103,7 @@ function main() {
     seats,
     serial,
     iat: todayISO(),
+    mid: mid.match(/.{4}/g).join('-'),
   };
   const keyText = createKey(privateKey, payload);
   console.log(JSON.stringify({ payload, key: keyText }, null, 2));

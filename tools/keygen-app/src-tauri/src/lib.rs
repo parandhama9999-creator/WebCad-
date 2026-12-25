@@ -8,7 +8,7 @@
 //! Key format (must match webcad/js/licence.js exactly):
 //!   WCAD1.<base64url(payload JSON)>.<base64url(Ed25519 signature over "WCAD1.<payload>")>
 //! payload = { v:1, kind:"paid", name, email?, plan:"lifetime"|"term", exp?:"YYYY-MM-DD",
-//!             seats:n, serial:"WC-XXXXXXXX", iat:"YYYY-MM-DD" }
+//!             seats:1, mid:"XXXX-XXXX-XXXX-XXXX", serial:"WC-XXXXXXXX", iat:"YYYY-MM-DD" }
 //!
 //! Ed25519 is provided by the audited `ed25519-dalek` crate (signing feature only
 //! needs the `rand_core`/`std` set below). No network code is linked in.
@@ -117,12 +117,19 @@ pub struct KeyRequest {
     pub plan: String,
     #[serde(default)]
     pub days: i64,
-    #[serde(default = "default_seats")]
-    pub seats: u32,
+    /// The customer's Computer ID (shown in Cadora's activation window), XXXX-XXXX-XXXX-XXXX.
+    /// One key works on one computer only.
+    #[serde(default)]
+    pub machine: String,
 }
 
-fn default_seats() -> u32 {
-    1
+/// Normalise a typed Computer ID to XXXX-XXXX-XXXX-XXXX, or None when it is not 16 hex digits.
+pub fn normalise_machine(raw: &str) -> Option<String> {
+    let h: String = raw.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase();
+    if h.len() != 16 || !h.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(format!("{}-{}-{}-{}", &h[0..4], &h[4..8], &h[8..12], &h[12..16]))
 }
 
 #[derive(Debug, Serialize)]
@@ -148,7 +155,8 @@ fn generate_key(request: KeyRequest, private_key_b64: String) -> Result<KeyResul
     if request.plan == "term" && request.days <= 0 {
         return Err("Term plan needs a positive number of days.".into());
     }
-    let seats = if request.seats == 0 { 1 } else { request.seats };
+    let mid = normalise_machine(&request.machine)
+        .ok_or("Enter the customer's Computer ID (16 characters, XXXX-XXXX-XXXX-XXXX) from Cadora's activation window.")?;
     let signing = signing_key_from_b64(&private_key_b64)?;
 
     let serial = random_serial();
@@ -171,7 +179,8 @@ fn generate_key(request: KeyRequest, private_key_b64: String) -> Result<KeyResul
     if let Some(e) = &exp {
         payload.insert("exp".into(), serde_json::json!(e));
     }
-    payload.insert("seats".into(), serde_json::json!(seats));
+    payload.insert("seats".into(), serde_json::json!(1));
+    payload.insert("mid".into(), serde_json::json!(mid));
     payload.insert("serial".into(), serde_json::json!(serial));
     payload.insert("iat".into(), serde_json::json!(iat));
 

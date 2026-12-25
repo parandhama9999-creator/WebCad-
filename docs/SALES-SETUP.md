@@ -13,7 +13,7 @@
 | Trial | **14 రోజులు** free గా వాడవచ్చు |
 | Licence key | **మీరు మాత్రమే** తయారు చేసి ఇస్తారు (క్రింద చూడండి) |
 | Payment | యాప్‌లో లేదు — మీరు ఎలా తీసుకుంటే అది మీ వ్యవహారం |
-| Seats | Default 1 machine (`--seats N` తో పెంచవచ్చు) |
+| Computer ID | **ఒక key = ఒక కంప్యూటర్.** Customer యాప్‌లోని activation window లో చూపే Computer ID (XXXX-XXXX-XXXX-XXXX) మీకు పంపాలి; మీరు `--machine` తో ఆ ID కి key తయారు చేస్తారు. ID లేని పాత keys ఇప్పుడు పని చేయవు. |
 
 ## Bypass ని ఆపే ఏర్పాటు (Anti-bypass)
 
@@ -42,13 +42,12 @@ Vendor private key `tools/vendor-private-key.txt` లో ఉంది — **ఇ�
 
 ```bash
 # Lifetime key (default)
-node tools/licence-keygen.js --name "Customer Name" --email buyer@example.com --lifetime
+node tools/licence-keygen.js --name "Customer Name" --email buyer@example.com --lifetime --machine 1234-ABCD-5678-EF01
 
 # Term key (ఉదా: 365 రోజులు)
-node tools/licence-keygen.js --name "Customer Name" --days 365
+node tools/licence-keygen.js --name "Customer Name" --days 365 --machine 1234-ABCD-5678-EF01
 
-# ఎన్ని machines కైనా
-node tools/licence-keygen.js --name "Company" --lifetime --seats 5
+# కంప్యూటర్ మారితే: కొత్త కంప్యూటర్ Computer ID తో కొత్త key తయారు చేయండి
 
 # App లోకి పెట్టాల్సిన public key చూపించడానికి
 node tools/licence-keygen.js --public-key

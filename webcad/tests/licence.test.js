@@ -113,7 +113,8 @@ function ok(name, cond) { checks++; assert.ok(cond, name); }
     const sig = crypto.sign(null, Buffer.from(body, 'ascii'), privateKey);
     return `${body}.${b64url(sig)}`;
   };
-  const payload = { v: 1, kind: 'paid', name: 'Test Buyer', plan: 'lifetime', seats: 1, serial: 'WC-TEST1', iat: '2026-12-08' };
+  const MID = Lic.browserId();
+  const payload = { v: 1, kind: 'paid', name: 'Test Buyer', plan: 'lifetime', seats: 1, serial: 'WC-TEST1', iat: '2026-12-08', mid: MID };
   const key = sign(payload);
 
   // Install the test public key exactly as a vendor build would (replace whatever ships).
@@ -143,6 +144,16 @@ function ok(name, cond) { checks++; assert.ok(cond, name); }
     const futurePayload = { ...payload, serial: 'WC-FUT1', iat: '2030-01-01' };
     const fut = await Lic2.verify(sign(futurePayload), Date.UTC(2027, 0, 15));
     ok('future-dated key is rejected', !fut.ok && fut.reason === 'issued-in-future');
+
+    // One key = one computer
+    const otherPc = await Lic2.verify(sign({ ...payload, serial: 'WC-PC2', mid: '0000-1111-2222-3333' }), Date.UTC(2027, 5, 1));
+    ok('a key for another computer is rejected', !otherPc.ok && otherPc.reason === 'machine');
+    const noMid = { ...payload, serial: 'WC-OLD2' }; delete noMid.mid;
+    const old = await Lic2.verify(sign(noMid), Date.UTC(2027, 5, 1));
+    ok('a key without a Computer ID is rejected', !old.ok && old.reason === 'no-machine');
+    const lower = await Lic2.verify(sign({ ...payload, serial: 'WC-LOW', mid: MID.toLowerCase().replace(/-/g, '') }), Date.UTC(2027, 5, 1));
+    ok('Computer ID matching ignores case and dashes', lower.ok === true);
+    ok('Computer ID is stable between calls', Lic2.browserId() === MID && /^[0-9A-F]{4}(-[0-9A-F]{4}){3}$/.test(MID));
 
     // Status: licensed
     Lic2.writeStoredKey(key);

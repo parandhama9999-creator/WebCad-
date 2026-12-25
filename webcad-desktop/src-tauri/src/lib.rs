@@ -11,7 +11,7 @@ mod safe_write;
 
 use base64::Engine;
 use licence::{
-    licence_activate, licence_remove_key, licence_status, licence_verify_key,
+    licence_activate, licence_remove_key, licence_status, licence_machine_id, licence_verify_key,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -671,7 +671,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_drawing, save_text, save_dwg, save_binary, quit_app, converter_status, choose_converter, recent_files, startup_file,
             set_dirty, ask_user, occ_resource_path, t2d_execute, ai_set_key, ai_key_status, ai_allow_host, ai_call, ai_request, mesh_boolean, backup_write, backup_delete, recover_list, recover_read, recover_discard,
-            licence_status, licence_verify_key, licence_activate, licence_remove_key
+            licence_status, licence_machine_id, licence_verify_key, licence_activate, licence_remove_key
         ])
         .build(tauri::generate_context!())
         .expect("error while building Cadora");

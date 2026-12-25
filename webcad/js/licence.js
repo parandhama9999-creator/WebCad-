@@ -13,7 +13,11 @@
  * A licence key is a self-checking, vendor-signed text token:
  *   WCAD1.<payload>.<signature>
  * payload   = base64url(JSON { v:1, name, email?, plan:'lifetime'|'term', exp?:'YYYY-MM-DD',
- *                                seats:n, serial:'WC-xxxx', iat:'YYYY-MM-DD', kind:'paid' })
+ *                                seats:n, serial:'WC-xxxx', iat:'YYYY-MM-DD', kind:'paid',
+ *                                mid:'XXXX-XXXX-XXXX-XXXX' })
+ * mid       = the Computer ID the key is issued for: one key works on one computer only. Desktop: derived
+ *             from the operating system's machine GUID by the Rust backend. Browser: a random ID kept in
+ *             web storage (weaker: it follows the browser profile, not the hardware). A key without mid is refused.
  * signature = base64url(Ed25519 signature of the ASCII string "WCAD1.<payload>")
  *
  * Only Ed25519 *verification* lives here. The private (signing) key never ships in the app;
@@ -79,6 +83,26 @@ const WebCADLicence = (() => {
       return okSig ? { ok: true } : { ok: false, reason: 'signature' };
     } catch (e) { return { ok: false, reason: 'crypto-unavailable' }; }
   };
+  /* ----------------------------- Computer ID (one key = one computer) ----------------------------- */
+  const normId = (s) => String(s || '').replace(/[^0-9a-z]/gi, '').toUpperCase();
+  const fmtId = (hex) => hex.match(/.{4}/g).join('-');
+  const CID_SLOTS = ['webcad.cid.v1', 'webcad.cid.v2'];
+  // Browser fallback ID: random, mirrored in two slots so clearing one does not change it.
+  function browserId() {
+    let id = '';
+    for (const k of CID_SLOTS) { try { const v = normId(localStorage.getItem(k)); if (v.length === 16) { id = v; break; } } catch (e) { /* ignore */ } }
+    if (!id) {
+      const a = new Uint8Array(8);
+      try { crypto.getRandomValues(a); } catch (e) { for (let i = 0; i < 8; i++) a[i] = Math.floor(Math.random() * 256); }
+      id = Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+    }
+    for (const k of CID_SLOTS) { try { localStorage.setItem(k, fmtId(id)); } catch (e) { /* ignore */ } }
+    return fmtId(id);
+  }
+  const checkMachine = (payload, thisId) => {
+    if (!payload || !normId(payload.mid)) return { ok: false, reason: 'no-machine' };
+    return normId(payload.mid) === normId(thisId) ? { ok: true } : { ok: false, reason: 'machine' };
+  };
   const checkPayloadDates = (payload, nowMs) => {
     const now = nowMs == null ? Date.now() : nowMs;
     const today = todayISO(now);
@@ -93,6 +117,8 @@ const WebCADLicence = (() => {
     if (!parsed.ok) return parsed;
     const dates = checkPayloadDates(parsed.payload, nowMs);
     if (!dates.ok) return { ok: false, reason: dates.reason, payload: parsed.payload, exp: dates.exp };
+    const mc = checkMachine(parsed.payload, browserId());
+    if (!mc.ok) return { ok: false, reason: mc.reason, payload: parsed.payload };
     return { ok: true, payload: parsed.payload, key: parsed.key };
   };
   const verify = async (raw, nowMs) => {
@@ -102,6 +128,8 @@ const WebCADLicence = (() => {
     if (!sig.ok) return { ok: false, reason: sig.reason, payload: parsed.payload };
     const dates = checkPayloadDates(parsed.payload, nowMs);
     if (!dates.ok) return { ok: false, reason: dates.reason, payload: parsed.payload, exp: dates.exp };
+    const mc = checkMachine(parsed.payload, browserId());
+    if (!mc.ok) return { ok: false, reason: mc.reason, payload: parsed.payload };
     return { ok: true, payload: parsed.payload, key: raw };
   };
 
@@ -195,6 +223,9 @@ const WebCADLicence = (() => {
     'no-vendor-key': 'Licence verification is not configured in this build.',
     expired: 'This licence key has expired.',
     'issued-in-future': 'This licence key is dated in the future. Check the computer clock and try again.',
+    'no-machine': 'This is an older licence key that is not tied to a computer. Send your Computer ID to the software author to get a new key.',
+    machine: "This licence key was issued for a different computer. Send this computer's Computer ID to the software author to get a key for it.",
+    'machine-unknown': 'This computer gives no machine identity, so a licence key cannot be checked here.',
   };
   // Status of the current copy: {mode:'licensed'|'trial'|'expired'|'invalid', ...}
   // Desktop: the Rust backend (licence_status) is authoritative when available.
@@ -205,7 +236,7 @@ const WebCADLicence = (() => {
   };
   const fromRustStatus = (r) => {
     if (!r) return null;
-    const base = { daysLeft: r.days_left || 0, expiresOn: r.expires_on || null, firstRun: r.first_run || null, tampered: !!r.tampered };
+    const base = { machineId: r.machine_id || '', daysLeft: r.days_left || 0, expiresOn: r.expires_on || null, firstRun: r.first_run || null, tampered: !!r.tampered };
     if (r.mode === 'licensed') return { mode: 'licensed', serial: r.serial, name: r.name || '', plan: r.plan, exp: r.exp || null, ...base };
     if (r.mode === 'invalid') return { mode: 'invalid', reason: r.reason, reasonText: r.reason_text || REASON_TEXT[r.reason] || 'This licence key is not valid.', ...base };
     if (r.mode === 'expired') return { mode: 'expired', ...base };
@@ -221,12 +252,12 @@ const WebCADLicence = (() => {
     const stored = readStoredKey();
     if (stored) {
       const v = await verify(stored, nowMs);
-      if (v.ok) return { mode: 'licensed', payload: v.payload, serial: v.payload.serial, name: v.payload.name || '', plan: v.payload.plan, exp: v.payload.exp || null };
-      return { mode: 'invalid', reason: v.reason, reasonText: REASON_TEXT[v.reason] || 'This licence key is not valid.' };
+      if (v.ok) return { machineId: browserId(), mode: 'licensed', payload: v.payload, serial: v.payload.serial, name: v.payload.name || '', plan: v.payload.plan, exp: v.payload.exp || null };
+      return { machineId: browserId(), mode: 'invalid', reason: v.reason, reasonText: REASON_TEXT[v.reason] || 'This licence key is not valid.' };
     }
     const t = trialState(nowMs);
-    if (t.expired) return { mode: 'expired', ...t };
-    return { mode: 'trial', daysLeft: t.daysLeft, expiresOn: t.expiresOn, firstRun: t.firstRun };
+    if (t.expired) return { machineId: browserId(), mode: 'expired', ...t };
+    return { machineId: browserId(), mode: 'trial', daysLeft: t.daysLeft, expiresOn: t.expiresOn, firstRun: t.firstRun };
   }
   // Synchronous boot check: only decides whether the gate must be shown before anything interactive.
   function needsGate(nowMs) {
@@ -297,6 +328,7 @@ const WebCADLicence = (() => {
     root.className = 'about-wrap';
     root.innerHTML = '<div class="about-box" role="dialog" aria-modal="true"><div class="about-head"><div class="about-title">Activate Cadora</div></div>' +
       '<div class="about-body"><p data-lic-lead></p><p data-lic-price class="about-muted"></p>' +
+      '<p>Computer ID: <b data-lic-cid></b> <button class="btn" data-lic-copy type="button">Copy</button></p>' +
       '<input data-lic-key type="text" spellcheck="false" autocomplete="off" placeholder="WCAD1.…" style="width:100%">' +
       '<p data-lic-msg class="about-warn" role="status"></p></div>' +
       '<div class="about-foot"><button class="btn" data-lic-continue hidden>Continue trial</button>' +
@@ -305,10 +337,10 @@ const WebCADLicence = (() => {
     return root;
   }
   const LEAD_TEXT = {
-    trial: 'You are using the 14-day free trial. Paste the licence key given to you by the software author to activate Cadora.',
-    expired: 'Your 14-day free trial has ended. Paste the licence key given to you by the software author to keep using Cadora.',
+    trial: 'You are using the 14-day free trial. Send the Computer ID shown below to the software author, then paste the licence key you get back. A key works on one computer only.',
+    expired: 'Your 14-day free trial has ended. Send the Computer ID shown below to the software author, then paste the licence key you get back. A key works on one computer only.',
     invalid: 'The saved licence key could not be verified. Paste a valid licence key from the software author to keep using Cadora.',
-    licensed: 'Cadora is activated. To change the licence, paste the new key from the software author.',
+    licensed: 'Cadora is activated on this computer. To change the licence, paste the new key from the software author.',
   };
   const show = (root) => {
     root.hidden = false;
@@ -335,6 +367,11 @@ const WebCADLicence = (() => {
       const btn = root.querySelector('[data-lic-activate]');
       const cont = root.querySelector('[data-lic-continue]');
       const price = root.querySelector('[data-lic-price]');
+      const copyBtn = root.querySelector('[data-lic-copy]');
+      if (copyBtn) copyBtn.onclick = () => {
+        const cidEl = root.querySelector('[data-lic-cid]'), text = cidEl ? cidEl.textContent : '';
+        try { navigator.clipboard.writeText(text); copyBtn.textContent = 'Copied'; } catch (e) { copyBtn.textContent = 'Select and copy'; }
+      };
       if (msg) msg.textContent = '';
       // Text and the Continue button follow the authoritative status (Rust on desktop).
       const refresh = async () => {
@@ -343,6 +380,8 @@ const WebCADLicence = (() => {
         const canClose = (s.mode === 'trial' && s.daysLeft > 0) || s.mode === 'licensed';
         if (cont) { cont.hidden = !canClose; cont.textContent = s.mode === 'licensed' ? 'Close' : 'Continue trial'; }
         if (lead) lead.textContent = LEAD_TEXT[s.mode] || LEAD_TEXT.expired;
+        const cid = root.querySelector('[data-lic-cid]');
+        if (cid) cid.textContent = s.machineId || browserId();
         if (price) {
           price.textContent = s.mode === 'trial'
             ? `14-day free trial — ${s.daysLeft} day(s) left (ends ${s.expiresOn}). Licence keys are issued only by the software author.`
@@ -405,6 +444,7 @@ const WebCADLicence = (() => {
 
   return {
     PUBLIC_KEY_B64, TRIAL_DAYS, TRIAL_KEY,
+    browserId, checkMachine,
     parseKey, inspect, verify, trialState, resetTrial,
     readStoredKey, writeStoredKey, removeStoredKey,
     status, needsGate, showGate, isGateOpen, watchLicence,

@@ -68,14 +68,14 @@
       <input id="days" type="number" min="1" value="365">
     </div>
     <div>
-      <label class="field" for="seats">Seats</label>
-      <input id="seats" type="number" min="1" value="1">
+      <label class="field" for="machine">Customer's Computer ID</label>
+      <input id="machine" type="text" placeholder="XXXX-XXXX-XXXX-XXXX" spellcheck="false" autocomplete="off">
     </div>
   </div>
 
   <label class="field" for="privkey">Vendor private key (PKCS8 base64)</label>
   <textarea id="privkey" placeholder="Paste the contents of tools/vendor-private-key.txt — or load the file below"></textarea>
-  <div class="small">Stored only in this window’s memory. Closing the app forgets it. The same key works on every machine — seats are recorded, not enforced offline.</div>
+  <div class="small">Stored only in this window’s memory. Closing the app forgets it. Each key works on one computer only (the Computer ID you enter).</div>
   <div class="row" style="margin-top:8px">
     <div><button id="loadFileBtn" type="button">Load key file…</button></div>
     <div><button id="filePathBtn" type="button">Browse…</button></div>
@@ -112,7 +112,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const els = {
-  name: $("name"), email: $("email"), plan: $("plan"), days: $("days"), seats: $("seats"),
+  name: $("name"), email: $("email"), plan: $("plan"), days: $("days"), machine: $("machine"),
   privkey: $("privkey"), filePath: $("filePath"),
   errBox: $("errBox"), result: $("result"), meta: $("meta"), keyOut: $("keyOut"),
   pubResult: $("pubResult"), pubOut: $("pubOut"),
@@ -170,18 +170,19 @@ $("genBtn").onclick = async () => {
   if (!name) { showErr("Customer name is required."); els.name.focus(); return; }
   const plan = els.plan.value;
   const days = parseInt(els.days.value, 10) || 0;
-  const seats = Math.max(1, parseInt(els.seats.value, 10) || 1);
+  const machine = els.machine.value.trim();
+  if (!machine) { showErr("Enter the customer's Computer ID (shown in Cadora's activation window)."); els.machine.focus(); return; }
   $("genBtn").disabled = true;
   try {
     const r = await invoke("generate_key", {
-      request: { name, email: els.email.value.trim(), plan, days, seats },
+      request: { name, email: els.email.value.trim(), plan, days, machine },
       privateKeyB64: pk,
     });
-    last = { key: r.key, serial: r.serial, exp: r.exp, name, email: els.email.value.trim(), plan, seats, days };
+    last = { key: r.key, serial: r.serial, exp: r.exp, name, email: els.email.value.trim(), plan, machine, days };
     els.keyOut.textContent = r.key;
     els.meta.textContent =
       "Serial: " + r.serial + "  ·  Plan: " + plan + (r.exp ? "  ·  Expires: " + r.exp : "  ·  Lifetime") +
-      "  ·  Seats: " + seats + "  ·  Name: " + name;
+      "  ·  Computer: " + machine + "  ·  Name: " + name;
     els.result.style.display = "block";
     els.result.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (e) {
@@ -221,7 +222,7 @@ $("saveBtn").onclick = async () => {
     last.email || "-",
     last.serial,
     last.plan === "lifetime" ? "lifetime" : ("term " + last.days + "d exp " + (last.exp || "-")),
-    last.seats + " seat(s)",
+    "computer " + last.machine,
     last.key,
   ].join("  |  ") + "\n";
   const blob = new Blob([line], { type: "text/plain" });

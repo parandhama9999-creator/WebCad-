@@ -50,10 +50,15 @@ pub struct Payload {
     pub iat: Option<String>,
     #[serde(default)]
     pub kind: String,
+    /// Computer ID this key is bound to (XXXX-XXXX-XXXX-XXXX). A key without one is refused.
+    #[serde(default)]
+    pub mid: Option<String>,
 }
 
 #[derive(Debug, Serialize, Clone)]
 pub struct LicenceStatus {
+    /// This computer's ID, shown to the customer so the author can issue a key for it
+    pub machine_id: String,
     /// licensed | trial | expired | invalid
     pub mode: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -171,6 +176,68 @@ pub fn parse_key(raw: &str) -> Result<(Payload, String, Vec<u8>), String> {
     Ok((payload, format!("WCAD1.{}", parts[1]), sig))
 }
 
+
+// ---------------------------------------------------------------------------
+// Computer ID: one licence key works on one computer only
+// ---------------------------------------------------------------------------
+
+#[cfg(target_os = "windows")]
+fn os_machine_guid() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("reg")
+        .args(["query", r"HKLM\SOFTWARE\Microsoft\Cryptography", "/v", "MachineGuid"])
+        .creation_flags(0x0800_0000) // no console window
+        .output()
+        .ok()?;
+    let t = String::from_utf8_lossy(&out.stdout).to_string();
+    t.lines().find(|l| l.contains("MachineGuid")).and_then(|l| l.split_whitespace().last().map(|s| s.to_string()))
+}
+#[cfg(target_os = "macos")]
+fn os_machine_guid() -> Option<String> {
+    let out = std::process::Command::new("ioreg").args(["-rd1", "-c", "IOPlatformExpertDevice"]).output().ok()?;
+    let t = String::from_utf8_lossy(&out.stdout).to_string();
+    t.lines().find(|l| l.contains("IOPlatformUUID")).and_then(|l| l.split('"').nth(3).map(|s| s.to_string()))
+}
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn os_machine_guid() -> Option<String> {
+    for p in ["/etc/machine-id", "/var/lib/dbus/machine-id"] {
+        if let Ok(s) = std::fs::read_to_string(p) {
+            let s = s.trim().to_string();
+            if !s.is_empty() { return Some(s); }
+        }
+    }
+    None
+}
+
+/// Format the operating system's machine GUID as the Computer ID shown to the customer.
+pub fn computer_id_from(guid: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(b"cadora-computer-id-v1:");
+    h.update(guid.trim().to_lowercase().as_bytes());
+    let d = h.finalize();
+    let hex: String = d.iter().take(8).map(|b| format!("{b:02X}")).collect();
+    format!("{}-{}-{}-{}", &hex[0..4], &hex[4..8], &hex[8..12], &hex[12..16])
+}
+
+/// This computer's ID, or None when the system gives no machine identity.
+pub fn computer_id() -> Option<String> {
+    os_machine_guid().filter(|g| !g.trim().is_empty()).map(|g| computer_id_from(&g))
+}
+
+fn norm_id(s: &str) -> String {
+    s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase()
+}
+
+/// A key is valid only on the computer whose ID it carries.
+pub fn check_machine(payload: &Payload, this_id: Option<&str>) -> Result<(), String> {
+    let Some(want) = payload.mid.as_deref().filter(|m| !m.trim().is_empty()) else {
+        return Err("no-machine".into());
+    };
+    let Some(have) = this_id else { return Err("machine-unknown".into()) };
+    if norm_id(want) == norm_id(have) { Ok(()) } else { Err("machine".into()) }
+}
+
 /// Full verification: structure + Ed25519 signature + date checks.
 pub fn verify_key(raw: &str) -> Result<Payload, String> {
     let (payload, signing_input, sig_bytes) = parse_key(raw)?;
@@ -196,6 +263,7 @@ pub fn verify_key(raw: &str) -> Result<Payload, String> {
             return Err("issued-in-future".into());
         }
     }
+    check_machine(&payload, computer_id().as_deref())?;
     Ok(payload)
 }
 
@@ -207,6 +275,9 @@ pub fn reason_text(reason: &str) -> &'static str {
         "payload" => "That licence key is incomplete. Copy the whole key again.",
         "signature" => "This licence key is not valid for Cadora (signature check failed).",
         "expired" => "This licence key has expired.",
+        "no-machine" => "This is an older licence key that is not tied to a computer. Send your Computer ID to the software author to get a new key.",
+        "machine" => "This licence key was issued for a different computer. Send this computer's Computer ID to the software author to get a key for it.",
+        "machine-unknown" => "This computer gives no machine identity, so a licence key cannot be checked here.",
         "issued-in-future" => {
             "This licence key is dated in the future. Check the computer clock and try again."
         }
@@ -323,6 +394,7 @@ fn status_inner(app: &AppHandle) -> LicenceStatus {
         if !stored.is_empty() {
             return match verify_key(stored) {
                     Ok(p) => LicenceStatus {
+                        machine_id: computer_id().unwrap_or_default(),
                         mode: "licensed".into(),
                         name: Some(p.name.clone()),
                         serial: Some(p.serial.clone()),
@@ -336,6 +408,7 @@ fn status_inner(app: &AppHandle) -> LicenceStatus {
                         tampered: false,
                     },
                     Err(reason) => LicenceStatus {
+                        machine_id: computer_id().unwrap_or_default(),
                         mode: "invalid".into(),
                         name: None,
                         serial: None,
@@ -355,6 +428,7 @@ fn status_inner(app: &AppHandle) -> LicenceStatus {
     let tampered = expired && days_left > 0; // days_left>0 but expired ⇒ MAC tamper
     if expired {
         LicenceStatus {
+            machine_id: computer_id().unwrap_or_default(),
             mode: "expired".into(),
             name: None,
             serial: None,
@@ -369,6 +443,7 @@ fn status_inner(app: &AppHandle) -> LicenceStatus {
         }
     } else {
         LicenceStatus {
+            machine_id: computer_id().unwrap_or_default(),
             mode: "trial".into(),
             name: None,
             serial: None,
@@ -387,6 +462,11 @@ fn status_inner(app: &AppHandle) -> LicenceStatus {
 // ---------------------------------------------------------------------------
 // Tauri commands (invoked from licence.js when the desktop bridge exists)
 // ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn licence_machine_id() -> String {
+    computer_id().unwrap_or_default()
+}
 
 #[tauri::command]
 pub fn licence_status(app: AppHandle) -> LicenceStatus {
@@ -427,4 +507,35 @@ pub fn licence_remove_key(app: AppHandle) {
         let _ = std::fs::remove_file(bf);
     }
     // Trial files are deliberately NOT touched: removing a key never resets the trial.
+}
+
+#[cfg(test)]
+mod machine_tests {
+    use super::*;
+
+    fn payload(mid: Option<&str>) -> Payload {
+        Payload { v: 1, name: "t".into(), email: None, plan: "lifetime".into(), exp: None, seats: 1, serial: "WC-1".into(), iat: None, kind: "paid".into(), mid: mid.map(|s| s.to_string()) }
+    }
+
+    #[test]
+    fn id_is_stable_and_formatted() {
+        let a = computer_id_from("ABC-123");
+        assert_eq!(a, computer_id_from("  abc-123 "));
+        assert_ne!(a, computer_id_from("abc-124"));
+        assert_eq!(a.len(), 19);
+        assert_eq!(a.matches('-').count(), 3);
+    }
+
+    #[test]
+    fn key_works_only_on_its_computer() {
+        let mine = computer_id_from("machine-one");
+        let other = computer_id_from("machine-two");
+        assert!(check_machine(&payload(Some(&mine)), Some(&mine)).is_ok());
+        // typed in lower case, without dashes: still the same computer
+        assert!(check_machine(&payload(Some(&mine.to_lowercase().replace('-', ""))), Some(&mine)).is_ok());
+        assert_eq!(check_machine(&payload(Some(&other)), Some(&mine)), Err("machine".into()));
+        assert_eq!(check_machine(&payload(None), Some(&mine)), Err("no-machine".into()));
+        assert_eq!(check_machine(&payload(Some("")), Some(&mine)), Err("no-machine".into()));
+        assert_eq!(check_machine(&payload(Some(&mine)), None), Err("machine-unknown".into()));
+    }
 }
