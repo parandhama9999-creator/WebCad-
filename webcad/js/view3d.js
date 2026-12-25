@@ -650,13 +650,21 @@ const View3D = (() => {
         vcols.push(vc.r, vc.g, vc.b);
       }
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(vcols, 3));
-    const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
-    const m = new THREE.Mesh(g, mat);
-    m.renderOrder = -2;
-    gFills.add(m);
+    // all fills of the drawing are gathered into one mesh (flushFills): one draw call and one material instead of one per hatch
+    for (let i = 0; i < pos.length; i++) { fillPos.push(pos[i]); fillCol.push(vcols[i]); }
+  }
+  let fillPos = [], fillCol = [];
+  function flushFills() {
+    if (fillPos.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(fillPos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(fillCol, 3));
+      const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
+      const m = new THREE.Mesh(g, mat);
+      m.renderOrder = -2; m.userData.fills = true;
+      gFills.add(m);
+    }
+    fillPos = []; fillCol = [];
   }
   function addImageQuad(e) {
     if (!e.src || !e.w || !e.h) return;
@@ -701,6 +709,7 @@ const View3D = (() => {
       if (o.parent !== gSolids) gSolids.add(o);
     }
     for (const o of gSolids.children.slice()) if (!keep.has(o)) { gSolids.remove(o); disposeObject(o); objCache.delete(o.userData.e); }
+    fillPos = []; fillCol = [];
     while (gFills.children.length) { const c = gFills.children.pop(); disposeObject(c); }
     // 2D geometry (with optional 3D plane), fills, images, and helixes
     const pos = [], col = [], ids = []; textBoxes = []; snapPts = [];
@@ -746,6 +755,7 @@ const View3D = (() => {
         } } catch (er) { /* ignore */ }
       }
     }
+    flushFills();
     for (const o of gSolids.children) {
       const s = Solid3D.edgeSegs(o.userData.e);
       for (let i = 0; i < s.length && snapPts.length < 60000; i += 6) {
