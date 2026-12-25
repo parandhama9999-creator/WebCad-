@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.136
+- Angular and arc-length dimensions: the text now has its own grip and can be dragged anywhere; the dimension arc then runs whole. The position is kept when the dimension is moved, copied or saved to DXF/DWG, and read back from DXF/DWG when the text was placed by hand.
+- Radius and diameter dimensions imported from DXF/DWG now learn which arc they measure. When their text sits on the far side of the circle, the line is carried round to the real arc with a thin extension arc, instead of floating beside empty space.
+
 ## v1.2.135
 - Licence: one key now works on one computer only. The activation window shows this computer's Computer ID (with a Copy button); send it to the software author, who issues a key for that ID. A key issued for another computer, or an older key with no Computer ID, is refused with a clear message. Existing keys without a Computer ID stop working after this update, so request new ones.
 
