@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>WebCAD Key Generator — Owner Only</title>
+<title>Cadora Key Generator — Owner Only</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -41,7 +41,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>WebCAD Key Generator</h1>
+  <h1>Cadora Key Generator</h1>
   <div class="sub">Owner only — never give this app to customers.</div>
   <div class="warn">
     ⚠️ This app signs licence keys with <b>your</b> vendor private key. The private key is used on
@@ -81,7 +81,7 @@
     <div><button id="filePathBtn" type="button">Browse…</button></div>
   </div>
   <input id="filePath" type="text" placeholder="…or type the full path to vendor-private-key.txt" style="margin-top:8px">
-  <div class="small">Tip: <code>tools/vendor-private-key.txt</code> in the WebCAD repo folder is the usual file.</div>
+  <div class="small">Tip: <code>tools/vendor-private-key.txt</code> in the Cadora repo folder is the usual file.</div>
 
   <div class="actions">
     <button id="genBtn" class="primary" type="button">Generate licence key</button>
@@ -228,7 +228,7 @@ $("saveBtn").onclick = async () => {
   const blob = new Blob([line], { type: "text/plain" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = "webcad-keys-" + last.serial + ".txt";
+  a.download = "cadora-keys-" + last.serial + ".txt";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 };

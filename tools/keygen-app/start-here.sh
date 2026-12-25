@@ -1,5 +1,5 @@
 #!/bin/sh
-# WebCAD Key Generator - double-click launcher (Linux/macOS).
+# Cadora Key Generator - double-click launcher (Linux/macOS).
 # If the app is not built yet, this points you to the GitHub one-click build.
 cd "$(dirname "$0")"
 if [ -x "src-tauri/target/release/webcad-keygen" ]; then
@@ -7,7 +7,7 @@ if [ -x "src-tauri/target/release/webcad-keygen" ]; then
 fi
 cat <<'EOF'
 
-WebCAD Key Generator is not built on this PC yet.
+Cadora Key Generator is not built on this PC yet.
 
 Easiest way (no terminal needed):
   1. Open https://github.com/parandhama9999-creator/WebCad-
@@ -15,5 +15,5 @@ Easiest way (no terminal needed):
   3. When it finishes, download your OS artifact (.deb / .rpm / .dmg)
      and install it by double-clicking.
 
-After installing once, launch "WebCAD Key Generator" from your app menu.
+After installing once, launch "Cadora Key Generator" from your app menu.
 EOF
