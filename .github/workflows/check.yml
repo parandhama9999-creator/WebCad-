@@ -329,3 +329,6 @@ jobs:
 
       - name: 3D cursor moves stay light
         run: node webcad/tests/browser/cursor-3d-fast.test.js
+
+      - name: Dimension grips - every kind, text drag
+        run: node webcad/tests/browser/dim-text-grips.test.js
