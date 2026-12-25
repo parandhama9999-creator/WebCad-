@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.134
+- 3D view: hatch and gradient fills are lighter. All fills of a drawing are now drawn as a single mesh (one draw call and one material) instead of one per hatch, which also makes zoom, orbit and pan cheaper on drawings with many hatches.
+
 ## v1.2.133
 - Security hardening in the desktop app: reading a recovered backup is now limited to files inside Cadora's own backup folder, so the page cannot ask the app to read any other file.
 
