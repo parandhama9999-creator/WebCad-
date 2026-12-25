@@ -461,5 +461,20 @@ const WebCADLicence = (() => {
 Object.freeze(WebCADLicence);
 if (typeof window !== 'undefined') {
   try { Object.defineProperty(window, 'WebCADLicence', { value: WebCADLicence, writable: false, configurable: false }); } catch (e) { /* already published */ }
+  /* Desktop-only casual anti-inspect guard (leaves normal browser tests and CAD canvas menus intact). */
+  if (window.__TAURI__) {
+    window.addEventListener('keydown', (ev) => {
+      const k = String(ev.key || '').toUpperCase();
+      if (k === 'F12' || ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && (k === 'I' || k === 'J' || k === 'C')) || ((ev.ctrlKey || ev.metaKey) && k === 'U')) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+    }, true);
+    window.addEventListener('contextmenu', (ev) => {
+      const el = ev.target;
+      if (el && (el.id === 'cv' || el.closest && el.closest('#viewport, input, textarea, [contenteditable="true"]'))) return;
+      ev.preventDefault();
+    }, true);
+  }
 }
 if (typeof module !== 'undefined' && module.exports) module.exports = WebCADLicence;

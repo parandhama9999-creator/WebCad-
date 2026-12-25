@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.137
+- Security hardening (defence in depth):
+  - Authoritative Rust licence gating enforced inside `lib.rs` on `save_text`, `save_dwg`, `save_binary`, `t2d_execute`, `mesh_boolean`, `ai_call`, and `ai_request`, so patching or bypassing frontend JS cannot unlock saving, exporting, 3D booleans, T2D generation, or AI calls.
+  - Upgraded the trial integrity MAC from 32-bit FNV-1a to constant-time **HMAC-SHA256** bound to the Computer ID (with seamless migration of valid legacy v1 trial files), added **OS Keychain** mirroring (`keyring`) alongside app-data/app-config files, and added fail-closed clock-rollback detection (>6h backwards).
+  - Added compile-time vendor `PUBLIC_KEY_B64` sync verification in `build.rs` (keeping `vendor/occ/` untouched on disk for LGPL-2.1 compliance).
+  - Added desktop-only (`window.__TAURI__`) anti-inspect shortcut (`F12`, `Ctrl+Shift+I/J/C`, `Ctrl+U`) and non-canvas context-menu guards in `licence.js`.
+
 ## v1.2.136
 - Angular and arc-length dimensions: the text now has its own grip and can be dragged anywhere; the dimension arc then runs whole. The position is kept when the dimension is moved, copied or saved to DXF/DWG, and read back from DXF/DWG when the text was placed by hand.
 - Radius and diameter dimensions imported from DXF/DWG now learn which arc they measure. When their text sits on the far side of the circle, the line is carried round to the real arc with a thin extension arc, instead of floating beside empty space.

@@ -262,6 +262,7 @@ fn save_target(app: &AppHandle, state: &State<'_, AppState>, path: Option<String
 /// Save text (Cadora .json, .dxf, .svg). Shows the Save dialog unless `path` is given.
 #[tauri::command]
 async fn save_text(app: AppHandle, state: State<'_, AppState>, path: Option<String>, suggested: String, ext: String, content: String) -> Result<Option<String>, String> {
+    licence::require_active(&app)?;
     let label = match ext.as_str() { "dxf" => "DXF", "svg" => "SVG image", "json" => "Cadora drawing", _ => "File" };
     let target = match save_target(&app, &state, path, &suggested, &ext, label)? { Some(p) => p, None => return Ok(None) };
     let written = if matches!(ext.as_str(), "dwg" | "dxf" | "json") {
@@ -277,6 +278,7 @@ async fn save_text(app: AppHandle, state: State<'_, AppState>, path: Option<Stri
 /// Save a DWG file: uses built-in encoded DWG bytes when supplied, or external converter fallback.
 #[tauri::command]
 async fn save_dwg(app: AppHandle, state: State<'_, AppState>, path: Option<String>, suggested: String, dxf: Option<String>, bytes_b64: Option<String>) -> Result<Option<String>, String> {
+    licence::require_active(&app)?;
     let target = match save_target(&app, &state, path, &suggested, "dwg", "DWG drawing")? { Some(p) => p, None => return Ok(None) };
     if let Some(b64) = bytes_b64 {
         let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
@@ -294,6 +296,7 @@ async fn save_dwg(app: AppHandle, state: State<'_, AppState>, path: Option<Strin
 /// Save binary data (PDF, PNG, DWG) passed as base64.
 #[tauri::command]
 async fn save_binary(app: AppHandle, suggested: String, ext: String, data_b64: String) -> Result<Option<String>, String> {
+    licence::require_active(&app)?;
     let bytes = base64::engine::general_purpose::STANDARD.decode(data_b64).map_err(|e| e.to_string())?;
     let label = match ext.as_str() { "pdf" => "PDF", "png" => "PNG image", "dwg" => "DWG drawing", _ => "File" };
     let target = match ask_save_path(&app, &suggested, &ext, label)? { Some(p) => p, None => return Ok(None) };
@@ -361,7 +364,8 @@ fn occ_resource_path(app: AppHandle, name: String) -> Option<String> {
 }
 
 #[tauri::command]
-fn t2d_execute(dsl: String) -> Result<webcad_t2d::T2dResult, String> {
+fn t2d_execute(app: AppHandle, dsl: String) -> Result<webcad_t2d::T2dResult, String> {
+    licence::require_active(&app)?;
     webcad_t2d::execute_dsl(&dsl).map_err(|e| e.to_string())
 }
 
@@ -495,7 +499,8 @@ fn ai_key_for(s: &Settings, provider: &str) -> Option<String> {
 
 /// Send a request body to an AI provider; the key is added here and never exposed to the page.
 #[tauri::command]
-async fn ai_call(state: State<'_, AppState>, provider: String, url: String, body: serde_json::Value) -> Result<serde_json::Value, String> {
+async fn ai_call(app: AppHandle, state: State<'_, AppState>, provider: String, url: String, body: serde_json::Value) -> Result<serde_json::Value, String> {
+    licence::require_active(&app)?;
     let (key, hosts) = {
         let s = state.settings.lock().unwrap();
         (ai_key_for(&s, &provider), s.ai_hosts.clone())
@@ -511,7 +516,8 @@ async fn ai_call(state: State<'_, AppState>, provider: String, url: String, body
 
 /// Send a Messages API request body to Claude (kept for older frontends; ai_call is the general form).
 #[tauri::command]
-async fn ai_request(state: State<'_, AppState>, body: serde_json::Value) -> Result<serde_json::Value, String> {
+async fn ai_request(app: AppHandle, state: State<'_, AppState>, body: serde_json::Value) -> Result<serde_json::Value, String> {
+    licence::require_active(&app)?;
     let key = ai_key_for(&state.settings.lock().unwrap(), "anthropic")
         .ok_or("No API key yet. Open AI settings (⚙) and enter your Anthropic API key (console.anthropic.com).")?;
     ai::send(&key, &body).await
@@ -519,7 +525,8 @@ async fn ai_request(state: State<'_, AppState>, body: serde_json::Value) -> Resu
 
 /// 3D solid boolean (union / subtract / intersect) on a worker thread; returns the result polygons.
 #[tauri::command]
-async fn mesh_boolean(op: String, a: csg::Mesh, b: csg::Mesh) -> Result<csg::Polys, String> {
+async fn mesh_boolean(app: AppHandle, op: String, a: csg::Mesh, b: csg::Mesh) -> Result<csg::Polys, String> {
+    licence::require_active(&app)?;
     tauri::async_runtime::spawn_blocking(move || csg::boolean(&op, &a, &b))
         .await
         .map_err(|e| e.to_string())?

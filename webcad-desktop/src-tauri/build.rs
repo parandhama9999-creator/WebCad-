@@ -37,7 +37,34 @@ fn copy_dir(src: &Path, dst: &Path, top: bool) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Compile-time check: ensure the shipped JS verifier carries the exact same vendor Ed25519
+/// public key as the authoritative Rust verifier (prevents accidental drift or key swap).
+fn verify_public_key_sync() {
+    let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
+    let rs_path = Path::new(&manifest).join("src/licence.rs");
+    let js_path = Path::new(&manifest).join("../../webcad/js/licence.js");
+    println!("cargo:rerun-if-changed={}", rs_path.display());
+    println!("cargo:rerun-if-changed={}", js_path.display());
+    let rs = fs::read_to_string(&rs_path).expect("read src/licence.rs");
+    let js = fs::read_to_string(&js_path).expect("read webcad/js/licence.js");
+    let extract = |text: &str, marker: &str, quote: char| -> Option<String> {
+        let rest = text.split(marker).nth(1)?;
+        let start = rest.find(quote)? + 1;
+        let tail = &rest[start..];
+        let end = tail.find(quote)?;
+        Some(tail[..end].to_string())
+    };
+    let rs_key = extract(&rs, "pub const PUBLIC_KEY_B64: &str =", '"')
+        .expect("PUBLIC_KEY_B64 missing in src/licence.rs");
+    let js_key = extract(&js, "const PUBLIC_KEY_B64 =", '\'')
+        .expect("PUBLIC_KEY_B64 missing in webcad/js/licence.js");
+    if rs_key != js_key {
+        panic!("Vendor PUBLIC_KEY_B64 mismatch between src/licence.rs and webcad/js/licence.js!");
+    }
+}
+
 fn main() {
+    verify_public_key_sync();
     stage_web();
     #[cfg(target_os = "windows")]
     {
