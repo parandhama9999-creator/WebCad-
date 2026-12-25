@@ -355,6 +355,9 @@ mod tests {
         for t in ["", "abc", "1.5abc", "1e", "0x10", "inf", "nan", "--1", "."] { assert_eq!(strict_f64(t.as_bytes()), None, "{}", t); }
     }
     fn run(txt: &str) -> (u32, Vec<f64>, Vec<u32>) {
+        // The static Cell buffers are single-threaded for WebAssembly; serialize native unit tests.
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let n = unsafe { dxf_parse(txt.as_ptr(), txt.len()) };
         assert!(n >= 0);
         (dxf_rec_count(), R_NUM.get().clone(), R_U32.get().clone())
