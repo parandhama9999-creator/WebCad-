@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.138
+- 3D view now shows a drawing the way the 2D view does. Colours were washed out in the Enhanced visual style (every colour was pushed towards pale tones); drawing lines, fills and images now keep their true colours.
+- 3D view: linetypes (dashed, hidden, centre, dash-dot, phantom, dot) are drawn as dashes, using the layer or object linetype and the linetype scales.
+- 3D view: blocks, including nested blocks, keep the colour of each part (own colour, by layer, by block); images inside blocks (logos, stamps) and fills inside blocks appear.
+- 3D view: text is drawn at its true size and width with the colour of its own object (it was enlarged to a minimum size, so it overlapped, and took the block's colour).
+
 ## v1.2.137
 - Security hardening (defence in depth):
   - Authoritative Rust licence gating enforced inside `lib.rs` on `save_text`, `save_dwg`, `save_binary`, `t2d_execute`, `mesh_boolean`, `ai_call`, and `ai_request`, so patching or bypassing frontend JS cannot unlock saving, exporting, 3D booleans, T2D generation, or AI calls.
