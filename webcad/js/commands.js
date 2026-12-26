@@ -2959,14 +2959,15 @@ const Commands = (() => {
     let prev = lastLinearDim(api), startPt = null, base = null;
     const done = [];
     let needSelect = !prev;
-    if (prev) { prev = Ent.clone(prev); base = P(prev.x1, prev.y1); }
+    const onPlane = (d) => { const c = typeof window !== 'undefined' && window.WebCAD && WebCAD._int && WebCAD._int.cmd ? WebCAD._int.cmd() : null; if (c && (d.plane || c.plane)) c.plane = d.plane ? Ent.clone(d.plane) : null; };      // the chain goes on in the plane of the dimension it starts from
+    if (prev) { prev = Ent.clone(prev); base = P(prev.x1, prev.y1); onPlane(prev); }
     for (;;) {
       if (needSelect) {
         const r = yield req('entity', baseline ? 'Select base dimension' : 'Select continued dimension');
         if (!r || !r.id) return;
         const d = api.get(r.id);
         if (!d || d.type !== 'dim' || d.kind) { api.log('Select a linear or aligned dimension.'); continue; }
-        prev = Ent.clone(d);
+        prev = Ent.clone(d); onPlane(prev);
         const e1 = P(prev.x1, prev.y1), e2 = P(prev.x2, prev.y2);
         const near = G.dist(r.pt, e1) <= G.dist(r.pt, e2) ? e1 : e2;
         base = near; startPt = near;

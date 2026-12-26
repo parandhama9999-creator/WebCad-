@@ -22,7 +22,7 @@
       svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.id = 'dim3dOverlay';
       svg.setAttribute('aria-hidden', 'true');
-      svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:hidden;';
+      svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible;';
       host.appendChild(svg);
     } else if (svg.style.zIndex !== '2') {
       svg.style.zIndex = '2';
@@ -38,19 +38,30 @@
     }
     const svg = ensureOverlay();
     if (!svg || typeof WebCAD === 'undefined' || typeof Ent === 'undefined') return;
-    /* While the view is being orbited or panned the texts are hidden and rebuilt when it stops: projecting every label
-       each frame is what made orbit and pan crawl on big drawings. */
-    if (View3D.interacting) { svg.style.visibility = 'hidden'; return; }
-    svg.style.visibility = '';
+    /* While the view moves, the labels stay on screen and move with the drawing: the finished picture of them is shifted, scaled and turned
+       as one (one transform a frame), and they are laid out afresh when the view stops. Building every label anew each frame is too slow. */
+    if (View3D.interacting && svg._probe && svg.firstChild) {
+      const f = svg._probe, now = View3D.probe(f), was = f.same(f) ? f.face : f.flat;
+      const ax = was[1][0] - was[0][0], ay = was[1][1] - was[0][1], bx = was[2][0] - was[0][0], by = was[2][1] - was[0][1], det = ax * by - ay * bx;
+      const cx = now[1][0] - now[0][0], cy = now[1][1] - now[0][1], dx = now[2][0] - now[0][0], dy = now[2][1] - now[0][1];
+      if (Math.abs(det) > 1e-6 && Math.abs(cx * dy - cy * dx) > 1e-6) {
+        const m0 = (cx * by - dx * ay) / det, m2 = (dx * ax - cx * bx) / det, m1 = (cy * by - dy * ay) / det, m3 = (dy * ax - cy * bx) / det;
+        svg.style.transformOrigin = '0 0';
+        svg.style.transform = `matrix(${m0},${m1},${m2},${m3},${now[0][0] - m0 * was[0][0] - m2 * was[0][1]},${now[0][1] - m1 * was[0][0] - m3 * was[0][1]})`;
+        svg._moved = true;
+      }
+      return;
+    }
+    if (svg._moved) { svg.style.transform = ''; svg._moved = false; }
 
     /* The text overlay only changes with the drawing or the camera. A mouse move redraws the 3D view many times a second,
        so rebuild it only when its inputs changed. */
     const S3 = View3D.state, W3 = WebCAD._int && WebCAD._int.sceneToken ? WebCAD._int.sceneToken() : '';
     const appS = WebCAD.api && WebCAD.api.S ? WebCAD.api.S : {};
     const anno = (WebCAD.doc && WebCAD.doc.annoScale) || 1;
-    const key = !S3 ? '' : [W3, anno, appS.attDisp || 'Normal', S3.persp ? 1 : 0, S3.halfH, S3.dir.join(','), S3.up.join(','), S3.target.join(','), svg.parentElement ? svg.parentElement.clientWidth + 'x' + svg.parentElement.clientHeight : ''].join('|');
+    const key = !S3 ? '' : [W3, anno, View3D.halo ? 1 : 0, appS.attDisp || 'Normal', S3.persp ? 1 : 0, S3.halfH, S3.dir.join(','), S3.up.join(','), S3.target.join(','), svg.parentElement ? svg.parentElement.clientWidth + 'x' + svg.parentElement.clientHeight : ''].join('|');
     if (S3 && svg._key === key) return;
-    svg._key = key;
+    svg._key = key; svg._probe = View3D.probe ? View3D.probe() : null;
     svg.replaceChildren();
     const ns = 'http://www.w3.org/2000/svg';
     const visLayer = (lName) => { const l = WebCAD.layerOf ? WebCAD.layerOf(lName) : null; return !l || (l.visible !== false && !l.frozen); };
@@ -59,7 +70,11 @@
     const entities = proxies.length ? [...proxies, ...visEnts] : visEnts;
 
     const byId = new Map();      // the label elements of each object, so a hover or selection can mark them
-    const put = (id, el) => { if (id != null) { let a = byId.get(id); if (!a) byId.set(id, a = []); a.push(el); } svg.appendChild(el); };
+    const halo = View3D.halo;      // over shaded solids the labels get a dark outline, or white text on a light face cannot be read
+    const put = (id, el) => {
+      if (halo && el.tagName === 'text') { el.style.paintOrder = 'stroke'; el.style.stroke = '#212830'; el.style.strokeWidth = Math.max(0.8, Math.min(5, parseFloat(el.getAttribute('font-size')) * 0.22)) + 'px'; el.style.strokeLinejoin = 'round'; }
+      else if (halo && el.tagName === 'path') { const u = el.cloneNode(false); u.setAttribute('stroke', '#212830'); u.setAttribute('stroke-width', (parseFloat(el.getAttribute('stroke-width')) + Math.min(3.5, (el.__h || 14) * 0.22)).toFixed(2)); svg.appendChild(u); }
+      if (id != null) { let a = byId.get(id); if (!a) byId.set(id, a = []); a.push(el); } svg.appendChild(el); };
     const emitTextEnt = (e, toW, depth, topId) => {
       if (!e || depth > 8) return;
       const pic = e.type === 'dim' && e._pic ? Ent.dimPicture(e) : null;
@@ -103,7 +118,7 @@
           }
           if (d) {
             const path = document.createElementNS(ns, 'path');
-            path.setAttribute('d', d.trim());
+            path.setAttribute('d', d.trim()); path.__h = pxH;
             path.setAttribute('fill', 'none');
             path.setAttribute('stroke', pr.color || col);
             path.setAttribute('stroke-width', Math.max(0.6, pxH * (pr.bold ? 0.095 : lay.strokeRatio)).toFixed(2));

@@ -102,6 +102,7 @@ const CadoraUX = (() => {
     const isPt = (r) => r && typeof r.x === 'number' && typeof r.y === 'number';
     let dimMode = null; // null = auto, 'hor', 'ver', 'ali'
     const hoverTarget = (c) => {
+      if (window.View3D && View3D.active()) return View3D.dimTarget();      // the edge or object under the pointer in space, with its plane
       const hid = api.pickAt ? api.pickAt(c, true) : null;
       const seg = hid ? Ent.segAt(api.get(hid), c) : null;   // a polyline gives the segment under the cursor
       return seg ? { ...seg, _hid: hid } : null;

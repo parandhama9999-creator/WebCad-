@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.142
+- Dimensions in 3D: the dimension commands (linear, aligned, radius, diameter, angular, arc length, and the smart DIM) work on the edges of solids. The edge under the pointer lights up, and the dimension lies on that edge's plane. Between two points at different heights the dimension stands upright, so heights can be measured. For a radius or diameter a click on the wall of a cylinder or hole is enough.
+- Dimensions in 3D: lines and texts get a dark outline over shaded solids, so white dimensions can be read on light faces. Baseline and continued dimensions stay on the plane of the dimension they start from, and a dimension of an object drawn on another plane lies on that plane.
+- 3D view: the right mouse button opens its menus again (shortcut menu, command menu, and the snap menu with Shift).
+- Temporary track points (TT, or Shift + right-click) work in 3D for every command that asks for a point, a distance, an angle or a height; a height locks level with a snapped or track point.
+- 3D view: no false intersection snap along the round edge of a solid standing on the ground.
+- 3D view: nothing disappears any more while the view is panned, zoomed or orbited. Texts and dimensions stay visible and move with the drawing, and every line is drawn (in large drawings texts were hidden and every second line was left out until the view stopped).
+
 ## v1.2.141
 - 3D view: intersection, perpendicular, tangent, nearest and apparent intersection snaps now work on the edges of solids, and on lines and curves drawn on any plane, also between a solid and a drawn object. Round edges snap on the true circle or arc.
 - 3D view: a round edge of a solid now gives quadrants (and the midpoint of an arc) instead of a false endpoint and midpoint at every small piece it is stored as.

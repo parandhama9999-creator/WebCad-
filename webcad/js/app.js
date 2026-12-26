@@ -517,6 +517,8 @@
   function addEntity(e) {
     const t = { ...e };
     if (cmd && cmd.plane && !cmd.keepSrcPlane && !t.plane && t.type !== 'solid' && t.type !== 'helix') t.plane = JSON.parse(JSON.stringify(cmd.plane));
+    // a dimension on a plane of its own follows an object only when that object lies on the same plane
+    if (t.type === 'dim' && t.assoc) { const same = (id) => { const o = byId(id); return !!o && JSON.stringify(o.plane || null) === JSON.stringify(t.plane || null); }; if (Object.values(t.assoc).some((q) => q && q.id != null && !same(q.id))) delete t.assoc; }
     if (S.annoNew && ANNO_NEW.has(t.type) && t.anno == null && !(t.type === 'hatch' && t.grad)) t.anno = true;
     t.id = doc.nextId++;
     if (!t.layer) t.layer = doc.currentLayer;
@@ -608,7 +610,7 @@
     remove: removeEntity,
     removeMany: removeEntities,
     replace: replaceEntity,
-    get: (id) => { const e = byId(id); return e ? Ent.clone(e) : null; },
+    get: (id) => { if (cmd && cmd.edges && cmd.edges[id]) return cmd.edges[id]; const e = byId(id); return e ? Ent.clone(e) : null; },      // cmd.edges: edges of solids standing in as objects (3D dimensions)
     editable: (id) => { const e = byId(id); return !!e && isEditable(e); },
     visibleEntities: () => ents().filter(isVisible),
     allEntities: () => ents(),
@@ -994,6 +996,7 @@
     const special = r.type === 'point' && (SNAP_WORDS[UP] || FILT_WORDS.includes(UP) || ['FROM', 'FRO', 'M2P', 'MTP', 'TT', 'NONE', 'NON'].includes(UP));
     const o = special ? null : matchOption(r.options, text);
     if (o) { step({ option: o }); return; }
+    if (UP === 'TT' && ['distance', 'angle'].includes(r.type)) { ptMod = { type: 'tt' }; log('Specify temporary OTRACK point:', 'muted'); return; }
     switch (r.type) {
       case 'point': {
         const U = text.toUpperCase();
@@ -1301,9 +1304,9 @@
         p = { x: (a0.x + b0.x) / 2, y: (a0.y + b0.y) / 2, z: ((a0.z || 0) + (b0.z || 0)) / 2 }; ptMod = null;
       } else if (ptMod.type === 'tt') {
         ptMod = null;
-        const sh = { x: p.x, y: p.y };
-        const i = tracked.findIndex((t) => G.dist(t, sh) < 1e-9);
-        if (i >= 0) tracked.splice(i, 1); else { tracked.push(sh); if (tracked.length > 7) tracked.shift(); }
+        const flat = cmd && cmd.plane && !(window.View3D && View3D.SOLID_CMDS && View3D.SOLID_CMDS.has(cmd.name));
+        const w = flat ? Ent.planeTo3D(cmd.plane, p) : { x: p.x, y: p.y, z: p.z || 0 };
+        toggleTracked({ x: p.x, y: p.y, _w: { x: w.x, y: w.y, z: w.z || 0 } });
         lastPoint = p; updateCursor(); render(); updatePrompt(); return;
       } else if (ptMod.type === 'filter') {
         if (!ptMod.got) {
@@ -1344,7 +1347,7 @@
     const count = idxs ? idxs.length : arr.length;
     for (let ii = 0; ii < count; ii++) {
       const e = idxs ? arr[idxs[ii]] : arr[ii];
-      if (!e || !isVisible(e) || (snapOnly && (e.z || Ent.hasPlane(e)))) continue;
+      if (!e || !isVisible(e) || (snapOnly && (e.type === 'solid' || e.z || Ent.hasPlane(e)))) continue;
       const b = bb(e);
       if (p.x < b.x1 - ap || p.x > b.x2 + ap || p.y < b.y1 - ap || p.y > b.y2 + ap) continue;
       for (const s of snapsOf(e)) {
@@ -1430,7 +1433,9 @@
     return best;
   }
   const wantsPointReq = (r) => r && ['point', 'distance', 'angle', 'number'].includes(r.type);
+  const in3D = () => !!(window.View3D && View3D.active());
   function updateCursor() {
+    if (in3D()) return;      // the 3D view keeps its own cursor, snaps and tracking
     const raw = s2w(mouse.sx, mouse.sy);
     mouse.raw = raw;
     const r = cmd && cmd.req;
@@ -2308,6 +2313,7 @@
 
     if (wantsPointReq(r)) {
       const p = P(cursor.x, cursor.y);
+      if (ptMod && ptMod.type === 'tt') { feedPoint(p); return; }
       if (r.type === 'point') { rec(`${f6(p.x)},${f6(p.y)}`); feedPoint(p); return; }
       if (!r.base) { r.base = p; render(); return; }
       lastPoint = p;
@@ -2602,7 +2608,7 @@
     hideMenus();
     autosave();
   }
-  document.addEventListener('pointerdown', (ev) => { if (ev.target !== canvas && !ev.target.closest('.popmenu, .rb-arrow, .rp-more, #appBtn, #appMenu, .layer-dd, #aciPicker, #cmdRecent, #menuBar')) hideMenus(); });
+  document.addEventListener('pointerdown', (ev) => { if (ev.target !== canvas && ev.target.id !== 'cv3d' && !ev.target.closest('.popmenu, .rb-arrow, .rp-more, #appBtn, #appMenu, .layer-dd, #aciPicker, #cmdRecent, #menuBar')) hideMenus(); });
 
   function showContextMenu(x, y) {
     const run = (c) => () => startCommand(c);
@@ -6240,6 +6246,9 @@
       feedPoint, step, req: () => cmd && cmd.req, cmd: () => cmd,
       startGrip: (g) => { if (g) runGen('GRIP', Commands.GRIP(api, g.id, g.index), { silent: true, plane: g.plane !== undefined ? g.plane : null }); },
       refreshSelectionUI, render, groupMembers, editEntityAt, closeTextEditor, showSnapOverrideMenu,
+      hideMenus, ptModType: () => (ptMod ? ptMod.type : null),
+      /* a temporary track point clicked in the 3D view (world point); it changes neither the command nor its plane */
+      trackPoint: (w) => { ptMod = null; const l = cmd && cmd.plane ? Ent.planeFrom3D(cmd.plane, w) : w; toggleTracked({ x: l.x, y: l.y, _w: { x: w.x, y: w.y, z: w.z || 0 } }); updatePrompt(); },
       tracked: () => tracked, toggleTracked, findSnapAt, drawSnapMarkerOn: (g, x, y, k) => drawSnapMarker({ k }, g, { x, y }), labelOn: (g, t, x, y, c) => label(t, x, y, c, g),
       w2s, s2w, pickAllAt, gripAt, selectDone, hoverId: () => hoverId, setHoverHighlight: (id) => { hoverId = id; render(); },
       typeNames: TYPE_NAMES, setWorkspace, applyUiTheme, saveSettings: autosave, proxyEnts: () => proxyEnts(),

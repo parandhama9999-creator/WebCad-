@@ -341,3 +341,6 @@ jobs:
 
       - name: Snaps on the edges of solids
         run: node webcad/tests/browser/snap-solid-edges.test.js
+
+      - name: Dimensions, right-click and temporary track points in 3D
+        run: node webcad/tests/browser/dim-3d.test.js

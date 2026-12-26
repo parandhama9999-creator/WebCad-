@@ -55,19 +55,37 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   await page.waitForTimeout(500);
   const gone = await page.evaluate(() => { const pv = document.getElementById('cv3dpv'), g = document.createElement('canvas'); g.width = pv.width; g.height = pv.height; const x = g.getContext('2d'); x.drawImage(pv, 0, 0); const d = x.getImageData(0, 0, g.width, g.height).data; let lit = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) lit++; return lit; });
   check('preview layer is empty after the command ends', gone < 5, 'lit=' + gone);
-  // orbit / pan: the dimension texts are not rebuilt every frame; they come back when the view stops
-  const orb = await page.evaluate(async () => {
-    const cv = document.getElementById('cv3d'), rc = cv.getBoundingClientRect(), svg = document.getElementById('dim3dOverlay');
-    const o = (t, x, y, down) => cv.dispatchEvent(new PointerEvent(t, { clientX: rc.left + x, clientY: rc.top + y, bubbles: true, button: t === 'pointermove' ? -1 : 1, buttons: down ? 4 : 0, shiftKey: true, pointerId: 1, isPrimary: true }));
-    o('pointerdown', 400, 400, true);
-    for (let i = 1; i <= 8; i++) { o('pointermove', 400 + i * 10, 400 + i * 3, true); await new Promise((r) => requestAnimationFrame(r)); }
-    const during = { hidden: svg.style.visibility === 'hidden', interacting: View3D.interacting };
-    o('pointerup', 480, 424, false);
-    await new Promise((r) => setTimeout(r, 600));
-    return { during, after: { hidden: svg.style.visibility === 'hidden', n: svg.childNodes.length, interacting: View3D.interacting } };
+  // orbit, pan and zoom: nothing disappears while the view moves (texts used to be hidden and every second line left out); the labels
+  // travel with the drawing and are laid out afresh only when the view stops
+  const lab = () => page.evaluate(() => { const svg = document.getElementById('dim3dOverlay'), el = [...svg.querySelectorAll('text, path')].find((e) => e.textContent === 'T3' || e.textContent) || svg.firstChild, r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, n: svg.childNodes.length, seen: getComputedStyle(svg).visibility !== 'hidden', busy: View3D.interacting, segs: View3D.sceneStats().drawn }; });
+  const drag = async (shift) => {
+    await page.evaluate(() => { window.__first = document.getElementById('dim3dOverlay').firstChild; });
+    const before = await lab();
+    const during = await page.evaluate(async (shift) => {
+      const cv = document.getElementById('cv3d'), rc = cv.getBoundingClientRect(), svg = document.getElementById('dim3dOverlay');
+      const o = (t, x, y, down) => cv.dispatchEvent(new PointerEvent(t, { clientX: rc.left + x, clientY: rc.top + y, bubbles: true, button: t === 'pointermove' ? -1 : 1, buttons: down ? 4 : 0, shiftKey: shift, pointerId: 1 }));
+      window.__drag = o; o('pointerdown', 400, 400, true);
+      for (let i = 1; i <= 8; i++) { o('pointermove', 400 + i * 10, 400 + i * 3, true); await new Promise((r) => requestAnimationFrame(r)); }
+      return { same: svg.firstChild === window.__first };
+    }, shift);
+    Object.assign(during, await lab());
+    await page.evaluate(() => window.__drag('pointerup', 480, 424, false)); await page.waitForTimeout(600);
+    return { before, during, after: await lab() };
+  };
+  const pan = await drag(false);
+  check('texts stay visible while panning', pan.during.busy && pan.during.seen && pan.during.n === pan.before.n, JSON.stringify(pan.during));
+  check('they travel with the drawing', Math.abs(pan.during.x - pan.before.x - 80) < 1 && Math.abs(pan.during.y - pan.before.y - 24) < 1, JSON.stringify([pan.before, pan.during]));
+  check('no jump when the view stops', !pan.after.busy && Math.abs(pan.after.x - pan.during.x) < 1.5 && Math.abs(pan.after.y - pan.during.y) < 1.5 && Math.abs(pan.after.w - pan.during.w) < 1.5, JSON.stringify([pan.during, pan.after]));
+  check('the labels are not rebuilt on every frame', pan.during.same);
+  check('all lines are drawn while the view moves', pan.during.segs === pan.before.segs && pan.before.segs > 0, JSON.stringify([pan.before.segs, pan.during.segs]));
+  const orb = await drag(true);
+  check('texts stay visible while orbiting', orb.during.busy && orb.during.seen && orb.during.n > 0, JSON.stringify(orb.during));
+  const zo = await page.evaluate(async () => {
+    const cv = document.getElementById('cv3d'), rc = cv.getBoundingClientRect(), svg = document.getElementById('dim3dOverlay'), el = svg.firstChild, box = () => { const r = el.getBoundingClientRect(); return r.width * r.height; }, a = box();
+    for (let i = 0; i < 4; i++) { cv.dispatchEvent(new WheelEvent('wheel', { clientX: rc.left + 500, clientY: rc.top + 300, deltaY: -80, bubbles: true, cancelable: true })); await new Promise((r) => requestAnimationFrame(r)); }
+    const out = { grow: box() / a, seen: getComputedStyle(svg).visibility !== 'hidden', busy: View3D.interacting }; await new Promise((r) => setTimeout(r, 500)); return out;
   });
-  check('texts are hidden while orbiting', orb.during.hidden && orb.during.interacting, JSON.stringify(orb.during));
-  check('texts come back when the view stops', !orb.after.hidden && orb.after.n > 0 && !orb.after.interacting, JSON.stringify(orb.after));
+  check('texts stay and grow with the drawing while zooming', zo.busy && zo.seen && zo.grow > 1.3, JSON.stringify(zo));
   // zoom: thirty wheel notches in and out rebuild the grid only a few times, not on every notch
   const zoom = await page.evaluate(async () => {
     const cv = document.getElementById('cv3d'), rc = cv.getBoundingClientRect(), g0 = View3D.gridBuilds;
