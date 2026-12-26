@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.2.142
+- Interactive 3D Gizmos & AutoCAD 3D UX:
+  - Added interactive **3D Gizmos** in `View3D` for `3DMOVE` (X/Y/Z arrows + XY/YZ/ZX plane squares), `3DROTATE`/`ROTATE3D` (X/Y/Z rotation rings), and `3DSCALE`/`SCALE3D` (X/Y/Z axis handles + uniform center box), with hover highlighting and constrained drag alongside typed/point input.
+  - Fixed `PRESSPULL` on solid faces: pulls along the real **face normal** instead of World Z, shows live face-extrude outline preview instead of empty `[]`, and preserves negative heights in the dynamic input tooltip.
+  - Fixed `BOX` live 3D ghost preview during `Length`/`Width` prompts, `SLICE` live 3D slicing-plane preview & `[Both sides]` prompt, `MIRROR3D` live ghost preview, `POLYSOLID` `Justify [Left/Center/Right]` & distance prompts for `Height`/`Width`, `SWEEP` redundant helix path removal, `SOLIDEDIT` `Body -> Imprint`, and `wrapBoolean` rejecting mixed solid+region selections (removing misleading `"surfaces"` prompt text).
+- 2D commands inside 3D view:
+  - Raycast picked entity's `ent.plane` directly on `entity` picks and double-clicks (`TRIM`, `EXTEND`, `FILLET`, `CHAMFER`, `OFFSET`, `DIM*`, text editing on `Front`/`Right`/elevated/tilted planes).
+  - Fixed `findSnap3D` to find `int`, `per`, `tan`, and `nea` snaps on **non-XY planes** (`Front`, `Back`, `Left`, `Right`, elevated, tilted/Dynamic UCS) instead of XY only.
+  - Fixed `sync3dCursor` mixing plane-local `(x, y)` with world `z` (fixes Direct Distance Entry on non-XY planes), `openTextEditor` missing `plane` (`MTEXT`/`LEADER` editor position), `windowSelect` frustum Z clipping, `syncPreview` preserving `poly3d`/`POLYSOLID` Z coords and rendering static/`_pvResult` previews even when `cursor3` is null, `keepSrcPlane` preview orientation, `TRIM`/`EXTEND` plane filtering & `EXTEND` preview plane, `FILLET`/`CHAMFER` plane preservation, and `HATCH` `Select` mode plane preservation.
+  - Added `PROJECTGEOMETRY` to `View3D.SOLID_CMDS`.
+- 3D Modeling workspace ribbon (AutoCAD 2027 layout parity):
+  - Added `Mesh`, `Section`, `Selection` panels to 3D `Home` tab; added `Analysis` panels to `Solid` & `Surface` tabs; exposed all implemented Cadora 3D commands (`IMPRINT`, `SOLIDCHECK`, `CURVATURE`, `DRAFTANALYSIS`, `SCALE3D`, `3DPOLY`, `3DALIGN`, `ROTATE3D`, `3DARRAY`, `OBJOUT`, `STEPIN`, `FLATTEN`, `DYNAMICUCS`, `UCSICON`, `UCS:Z`, `SURFSWEEP`, `SURFPATCH`, `SURFBLEND`, `SURFNETWORK`, `SURFSCULPT`, `SURFTRIM`, `SURFUNTRIM`, `SURFEXTEND`, `SURFFILLET`, `CVHIDE`, `MESHSPLIT`, `MESHUNCREASE`, `CONVTOSURFACE`, `ZEBRA`, `VS_ZEBRA`, `3DWALK`, `3DFLY`, `DVIEW`, `VIEWCUBESETTINGS`, `STEERINGWHEEL`).
+
 ## v1.2.141
 - 3D view: intersection, perpendicular, tangent, nearest and apparent intersection snaps now work on the edges of solids, and on lines and curves drawn on any plane, also between a solid and a drawn object. Round edges snap on the true circle or arc.
 - 3D view: a round edge of a solid now gives quadrants (and the midpoint of an arc) instead of a false endpoint and midpoint at every small piece it is stored as.

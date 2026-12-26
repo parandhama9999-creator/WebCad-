@@ -1045,8 +1045,23 @@ const Commands = (() => {
   /* Trim / Extend helpers */
   function cuttingPrims(api, ids, excludeId) {
     const src = ids && ids.length ? ids.map((id) => api.get(id)) : api.visibleEntities();
+    const target = excludeId != null ? api.get(excludeId) : null;
+    const tp = target && Ent.hasPlane && Ent.hasPlane(target) ? target.plane : null;
+    const samePl = (a, b) => {
+      if (!a && !b) return true;
+      if (!a || !b) return false;
+      const n1 = Ent.planeNormal3 ? Ent.planeNormal3(a) : [0, 0, 1];
+      const n2 = Ent.planeNormal3 ? Ent.planeNormal3(b) : [0, 0, 1];
+      if (Math.abs(n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2]) < 1 - 1e-5) return false;
+      return Math.abs((a.o.x - b.o.x) * n2[0] + (a.o.y - b.o.y) * n2[1] + ((a.o.z || 0) - (b.o.z || 0)) * n2[2]) < 1e-4;
+    };
     const out = [];
-    for (const e of src) if (e && e.id !== excludeId) for (const pr of Ent.geomPrims(e)) out.push(pr);
+    for (const e of src) {
+      if (!e || e.id === excludeId) continue;
+      const ep = Ent.hasPlane && Ent.hasPlane(e) ? e.plane : null;
+      if (target && !samePl(ep, tp)) continue;
+      for (const pr of Ent.geomPrims(e)) out.push(pr);
+    }
     return out;
   }
 
@@ -1395,12 +1410,12 @@ const Commands = (() => {
             const ext = extendLinePt(api, edgeIds, he, c);
             if (!ext) return [];
             const q = ext.atEnd ? P(he.x2, he.y2) : P(he.x1, he.y1);
-            return [{ type: 'line', x1: q.x, y1: q.y, x2: ext.p.x, y2: ext.p.y, _color: '#4fc3f7', _dash: [5, 3], _width: 2 }];
+            return [{ type: 'line', x1: q.x, y1: q.y, x2: ext.p.x, y2: ext.p.y, ...(he.plane ? { plane: he.plane } : {}), _color: '#4fc3f7', _dash: [5, 3], _width: 2 }];
           }
           if (he.type === 'arc') {
             const ext = extendArcPt(api, edgeIds, he, c);
             if (!ext) return [];
-            return [{ type: 'arc', cx: he.cx, cy: he.cy, r: he.r, a1: ext.atEnd ? he.a2 : ext.a1, a2: ext.atEnd ? ext.a2 : he.a1, _color: '#4fc3f7', _dash: [5, 3], _width: 2 }];
+            return [{ type: 'arc', cx: he.cx, cy: he.cy, r: he.r, a1: ext.atEnd ? he.a2 : ext.a1, a2: ext.atEnd ? ext.a2 : he.a1, ...(he.plane ? { plane: he.plane } : {}), _color: '#4fc3f7', _dash: [5, 3], _width: 2 }];
           }
           return [];
         };
@@ -1568,10 +1583,10 @@ const Commands = (() => {
         const g = cornerGeom(e1, first.pt, e2, c, getR(), isF);
         if (g.err) return [];
         const out = api.S.trimCorner ? [
-          { type: 'line', ...g.l1, _color: '#6ec6ff', _dash: [4, 3] },
-          { type: 'line', ...g.l2, _color: '#6ec6ff', _dash: [4, 3] },
+          { type: 'line', ...g.l1, ...(e1.plane ? { plane: e1.plane } : {}), _color: '#6ec6ff', _dash: [4, 3] },
+          { type: 'line', ...g.l2, ...(e1.plane ? { plane: e1.plane } : {}), _color: '#6ec6ff', _dash: [4, 3] },
         ] : [];
-        if (g.join) out.push({ ...g.join, _color: '#f2c66d', _width: 2 });
+        if (g.join) out.push({ ...g.join, ...(e1.plane ? { plane: e1.plane } : {}), _color: '#f2c66d', _width: 2 });
         return out;
       };
       let second;
@@ -1597,7 +1612,7 @@ const Commands = (() => {
         api.replace(e1.id, { ...e1, ...g.l1 });
         api.replace(e2.id, { ...e2, ...g.l2 });
       }
-      const added = g.join ? api.add({ ...g.join, layer: e1.layer }) : null;
+      const added = g.join ? api.add({ ...g.join, ...(e1.plane ? { plane: Ent.clone(e1.plane) } : {}), layer: e1.layer }) : null;
       undoLog.push({ replaced, joinId: added && added.id });
       if (!multi) return;
     }
@@ -2180,9 +2195,10 @@ const Commands = (() => {
         if (opt(r) === 'Undo') { groups.pop(); continue; }
         if (opt(r) === 'Select') {
           const ids = yield req('select', 'Select closed objects (polylines, circles, ellipses)');
-          const loops = (ids || []).map((id) => Ent.closedPolygon(api.get(id))).filter(Boolean);
+          const selEnts = (ids || []).map((id) => api.get(id)).filter(Boolean);
+          const loops = selEnts.map((e) => Ent.closedPolygon(e)).filter(Boolean);
           if (!loops.length) api.log('No closed objects selected.');
-          else groups.push(loops);
+          else { groups.push(loops); if (!groups.plane && selEnts[0] && selEnts[0].plane) groups.plane = Ent.clone(selEnts[0].plane); }
           continue;
         }
         if (!isPt(r)) continue;
@@ -2192,7 +2208,7 @@ const Commands = (() => {
         groups.push(res.loops);
         api.log(`Boundary found${res.loops.length > 1 ? ` (${res.loops.length - 1} island${res.loops.length > 2 ? 's' : ''})` : ''}.`);
       }
-      if (groups.length) { const hh = api.add(mk()); api.reorder([hh.id], 'back'); }
+      if (groups.length) { const hh = api.add({ ...mk(), ...(groups.plane ? { plane: groups.plane } : {}) }); api.reorder([hh.id], 'back'); }
     } finally { api.showHatchPanel(false); }
   }
 

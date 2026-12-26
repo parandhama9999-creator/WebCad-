@@ -209,18 +209,20 @@
     if (!orig) return;
     Commands.defs[name][0] = function* (api) {
       if (op === 'subtract') {
-        const a = yield* sel(api, 'Select solids, surfaces, and regions to subtract from'); if (!a) return;
+        const a = yield* sel(api, 'Select solids and regions to subtract from'); if (!a) return;
         const ra = a.filter((id) => api.get(id).type === 'region');
         if (!ra.length) { api.setSelection(a); return yield* orig(api); }
+        if (ra.length !== a.length) { api.log('Cannot mix solids and regions in the same SUBTRACT. Select only solids or only regions.'); return; }
         W().selection.clear();
-        const b = yield* sel(api, 'Select solids, surfaces, and regions to subtract'); if (!b) return;
+        const b = yield* sel(api, 'Select solids and regions to subtract'); if (!b) return;
         const rb = b.filter((id) => api.get(id).type === 'region' && !ra.includes(id));
         if (!rb.length) { api.log('No regions to subtract.'); return; }
         return yield* regionBool(api, 'subtract', ra, rb);
       }
-      const ids = yield* sel(api, `Select solids, surfaces, and regions to ${op}`); if (!ids) return;
+      const ids = yield* sel(api, `Select solids and regions to ${op}`); if (!ids) return;
       const rs = ids.filter((id) => api.get(id).type === 'region');
       if (!rs.length) { api.setSelection(ids); return yield* orig(api); }
+      if (rs.length !== ids.length) { api.log(`Cannot mix solids and regions in the same ${op.toUpperCase()}. Select only solids or only regions.`); return; }
       if (rs.length < 2) { api.log('Select at least two regions.'); return; }
       return yield* regionBool(api, op, rs.slice(0, 1), rs.slice(1));
     };

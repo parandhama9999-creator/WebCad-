@@ -1187,11 +1187,12 @@ const View3D = (() => {
     const api = W().api;
     const hide = api.previewHide;   // solids replaced by a result preview are hidden meanwhile
     for (const o of gSolids.children) o.visible = !(hide && hide.has(o.userData.id));
-    if (!api.preview || !cursor3) return;
+    if (!api.preview) return;
     const cobj = I().cmd ? I().cmd() : null;
     const solidCmd = cobj && SOLID_CMDS.has(cobj.name);
+    const keepSrc = cobj && ['MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'OFFSET'].includes(cobj.name);
     const pl = !solidCmd ? (cobj && cobj.plane !== undefined ? cobj.plane : workingPlane()) : null;
-    const pvCursor = !solidCmd && pl ? Ent.planeFrom3D(pl, cursor3) : cursor3;
+    const pvCursor = !solidCmd && pl ? (cursor3 ? Ent.planeFrom3D(pl, cursor3) : { x: pl.o.x, y: pl.o.y, z: 0 }) : (cursor3 || { x: 0, y: 0, z: 0 });
     let list; try { list = api.preview(pvCursor) || []; } catch (e) { return; }
     const pos = [], colored = {};
     for (const e of list) {
@@ -1222,13 +1223,15 @@ const View3D = (() => {
         const fe = CSG3.edges(m, 25, null); for (const i of fe) pos.push(m.v[3 * i], m.v[3 * i + 1], m.v[3 * i + 2]);
         continue;
       }
-      const mp = e.plane || pl;
+      const mp = e.plane || (keepSrc ? null : pl);
       // a preview with its own colour (TRIM's red pieces) is drawn in that colour, on top
       const out = e._color ? (colored[e._color] = colored[e._color] || []) : pos;
       try {
         for (const q of Ent.prims(e)) for (const poly of Ent.tessAll(q)) for (let i = 0; i < poly.length - 1; i++) {
-          const a = mp ? Ent.planeTo3D(mp, poly[i]) : { x: poly[i].x, y: poly[i].y, z: cursor3.z || 0 };
-          const b = mp ? Ent.planeTo3D(mp, poly[i + 1]) : { x: poly[i + 1].x, y: poly[i + 1].y, z: cursor3.z || 0 };
+          const zA = e.type === 'poly3d' ? (poly[i].z || 0) : (solidCmd && cursor3 ? (cursor3.z || 0) : 0);
+          const zB = e.type === 'poly3d' ? (poly[i + 1].z || 0) : (solidCmd && cursor3 ? (cursor3.z || 0) : 0);
+          const a = mp ? Ent.planeTo3D(mp, poly[i]) : { x: poly[i].x, y: poly[i].y, z: zA };
+          const b = mp ? Ent.planeTo3D(mp, poly[i + 1]) : { x: poly[i + 1].x, y: poly[i + 1].y, z: zB };
           out.push(a.x, a.y, a.z || 0, b.x, b.y, b.z || 0);
         }
       } catch (er) { /* ignore */ }
@@ -1606,7 +1609,7 @@ const View3D = (() => {
     '3DMOVE', '3DROTATE', 'ROTATE3D', '3DALIGN', 'MIRROR3D', '3DMIRROR', '3DARRAY', 'ARRAY3D', 'SCALE3D', '3DSCALE',
     'SLICE', 'EXTRUDE', 'PRESSPULL', 'REVOLVE', 'SWEEP', 'LOFT',
     'UNION', 'SUBTRACT', 'INTERSECT', 'SHELL', 'IMPRINT', 'SECTIONPLANE', 'FLATSHOT', 'INTERFERE', 'SEPARATE', 'TAPER', 'OFFSETEDGE',
-    'FILLETEDGE', 'CHAMFEREDGE', 'SOLIDEDIT', 'MASSPROP', 'STLOUT', 'POLY3D', '3DPOLY',
+    'FILLETEDGE', 'CHAMFEREDGE', 'SOLIDEDIT', 'MASSPROP', 'STLOUT', 'POLY3D', '3DPOLY', 'PROJECTGEOMETRY',
     'REVSURF', 'TABSURF', 'RULESURF', 'EDGESURF',
     'CONVTOSOLID', 'CONVTOSURFACE', 'SURFEXTRUDE', 'SURFREVOLVE', 'SURFLOFT', 'SURFOFFSET', 'PLANESURF', 'THICKEN', 'SURFSWEEP', 'SURFPATCH', 'SURFBLEND', 'SURFNETWORK', 'SURFSCULPT', 'SURFTRIM', 'SURFUNTRIM', 'SURFEXTEND', 'SURFFILLET',
     'NURBSSURF', 'CONVTONURBS', 'CVEDIT', 'CVREBUILD', 'CVSHOW', 'CVHIDE',
@@ -1911,14 +1914,20 @@ const View3D = (() => {
       const k = snapPts[i][3]; if (one ? !modes[k] : modes[k] === false) continue;   // a snap type switched off in Drafting Settings
       const d = Math.hypot(dx, dy); if (d < bd) { bd = d; best = snapPts[i]; }
     }
-    /* intersection, perpendicular, tangent and nearest: by the 2D search for objects lying in the world XY plane */
-    const pl = cobj && cobj.plane !== undefined ? cobj.plane : VIEW_PLANES[st.view] || null;
-    if (I().findSnapAt && isXY(pl) && Math.abs(st.dir.z) > 0.1) {
-      const p = planePoint(cx, cy, null), base = rq.base && !(Math.abs(rq.base.z || 0) > 1e-9) ? rq.base : null;
-      const q = I().findSnapAt({ x: p.x, y: p.y }, r.height / (2 * st.halfH) * Math.max(0.2, Math.abs(st.dir.z)), base, rq.ignoreId);
-      if (q) {
-        const t = toScreen([q.x, q.y, 0]), d = Math.hypot(t[0] - sx, t[1] - sy);
-        if (d < ap && (!best || (q.k !== 'nea' && d < bd - 2))) { best = [q.x, q.y, 0, q.k]; bd = d; }
+    /* Intersection, perpendicular, tangent and nearest are found by the 2D search on the working plane (XY, Front, Right, tilted or Dynamic UCS) */
+    const pl = cobj && cobj.plane !== undefined ? cobj.plane : VIEW_PLANES[st.view] || lastDynPlane || null;
+    if (I().findSnapAt) {
+      const n = planeNormal(pl), vn = Math.abs(n[0] * st.dir.x + n[1] * st.dir.y + n[2] * st.dir.z);
+      if (vn > 0.1) {
+        const pw = planePoint(cx, cy, pl);
+        const lp = pl && Ent.planeFrom3D ? Ent.planeFrom3D(pl, pw) : { x: pw.x, y: pw.y };
+        const base = rq && rq.base ? (pl && Ent.planeFrom3D ? Ent.planeFrom3D(pl, rq.base) : rq.base) : null;
+        const q = I().findSnapAt({ x: lp.x, y: lp.y }, r.height / (2 * st.halfH) * Math.max(0.2, vn), base, rq.ignoreId, pl);
+        if (q) {
+          const w3 = pl && Ent.planeTo3D ? Ent.planeTo3D(pl, q) : { x: q.x, y: q.y, z: 0 };
+          const t = toScreen([w3.x, w3.y, w3.z || 0]), d = Math.hypot(t[0] - sx, t[1] - sy);
+          if (d < ap && (!best || (q.k !== 'nea' && d < bd - 2))) { best = [w3.x, w3.y, w3.z || 0, q.k]; bd = d; }
+        }
       }
     }
     /* the same on edges of solids and on objects in space */
@@ -2078,14 +2087,167 @@ const View3D = (() => {
     finishQuiet();
   }
   function finishQuiet() { updateLabel(); I().render(); }
+  /* ---------------- interactive 3D gizmos (Move arrows/planes, Rotate rings, Scale handles) ---------------- */
+  let gizmoHover = null, gizmoDrag = null;
+  const GIZMO_AXES = [
+    { key: 'X', v: [1, 0, 0], col: '#ff4d4d' },
+    { key: 'Y', v: [0, 1, 0], col: '#4dff6a' },
+    { key: 'Z', v: [0, 0, 1], col: '#4d9dff' },
+  ];
+  const GIZMO_PLANES = [
+    { key: 'XY', u: [1, 0, 0], w: [0, 1, 0], n: [0, 0, 1], col: '#4d9dff' },
+    { key: 'YZ', u: [0, 1, 0], w: [0, 0, 1], n: [1, 0, 0], col: '#ff4d4d' },
+    { key: 'ZX', u: [0, 0, 1], w: [1, 0, 0], n: [0, 1, 0], col: '#4dff6a' },
+  ];
+  function activeGizmo() {
+    const cobj = I().cmd ? I().cmd() : null;
+    const r = req();
+    if (!cobj || !r || !r.base) return null;
+    const b = [r.base.x || 0, r.base.y || 0, r.base.z || 0];
+    if (cobj.name === '3DMOVE' && r.type === 'point') return { mode: 'move', origin: b };
+    if ((cobj.name === '3DROTATE' || cobj.name === 'ROTATE3D') && r.type === 'angle') return { mode: 'rotate', origin: b, axis: r.axis || null };
+    if ((cobj.name === '3DSCALE' || cobj.name === 'SCALE3D') && (r.type === 'number' || r.type === 'distance')) return { mode: 'scale', origin: b };
+    return null;
+  }
+  function gizmoScaleLen() { return Math.max(1e-4, st.halfH * 0.24); }
+  function gizmoConstraintPoint(cx, cy, g, part) {
+    const o = new THREE.Vector3(...g.origin);
+    const r0 = rayAt(cx, cy);
+    if (part === 'XY' || part === 'YZ' || part === 'ZX') {
+      const pd = GIZMO_PLANES.find((q) => q.key === part);
+      const pl = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(...pd.n), o);
+      const hit = new THREE.Vector3();
+      if (r0.ray.intersectPlane(pl, hit)) return hit;
+    }
+    const ax = GIZMO_AXES.find((q) => q.key === part);
+    if (!ax) return null;
+    const d = new THREE.Vector3(...ax.v);
+    // Closest point on axis line (o + t*d) to camera ray (ro + s*rd)
+    const ro = r0.ray.origin, rd = r0.ray.direction, w0 = ro.clone().sub(o);
+    const a = d.dot(d), b = d.dot(rd), c = rd.dot(rd), dv = d.dot(w0), e = rd.dot(w0);
+    const den = a * c - b * b;
+    const t = Math.abs(den) < 1e-9 ? 0 : (b * e - c * dv) / den;
+    return o.clone().addScaledVector(d, t);
+  }
+  function hitGizmo(cx, cy) {
+    const g = activeGizmo();
+    if (!g) return null;
+    const r = rects().cv, sx = cx - r.left, sy = cy - r.top, L = gizmoScaleLen();
+    const o = g.origin, so = toScreen(o);
+    if (so[2] < -1 || so[2] > 1) return null;
+    if (g.mode === 'move' || g.mode === 'scale') {
+      if (g.mode === 'move') {
+        for (const pd of GIZMO_PLANES) {
+          const s = L * 0.34;
+          const pts = [
+            o,
+            [o[0] + pd.u[0] * s, o[1] + pd.u[1] * s, o[2] + pd.u[2] * s],
+            [o[0] + (pd.u[0] + pd.w[0]) * s, o[1] + (pd.u[1] + pd.w[1]) * s, o[2] + (pd.u[2] + pd.w[2]) * s],
+            [o[0] + pd.w[0] * s, o[1] + pd.w[1] * s, o[2] + pd.w[2] * s],
+          ].map(toScreen);
+          if (pts.every((q) => q[2] >= -1 && q[2] <= 1) && G.pointInPoly({ x: sx, y: sy }, pts.map((q) => ({ x: q[0], y: q[1] })))) return pd.key;
+        }
+      } else {
+        if (Math.hypot(sx - so[0], sy - so[1]) < 11) return 'XYZ';
+      }
+      let best = null, bd = 12;
+      for (const ax of GIZMO_AXES) {
+        const end = [o[0] + ax.v[0] * L, o[1] + ax.v[1] * L, o[2] + ax.v[2] * L];
+        const se = toScreen(end);
+        if (se[2] < -1 || se[2] > 1) continue;
+        const d = G.distPtSeg({ x: sx, y: sy }, { x: so[0], y: so[1] }, { x: se[0], y: se[1] });
+        if (d < bd) { bd = d; best = ax.key; }
+      }
+      return best;
+    }
+    if (g.mode === 'rotate') {
+      const R = L * 0.85, N = 36;
+      let best = null, bd = 10;
+      for (const ax of GIZMO_AXES) {
+        const pd = GIZMO_PLANES.find((q) => q.n.every((v, i) => v === ax.v[i]));
+        let prev = null;
+        for (let i = 0; i <= N; i++) {
+          const a = i * Math.PI * 2 / N, ca = Math.cos(a) * R, sa = Math.sin(a) * R;
+          const sp = toScreen([o[0] + pd.u[0] * ca + pd.w[0] * sa, o[1] + pd.u[1] * ca + pd.w[1] * sa, o[2] + pd.u[2] * ca + pd.w[2] * sa]);
+          if (prev && prev[2] >= -1 && prev[2] <= 1 && sp[2] >= -1 && sp[2] <= 1) {
+            const d = G.distPtSeg({ x: sx, y: sy }, { x: prev[0], y: prev[1] }, { x: sp[0], y: sp[1] });
+            if (d < bd) { bd = d; best = ax.key; }
+          }
+          prev = sp;
+        }
+      }
+      return best;
+    }
+    return null;
+  }
+  function drawGizmo(x) {
+    const g = activeGizmo();
+    if (!g) return;
+    const L = gizmoScaleLen(), o = g.origin, so = toScreen(o);
+    if (so[2] < -1 || so[2] > 1) return;
+    const hi = gizmoDrag ? gizmoDrag.part : gizmoHover;
+    x.save();
+    if (g.mode === 'move') {
+      for (const pd of GIZMO_PLANES) {
+        const s = L * 0.34, pts = [
+          o,
+          [o[0] + pd.u[0] * s, o[1] + pd.u[1] * s, o[2] + pd.u[2] * s],
+          [o[0] + (pd.u[0] + pd.w[0]) * s, o[1] + (pd.u[1] + pd.w[1]) * s, o[2] + (pd.u[2] + pd.w[2]) * s],
+          [o[0] + pd.w[0] * s, o[1] + pd.w[1] * s, o[2] + pd.w[2] * s],
+        ].map(toScreen);
+        if (pts.some((q) => q[2] < -1 || q[2] > 1)) continue;
+        x.beginPath(); pts.forEach((q, i) => (i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]))); x.closePath();
+        x.fillStyle = hi === pd.key ? 'rgba(255,216,77,0.45)' : 'rgba(180,210,255,0.16)';
+        x.strokeStyle = hi === pd.key ? '#ffd84d' : pd.col;
+        x.lineWidth = hi === pd.key ? 1.8 : 1;
+        x.fill(); x.stroke();
+      }
+    }
+    if (g.mode === 'move' || g.mode === 'scale') {
+      for (const ax of GIZMO_AXES) {
+        const end = [o[0] + ax.v[0] * L, o[1] + ax.v[1] * L, o[2] + ax.v[2] * L], se = toScreen(end);
+        if (se[2] < -1 || se[2] > 1) continue;
+        const on = hi === ax.key;
+        x.strokeStyle = x.fillStyle = on ? '#ffd84d' : ax.col;
+        x.lineWidth = on ? 3 : 2.2;
+        x.beginPath(); x.moveTo(so[0], so[1]); x.lineTo(se[0], se[1]); x.stroke();
+        const ang = Math.atan2(se[1] - so[1], se[0] - so[0]);
+        if (g.mode === 'move') {
+          x.beginPath(); x.moveTo(se[0], se[1]); x.lineTo(se[0] - Math.cos(ang - 0.38) * 11, se[1] - Math.sin(ang - 0.38) * 11); x.lineTo(se[0] - Math.cos(ang + 0.38) * 11, se[1] - Math.sin(ang + 0.38) * 11); x.closePath(); x.fill();
+        } else {
+          x.fillRect(se[0] - 4.5, se[1] - 4.5, 9, 9);
+        }
+        x.font = 'bold 11px Arial'; x.fillText(ax.key, se[0] + Math.cos(ang) * 10 - 4, se[1] + Math.sin(ang) * 10 + 4);
+      }
+      x.fillStyle = hi === 'XYZ' ? '#ffd84d' : '#ffffff';
+      x.fillRect(so[0] - 4.5, so[1] - 4.5, 9, 9);
+    } else if (g.mode === 'rotate') {
+      const R = L * 0.85, N = 48;
+      for (const ax of GIZMO_AXES) {
+        const pd = GIZMO_PLANES.find((q) => q.n.every((v, i) => v === ax.v[i]));
+        const on = hi === ax.key || (!hi && g.axis === ax.key);
+        x.strokeStyle = on ? '#ffd84d' : ax.col;
+        x.lineWidth = on ? 3 : 1.8;
+        x.beginPath(); let pen = false;
+        for (let i = 0; i <= N; i++) {
+          const a = i * Math.PI * 2 / N, ca = Math.cos(a) * R, sa = Math.sin(a) * R;
+          const sp = toScreen([o[0] + pd.u[0] * ca + pd.w[0] * sa, o[1] + pd.u[1] * ca + pd.w[1] * sa, o[2] + pd.u[2] * ca + pd.w[2] * sa]);
+          if (sp[2] < -1 || sp[2] > 1) { pen = false; continue; }
+          if (!pen) { x.moveTo(sp[0], sp[1]); pen = true; } else x.lineTo(sp[0], sp[1]);
+        }
+        x.stroke();
+      }
+    }
+    x.restore();
+  }
   function bindEvents() {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('dblclick', (ev) => {
       if (ev.button !== 0 || st.orbit) return;
       const id = pickEntity(ev.clientX, ev.clientY);
       if (id == null) return;
-      const p = compute3DPoint(ev.clientX, ev.clientY);
       const ent = W().api.get(id);
+      const p = ent && Ent.hasPlane(ent) ? planePoint(ev.clientX, ev.clientY, ent.plane) : compute3DPoint(ev.clientX, ev.clientY);
       const pt = ent && Ent.hasPlane(ent) ? Ent.planeFrom3D(ent.plane, p) : { x: p.x, y: p.y };
       if (I().editEntityAt && I().editEntityAt(id, pt)) { ev.preventDefault(); return; }
       if (ent && ent.type === 'insert' && !ent.view && !(W().doc && W().doc.blocks && W().doc.blocks[ent.name] && W().doc.blocks[ent.name].xref) && !ent.name.startsWith('*') && W().editBlock) { W().editBlock(ent.name); ev.preventDefault(); return; }
@@ -2141,6 +2303,14 @@ const View3D = (() => {
         const g = gripAt3D(ev.clientX, ev.clientY);
         if (g && I().startGrip) { I().startGrip(g); return; }
       }
+      const gzPart = hitGizmo(ev.clientX, ev.clientY);
+      if (gzPart) {
+        const gz = activeGizmo();
+        gizmoDrag = { part: gzPart, gz, startX: ev.clientX, startY: ev.clientY };
+        if (gz.mode === 'rotate' && gzPart !== 'XYZ') r.axis = gzPart;
+        canvas.setPointerCapture(ev.pointerId);
+        return;
+      }
       const p = compute3DPoint(ev.clientX, ev.clientY);
       if (r && (r.type === 'point' || r.type === 'distance' || r.type === 'angle')) {
         const cobj = I().cmd ? I().cmd() : null;
@@ -2176,7 +2346,8 @@ const View3D = (() => {
       if (r && r.type === 'entity') {
         if (id) {
           const ent = W().api.get(id);
-          const pt = ent && Ent.hasPlane(ent) ? Ent.planeFrom3D(ent.plane, p) : { x: p.x, y: p.y, z: p.z };
+          const ep = ent && Ent.hasPlane(ent) ? planePoint(ev.clientX, ev.clientY, ent.plane) : p;
+          const pt = ent && Ent.hasPlane(ent) ? Ent.planeFrom3D(ent.plane, ep) : { x: p.x, y: p.y, z: p.z };
           I().step({ id, pt });
         } else if (r.fence) {   // TRIM / EXTEND: drag a fence, or click-click a crossing window
           win = { x: ev.clientX, y: ev.clientY, shift: false, fence: true, path: [localXY(ev.clientX, ev.clientY)], drag: false };
@@ -2220,7 +2391,23 @@ const View3D = (() => {
           const p = compute3DPoint(clientX, clientY);
           const r = req();
           acquireTrack();
-          if (r && r.zDir && r.base) {
+          gizmoHover = hitGizmo(clientX, clientY);
+          if (gizmoDrag) {
+            const gz = gizmoDrag.gz, part = gizmoDrag.part;
+            if (gz.mode === 'move') {
+              const cp = gizmoConstraintPoint(clientX, clientY, gz, part);
+              if (cp) { setCursor(cp); snapHit = trackHit = polarHit = null; }
+            } else if (gz.mode === 'rotate') {
+              r.axis = part;
+              const pd = GIZMO_PLANES.find((q) => q.n.every((v, i) => v === (part === 'X' ? [1, 0, 0] : part === 'Y' ? [0, 1, 0] : [0, 0, 1])[i]));
+              const cp = gizmoConstraintPoint(clientX, clientY, gz, pd.key);
+              if (cp) setCursor(cp);
+            } else if (gz.mode === 'scale') {
+              const d = Math.hypot(clientX - gizmoDrag.startX, clientY - gizmoDrag.startY);
+              const f = Math.max(0.05, +(1 + ((gizmoDrag.startY - clientY) + (clientX - gizmoDrag.startX)) / 140).toFixed(3));
+              setCursor({ x: gz.origin[0] + f, y: gz.origin[1], z: gz.origin[2] });
+            }
+          } else if (r && r.zDir && r.base) {
             snapHit = trackHit = polarHit = null;
             const h = heightAt(clientX, clientY, r.base, r.zDir);
             const d = Array.isArray(r.zDir) ? r.zDir : [0, 0, 1];
@@ -2244,6 +2431,29 @@ const View3D = (() => {
       }
     });
     canvas.addEventListener('pointerup', (ev) => {
+      if (gizmoDrag) {
+        const gd = gizmoDrag; gizmoDrag = null;
+        const r = req();
+        if (r && gd.gz) {
+          if (gd.gz.mode === 'move') {
+            const cp = gizmoConstraintPoint(ev.clientX, ev.clientY, gd.gz, gd.part);
+            if (cp) I().feedPoint({ x: cp.x, y: cp.y, z: cp.z });
+          } else if (gd.gz.mode === 'rotate') {
+            const pd = GIZMO_PLANES.find((q) => q.n.every((v, i) => v === (gd.part === 'X' ? [1, 0, 0] : gd.part === 'Y' ? [0, 1, 0] : [0, 0, 1])[i]));
+            const cp = gizmoConstraintPoint(ev.clientX, ev.clientY, gd.gz, pd.key);
+            if (cp) {
+              const b = gd.gz.origin;
+              const dx = gd.part === 'X' ? (cp.y - b[1]) : gd.part === 'Y' ? (cp.z - b[2]) : (cp.x - b[0]);
+              const dy = gd.part === 'X' ? (cp.z - b[2]) : gd.part === 'Y' ? (cp.x - b[0]) : (cp.y - b[1]);
+              I().step(G.deg(G.normAng(Math.atan2(dy, dx))));
+            }
+          } else if (gd.gz.mode === 'scale') {
+            const f = Math.max(0.05, +(1 + ((gd.startY - ev.clientY) + (ev.clientX - gd.startX)) / 140).toFixed(3));
+            if (Math.abs(f - 1) > 1e-3) I().step(f);
+          }
+        }
+        I().render(); return;
+      }
       if (orbitDrag || panDrag) { orbitDrag = panDrag = null; endInteractSoon(); return; }
       if (win && !win.click) {
         const dx = ev.clientX - win.x, dy = ev.clientY - win.y, moved = Math.abs(dx) > 5 || Math.abs(dy) > 5;
@@ -2334,9 +2544,9 @@ const View3D = (() => {
         if (boxState === 2) { for (const g of I().groupMembers(e.id)) { if (remove) sel.delete(g); else sel.add(g); } n++; continue; }
         const pl = e.type === 'hatch' || e.type === 'insert' ? [] : screenPolys(e, false);
         if (pl.length) {
-          const R = rectOf(L, Tt, R0, B), sp = pl.map((o) => o.pts.map((q) => q.s));
-          const hit = crossing ? sp.some((ps) => ps.some((q, i) => (i ? clipT(ps[i - 1], q, R) : (q[0] >= L && q[0] <= R0 && q[1] >= Tt && q[1] <= B))))
-            : sp.every((ps) => ps.every((q) => q[0] >= L && q[0] <= R0 && q[1] >= Tt && q[1] <= B));
+          const R = rectOf(L, Tt, R0, B), sp = pl.map((o) => o.pts.map((q) => q.s)), inZ = (q) => q[2] >= -1 && q[2] <= 1;
+          const hit = crossing ? sp.some((ps) => ps.some((q, i) => (i ? ((inZ(ps[i - 1]) || inZ(q)) && clipT(ps[i - 1], q, R)) : (inZ(q) && q[0] >= L && q[0] <= R0 && q[1] >= Tt && q[1] <= B))))
+            : sp.every((ps) => ps.every((q) => inZ(q) && q[0] >= L && q[0] <= R0 && q[1] >= Tt && q[1] <= B));
           if (hit) { for (const g of I().groupMembers(e.id)) { if (remove) sel.delete(g); else sel.add(g); } n++; }
           continue;
         }
@@ -2386,6 +2596,7 @@ const View3D = (() => {
         }
       }
     }
+    drawGizmo(x);
     if (!mouse.in) return;
     const sx = mouse.x - r.left, sy = mouse.y - r.top;
     x.strokeStyle = '#e6e9ee'; x.lineWidth = 1;

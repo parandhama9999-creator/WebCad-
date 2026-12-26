@@ -125,17 +125,19 @@
   }
   function* POLYSOLID(api) {
     const S = api.S;
-    let h = S.psHeight || 4, w = S.psWidth || 0.25;
+    let h = S.psHeight || 4, w = S.psWidth || 0.25, just = S.psJustify || 'Center';
     const u = W().doc.ucs, ucsPl = u && u.pl ? u.pl : null;
     let pts3 = null, closed = false;
-    const first = yield req('point', `Specify start point or [Object/Height/Width] <Object> (height ${f(h)}, width ${f(w)})`, { options: ['Object', 'Height', 'Width'], default: { option: 'Object' } });
+    const psPrompt = () => `Specify start point or [Object/Height/Width/Justify] <Object> (H ${f(h)}, W ${f(w)}, ${just})`;
+    const first = yield req('point', psPrompt(), { options: ['Object', 'Height', 'Width', 'Justify'], default: { option: 'Object' } });
     if (first == null) return;
     let cur = first;
     for (;;) {
-      if (opt(cur) === 'Height') { const v = yield req('number', `Specify height <${f(h)}>`, { default: h }); if (typeof v === 'number' && v > 0) h = v; }
-      else if (opt(cur) === 'Width') { const v = yield req('number', `Specify width <${f(w)}>`, { default: w }); if (typeof v === 'number' && v > 0) w = v; }
+      if (opt(cur) === 'Height') { const v = yield req('distance', `Specify height <${f(h)}>`, { default: h }); if (typeof v === 'number' && v > 0) h = v; }
+      else if (opt(cur) === 'Width') { const v = yield req('distance', `Specify width <${f(w)}>`, { default: w }); if (typeof v === 'number' && v > 0) w = v; }
+      else if (opt(cur) === 'Justify') { const j = yield req('keyword', `Enter justification [Left/Center/Right] <${just}>`, { options: ['Left', 'Center', 'Right'], default: { option: just } }); if (opt(j)) just = opt(j); }
       else break;
-      cur = yield req('point', `Specify start point or [Object/Height/Width] <Object> (height ${f(h)}, width ${f(w)})`, { options: ['Object', 'Height', 'Width'], default: { option: 'Object' } });
+      cur = yield req('point', psPrompt(), { options: ['Object', 'Height', 'Width', 'Justify'], default: { option: 'Object' } });
       if (cur == null) return;
     }
     if (opt(cur) === 'Object' || !isPt(cur)) {
@@ -158,19 +160,21 @@
       }
     }
     if (pts3.length < 2) return;
-    S.psHeight = h; S.psWidth = w;
+    S.psHeight = h; S.psWidth = w; S.psJustify = just;
     // work in the plane of the first points: the UCS plane if one is set, else the horizontal plane through the start
     const pl = ucsPl ? { o: ucsPl.o, x: ucsPl.x, y: ucsPl.y } : { o: { x: 0, y: 0, z: pts3[0][2] }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 } };
     const loc = pts3.map((q) => { const l = Ent.planeFrom3D(pl, { x: q[0], y: q[1], z: q[2] }); return [l.x, l.y]; });
+    const dL = just === 'Left' ? 0 : just === 'Right' ? -w : -w / 2;
+    const dR = just === 'Left' ? w : just === 'Right' ? 0 : w / 2;
     let mesh;
     if (closed) {
-      let outer = offsetPath(loc, w / 2, true), inner = offsetPath(loc, -w / 2, true);
+      let outer = offsetPath(loc, dR, true), inner = offsetPath(loc, dL, true);
       if (signedArea(outer) < 0) outer.reverse();
       if (signedArea(inner) < 0) inner.reverse();
       if (Math.abs(signedArea(inner)) > Math.abs(signedArea(outer))) [outer, inner] = [inner, outer];
       mesh = CSG3.boolean('subtract', CSG3.extrude(outer, 0, h, 0), CSG3.extrude(inner, -h * 0.01, h * 1.02, 0));
     } else {
-      const left = offsetPath(loc, w / 2, false), right = offsetPath(loc, -w / 2, false).reverse();
+      const left = offsetPath(loc, dR, false), right = offsetPath(loc, dL, false).reverse();
       let loop = [...left, ...right];
       if (signedArea(loop) < 0) loop.reverse();
       mesh = CSG3.extrude(loop, 0, h, 0);

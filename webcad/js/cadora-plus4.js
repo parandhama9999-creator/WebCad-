@@ -92,8 +92,9 @@
       api.log(`${faces.length} face(s) changed (${fo.toLowerCase()}).`);
       return;
     }
-    const bk = preset === 'Separate' ? { option: 'Separate' } : yield req('keyword', 'Enter a body editing option [Separate/Clean/Check/Shell/eXit] <eXit>', { options: ['Separate', 'Clean', 'Check', 'Shell', 'eXit'], default: { option: 'eXit' } });
+    const bk = preset === 'Separate' ? { option: 'Separate' } : yield req('keyword', 'Enter a body editing option [Imprint/Separate/Clean/Check/Shell/eXit] <eXit>', { options: ['Imprint', 'Separate', 'Clean', 'Check', 'Shell', 'eXit'], default: { option: 'eXit' } });
     const bo = opt(bk); if (!bo || bo === 'eXit') return;
+    if (bo === 'Imprint') { api.startCommand('IMPRINT'); return; }
     if (bo === 'Shell') { api.startCommand('SHELL'); return; }
     const e = yield* pickSolid(api, 'Select a 3D solid'); if (!e) return;
     const shape = Kernel.shapeOf(e);

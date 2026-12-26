@@ -290,9 +290,13 @@ const Solid3D = (() => {
     let p2 = yield req('point', 'Specify other corner or [Cube/Length]', { base: p1, options: ['Cube', 'Length'] });
     let a, b, h;
     if (opt(p2) === 'Cube' || opt(p2) === 'Length') {
+      api.preview = (c) => { const l2 = toLocalWP(c, wp), L = Math.max(1e-6, Math.hypot(l2.x - l1.x, l2.y - l1.y)); const aa = lc ? P(lc.x - L / 2, lc.y - L / 2) : l1; return [placeOnWP(solidEnt(CSG3.box(aa.x, aa.y, z0, aa.x + L, aa.y + L, z0 + (opt(p2) === 'Cube' ? L : Math.max(1, lastH()))), 'Box'), wp)]; };
       const L = yield req('distance', 'Specify length', { base: p1 }); if (typeof L !== 'number') return;
       let Wd = L;
-      if (opt(p2) === 'Length') { Wd = yield req('distance', 'Specify width', { base: p1 }); if (typeof Wd !== 'number') return; }
+      if (opt(p2) === 'Length') {
+        api.preview = (c) => { const l2 = toLocalWP(c, wp), ww = Math.max(1e-6, Math.hypot(l2.x - l1.x, l2.y - l1.y)); const aa = lc ? P(lc.x - L / 2, lc.y - ww / 2) : l1; return [placeOnWP(solidEnt(CSG3.box(aa.x, aa.y, z0, aa.x + L, aa.y + ww, z0 + Math.max(1, lastH())), 'Box'), wp)]; };
+        Wd = yield req('distance', 'Specify width', { base: p1 }); if (typeof Wd !== 'number') return;
+      }
       a = lc ? P(lc.x - L / 2, lc.y - Wd / 2) : l1; b = P(a.x + L, a.y + Wd);
       if (opt(p2) === 'Cube') h = L;
     } else { if (!isPt(p2)) return; [a, b] = rectOf(p2); }
@@ -590,7 +594,19 @@ const Solid3D = (() => {
         let f = null;
         try { const sh = Kernel.shapeOf(e); f = Kernel.faceAt(sh, [p.x, p.y, p.z || 0]); if (f && (f.dist > 1e-3 || f.face.geomType !== 'PLANE')) f = null; if (f) f.sh = sh; } catch (err) { f = null; }
         if (!f) continue;
-        h = yield* heightPrompt(api, p, () => [], 'Specify distance (negative presses in)', null);
+        // Build the real face normal plane so dragging pulls perpendicular to the clicked face (not always World Z)
+        const fn = f.face && f.face.normalAt && f.face.center ? (() => { try { const u = f.face.normalAt(0.5, 0.5); const arr = Array.isArray(u) ? u : [u.x, u.y, u.z]; const L = Math.hypot(arr[0], arr[1], arr[2]) || 1; return [arr[0] / L, arr[1] / L, arr[2] / L]; } catch (_) { return [0, 0, 1]; } })() : [0, 0, 1];
+        const fpl = (() => {
+          const ax = Math.abs(fn[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+          const u = CSG3.vec.norm(CSG3.vec.cross(ax, fn)), v = CSG3.vec.cross(fn, u);
+          return { o: { x: p.x, y: p.y, z: p.z || 0 }, x: { x: u[0], y: u[1], z: u[2] }, y: { x: v[0], y: v[1], z: v[2] } };
+        })();
+        const fOutline = (() => { try { return Kernel.faceOutline(f.sh, f.index); } catch (_) { return []; } })();
+        const fPrev = (hh) => {
+          const off = fOutline.map((poly) => poly.map((q) => [q[0] + fn[0] * hh, q[1] + fn[1] * hh, q[2] + fn[2] * hh]));
+          return [{ type: 'hl3d', polys: fOutline, color: 0xff8c1a, dots: false }, { type: 'hl3d', polys: off, color: hh < 0 ? 0xff5a5a : 0x4da3ff, dots: false }];
+        };
+        h = yield* heightPrompt(api, p, fPrev, 'Specify distance (negative presses in)', fpl);
         api.preview = null;
         if (h == null) return true;
         const r = Kernel.attempt('presspull', () => Kernel.toEnt(Kernel.faceExtrude(f.sh, f.index, h), 'Solid'));
@@ -714,7 +730,6 @@ const Solid3D = (() => {
     }
     removeProfiles(api, profs);
     if ((W().S.delobj ?? 1) !== 0 && pe.type !== 'helix') api.remove(r.id);
-    if (pe.type === 'helix' && (W().S.delobj ?? 1) !== 0) api.remove(r.id);
   }
   function* SWEEP(api) {
     const ids = yield* Commands.selectObjects(api, 'Select objects to sweep');
@@ -805,8 +820,20 @@ const Solid3D = (() => {
       n = CSG3.vec.cross(CSG3.vec.sub(B, A), CSG3.vec.sub(C, A)); if (CSG3.vec.len(n) < 1e-9) { api.log('The points do not define a plane.'); return; }
       p0 = A;
     }
+    // Live 3D slicing plane preview
+    const planePrev = (p0, n, size = 40) => {
+      const N = CSG3.vec.norm(n);
+      const ref = Math.abs(N[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+      const u = CSG3.vec.norm(CSG3.vec.cross(ref, N)), v = CSG3.vec.cross(N, u);
+      const c = (su, sv) => [p0[0] + u[0] * su + v[0] * sv, p0[1] + u[1] * su + v[1] * sv, p0[2] + u[2] * su + v[2] * sv];
+      const q = [c(-size, -size), c(size, -size), c(size, size), c(-size, size), c(-size, -size)];
+      return [{ type: 'hl3d', polys: [q], color: 0x34d1ff, dots: false }];
+    };
+    const es0 = ss.map((id) => api.get(id)).filter(Boolean);
+    const sz = (() => { let s = 20; for (const e of es0) { try { const b = CSG3.massProps(world(e)).bbox; s = Math.max(s, b.x2 - b.x1, b.y2 - b.y1, b.z2 - b.z1); } catch (_) {} } return s * 0.75; })();
+    api.preview = (c) => planePrev([c.x, c.y, c.z || 0], n, sz);
+    const s = yield req('point', 'Specify a point on desired side or [Both sides] <Both>', { options: ['Both'], default: { option: 'Both' } });
     api.preview = null;
-    const s = yield req('point', 'Specify a point on desired side or [keep Both sides] <Both>', { options: ['Both'], default: { option: 'Both' } });
     let sides = [1, -1];
     if (isPt(s)) { const d = (s.x - p0[0]) * n[0] + (s.y - p0[1]) * n[1] + ((s.z || 0) - p0[2]) * n[2]; sides = [d >= 0 ? 1 : -1]; }
     const es = ss.map((id) => api.get(id));
@@ -891,9 +918,11 @@ const Solid3D = (() => {
     const q = yield req('point', `Specify point on ${pl} plane <0,0,0>`, { default: P(0, 0) }); const p = isPt(q) ? q : P(0, 0);
     const n = pl === 'XY' ? [0, 0, 1] : pl === 'YZ' ? [1, 0, 0] : [0, 1, 0];
     const M = mirrorPlane([p.x, p.y, p.z || 0], n);
-    const d = yield req('keyword', 'Delete source objects? [Yes/No] <No>', { options: ['Yes', 'No'], default: { option: 'No' } });
-    const del = opt(d) === 'Yes';
     const m2 = pl === 'XY' ? null : pl === 'YZ' ? G.mMirror(P(p.x, p.y), P(p.x, p.y + 1)) : G.mMirror(P(p.x, p.y), P(p.x + 1, p.y));
+    api.preview = () => ids.map((id) => api.get(id)).filter(Boolean).map((e) => transformEnt3D(e, M, m2)).filter(Boolean);
+    const d = yield req('keyword', 'Delete source objects? [Yes/No] <No>', { options: ['Yes', 'No'], default: { option: 'No' } });
+    api.preview = null;
+    const del = opt(d) === 'Yes';
     for (const id of ids) {
       const e = api.get(id); if (!e) continue;
       const t = transformEnt3D(e, M, m2);

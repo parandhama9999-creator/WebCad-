@@ -692,7 +692,7 @@
     updatePrompt(); updateCursor(); updateTooltip(); render();
     if (cmd.req.type === 'mtext') {
       const r = cmd.req, c = cmd;
-      openTextEditor({ at: r.at, w: r.w, h: r.h, align: r.align, allowAlign: !!r.allowAlign, value: r.value || '' }, (v, meta) => {
+      openTextEditor({ at: r.at, w: r.w, h: r.h, align: r.align, allowAlign: !!r.allowAlign, value: r.value || '', plane: r.plane || cmd.plane || null }, (v, meta) => {
         if (cmd === c) { if (meta && meta.align) r.align = meta.align; step(v); }
       });
     }
@@ -1321,11 +1321,22 @@
     lastPoint = p;
     step(p);
   }
-  let snapOnly = null;
-  /* the calculated snaps (intersection, perpendicular, tangent, nearest) at a point of the XY plane, for the 3D view; s = pixels per unit */
-  function findSnapAt(p, s, base, ignoreId) {
-    const m = MAP; MAP = { ...MAP, s }; snapOnly = ['int', 'appint', 'per', 'tan', 'nea'];
-    try { return findSnap(p, base, ignoreId); } finally { MAP = m; snapOnly = null; }
+  let snapOnly = null, snapPlane = null;
+  const samePlane3 = (a, b) => {
+    const isXY = (p) => !p || (!p.o.z && Math.abs((p.x.z || 0)) < 1e-6 && Math.abs((p.y.z || 0)) < 1e-6 && Math.abs(p.o.x) < 1e-6 && Math.abs(p.o.y) < 1e-6);
+    if (!a && !b) return true;
+    if (isXY(a) && isXY(b)) return true;
+    if (!a || !b) return false;
+    const n1 = [a.x.y * (a.y.z || 0) - (a.x.z || 0) * a.y.y, (a.x.z || 0) * a.y.x - a.x.x * (a.y.z || 0), a.x.x * a.y.y - a.x.y * a.y.x];
+    const n2 = [b.x.y * (b.y.z || 0) - (b.x.z || 0) * b.y.y, (b.x.z || 0) * b.y.x - b.x.x * (b.y.z || 0), b.x.x * b.y.y - b.x.y * b.y.x];
+    if (Math.abs(n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2]) < 1 - 1e-5) return false;
+    const d = (a.o.x - b.o.x) * n2[0] + (a.o.y - b.o.y) * n2[1] + ((a.o.z || 0) - (b.o.z || 0)) * n2[2];
+    return Math.abs(d) < 1e-4;
+  };
+  /* the calculated snaps (intersection, perpendicular, tangent, nearest) at a point of a plane (XY by default), for the 3D view; s = pixels per unit */
+  function findSnapAt(p, s, base, ignoreId, pl) {
+    const m = MAP; MAP = { ...MAP, s }; snapOnly = ['int', 'appint', 'per', 'tan', 'nea']; snapPlane = pl || null;
+    try { return findSnap(p, base, ignoreId); } finally { MAP = m; snapOnly = null; snapPlane = null; }
   }
   function toggleTracked(t) {      // t: { x, y, _w: world point }
     const same = (a) => (a._w && t._w ? Math.hypot(a._w.x - t._w.x, a._w.y - t._w.y, (a._w.z || 0) - (t._w.z || 0)) : G.dist(a, t)) < 1e-9;
@@ -1344,7 +1355,7 @@
     const count = idxs ? idxs.length : arr.length;
     for (let ii = 0; ii < count; ii++) {
       const e = idxs ? arr[idxs[ii]] : arr[ii];
-      if (!e || !isVisible(e) || (snapOnly && (e.z || Ent.hasPlane(e)))) continue;
+      if (!e || !isVisible(e) || (snapOnly && !samePlane3(e.plane || null, snapPlane))) continue;
       const b = bb(e);
       if (p.x < b.x1 - ap || p.x > b.x2 + ap || p.y < b.y1 - ap || p.y > b.y2 + ap) continue;
       for (const s of snapsOf(e)) {
@@ -2199,7 +2210,7 @@
     if (S.dynDim !== false && r.base && wantsPointReq(r)) {
       if (r.zDir) {
         const hv = heightVal != null ? heightVal : Math.hypot(cursor.x - r.base.x, cursor.y - r.base.y, (cursor.z || 0) - (r.base.z || 0));
-        html += ` <span class="dynbox">${fmt(Math.abs(hv))}</span>`;
+        html += ` <span class="dynbox">${fmt(hv)}</span>`;
       } else {
         const d = G.dist(r.base, cursor), a = G.deg(G.normAng(G.angle(r.base, cursor)));
         html += ` <span class="dynbox">${fmt(d)}</span> <span class="dynbox">${a.toFixed(0)}°</span>`;
@@ -6230,7 +6241,7 @@
         const isSolidCmd = !!(cmd && ((window.View3D && View3D.SOLID_CMDS && View3D.SOLID_CMDS.has(cmd.name)) || ({ BOX:1,WEDGE:1,CYLINDER:1,CONE:1,SPHERE:1,TORUS:1,PYRAMID:1,POLYSOLID:1,EXTRUDE:1,PRESSPULL:1,REVOLVE:1,SWEEP:1,LOFT:1,UNION:1,SUBTRACT:1,INTERSECT:1,INTERFERE:1,SLICE:1,SECTIONPLANE:1,SEPARATE:1,SOLIDEDIT:1,FILLETEDGE:1,CHAMFEREDGE:1,SHELL:1,OFFSETEDGE:1,IMPRINT:1,PROJECTGEOMETRY:1 })[cmd.name]));
         const plane = (cmd && cmd.req && (cmd.req.type === 'point' || cmd.req.type === 'distance' || cmd.req.type === 'angle') && cmd.plane && !isSolidCmd) ? cmd.plane : null;
         const local = (plane && Ent.planeFrom3D) ? Ent.planeFrom3D(plane, p3) : null;
-        cursor = local ? { x: local.x, y: local.y, z: p3.z || 0 } : { x: p3.x, y: p3.y, z: p3.z || 0 };
+        cursor = local ? { x: local.x, y: local.y, z: 0 } : { x: p3.x, y: p3.y, z: p3.z || 0 };
         snapHit = snapHit3 ? { x: snapHit3[0], y: snapHit3[1], z: snapHit3[2] || 0, type: snapHit3[3], _w: { x: snapHit3[0], y: snapHit3[1], z: snapHit3[2] || 0 } } : null;
         hoverId = hvId || null;
         updateTooltip(heightVal);
