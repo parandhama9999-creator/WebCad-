@@ -140,7 +140,7 @@ const Reverse = (() => {
         if (!res || !res.loops || !res.loops.length) { api.log('No closed area there. Make sure the view outline is closed and on screen.', 'err'); continue; }
         const reg = regionAt(res.loops, p);
         if (!reg) { api.log('Could not find a closed region around that point.', 'err'); continue; }
-        const key = `${Math.round(Math.abs(signedArea(reg.outer)))}:${reg.outer.length}`;
+        const at = bboxOf([reg.outer]), key = [at.x1, at.y1, at.x2, at.y2].map((v) => v.toFixed(4)).join();      // by its place: two equal parts of a view are two regions
         if (seen.has(key)) { api.log('That region is already added.', 'muted'); continue; }
         seen.add(key);
         picked[k].push(reg);

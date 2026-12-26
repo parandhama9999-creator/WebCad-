@@ -204,7 +204,15 @@ Switch to the **3D Modeling** workspace (or choose a 3D view from the ViewCube /
 - **3D Transforms:** `3DMOVE` (`3M`), `3DROTATE` (`3R`), `3DSCALE`, `MIRROR3D`, `3DARRAY` (`3A`).
 - **Surfaces & NURBS:** `PLANESURF`, `SURFEXTRUDE`, `SURFREVOLVE`, `SURFLOFT`, `SURFOFFSET`, `CONVTOSURFACE`, `THICKEN`, `NURBSSURF`, `CONVTONURBS`, `CVEDIT`, `CVREBUILD`, `CVSHOW`, `CVHIDE`.
 - **Mesh Modeling:** `MESH`, `MESHSMOOTH`, `MESHSMOOTHMORE`, `MESHSMOOTHLESS`, `MESHREFINE`, `MESHEXTRUDE`, `MESHCREASE`, `MESHUNCREASE`, `MESHMERGE`, `MESHCOLLAPSE`, `CONVTOSOLID`.
-- **Views, Drawing Generation & Analysis:** `VSCURRENT` (`SHADE` — Wireframe, Hidden, Shaded, Shaded with edges, Conceptual, Realistic, Gray, X-Ray), `3DORBIT` (`3DO`), `CAMERA`, `LIGHT`, `MATERIALS`, `RENDER`, `RENDERENVIRONMENT`, `FLATSHOT`, `VIEWBASE`, `VIEWPROJ`, `VIEWSECTION`, `VIEWDETAIL`, `VIEWUPDATE`, `MASSPROP` (volume, mass via `DENSITY`, centroid, inertia), `STLOUT`.
+- **Views, Drawing Generation & Analysis:** `VSCURRENT` (`SHADE` — Wireframe, Hidden, Shaded, Shaded with edges, Conceptual, Realistic, Gray, X-Ray), `3DORBIT` (`3DO`), `CAMERA`, `LIGHT`, `MATERIALS`, `RENDER`, `RENDERENVIRONMENT`, `FLATSHOT`, `VIEWBASE`, `VIEWPROJ`, `VIEWSECTION`, `VIEWDETAIL`, `VIEWUPDATE`, `3DTO2D`, `MASSPROP` (volume, mass via `DENSITY`, centroid, inertia), `STLOUT`.
+
+**A dimensioned drawing in one click (`3DTO2D`):** press **3D to 2D Drawing** in the *Drawing* panel of the 3D Home tab (also in the *Layout* and *Output* tabs), or type `3DTO2D`. A new layout is made with the views, a title block, centre lines, a 3D picture and all dimensions. Select solids first to draw only those; otherwise all visible solids are drawn.
+- Turned parts with a bore, and sets of solids inside each other on one axis, are shown as a hatched section with an end view. Other parts get a front, a plan and a side view.
+- The projection (first or third angle) is the one set in the options.
+- After you change the solids, `VIEWUPDATE` measures them again. Dimensions you moved or toleranced, and everything you added, are kept.
+- Tolerances, surface finish, threads and materials are not part of a solid, so add them yourself. Free-form surfaces get their overall sizes only, and the command says so. Check the sheet before you release it.
+
+**Typing while selecting objects:** `L` takes the object made last, `P` the objects of the previous command, `ALL` everything.
 
 ---
 

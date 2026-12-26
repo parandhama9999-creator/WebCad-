@@ -669,6 +669,7 @@
     download: (name, data, mime) => IO.download(name, data, mime),
     startCommand: (name) => setTimeout(() => startCommand(name), 0),
     switchToModel: () => setSpace({ mode: 'model' }),
+    showLayout: (i) => setTimeout(() => { if (doc.layouts[i]) setSpace({ mode: 'paper', li: i }); }, 0),      // once the command is over: changing the space ends a running one
     currentViewport: () => curVport(),
     allLayouts: () => doc.layouts,
     openXrefTab: (name, entsList) => {
@@ -692,8 +693,10 @@
     if (!opts.silent) log(`Command: ${name}`, 'echo');
     step(undefined);
   }
+  let prevIds = [];      // what the last selection of a command was, for the answer P
   function step(val) {
     if (!cmd) return;
+    if (cmd.req && cmd.req.type === 'select' && Array.isArray(val) && val.length) prevIds = val.slice();
     let r;
     try { r = cmd.gen.next(val); } catch (err) { console.error(err); log('Error: ' + err.message, 'err'); finishCommand(); return; }
     if (r.done) { finishCommand(); return; }
@@ -1082,6 +1085,13 @@
         else log('Requires a numeric value' + (r.options ? ' or option keyword.' : '.'), 'err');
         break;
       case 'select': {
+        /* L: the object made last; P: the objects the previous command was given */
+        const word = { L: 'last', LAST: 'last', P: 'previous', PREVIOUS: 'previous' }[text.toUpperCase()];
+        if (word) {
+          const l = word === 'last' ? ents().filter(isEditable).reduce((m, e) => (!m[0] || e.id > m[0].id ? [e] : m), []).map((e) => e.id) : prevIds.filter((id) => { const e = byId(id); return e && isEditable(e); }), n = selection.size;
+          l.forEach((id) => groupMembers(id).forEach((g) => selection.add(g))); log(l.length ? `${selection.size - n} found, ${selection.size} total` : word === 'last' ? 'There is no object yet.' : 'There is no previous selection.', l.length ? undefined : 'err'); if (!selectDone()) { refreshSelectionUI(); render(); }
+          break;
+        }
         const m = text.match(/^([WC])\s+(\S+)\s+(\S+)$/i);
         if (m) {
           const a1 = parsePoint(m[2], {}), a2 = parsePoint(m[3], {});
@@ -1100,7 +1110,7 @@
       // eslint-disable-next-line no-fallthrough
       case 'select-all':
         if (text.toUpperCase() === 'ALL') { ents().filter(isEditable).forEach((e) => selection.add(e.id)); log(`${selection.size} found. Press Enter to continue.`); render(); }
-        else log('Select objects, type ALL, or press Enter.', 'err');
+        else log('Select objects, type L (last), P (previous) or ALL, or press Enter.', 'err');
         break;
       case 'keyword': log('Invalid option keyword.', 'err'); break;
       case 'entity': {
@@ -2706,7 +2716,7 @@
           c('List', 'LIST'), c('ID Point', 'ID'), c('Time', 'TIME'), c('Status', 'STATUS'), c('Quick Measure', 'QUICKMEASURE')]), '-',
         c('Load Application...', 'APPLOAD'), c('Run Script...', 'SCRIPT'), c('Visual LISP Editor', 'VLISP'), c('Plugins...', 'PLUGINS'), c('Action Recorder', 'ACTRECORD'), '-',
         c('Data Extraction...', 'DATAEXTRACTION'), c('Count', 'COUNTLIST'), c('Compare Drawings', 'DWGCOMPARE'), c('Check Standards', 'STDCHECK'), c('Layer Translator', 'LAYERTRANSLATOR'), c('QuickCalc', 'QUICKCALC'), '-',
-        c('Rebuild 3D from Views...', 'REBUILD'), '-',
+        c('2D Drawing from 3D Solids', '3DTO2D'), c('Rebuild 3D from Views...', 'REBUILD'), '-',
         c('AI Assistant', 'ASSISTANT'), '-', c('Drafting Settings...', 'DSETTINGS'), c('System Variables...', 'SYSVDLG'), c('Options...', 'OPTIONS')]],
       ['Draw', [c('Line', 'LINE'), c('Ray', 'RAY'), c('Construction Line', 'XLINE'), c('Multiline', 'MLINE'), '-', c('Polyline', 'PLINE'), c('3D Polyline', 'POLY3D'), c('Polygon', 'POLYGON'), c('Rectangle', 'RECTANG'), c('Helix', 'HELIX'), '-',
         c('Arc', 'ARC'), c('Circle', 'CIRCLE'), c('Donut', 'DONUT'), c('Spline', 'SPLINE'), c('Ellipse', 'ELLIPSE'), '-',
@@ -6403,7 +6413,7 @@
     api, recordChange, refreshAll, runGen, cancelCommand, togglePalette, showHistory, listed,
     isImmediate: (n) => Object.prototype.hasOwnProperty.call(IMMEDIATE, n),
     get busy() { return !!cmd; }, get prompt() { return cmd && cmd.req ? promptText() : ''; },
-    viewRect: () => api.viewRect(), extents: () => extents(), colorOf, layerOf, newLayer,
+    viewRect: () => api.viewRect(), extents: () => extents(), colorOf, layerOf, newLayer, newLayout, isVisible,
     _int: { oneShot: () => oneShot, askText, clearOneShot: () => { oneShot = null; }, editorSpecFor, applyTextEdit,
       sceneToken: () => `${docTick}|${docEditTick}|${styleVersion}`,
       sync3dCursor: (p3, snapHit3, cx, cy, hvId, hvGrip, heightVal) => {

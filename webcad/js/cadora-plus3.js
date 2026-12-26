@@ -169,9 +169,10 @@
     const g = Kernel.projectView(cut, v, false);
     const d = nrm(v.d), x = nrm(v.x), y = cross(d, x), ox = dot3(sec.p0, x), oy = dot3(sec.p0, y);
     const faces = [];
-    for (const sh of shapes) for (const f of Kernel.sectionLoops(sh, sec.p0, d, x)) faces.push(f.map((l) => l.map((q) => P(q.x + ox, q.y + oy))));
+    let part = -1; for (const sh of shapes) { const l = Kernel.sectionLoops(sh, sec.p0, d, x); if (l.length) part++; for (const f of l) faces.push({ part, loops: f.map((c) => c.map((q) => P(q.x + ox, q.y + oy))) }); }
     const bb = bboxOf(g.visible), size = Math.max(bb.w, bb.h) || 1;
-    const hatch = faces.map((loops) => ({ type: 'hatch', pattern: 'ANSI31', scale: size / 127, angle: 0, loops, layer: '0' }));
+    /* solids next to each other are hatched in different directions and widths */
+    const hatch = faces.map((f) => ({ type: 'hatch', pattern: 'ANSI31', scale: size / 127 * [1, 0.7, 0.5][Math.floor(f.part / 2) % 3], angle: f.part % 2 ? 90 : 0, loops: f.loops, layer: '0' }));
     return { visible: g.visible, hidden: [], hatch, exact: true };
   }
   /* ---- detail views: part of a view inside a circle, enlarged ---- */
@@ -226,9 +227,10 @@
     return viewBlockEnts(viewGeometry(solids, v, view.hidden && !/iso/i.test(viewName(v))));
   }
   const allViews = () => { const d = W().doc; return [...d.entities, ...(d.layouts || []).flatMap((L) => L.ents)].filter((e) => e.type === 'insert' && e.view); };
+  window.DrawingViews = { waitFor, projectedFrom, viewGeometry, sectionGeometry, viewBlockEnts, bboxOf, newViewName };
   function* VIEWUPDATE(api) {
     if (!Kernel.ok()) { yield* waitFor(Kernel.load()); if (!Kernel.ok()) { api.log('3D kernel could not be loaded.', 'err'); return; } }
-    const views = allViews();
+    const sheets = AutoDraw.renew(api), views = allViews().filter((e) => !e.auto3d);      // sheets made by 3DTO2D: views and dimensions together
     let n = 0, gone = 0;
     for (const e of views) {
       const ents = entsForView(e.view);
@@ -238,7 +240,7 @@
       n++;
     }
     api.markDirty();
-    api.log(views.length ? `${n} drawing view(s) updated.${gone ? ` ${gone} view(s) lost their model.` : ''}` : 'There are no drawing views (VIEWBASE).');
+    if (views.length || !sheets) api.log(views.length ? `${n} drawing view(s) updated.${gone ? ` ${gone} view(s) lost their model.` : ''}` : 'There are no drawing views (VIEWBASE).');
   }
   /* view labels: A, B, C… (I, O, Q skipped) */
   function nextLetter() {

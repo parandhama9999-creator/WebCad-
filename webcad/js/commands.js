@@ -587,8 +587,8 @@ const Commands = (() => {
     if (sides < 3 || sides > 1024) { api.log('Number of sides must be between 3 and 1024.'); return; }
     api.S.polySides = sides;
     const done = (pts) => {
-      api.add({ type: 'pline', closed: true, pts });
       if (api.S.polyMark !== false) { const k = plineCentre({ pts }); addCenterMark(api, k.c, k.r); }
+      api.add({ type: 'pline', closed: true, pts });      // after its mark, so that L (last) means the polygon
       const z = polygonSizes(sides, G.dist(pts[0], polygonCentre(pts)));
       const f = (x) => (+x).toFixed(api.S.precision != null ? api.S.precision : 2);
       api.log(`Polygon: ${sides} sides, across flats ${f(z.af)}, across corners ${f(z.ac)}, side ${f(z.side)}.`);
@@ -2085,12 +2085,13 @@ const Commands = (() => {
       }
     }
     const twin = (id) => (id % 2 === 0 ? id + 1 : id - 1);
-    const traceFace = (start) => {
+    const traceFace = (start, mark) => {
       const poly = [];
       let cur = start, guard = 0;
       do {
         const h = he[cur];
         poly.push(nodes[h.from].p);
+        if (mark) mark.add(cur);
         const back = G.normAng(h.ang + Math.PI);
         let best = -1, bestA = Infinity;
         for (const o of nodes[h.to].out) {
@@ -2129,13 +2130,20 @@ const Commands = (() => {
       do { used.add(cur); used.add(twin(cur)); const hh = he[cur]; const back = G.normAng(hh.ang + Math.PI); let best = -1, bestA = Infinity; for (const o of nodes[hh.to].out) { let cw = G.normAng(back - he[o].ang); if (cw < 1e-12) cw = G.TAU; if (cw < bestA) { bestA = cw; best = o; } } cur = best; } while (cur !== start && cur >= 0 && ++guard < 200000);
       if (area > 0 && G.pointInPoly(p, face)) {
         // islands: closed outlines (from the graph or closed objects) fully inside the face
-        const outer = face;
-        const islands = [...islandsFound];
+        const outer = face, least = Math.abs(area) * 1e-9, mid = (poly) => { const b = poly.reduce((r, q) => [Math.min(r[0], q.x), Math.min(r[1], q.y), Math.max(r[2], q.x), Math.max(r[3], q.y)], [Infinity, Infinity, -Infinity, -Infinity]); return { x: (b[0] + b[2]) / 2, y: (b[1] + b[3]) / 2, d: Math.hypot(b[2] - b[0], b[3] - b[1]) }; };
+        const islands = islandsFound.filter((f) => Math.abs(G.polyArea(f)) > least);
+        // every other outline of the graph that lies inside, also one made of several lines and arcs that the ray did not meet
+        for (let i = 0; i < he.length; i++) {
+          if (used.has(i)) continue;
+          const f = traceFace(i, used);
+          if (f && f.length > 2 && G.polyArea(f) < -least && !G.pointInPoly(p, f) && G.pointInPoly(f[0], outer)) islands.push(f);
+        }
         const closed = ents.filter(onScreen).map((e) => Ent.closedPolygon(e)).filter(Boolean)
           .filter((poly) => !G.pointInPoly(p, poly) && poly.every((q) => G.pointInPoly(q, outer)) && Math.abs(G.polyArea(poly)) < Math.abs(area));
-        for (const poly of closed) {
-          const dup = islands.some((isl) => Math.abs(Math.abs(G.polyArea(isl)) - Math.abs(G.polyArea(poly))) < Math.abs(G.polyArea(poly)) * 0.02 && G.pointInPoly(poly[0], isl) === G.pointInPoly(isl[0], poly));
-          if (!dup) islands.push(poly);
+        for (const poly of closed) {      // one already found: of the same size and at the same place (equal holes beside each other are different ones)
+          const c = mid(poly), A = Math.abs(G.polyArea(poly));
+          const k = islands.findIndex((isl) => { const o = mid(isl); return Math.abs(Math.abs(G.polyArea(isl)) - A) < A * 0.02 && Math.hypot(o.x - c.x, o.y - c.y) < c.d * 0.02; });
+          if (k < 0) islands.push(poly); else islands[k] = poly;      // the object's own outline is the finer one
         }
         const top = islands.filter((isl, i) => !islands.some((o, j) => j !== i && Math.abs(G.polyArea(o)) > Math.abs(G.polyArea(isl)) && isl.every((q) => G.pointInPoly(q, o))));
         return { loops: [outer, ...top] };

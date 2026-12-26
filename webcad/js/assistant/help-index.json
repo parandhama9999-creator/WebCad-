@@ -279,6 +279,15 @@
     "options": []
   },
   {
+    "name": "3DTO2D",
+    "aliases": [
+      "AUTODRAW",
+      "MAKEDRAWING"
+    ],
+    "description": "Makes a drawing sheet of the 3D solids in one step: front, top and side views, a 3D picture, all dimensions, centre lines and title block",
+    "options": []
+  },
+  {
     "name": "3DWALK",
     "aliases": [],
     "description": "Walks through the model on the ground plane at a fixed eye height",

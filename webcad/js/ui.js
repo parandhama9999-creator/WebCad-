@@ -230,6 +230,7 @@ const UI = (() => {
     m3sub: '<circle cx="8" cy="10" r="5"/><circle class="a" cx="12" cy="10" r="5" stroke-dasharray="2 1.5"/>',
     m3int: '<circle cx="8" cy="10" r="5" opacity=".5"/><circle cx="12" cy="10" r="5" opacity=".5"/><path class="a" d="M10 6.2a5 5 0 010 7.6 5 5 0 010-7.6z"/>',
     m3slice: '<path d="M4 7l6-3 6 3v7l-6 3-6-3z"/><path class="r" d="M2 12l16-6"/>',
+    m3sheet: '<rect x="2" y="3" width="16" height="14"/><rect class="a" x="4" y="7" width="5" height="4"/><path d="M4 13.5h5M4 12.7v1.6M9 12.7v1.6"/><path class="a" d="M11 8.5l2.5-1.5 2.5 1.5v3l-2.5 1.5-2.5-1.5zM11 8.5l2.5 1.5 2.5-1.5M13.5 10v3"/>',
     m3flat: '<path d="M4 7l6-3 6 3v4"/><rect class="a" x="8" y="11" width="9" height="6"/>',
     m3mass: '<path d="M6 7h8l2 10H4z"/><circle class="a" cx="10" cy="5" r="2"/>',
     m3stl: '<path d="M4 7l6-3 6 3v7l-6 3-6-3z"/><path class="a" d="M7 12h6M10 9v6"/>',
@@ -612,7 +613,7 @@ const UI = (() => {
     ] },
     { tab: 'Layout', panels: [
       { name: 'Layout', items: [L('LAYOUT', 'New\nLayout', 'layoutnew', 'Creates a new paper space layout (sheet).'), L('PAGESETUP', 'Page\nSetup', 'pagesetup', 'Sets the paper size and orientation of the current layout.')] },
-      { name: 'Create View', items: [L('VIEWBASE', 'Base\nView', 'section', 'Creates 2D drawing views (front, top, side, iso) of the 3D solids with hidden lines removed. Place the base view, then move right/left/up/down for projected views.'), { t: 'col', items: [S('VIEWPROJ', 'Projected', 'section', 'Adds projected views from an existing drawing view.'), S('VIEWSECTION', 'Section', 'section', 'Draw a section line across a drawing view and place the hatched section view.'), S('VIEWDETAIL', 'Detail', 'section', 'Circle part of a drawing view and place it enlarged (2:1 by default).')] }, { t: 'col', items: [S('VIEWUPDATE', 'Update', 'section', 'Updates the drawing views after the 3D model changed.')] }] },
+      { name: 'Create View', items: [L('3DTO2D', '3D to 2D\nDrawing', 'm3sheet', 'Makes a finished drawing sheet of the 3D solids in one click: front, top and side views, a 3D picture, all dimensions, centre lines and title block.'), L('VIEWBASE', 'Base\nView', 'section', 'Creates 2D drawing views (front, top, side, iso) of the 3D solids with hidden lines removed. Place the base view, then move right/left/up/down for projected views.'), { t: 'col', items: [S('VIEWPROJ', 'Projected', 'section', 'Adds projected views from an existing drawing view.'), S('VIEWSECTION', 'Section', 'section', 'Draw a section line across a drawing view and place the hatched section view.'), S('VIEWDETAIL', 'Detail', 'section', 'Circle part of a drawing view and place it enlarged (2:1 by default).')] }, { t: 'col', items: [S('VIEWUPDATE', 'Update', 'section', 'Updates the drawing views after the 3D model changed.')] }] },
       { name: 'Layout Viewports', items: [L('MVIEW', 'Rectangular', 'mview', 'Creates a viewport into model space on the layout.'), L('MSPACE', 'Model\nSpace', 'mspace', 'Works on the model through the viewport (or double-click inside it).'), L('PSPACE', 'Paper\nSpace', 'layoutnew', 'Returns to paper space (or double-click outside the viewport).')] },
       { name: 'Plot & Publish', items: [L('PLOT', 'Plot', 'plot', 'Plots this layout at 1:1 to PDF or a printer.'), L('PUBLISH', 'Publish', 'publish', 'Plots every layout into one multi-sheet PDF.'), L('SHEETSET', 'Sheet Set\nManager', 'layoutnew', 'Manages all sheets of the drawing: numbers, titles, order, new sheets with title block, sheet list table, title blocks filled automatically, publish.')] },
     ] },
@@ -693,6 +694,7 @@ const UI = (() => {
         { t: 'col', items: [S('3DORBIT', 'Orbit', 'v3orbit', 'Rotates the view (also Shift + middle mouse button).'), S('PERSPECTIVE', 'Perspective', 'v3iso', 'Parallel / perspective projection.'), S('PLAN', 'Plan View', 'v3top', 'Back to the 2D plan view.')] },
       ] },
       { name: 'Output', items: [
+        L('3DTO2D', '3D to 2D\nDrawing', 'm3sheet', 'Makes a finished drawing sheet of the 3D solids in one click: front, top and side views, a 3D picture, all dimensions, centre lines and title block.'),
         L('FLATSHOT', 'Flatshot', 'm3flat', 'Creates a 2D drawing (with hidden lines) of the solids as seen in the current view.'),
         { t: 'col', items: [S('MASSPROP', 'Mass Props', 'm3mass', 'Volume, mass, centroid and moments of inertia.'), { t: 'S', label: 'Export 3D', split: [X('STLOUT', 'STL Export', 'm3stl', 'Exports solids to STL for 3D printing.'), X('STEPOUT', 'STEP Export', 'm3stl', 'Exports solids to STEP AP214 for other CAD software.'), X('IGESOUT', 'IGES Export', 'm3stl', 'Exports solids to IGES format.'), X('OBJOUT', 'OBJ Export', 'm3stl', 'Exports 3D solids/meshes to Wavefront OBJ.')] }, S('STEPIN', 'Import STEP', 'dxf', 'Imports STEP (.stp/.step) 3D solids.')] },
       ] },
@@ -800,6 +802,7 @@ const UI = (() => {
         { t: 'col', items: [S('MOVE', 'Move', 'move', 'Moves objects.'), S('COPY', 'Copy', 'copy', 'Copies objects.'), S('ERASE', 'Erase', 'erase', 'Removes objects.')] },
         { t: 'col', items: [S('TRIM', 'Trim', 'trim', 'Trims objects to cutting edges.'), S('EXTEND', 'Extend', 'extend', 'Extends objects to boundary edges.'), S('FILLET', 'Fillet', 'fillet', 'Rounds corners of 2D objects.')] },
       ] },
+      { name: 'Drawing', items: [L('3DTO2D', '3D to 2D\nDrawing', 'm3sheet', 'Makes a finished drawing sheet of the 3D solids in one click: front, top and side views, a 3D picture, all dimensions, centre lines and title block.')] },
       { name: 'Section', items: [
         L('SECTIONPLANE', 'Section\nPlane', 'section', 'Cuts solids with a plane and creates a hatched 2D section.'),
         { t: 'col', items: [S('VIEWBASE', 'Base View', 'section', 'Creates 2D drawing views of 3D solids.'), S('VIEWSECTION', 'Section View', 'section', 'Creates a hatched section view.'), S('FLATTEN', 'Flatten', 'm3flat', 'Projects 3D objects onto the XY plane.')] },

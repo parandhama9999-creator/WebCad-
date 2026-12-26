@@ -285,6 +285,40 @@ const Kernel = (() => {
     } finally { mk.delete(); }
     return { list, faces, chains };
   }
+  /* What the faces of a shape are, for the drawing that is made of it (autodraw.js). Every face has the points of its edges and:
+     flat   n (outward) and w, its place along n        round  axis p + d, r, how far round it goes (span), hole
+     cone   axis, half (angle), hole                    ball   p, r, hole        ring  axis, R, r        free  anything else */
+  function faceInfo(shape) {
+    const at = shapeMap(); for (const it of edgeList(shape)) at.set(it.edge, it);
+    const A = (a) => { const q = a.Location(), d = a.Direction(); return { p: [q.X(), q.Y(), q.Z()], d: [d.X(), d.Y(), d.Z()] }; }, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const sub = (a, b) => a.map((v, i) => v - b[i]), unit = (v) => v.map((x) => x / (Math.hypot(...v) || 1));
+    const round3 = (a, b, c) => {      // the circle through three points
+      const u = sub(b, a), v = sub(c, a), k = cross(u, v), q = 2 * dot(k, k), w = cross(k, u).map((x, i) => (x * dot(v, v) + cross(v, k)[i] * dot(u, u)) / q); return { p: a.map((x, i) => x + w[i]), d: unit(k), r: Math.hypot(...w) };
+    };
+    return shape.faces.map((face, index) => {
+      const pts = face.edges.map((e) => at.get(e)).filter(Boolean).flatMap((it) => it.pts), t = face.geomType, q = face.pointOnSurface(0.5, 0.5), m = [q.x, q.y, q.z], nm = face.normalAt(q), n = [nm.x, nm.y, nm.z], f = { index, pts, m, n, kind: 'free' };
+      if (t === 'PLANE') return { ...f, kind: 'flat', w: dot(n, m) };
+      if (!['CYLINDRE', 'CONE', 'SPHERE', 'TORUS'].includes(t)) return f;
+      const on = (u, v) => { const o = face.pointOnSurface(u, v); return [o.x, o.y, o.z]; };
+      if (t === 'CONE') {
+        const a = round3(on(0.2, 0.5), on(0.4, 0.5), on(0.6, 0.5)), of = (q) => { const v = sub(q, a.p), l = dot(v, a.d); return [Math.hypot(...v.map((x, i) => x - l * a.d[i])), l]; }, [r1, l1] = of(on(0.5, 0.2)), [r2, l2] = of(on(0.5, 0.8)), v = sub(m, a.p);
+        return { ...f, kind: 'cone', p: a.p, d: a.d, half: Math.atan2(Math.abs(r2 - r1), Math.abs(l2 - l1)), hole: dot(n, v) < 0 };
+      }
+      if (t === 'TORUS') {
+        const a = round3(on(0.2, 0.5), on(0.4, 0.5), on(0.6, 0.5)), c = round3(on(0.5, 0.2), on(0.5, 0.4), on(0.5, 0.6)), v = sub(c.p, a.p), l = dot(v, a.d);
+        return { ...f, kind: 'ring', p: a.p.map((x, i) => x + l * a.d[i]), d: a.d, R: Math.hypot(...v.map((x, i) => x - l * a.d[i])), r: c.r, hole: dot(n, sub(m, c.p)) < 0 };
+      }
+      const ad = new oc.BRepAdaptor_Surface(face.wrapped, true), span = ad.LastUParameter() - ad.FirstUParameter();
+      try {
+        const g = t === 'CYLINDRE' ? ad.Cylinder() : ad.Sphere();
+        if (t === 'SPHERE') { const c = g.Location(), p = [c.X(), c.Y(), c.Z()]; return { ...f, kind: 'ball', p, r: g.Radius(), span, hole: dot(n, m.map((v, i) => v - p[i])) < 0 }; }
+        const a = A(g.Axis()), v = m.map((x, i) => x - a.p[i]), l = dot(v, a.d), out = v.map((x, i) => x - l * a.d[i]);
+        return { ...f, kind: 'round', ...a, r: g.Radius(), span, hole: dot(n, out) < 0 };
+      } catch (x) { return f; } finally { ad.delete(); }
+    });
+  }
+  /* is a point in the material of a shape? */
+  const inside = (shape, p) => [...iterSolids(shape)].some((o) => distTo(o, p) < 1e-9);
   /* a point of a face right next to the middle of one of its edges */
   function besideEdge(it, face) {
     const p = it.edge.pointAt(0.5), t = it.edge.tangentAt(0.5), n = face.normalAt(p), P0 = [p.x, p.y, p.z], T = [t.x, t.y, t.z], N = [n.x, n.y, n.z], d = [N[1] * T[2] - N[2] * T[1], N[2] * T[0] - N[0] * T[2], N[0] * T[1] - N[1] * T[0]], L = Math.hypot(...d) || 1;
@@ -1013,7 +1047,7 @@ const Kernel = (() => {
   window.addEventListener('load', () => setTimeout(() => load().then((r) => { if (r && window.WebCAD) window.WebCAD.log('3D kernel (OpenCascade) ready: solids are exact.', 'muted'); }), 300));
 
   return { ok, load, attempt, shapeOf, hasBrep, toEnt, transformed, prim, faceOf, extrudeRegion, regionBoolean, sectionLoops, wireOf, extrude, extrudeDir, revolve, revolveAt, revolveRegion, splitBy, wireFrom, reversedWire, curveWire, polyWire, faceWires, pipe, pieces, loftFaces, boolean, fillet, chamfer, shell, halfSpaceCut, massProps, isEmpty, toSTEP, fromSTEP, projectView, VIEWS,
-    edgeList, edgeNet, besideEdge, filletEdges, chamferEdges, faceOutline, faceAt, planarFaceAt, faceExtrude, faceLoops, join, placed, distTo2, faceTable, faceAreas, facePrism, roundWall, wallBody, slopedOutline, slopedBody, meshOf, distTo, planeMat3, isValid: (sh) => check(sh), faceTaper, separate, clean, check, interfere, planarSurface, rectSurface, extrudeSurface, revolveSurface, loftSurface, offsetSurface, sewnShape, sculptSurfaces, filledSurface, networkSurface, sweepSurface, thicken, meshToSolid,
+    edgeList, edgeNet, faceInfo, inside, besideEdge, filletEdges, chamferEdges, faceOutline, faceAt, planarFaceAt, faceExtrude, faceLoops, join, placed, distTo2, faceTable, faceAreas, facePrism, roundWall, wallBody, slopedOutline, slopedBody, meshOf, distTo, planeMat3, isValid: (sh) => check(sh), faceTaper, separate, clean, check, interfere, planarSurface, rectSurface, extrudeSurface, revolveSurface, loftSurface, offsetSurface, sewnShape, sculptSurfaces, filledSurface, networkSurface, sweepSurface, thicken, meshToSolid,
     splitShape, trimSurface, untrimSurface, extendSurface, filletSurface };
 })();
 window.Kernel = Kernel;

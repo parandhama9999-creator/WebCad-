@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.149
+- 3DTO2D (new, button "3D to 2D Drawing"): one click makes a drawing sheet of the 3D solids with all their dimensions. It chooses the views, the scale and the paper size, and adds the title block, centre lines and a 3D picture. Lengths, steps, hole sizes and depths, countersinks, bolt circles, slots, roundings, chamfers, cones and hexagons are recognised in the solids and each size is given once. Select solids first to draw only those.
+- 3DTO2D: a turned part with a bore is shown as a hatched section with its diameters and lengths, beside an end view. Solids that lie inside each other on one axis are drawn the same way, each with its own hatching.
+- VIEWUPDATE brings such a sheet up to date after the solids were changed. Dimensions you moved or gave a tolerance stay as they are, dimensions you erased stay away, and what you added is kept.
+- Select objects: type L for the object made last, P for the objects of the previous command.
+- VIEWSECTION: neighbouring solids are hatched in different directions and widths.
+- HATCH, BOUNDARY and REBUILD: several holes of the same size inside one area are all found. Only one of them was before.
+- REBUILD: two equal outlines in one view are no longer taken for the same one.
+
 ## v1.2.148
 - Undo and Redo also go back and forth through the views: zoom, pan, Top, Front, 3D views and orbit, in the order in which things were done. Zooms and pans made one after the other are one step.
 - Copy and paste between views: objects copied in one view (Top, Front, Side or on a UCS) are pasted flat on the plane of the view they are pasted in, with their shape unchanged. The pasted objects are shown at the pointer first. Paste to Original Coordinates puts them where they were.
