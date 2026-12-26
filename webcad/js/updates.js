@@ -125,7 +125,7 @@
       const mz = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, s, 0, 0, 0, bz * (1 - s), 1];
       t.m = S3 && S3.mmul ? S3.mmul(mz, e.m || S3.I4) : mz;
       // Non-uniform scaling is not representable in OCC gp_Trsf.SetValues(); rebuild world mesh instead.
-      if (t.brep) { delete t.brep; if (S3 && S3.world) { const w = S3.world(t); t.mesh = w.verts; t.edges = w.edges; t.m = S3.I4; } }
+      if (t.brep) { delete t.brep; if (S3 && S3.world) { const w = S3.world(t); t.mesh = { v: Array.from(w.v), t: Array.from(w.t) }; delete t.edges; t.m = S3.I4; } }
     } else if (e.type === 'poly3d') {
       t.pts = e.pts.map((q) => ({ ...q, z: bz + ((q.z || 0) - bz) * s }));
     } else if (e.type === 'helix') {

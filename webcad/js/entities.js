@@ -1465,9 +1465,16 @@ const Ent = (() => {
       const put = (k) => {
         const t = transform(k, m);
         if (!t.layer || t.layer === '0') t.layer = e.layer;
-        if ((t.color == null || t.color === 0) && e.color != null) t.color = e.color;
-        if (t.color === 0) delete t.color;
-        if ((t.lt == null || t.lt === 'BYBLOCK') && e.lt) t.lt = e.lt;
+        if (t.color === 0) {
+          if (e.trueColor != null) t.trueColor = e.trueColor;
+          else delete t.trueColor;
+          if (e.color != null && e.color !== 0) t.color = e.color;
+          else delete t.color;
+        }
+        if (t.lt === 'BYBLOCK') {
+          if (e.lt && e.lt !== 'BYBLOCK') t.lt = e.lt;
+          else delete t.lt;
+        }
         if (e.ltScale != null && e.ltScale > 0 && e.ltScale !== 1) t.ltScale = (t.ltScale > 0 ? t.ltScale : 1) * e.ltScale;
         kids.push(t);
       };

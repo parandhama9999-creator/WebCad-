@@ -31,7 +31,8 @@ const View3D = (() => {
   const BG = 0x212830;
   const st = { view: 'Top', style: '2D Wireframe', quality: 'enhanced', persp: false, orbit: false, target: null, dir: null, up: null, halfH: 100 };
   let ready = false, renderer, canvas, scene, pvRenderer, pvCanvas, pvScene, lastHideSig = '', camO, camP, gSolids, gFills, g2d, gPrev, gSel, gGrid, gHover, keyLight, fillLight, rimLight, raycaster;
-  let vcWrap, vcDecor = [], vcRoll = [], vcArrows = [], vcHi, vcHover = '', vcHome, vcWcs, vcHomeDir = null, popAt, vcRenderer, vcScene, vcCam, vcCube, vcCanvas, ucsScene, ucsCam;
+  let vcWrap, vcDecor = [], vcRoll = [], vcArrows = [], vcHi, vcHover = '', vcHome, vcWcs, vcHomeDir = null, popAt, vcRenderer, vcScene, vcCam, vcCube, vcCanvas, ucsScene, ucsCam, ucsGroup = null;
+  let lastDynPlane = null;
   let studioEnv = null, shadowPlane = null, contextLost = false, interacting = false, idleTimer = null;
   let objCache = new WeakMap();
   const imgTexCache = new Map();
@@ -195,6 +196,7 @@ const View3D = (() => {
 
   /* ---------------- state ---------------- */
   const active = () => ready && !(st.view === 'Top' && st.style === '2D Wireframe') && !(W().api.inLayout && W().api.inLayout());
+  const srgb = (c) => { const k = new THREE.Color(c); return k.convertSRGBToLinear ? k.convertSRGBToLinear() : k; };
   function init() {
     if (ready || !window.THREE) return ready;
     const T = THREE;
@@ -208,7 +210,7 @@ const View3D = (() => {
       return false;
     }
     renderer.setPixelRatio(Math.max(1, window.devicePixelRatio || 1));
-    scene = new T.Scene(); scene.background = new T.Color(BG);
+    scene = new T.Scene(); scene.background = srgb(BG);
     studioEnv = buildStudioEnv(renderer);
     camO = new T.OrthographicCamera(-1, 1, 1, -1, -1e6, 1e6); camO.up.set(0, 0, 1);
     camP = new T.PerspectiveCamera(40, 1, 0.1, 1e7); camP.up.set(0, 0, 1);
@@ -318,7 +320,7 @@ const View3D = (() => {
     finish();
     return true;
   }
-  function setDir(v, instant) {
+  function setDir(v, instant, customUp) {
     if (!enter3D()) return;
     const was = active();
     if (!was) syncFrom2D();
@@ -326,7 +328,7 @@ const View3D = (() => {
     st.view = Object.entries(VIEWS).find(([, x]) => new THREE.Vector3(...x).normalize().distanceTo(d) < 1e-3)?.[0] || 'Custom';
     if (!was && st.style === '2D Wireframe') st.style = W().api.allEntities().some((e) => e.type === 'solid') ? 'Shaded with edges' : 'Wireframe';
     if (st.view === 'Top' && st.style === '2D Wireframe') { if (was) syncTo2D(); finish(); return; }
-    animateTo(d, instant || !was);
+    animateTo(d, instant || !was, customUp);
     finish();
   }
   function syncTo2D() {
@@ -364,8 +366,8 @@ const View3D = (() => {
     if (camAnim) camAnim();
     anim = (dirAnim || camAnim) ? stepAnims : null;
   }
-  function animateTo(d, instant) {
-    const from = st.dir.clone(), up0 = st.up.clone(), finalUp = upFor(d);
+  function animateTo(d, instant, customUp) {
+    const from = st.dir.clone(), up0 = st.up.clone(), finalUp = customUp ? customUp.clone().normalize() : upFor(d);
     /* top <-> bottom reverses the up vector: lerping it would flip through zero, so keep the roll and snap at the end */
     const up1 = up0.dot(finalUp) < -0.999 ? up0.clone() : finalUp;
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -472,7 +474,7 @@ const View3D = (() => {
   }
 
   /* ---------------- scene building ---------------- */
-  function colorOf(e) { return new THREE.Color(W().colorOf(e)); }
+  function colorOf(e) { return srgb(W().colorOf(e)); }
   function buildSolidObj(e) {
     const T = THREE, m = Solid3D.world(e);
     const geo = creaseGeometry(m, 30);
@@ -620,20 +622,46 @@ const View3D = (() => {
     const sil = o.children[2]; sil.geometry.dispose();
     sil.geometry = new THREE.BufferGeometry(); sil.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   }
+  function signedArea2(loop) {
+    let s = 0;
+    for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) s += (loop[j].x + loop[i].x) * (loop[i].y - loop[j].y);
+    return s * 0.5;
+  }
+  function ptInLoop(p, loop) {
+    let inside = false;
+    for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+      const xi = loop[i].x, yi = loop[i].y, xj = loop[j].x, yj = loop[j].y;
+      if (((yi > p.y) !== (yj > p.y)) && (p.x < (xj - xi) * (p.y - yi) / ((yj - yi) || 1e-18) + xi)) inside = !inside;
+    }
+    return inside;
+  }
   function addFillMesh(e, pr, col) {
     if (!pr.loops || !pr.loops.length || !THREE.ShapeUtils) return;
-    const outer = pr.loops[0].map((q) => new THREE.Vector2(q.x, q.y));
-    const holes = pr.loops.slice(1).map((l) => l.map((q) => new THREE.Vector2(q.x, q.y)));
-    let tris;
-    try { tris = THREE.ShapeUtils.triangulateShape(outer, holes); } catch (er) { return; }
-    if (!tris || !tris.length) return;
-    const flat = [...pr.loops[0], ...pr.loops.slice(1).flat()];
-    const pos = [], vcols = [];
+    const valid = pr.loops.filter((l) => l && l.length >= 3);
+    if (!valid.length) return;
+    // Classify loops by nesting depth (even depth = outer, odd depth = hole inside nearest enclosing outer)
+    const nL = valid.length;
+    const areas = valid.map((l) => Math.abs(signedArea2(l)));
+    const parent = new Array(nL).fill(-1);
+    const depth = new Array(nL).fill(0);
+    for (let i = 0; i < nL; i++) {
+      let bestP = -1, bestA = Infinity;
+      for (let j = 0; j < nL; j++) {
+        if (i === j || areas[j] <= areas[i]) continue;
+        if (ptInLoop(valid[i][0], valid[j]) && areas[j] < bestA) { bestA = areas[j]; bestP = j; }
+      }
+      parent[i] = bestP;
+    }
+    for (let i = 0; i < nL; i++) {
+      let d = 0, p = parent[i];
+      while (p >= 0 && d < 32) { d++; p = parent[p]; }
+      depth[i] = d;
+    }
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const q of flat) { if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x; if (q.y < minY) minY = q.y; if (q.y > maxY) maxY = q.y; }
+    for (const l of valid) for (const q of l) { if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x; if (q.y < minY) minY = q.y; if (q.y > maxY) maxY = q.y; }
     const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, r = Math.max(1e-6, Math.hypot(maxX - minX, maxY - minY) / 2);
-    const gc1 = pr.grad ? new THREE.Color(pr.grad.c1 || '#1e64c8') : null;
-    const gc2 = pr.grad ? new THREE.Color(pr.grad.c2 || '#ffffff') : null;
+    const gc1 = pr.grad ? srgb(pr.grad.c1 || '#1e64c8') : null;
+    const gc2 = pr.grad ? srgb(pr.grad.c2 || '#ffffff') : null;
     const ga = pr.grad ? (pr.grad.angle || 0) : 0, gdx = Math.cos(ga), gdy = Math.sin(ga);
     const vcolAt = (q) => {
       if (!pr.grad) return col;
@@ -642,29 +670,59 @@ const View3D = (() => {
         : Math.max(0, Math.min(1, 0.5 + ((q.x - cx) * gdx + (q.y - cy) * gdy) / (2 * r)));
       return gc1.clone().lerp(gc2, t);
     };
-    for (const tri of tris) {
-      for (const idx of tri) {
-        const q = flat[idx], w = pt3(e, q);
-        pos.push(w.x, w.y, w.z);
-        const vc = pr.mask ? new THREE.Color(BG) : vcolAt(q);
-        vcols.push(vc.r, vc.g, vc.b);
+    const tgtPos = pr.mask ? maskPos : fillPos;
+    const tgtCol = pr.mask ? maskCol : fillCol;
+    const maskC = pr.mask ? srgb(BG) : null;
+    for (let i = 0; i < nL; i++) {
+      if (depth[i] % 2 !== 0) continue;
+      const holeLoops = [];
+      for (let j = 0; j < nL; j++) if (parent[j] === i && depth[j] === depth[i] + 1) holeLoops.push(valid[j]);
+      const outer = valid[i].map((q) => new THREE.Vector2(q.x, q.y));
+      const holes = holeLoops.map((l) => l.map((q) => new THREE.Vector2(q.x, q.y)));
+      let tris;
+      try { tris = THREE.ShapeUtils.triangulateShape(outer, holes); } catch (er) { continue; }
+      if (!tris || !tris.length) continue;
+      const flat = holeLoops.length ? [...valid[i], ...holeLoops.flat()] : valid[i];
+      for (const tri of tris) {
+        for (const idx of tri) {
+          const q = flat[idx], w = pt3(e, q);
+          tgtPos.push(w.x, w.y, w.z);
+          const vc = pr.mask ? maskC : vcolAt(q);
+          tgtCol.push(vc.r, vc.g, vc.b);
+        }
       }
     }
-    // all fills of the drawing are gathered into one mesh (flushFills): one draw call and one material instead of one per hatch
-    for (let i = 0; i < pos.length; i++) { fillPos.push(pos[i]); fillCol.push(vcols[i]); }
   }
-  let fillPos = [], fillCol = [];
+  let fillPos = [], fillCol = [], maskPos = [], maskCol = [], ptDots = [], ptDotCols = [];
   function flushFills() {
     if (fillPos.length) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(fillPos, 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(fillCol, 3));
-      const mat = new THREE.MeshBasicMaterial({ toneMapped: false, vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
+      const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
       const m = new THREE.Mesh(g, mat);
       m.renderOrder = -2; m.userData.fills = true;
       gFills.add(m);
     }
-    fillPos = []; fillCol = [];
+    if (maskPos.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(maskPos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(maskCol, 3));
+      const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+      const m = new THREE.Mesh(g, mat);
+      m.renderOrder = -1; m.userData.mask = true;
+      gFills.add(m);
+    }
+    if (ptDots.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(ptDots, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(ptDotCols, 3));
+      const mat = new THREE.PointsMaterial({ size: 2.5, sizeAttenuation: false, vertexColors: true, toneMapped: false });
+      const pts = new THREE.Points(g, mat);
+      pts.renderOrder = 1; pts.userData.dots = true;
+      gFills.add(pts);
+    }
+    fillPos = []; fillCol = []; maskPos = []; maskCol = []; ptDots = []; ptDotCols = [];
   }
   function addImageQuad(e) {
     if (!e.src || !e.w || !e.h) return;
@@ -672,6 +730,7 @@ const View3D = (() => {
     if (!tex) {
       const img = new Image();
       tex = new THREE.Texture(img);
+      tex.encoding = THREE.sRGBEncoding;
       img.onload = () => { tex.needsUpdate = true; I().render(); };
       img.src = e.src;
       imgTexCache.set(e.src, tex);
@@ -686,26 +745,14 @@ const View3D = (() => {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    const op = Math.max(0.05, 1 - (e.fade || 0) / 100);
-    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ toneMapped: false, map: tex, side: THREE.DoubleSide, transparent: op < 1, opacity: op, polygonOffset: true, polygonOffsetFactor: 3 }));
-    m.renderOrder = -3;
+    const op = Math.max(0, 1 - (e.fade || 0) / 100);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, toneMapped: false, transparent: op < 1, opacity: op, polygonOffset: true, polygonOffsetFactor: 3 }));
+    m.renderOrder = -3; m.userData.image = true;
     gFills.add(m);
   }
-  /* Linetypes: the dash pattern of an entity in drawing units (as the 2D view uses it), or null for a continuous line */
-  function patternOf(ent) {
-    try {
-      if (!ent || ent.type === 'dim' || ent.type === 'text') return null;
-      const w = W(), lay = w.layerOf ? w.layerOf(ent.layer) : null;
-      const name = ent.lt || (lay && lay.lt) || 'CONTINUOUS';
-      const def = typeof LINETYPES !== 'undefined' ? LINETYPES[name] : null;
-      if (!def || !def.pat || !def.pat.length) return null;
-      const k = ((w.S && w.S.ltScale) || 1) * (ent.ltScale > 0 ? ent.ltScale : 1);
-      return { pat: def.pat, k };
-    } catch (er) { return null; }
-  }
   /* cut a polyline (points {x,y,z}) into the dashes of a pattern; the pattern runs on from one segment to the next */
-  function dashPolyline(pts, lp, emit) {
-    const { pat, k } = lp, n = pat.length;
+  function dashPolyline(pts, pat, k, emit) {
+    const n = pat.length;
     const len = (v) => (v === 0 ? 0.25 : Math.abs(v)) * k;
     let total = 0; for (let i = 0; i < pat.length; i++) total += len(pat[i]);
     if (!(total > 0)) { for (let i = 0; i < pts.length - 1; i++) emit(pts[i], pts[i + 1]); return; }
@@ -729,12 +776,16 @@ const View3D = (() => {
     }
   }
   function syncScene() {
-    const api = W().api, ents = api.visibleEntities();
-    const tok = (I().sceneToken ? I().sceneToken() : '') + '|' + ((W().doc && W().doc.annoScale) || 1);
-    let changed = ents.length !== lastEnts.length || tok !== lastSceneTok;
-    if (!changed) for (let i = 0; i < ents.length; i++) if (ents[i] !== lastEnts[i]) { changed = true; break; }
+    const api = W().api, S = W().S || {};
+    const visLayer = (lName) => { const l = W().layerOf ? W().layerOf(lName) : null; return !l || (l.visible !== false && !l.frozen); };
+    const proxies = (I().proxyEnts ? I().proxyEnts() : []).filter((e) => e && visLayer(e.layer));
+    const ents = api.visibleEntities();
+    const all2d = proxies.length ? [...proxies, ...ents] : ents;
+    const tok = [I().sceneToken ? I().sceneToken() : '', (W().doc && W().doc.annoScale) || 1, S.attDisp || 'Normal', S.pdmode || 0, S.pdsize || 0, S.wipeoutFrame ? 1 : 0, S.ltScale || 1, proxies.length].join('|');
+    let changed = all2d.length !== lastEnts.length || tok !== lastSceneTok;
+    if (!changed) for (let i = 0; i < all2d.length; i++) if (all2d[i] !== lastEnts[i]) { changed = true; break; }
     if (!changed) return false;
-    lastEnts = ents.slice();
+    lastEnts = all2d.slice();
     lastSceneTok = tok;
     const keep = new Set();
     for (const e of ents) if (e.type === 'solid') {
@@ -746,52 +797,108 @@ const View3D = (() => {
       if (o.parent !== gSolids) gSolids.add(o);
     }
     for (const o of gSolids.children.slice()) if (!keep.has(o)) { gSolids.remove(o); disposeObject(o); objCache.delete(o.userData.e); }
-    fillPos = []; fillCol = [];
+    fillPos = []; fillCol = []; maskPos = []; maskCol = []; ptDots = []; ptDotCols = [];
     while (gFills.children.length) { const c = gFills.children.pop(); disposeObject(c); }
-    // 2D geometry (with optional 3D plane), fills, images, and helixes
+    // 2D geometry (with optional 3D plane), fills, images, proxies, blocks (recursive), poly3d, and helixes
     const pos = [], col = [], ids = []; textBoxes = []; snapPts = [];
-    for (const e of ents) {
-      if (e.type === 'solid') continue;
-      const c = colorOf(e);
-      const add = (a, b, cc) => { const k = cc || c; pos.push(a.x, a.y, a.z || 0, b.x, b.y, b.z || 0); col.push(k.r, k.g, k.b, k.r, k.g, k.b); ids.push(e.id); };
-      // dimension styles and imported dimension pictures carry their own line colours: 3D shows them like 2D does
-      const primColour = (q) => { if (q._c) return q._c; if (!q.color) return null; let k = primCols.get(q.color); if (k === undefined) { try { k = new THREE.Color(q.color); } catch (er) { k = null; } primCols.set(q.color, k); } return k; };
-      if (e.type === 'helix') {
-        const p = Solid3D.helixPath(e);
+    const globalLtScale = S.ltScale || 1;
+    const primColour = (q) => { if (!q.color) return null; let k = primCols.get(q.color); if (k === undefined) { try { k = srgb(q.color); } catch (er) { k = null; } primCols.set(q.color, k); } return k; };
+    const ltDefOf = (ent) => {
+      if (ent.type === 'dim' || ent.type === 'text' || ent.type === 'mtext' || ent.type === 'hatch' || typeof LINETYPES === 'undefined') return null;
+      const l = W().layerOf ? W().layerOf(ent.layer) : null;
+      const name = ent.lt || (l && l.lt) || 'CONTINUOUS';
+      const def = LINETYPES[String(name).toUpperCase()];
+      return def && def.pat && def.pat.length ? def.pat : null;
+    };
+    const emitEnt = (ent, E, rootId, depth) => {
+      if (!ent || depth > 8 || ent.type === 'solid') return;
+      const c = colorOf(ent);
+      const pat = ltDefOf(ent);
+      const lts = globalLtScale * (ent.ltScale > 0 ? ent.ltScale : 1);
+      const add = (a, b, cc) => {
+        const k = cc || c;
+        if (pat) dashPolyline([a, b], pat, lts, (a2, b2) => { pos.push(a2.x, a2.y, a2.z || 0, b2.x, b2.y, b2.z || 0); col.push(k.r, k.g, k.b, k.r, k.g, k.b); ids.push(rootId); });
+        else { pos.push(a.x, a.y, a.z || 0, b.x, b.y, b.z || 0); col.push(k.r, k.g, k.b, k.r, k.g, k.b); ids.push(rootId); }
+      };
+      if (ent.type === 'helix') {
+        const p = Solid3D.helixPath(ent);
         if (p.length) {
-          snapPts.push([p[0][0], p[0][1], p[0][2], 'end'], [p[p.length - 1][0], p[p.length - 1][1], p[p.length - 1][2], 'end'], [e.cx, e.cy, e.z || 0, 'cen']);
+          snapPts.push([p[0][0], p[0][1], p[0][2], 'end'], [p[p.length - 1][0], p[p.length - 1][1], p[p.length - 1][2], 'end'], [ent.cx, ent.cy, ent.z || 0, 'cen']);
           if (p.length > 2) { const pm = p[Math.floor(p.length / 2)]; snapPts.push([pm[0], pm[1], pm[2], 'mid']); }
         }
         for (let i = 0; i < p.length - 1; i++) add({ x: p[i][0], y: p[i][1], z: p[i][2] }, { x: p[i + 1][0], y: p[i + 1][1], z: p[i + 1][2] });
-        continue;
+        return;
       }
-      if (e.type === 'image') addImageQuad(e);
-      let pr;
-      try {
-        const lv = Ent.leaves(e);
-        if (lv.length === 1 && lv[0] === e) pr = Ent.prims(e);
-        else {
-          /* A block reference, or an unedited imported dimension (shown from its original picture), is drawn from its contents with
-             the colour and linetype each part ends up with, exactly as the 2D view does. */
-          pr = [];
-          for (const k of lv) { if (k.type === 'image') addImageQuad(k); const ck = colorOf(k), kp = patternOf(k); for (const q of Ent.prims(k)) pr.push({ ...q, _c: ck, _lp: kp }); }
+      if (ent.type === 'poly3d' && Array.isArray(ent.pts)) {
+        const ps = ent.pts;
+        for (let i = 0; i < ps.length - (ent.closed ? 0 : 1); i++) {
+          const a = ps[i], b = ps[(i + 1) % ps.length];
+          if (!a || !b) continue;
+          add({ x: a.x, y: a.y, z: a.z || 0 }, { x: b.x, y: b.y, z: b.z || 0 });
+          if (snapPts.length < 40000) {
+            snapPts.push([a.x, a.y, a.z || 0, 'end']);
+            snapPts.push([(a.x + b.x) / 2, (a.y + b.y) / 2, ((a.z || 0) + (b.z || 0)) / 2, 'mid']);
+          }
         }
-      } catch (er) { continue; }
+        if (!ent.closed && ps.length && snapPts.length < 40000) { const z = ps[ps.length - 1]; snapPts.push([z.x, z.y, z.z || 0, 'end']); }
+        return;
+      }
+      if (ent.type === 'image') {
+        addImageQuad(E && E !== ent && E.plane ? { ...ent, plane: E.plane } : ent);
+        return;
+      }
+      const pic = ent.type === 'dim' && ent._pic ? Ent.dimPicture(ent) : null;
+      const src = pic || (ent.type === 'insert' ? ent : null);
+      if (src) {
+        let kids = [];
+        try { kids = Ent.children(src) || []; } catch (er) { return; }
+        for (const k of kids) {
+          if (!k || !visLayer(k.layer)) continue;
+          emitEnt(k, E, rootId, depth + 1);
+        }
+        return;
+      }
+      let pr;
+      try { pr = Ent.prims(ent); } catch (er) { return; }
+      const addPoly = (pl, qc) => {
+        if (!pl || pl.length < 2) return;
+        const pts3 = pl.map((u) => pt3(E, u));
+        if (pat) dashPolyline(pts3, pat, lts, (a2, b2) => { const k = qc || c; pos.push(a2.x, a2.y, a2.z || 0, b2.x, b2.y, b2.z || 0); col.push(k.r, k.g, k.b, k.r, k.g, k.b); ids.push(rootId); });
+        else for (let i = 0; i < pts3.length - 1; i++) add(pts3[i], pts3[i + 1], qc);
+      };
+      for (const q of pr) {
+        if (q.k === 'text') { if (rootId != null) try { textBoxes.push({ id: rootId, poly: Ent.textRect(q).map((w) => pt3(E, w)) }); } catch (er) {} continue; }
+        const qc = primColour(q);
+        if (q.k === 'fill') { addFillMesh(E, q, qc || c); continue; }
+        if (q.k === 'circ' && q.px) {
+          const w = pt3(E, q.c), kk = qc || c;
+          ptDots.push(w.x, w.y, w.z || 0); ptDotCols.push(kk.r, kk.g, kk.b);
+          continue;
+        }
+        if (q.k === 'tri' && q.pts && q.pts.length >= 3) {
+          const kk = qc || c;
+          const w0 = pt3(E, q.pts[0]);
+          for (let i = 1; i < q.pts.length - 1; i++) {
+            const w1 = pt3(E, q.pts[i]), w2 = pt3(E, q.pts[i + 1]);
+            fillPos.push(w0.x, w0.y, w0.z || 0, w1.x, w1.y, w1.z || 0, w2.x, w2.y, w2.z || 0);
+            fillCol.push(kk.r, kk.g, kk.b, kk.r, kk.g, kk.b, kk.r, kk.g, kk.b);
+          }
+          if (ent.type !== 'trace2d') {
+            for (const pl of Ent.tessAll(q)) addPoly(pl, qc);
+          }
+          continue;
+        }
+        for (const pl of Ent.tessAll(q)) addPoly(pl, qc);
+      }
+    };
+    for (const e of all2d) {
+      if (e.type === 'solid') continue;
       // an array with levels (or an insert with an elevation) is drawn once per level plane
-      const entPat = patternOf(e);
       const lvl = e.type === 'insert' && (e.z || (e.arr && (e.arr.levels | 0) > 1)) && Ent.arrLevelPlanes ? Ent.arrLevelPlanes(e) : null;
       for (const lp of lvl || [undefined]) {
         const E = lp === undefined ? e : { plane: lp };
-        for (const q of pr) {
-          if (q.k === 'text') { try { textBoxes.push({ id: e.id, poly: Ent.textRect(q).map((w) => pt3(E, w)) }); } catch (er) {} continue; }
-          if (q.k === 'fill' && (!lvl || lp === lvl[0])) addFillMesh(e, q, q._c || c);
-          const qc = primColour(q), lp = q._lp !== undefined ? q._lp : entPat;
-          for (const pl of Ent.tessAll(q)) {
-            if (lp && pl.length > 1) dashPolyline(pl.map((u) => pt3(E, u)), lp, (a2, b2) => add(a2, b2, qc));
-            else for (let i = 0; i < pl.length - 1; i++) add(pt3(E, pl[i]), pt3(E, pl[i + 1]), qc);
-          }
-        }
-        if (snapPts.length < 40000) try { for (const s of Ent.snaps(e)) {
+        emitEnt(e, E, e.id != null ? e.id : null, 0);
+        if (e.type !== 'helix' && e.type !== 'poly3d' && snapPts.length < 40000) try { for (const s of Ent.snaps(e)) {
           // snaps of an entity with a plane are already 3D: shift them to the level; others go onto the level plane
           const w = !lp ? s : Ent.hasPlane(e) ? { x: s.x + lp.o.x - e.plane.o.x, y: s.y + lp.o.y - e.plane.o.y, z: (s.z || 0) + (lp.o.z || 0) - (e.plane.o.z || 0) } : Ent.planeTo3D(lp, s);
           snapPts.push([w.x, w.y, w.z || 0, s.k]);
@@ -808,7 +915,7 @@ const View3D = (() => {
     }
     if (lines2d) { g2d.remove(lines2d); lines2d.geometry.dispose(); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    lines2d = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ toneMapped: false, vertexColors: true })); g2d.add(lines2d);
+    lines2d = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, toneMapped: false })); g2d.add(lines2d);
     /* A drawing with very many line segments draws only every second one while the view is orbited or panned (lite index),
        and everything again when it stops. */
     lines2d.userData.lite = null;
@@ -1074,16 +1181,31 @@ const View3D = (() => {
   function buildUCS() {
     const T = THREE;
     ucsScene = new T.Scene(); ucsCam = new T.OrthographicCamera(-1.6, 1.6, 1.6, -1.6, -10, 10);
+    ucsGroup = new T.Group();
+    ucsScene.add(ucsGroup);
     const ax = (d, c, lab) => {
       const g = new T.BufferGeometry().setFromPoints([new T.Vector3(), new T.Vector3(...d)]);
-      ucsScene.add(new T.Line(g, new T.LineBasicMaterial({ color: c })));
+      ucsGroup.add(new T.Line(g, new T.LineBasicMaterial({ color: c })));
       const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d'); x.fillStyle = '#' + c.toString(16).padStart(6, '0'); x.font = 'bold 44px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(lab, 32, 34);
-      const sp = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(cv), depthTest: false })); sp.position.set(...d.map((q) => q * 1.25)); sp.scale.set(0.55, 0.55, 1); ucsScene.add(sp);
+      const sp = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(cv), depthTest: false })); sp.position.set(...d.map((q) => q * 1.25)); sp.scale.set(0.55, 0.55, 1); ucsGroup.add(sp);
     };
     ax([1, 0, 0], 0xff4d4d, 'X'); ax([0, 1, 0], 0x4dff6a, 'Y'); ax([0, 0, 1], 0x4d8dff, 'Z');
   }
   function drawUCS() {
     if (W().S.ucsIcon === false) return;
+    if (ucsGroup) {
+      const u = W().doc && W().doc.ucs;
+      if (u && u.x && u.y) {
+        const ux = new THREE.Vector3(u.x.x, u.x.y, u.x.z || 0).normalize();
+        const uy = new THREE.Vector3(u.y.x, u.y.y, u.y.z || 0).normalize();
+        const uz = new THREE.Vector3().crossVectors(ux, uy).normalize();
+        ucsGroup.matrixAutoUpdate = false;
+        ucsGroup.matrix.makeBasis(ux, uy, uz);
+      } else {
+        ucsGroup.matrixAutoUpdate = false;
+        ucsGroup.matrix.identity();
+      }
+    }
     ucsCam.position.copy(st.dir).multiplyScalar(5); ucsCam.up.copy(st.up); ucsCam.lookAt(0, 0, 0); ucsCam.updateProjectionMatrix();
     const s = 90;
     renderer.autoClear = false;
@@ -1148,7 +1270,8 @@ const View3D = (() => {
       const ax = axis === 'x' ? st.up.clone() : right, nd = st.dir.clone().applyAxisAngle(ax, sign * Math.PI / 2);
       const up2 = axis === 'x' ? st.up.clone() : st.dir.clone().multiplyScalar(sign);
       const r = (v) => v.set(Math.round(v.x), Math.round(v.y), Math.round(v.z));
-      setDir(r(nd).toArray(), false); setTimeout(() => { if (Math.abs(st.dir.z) < 0.999) st.up.set(0, 0, 1); else st.up.copy(r(up2)); finish(); }, 0);
+      const d2 = r(nd), u2 = Math.abs(d2.z) < 0.999 ? new THREE.Vector3(0, 0, 1) : r(up2);
+      setDir(d2.toArray(), false, u2);
     };
     vcArrows = [adj('vc3-au', '▲', 'Go to the face above', toward('y', -1)), adj('vc3-ad', '▼', 'Go to the face below', toward('y', 1)), adj('vc3-al', '◀', 'Go to the face on the left', toward('x', -1)), adj('vc3-ar', '▶', 'Go to the face on the right', toward('x', 1))];
     vcWcs = mk('vc3-wcs', '<span>WCS</span><span class="vc-car">▾</span>', 'Coordinate system, projection and view options');
@@ -1317,14 +1440,15 @@ const View3D = (() => {
     return hit || null;
   }
   const SOLID_CMDS = new Set([
-    'BOX', 'CYLINDER', 'CONE', 'SPHERE', 'PYRAMID', 'WEDGE', 'TORUS', 'HELIX',
-    '3DMOVE', '3DROTATE', 'MIRROR3D', '3DMIRROR', '3DARRAY', 'ARRAY3D', 'SCALE3D', '3DSCALE',
+    'BOX', 'CYLINDER', 'CONE', 'SPHERE', 'PYRAMID', 'WEDGE', 'TORUS', 'POLYSOLID', 'HELIX', '3DFACE',
+    '3DMOVE', '3DROTATE', 'ROTATE3D', '3DALIGN', 'MIRROR3D', '3DMIRROR', '3DARRAY', 'ARRAY3D', 'SCALE3D', '3DSCALE',
     'SLICE', 'EXTRUDE', 'PRESSPULL', 'REVOLVE', 'SWEEP', 'LOFT',
-    'UNION', 'SUBTRACT', 'INTERSECT', 'SHELL', 'IMPRINT', 'SECTIONPLANE', 'FLATSHOT', 'INTERFERE',
+    'UNION', 'SUBTRACT', 'INTERSECT', 'SHELL', 'IMPRINT', 'SECTIONPLANE', 'FLATSHOT', 'INTERFERE', 'SEPARATE', 'TAPER', 'OFFSETEDGE',
     'FILLETEDGE', 'CHAMFEREDGE', 'SOLIDEDIT', 'MASSPROP', 'STLOUT', 'POLY3D', '3DPOLY',
+    'REVSURF', 'TABSURF', 'RULESURF', 'EDGESURF',
     'CONVTOSOLID', 'CONVTOSURFACE', 'SURFEXTRUDE', 'SURFREVOLVE', 'SURFLOFT', 'SURFOFFSET', 'PLANESURF', 'THICKEN', 'SURFSWEEP', 'SURFPATCH', 'SURFBLEND', 'SURFNETWORK', 'SURFSCULPT', 'SURFTRIM', 'SURFUNTRIM', 'SURFEXTEND', 'SURFFILLET',
     'NURBSSURF', 'CONVTONURBS', 'CVEDIT', 'CVREBUILD', 'CVSHOW', 'CVHIDE',
-    'MESH', 'MESHEXTRUDE', 'MESHMERGE', 'MESHCOLLAPSE', 'MESHCREASE', 'MESHUNCREASE', 'MESHSMOOTH', 'MESHSMOOTHMORE', 'MESHSMOOTHLESS', 'MESHREFINE',
+    'MESH', 'MESHEXTRUDE', 'MESHMERGE', 'MESHCOLLAPSE', 'MESHCREASE', 'MESHUNCREASE', 'MESHSMOOTH', 'MESHSMOOTHMORE', 'MESHSMOOTHLESS', 'MESHREFINE', 'MESHSPLIT',
     'CAMERA', '3DORBIT', 'POINT', 'ID', 'DIST', 'AREA',
   ]);
   /* index of the polyline (array of [x,y,z]) nearest the mouse on screen, within tol pixels: { i, d } or null */
@@ -1359,12 +1483,26 @@ const View3D = (() => {
     const W2 = r.width / 2, H2 = r.height / 2;
     let px0 = 0, py0 = 0, pz0 = 0, ok0 = false;
     for (let k = 0; k < segIds.length; k++) {
+      if (segIds[k] == null) continue;
       const o = 6 * k, x1 = seg2d[o], y1 = seg2d[o + 1], z1 = seg2d[o + 2], x2 = seg2d[o + 3], y2 = seg2d[o + 4], z2 = seg2d[o + 5];
-      const w1 = PV[3] * x1 + PV[7] * y1 + PV[11] * z1 + PV[15], w2 = PV[3] * x2 + PV[7] * y2 + PV[11] * z2 + PV[15];
-      const n1x = (PV[0] * x1 + PV[4] * y1 + PV[8] * z1 + PV[12]) / w1, n1y = (PV[1] * x1 + PV[5] * y1 + PV[9] * z1 + PV[13]) / w1, n1z = (PV[2] * x1 + PV[6] * y1 + PV[10] * z1 + PV[14]) / w1;
-      const n2z = (PV[2] * x2 + PV[6] * y2 + PV[10] * z2 + PV[14]) / w2;
-      if (n1z < -1 || n1z > 1 || n2z < -1 || n2z > 1) continue;
-      const n2x = (PV[0] * x2 + PV[4] * y2 + PV[8] * z2 + PV[12]) / w2, n2y = (PV[1] * x2 + PV[5] * y2 + PV[9] * z2 + PV[13]) / w2;
+      let w1 = PV[3] * x1 + PV[7] * y1 + PV[11] * z1 + PV[15], w2 = PV[3] * x2 + PV[7] * y2 + PV[11] * z2 + PV[15];
+      if (w1 <= 1e-6 && w2 <= 1e-6) continue;
+      let cx1 = PV[0] * x1 + PV[4] * y1 + PV[8] * z1 + PV[12], cy1 = PV[1] * x1 + PV[5] * y1 + PV[9] * z1 + PV[13], cz1 = PV[2] * x1 + PV[6] * y1 + PV[10] * z1 + PV[14];
+      let cx2 = PV[0] * x2 + PV[4] * y2 + PV[8] * z2 + PV[12], cy2 = PV[1] * x2 + PV[5] * y2 + PV[9] * z2 + PV[13], cz2 = PV[2] * x2 + PV[6] * y2 + PV[10] * z2 + PV[14];
+      // Clip segment in homogeneous clip space to near/far planes (handles perspective w<=0 and RAY/XLINE endpoints)
+      let t0 = 0, t1 = 1;
+      for (const [d0, d1] of [[cz1 + w1, cz2 + w2], [w1 - cz1, w2 - cz2], [w1 - 1e-6, w2 - 1e-6]]) {
+        if (d0 < 0 && d1 < 0) { t0 = 2; break; }
+        if (d0 < 0) t0 = Math.max(t0, d0 / (d0 - d1));
+        else if (d1 < 0) t1 = Math.min(t1, d0 / (d0 - d1));
+        if (t0 > t1) break;
+      }
+      if (t0 > t1) continue;
+      if (t0 > 0) { const nx = cx1 + (cx2 - cx1) * t0, ny = cy1 + (cy2 - cy1) * t0, nz = cz1 + (cz2 - cz1) * t0, nw = w1 + (w2 - w1) * t0; cx1 = nx; cy1 = ny; cz1 = nz; w1 = nw; }
+      if (t1 < 1) { const nx = cx1 + (cx2 - cx1) * t1, ny = cy1 + (cy2 - cy1) * t1, nz = cz1 + (cz2 - cz1) * t1, nw = w1 + (w2 - w1) * t1; cx2 = nx; cy2 = ny; cz2 = nz; w2 = nw; }
+      if (w1 <= 1e-6 || w2 <= 1e-6) continue;
+      const n1x = cx1 / w1, n1y = cy1 / w1, n1z = cz1 / w1;
+      const n2x = cx2 / w2, n2y = cy2 / w2, n2z = cz2 / w2;
       const ax = (n1x + 1) * W2, ay = (1 - n1y) * H2, bx = (n2x + 1) * W2, by = (1 - n2y) * H2;
       // far from the pointer in x or y: cannot be within bd pixels
       if ((ax < sx - bd && bx < sx - bd) || (ax > sx + bd && bx > sx + bd) || (ay < sy - bd && by < sy - bd) || (ay > sy + bd && by > sy + bd)) continue;
@@ -1449,14 +1587,15 @@ const View3D = (() => {
       const w3 = Ent.planeTo3D ? Ent.planeTo3D(pl, lp) : { x: lp.x, y: lp.y, z: pl.o.z || 0 };
       return new THREE.Vector3(w3.x, w3.y, w3.z || 0);
     };
-    if (cobj && cobj.plane !== undefined) return applyGridOrthoPolar(planePoint(cx, cy, cobj.plane), cobj.plane);
+    if (cobj && cobj.plane !== undefined) { lastDynPlane = null; return applyGridOrthoPolar(planePoint(cx, cy, cobj.plane), cobj.plane); }
     /* Dynamic UCS: while drawing a 2D command in 3D, follow the solid face under the cursor */
+    lastDynPlane = null;
     if (W().S && W().S.dynamicUcs && (!cobj || !SOLID_CMDS.has(cobj.name))) {
       const h = pickSolid(cx, cy);
       if (h && h.face) {
         const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
         const pl = planeFromNormal([h.point.x, h.point.y, h.point.z], [n.x, n.y, n.z]);
-        if (pl) return applyGridOrthoPolar(planePoint(cx, cy, pl), pl);
+        if (pl) { lastDynPlane = pl; return applyGridOrthoPolar(planePoint(cx, cy, pl), pl); }
       }
     }
     const vp = VIEW_PLANES[st.view];
@@ -1571,7 +1710,7 @@ const View3D = (() => {
       if (r && (r.type === 'point' || r.type === 'distance' || r.type === 'angle')) {
         const cobj = I().cmd ? I().cmd() : null;
         if (cobj && !SOLID_CMDS.has(cobj.name)) {
-          if (cobj.plane === undefined) cobj.plane = planeForPoint(p);
+          if (cobj.plane === undefined) cobj.plane = lastDynPlane || planeForPoint(p);
           const lp = cobj.plane ? Ent.planeFrom3D(cobj.plane, p) : { x: p.x, y: p.y };
           const P2 = { x: lp.x, y: lp.y, z: 0 };
           if (r.type === 'point') { I().feedPoint(P2); return; }
@@ -1587,7 +1726,13 @@ const View3D = (() => {
         if (!r.base) { r.base = P2; if (I().clearOneShot) I().clearOneShot(); I().render(); return; }
         const b = r.base;
         if (I().clearOneShot) I().clearOneShot();
-        if (r.type === 'angle') { I().step(G.deg(G.normAng(Math.atan2(p.y - b.y, p.x - b.x)))); return; }
+        if (r.type === 'angle') {
+          const ax = r.axis;
+          const dx = ax === 'X' ? (p.y - b.y) : ax === 'Y' ? ((p.z || 0) - (b.z || 0)) : (p.x - b.x);
+          const dy = ax === 'X' ? ((p.z || 0) - (b.z || 0)) : ax === 'Y' ? (p.x - b.x) : (p.y - b.y);
+          I().step(G.deg(G.normAng(Math.atan2(dy, dx))));
+          return;
+        }
         I().step(r.zDir ? heightAt(ev.clientX, ev.clientY, b, r.zDir) : Math.hypot(p.x - b.x, p.y - b.y, (p.z || 0) - (b.z || 0)));
         return;
       }
@@ -1778,7 +1923,7 @@ const View3D = (() => {
     if (!ov) { ov = document.createElement('canvas'); ov.id = 'cv3dov'; $('#viewport').appendChild(ov); }
     const r = rects().cv, dpr = window.devicePixelRatio || 1;
     ov.hidden = !active();
-    if (ov.width !== Math.round(r.width * dpr)) { ov.width = Math.round(r.width * dpr); ov.height = Math.round(r.height * dpr); ov.style.width = r.width + 'px'; ov.style.height = r.height + 'px'; }
+    if (ov.width !== Math.round(r.width * dpr) || ov.height !== Math.round(r.height * dpr)) { ov.width = Math.round(r.width * dpr); ov.height = Math.round(r.height * dpr); ov.style.width = r.width + 'px'; ov.style.height = r.height + 'px'; }
     const x = ov.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, r.width, r.height);
     const sel = W().selection;
     if (sel.size && sel.size <= 50 && (!I().req() || !I().cmd())) {
@@ -1898,7 +2043,7 @@ const View3D = (() => {
     if (W()._int && W()._int.saveSettings) W()._int.saveSettings();
     syncVisibility();
   }
-  function clearTransient() { hoverId = null; win = null; snapHit = null; orbitDrag = panDrag = null; }
+  function clearTransient() { hoverId = null; win = null; snapHit = null; orbitDrag = panDrag = null; cursor3 = null; dirAnim = camAnim = null; lastDynPlane = null; }
   function setState(s) {
     if (!s) return;
     if (s.target && typeof s.target.x === 'number') st.target.set(s.target.x, s.target.y, s.target.z || 0);
@@ -1906,7 +2051,7 @@ const View3D = (() => {
     if (typeof s.halfH === 'number' && s.halfH > 1e-9) st.halfH = s.halfH;
     if (s.persp != null) st.persp = !!s.persp;
     if (s.tw && s.th) { const H = Math.max(1, canvas.clientHeight || 1), aspect = Math.max(0.1, (canvas.clientWidth || 1) / H); st.halfH = Math.max(st.halfH, (s.th || 1) / 2, ((s.tw || 1) / 2) / aspect); }
-    dirAnim = camAnim = null; syncOrthoSize(); I().render();
+    dirAnim = camAnim = null; I().render();
   }
   function dispose() {
     clearTimeout(idleTimer);
@@ -1916,6 +2061,9 @@ const View3D = (() => {
     if (studioEnv) { studioEnv.dispose(); studioEnv = null; }
     disposeSceneObjects();
     if (shadowPlane) { disposeObject(shadowPlane); if (scene) scene.remove(shadowPlane); shadowPlane = null; }
+    if (pvRenderer) { pvRenderer.dispose(); pvRenderer = null; }
+    if (pvCanvas && pvCanvas.parentNode) pvCanvas.remove();
+    pvCanvas = null; pvScene = null;
     if (vcRenderer) { vcRenderer.dispose(); vcRenderer = null; }
     if (renderer) { renderer.dispose(); renderer = null; }
     if (canvas && canvas.parentNode) canvas.remove();
@@ -1936,14 +2084,15 @@ const View3D = (() => {
       if (lines2d) {
         const c = lines2d.geometry.attributes.color, n = lines2d.geometry.attributes.position.count;
         out.segments = n / 2; out.toneMapped = !!lines2d.material.toneMapped || gFills.children.some((m) => m.material.toneMapped);
-        for (let i = 0; i < n; i += 2) { const k = new THREE.Color(c.getX(i), c.getY(i), c.getZ(i)).getHexString(); out.colours[k] = (out.colours[k] || 0) + 1; }
+        for (let i = 0; i < n; i += 2) { const kc = new THREE.Color(c.getX(i), c.getY(i), c.getZ(i)); if (kc.convertLinearToSRGB) kc.convertLinearToSRGB(); const k = kc.getHexString(); out.colours[k] = (out.colours[k] || 0) + 1; }
       }
-      for (const m of gFills.children) { if (m.userData.fills) out.fillTriangles += m.geometry.attributes.position.count / 3; else out.images++; }
+      for (const m of gFills.children) { if (m.userData.fills) out.fillTriangles += m.geometry.attributes.position.count / 3; else if (m.userData.image) out.images++; }
       return out;
     },
     get state() { return { view: st.view, style: st.style, quality: st.quality, persp: st.persp, dir: st.dir ? st.dir.toArray() : [0, 0, 1], up: st.up ? st.up.toArray() : [0, 1, 0], target: st.target ? st.target.toArray() : [0, 0, 0], halfH: st.halfH }; },
     VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, WS_VIEW, navPan, navOrbit, navZoom, navCenter, navWalk, navLook, navUpDown, snapshot, restore, openCubeSettings, applyCubeSettings, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
     toggleCube, syncVisibility, clearTransient, setState,
+    SOLID_CMDS,
     workingPlane, planeForPoint,
     snapHit: () => snapHit, snapCount: () => snapPts.length,
     /* the solid under the mouse: { id, point: [x,y,z], normal: [x,y,z] } in world coordinates, or null */

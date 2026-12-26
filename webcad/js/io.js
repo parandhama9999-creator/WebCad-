@@ -297,9 +297,9 @@ const IO = (() => {
     };
     const base = (g) => {
       const o = { layer: get(g, 8, '0') };
-      const c = get(g, 62); if (c != null && +c > 0 && +c < 256) o.color = +c;
+      const c = get(g, 62); if (c != null && +c >= 0 && +c < 256) o.color = +c;
       const tc = get(g, 420); if (tc != null && +tc > 0) o.trueColor = +tc;
-      const lt = (get(g, 6) || '').toUpperCase(); if (LINETYPES[lt]) o.lt = lt;
+      const lt = (get(g, 6) || '').toUpperCase(); if (lt === 'BYBLOCK' || LINETYPES[lt]) o.lt = lt;
       const lts = get(g, 48); if (lts != null && +lts > 0 && +lts !== 1) o.ltScale = +lts;
       const lw = get(g, 370); if (lw != null && +lw > 0) { o.lw = lwOf(lw); o._lwDxf = +lw; }
       const h = get(g, 5); if (h) o._dxfHandle = h;
@@ -342,9 +342,9 @@ const IO = (() => {
     const buildFast = (r) => {
       const f = fastRecs, N = f.num, U = f.u, o = r * 16, u = r * 12;
       const b = { layer: U[u + 3] === NONE32 ? '0' : f.strs[U[u + 3]] };
-      const c = N[o]; if (c > 0 && c < 256) b.color = c;
+      const c = N[o]; if (c >= 0 && c < 256) b.color = c;
       const tc = N[o + 1]; if (tc > 0) b.trueColor = tc;
-      if (U[u + 4] !== NONE32) { const lt = f.strs[U[u + 4]].toUpperCase(); if (LINETYPES[lt]) b.lt = lt; }
+      if (U[u + 4] !== NONE32) { const lt = f.strs[U[u + 4]].toUpperCase(); if (lt === 'BYBLOCK' || LINETYPES[lt]) b.lt = lt; }
       const lts = N[o + 2]; if (lts > 0 && lts !== 1) b.ltScale = lts;
       const lw = N[o + 3]; if (lw > 0) { b.lw = lwOf(lw); b._lwDxf = lw; }
       if (U[u + 6]) b._dxfHandle = f.handle(r);
@@ -837,11 +837,11 @@ const IO = (() => {
         const name = get(g, 2);
         if (name) {
           const v = dimDefaults();
-          for (const [c, x] of g) if ([3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272, 283, 4,43,45,73,74,75,76,78,141,143,147,170,171,179,275,277,278,281,282].includes(c)) v[c] = x;
+          for (const [c, x] of g) if ([3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272, 283, 4,43,45,73,74,75,76,78,141,143,147,170,171,176,177,178,179,275,277,278,281,282].includes(c)) v[c] = x;
           const tsh = get(g, 340); if (tsh) v._tstyleHandle = String(tsh).toUpperCase();
           const st = styleFrom(v);
           if (v._tstyleHandle) st._tstyleHandle = v._tstyleHandle;
-          st._codes = g.filter(([c]) => ![0, 2, 5, 70, 100, 105, 330, 340, 3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272, 283, 4,43,45,73,74,75,76,78,141,143,147,170,171,179,275,277,278,281,282].includes(c));
+          st._codes = g.filter(([c]) => ![0, 2, 5, 70, 100, 105, 330, 340, 3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272, 283, 4,43,45,73,74,75,76,78,141,143,147,170,171,176,177,178,179,275,277,278,281,282].includes(c));
           if (!st._codes.length) delete st._codes;
           dimStyles[name] = st;
           const h = get(g, 105) || get(g, 5); if (h) tableHandles.dimstyle[name] = h;
@@ -895,7 +895,7 @@ const IO = (() => {
           const c = parseInt(get(g, 62, '7'), 10);
           const lt = (get(g, 6) || '').toUpperCase();
           const f = parseInt(get(g, 70, '0'), 10) || 0;
-          const l = { name, color: ACI[Math.abs(c)] ? Math.abs(c) : 7, visible: c >= 0 && !(f & 1), locked: (f & 4) !== 0, lt: LINETYPES[lt] ? lt : 'CONTINUOUS', lw: lwOf(get(g, 370)) };
+          const l = { name, color: ACI[Math.abs(c)] ? Math.abs(c) : 7, visible: c >= 0 && !(f & 1), frozen: (f & 1) !== 0, locked: (f & 4) !== 0, lt: LINETYPES[lt] ? lt : 'CONTINUOUS', lw: lwOf(get(g, 370)) };
           const tc = get(g, 420); if (tc != null && +tc > 0) l.trueColor = +tc;
           const lwv = get(g, 370); if (lwv != null && +lwv > 0) l._lwDxf = +lwv;
           l._flags = f;

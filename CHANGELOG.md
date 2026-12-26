@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.2.139
+- 2D → 3D visual fidelity (building on v1.2.138):
+  - True Three.js r144 linear colour conversion (`convertSRGBToLinear`) and `sRGBEncoding` for embedded image textures, plus continuous dash patterns across polyline vertices (`dashPolyline`).
+  - Preserved `BYBLOCK` (`62=0` / `BYBLOCK` linetype) vs `BYLAYER` inheritance in DXF import/proxy/block expansion, enabled `trueColor` (group 420) on entities and layers in 2D and 3D, imported table-level `DIMSTYLE` colours (`176`/`177`/`178`), and preserved layer `frozen` flags.
+  - Added top-level verbatim DXF/DWG proxy rendering (`OLE2FRAME`, `3DFACE`, `WIPEOUT`, `MLINE`, block `MULTILEADER`, `ACAD_TABLE`, etc.) in 3D and the 3D text overlay; fixed `3DPOLY` Z-flattening, filled `SOLID`/`TRACE`/arrowhead triangles, multi-loop/island hatch triangulation, `WIPEOUT` masking without spurious frames, `pdmode=0` point dots, elevated/multi-level block fills, hidden/frozen layers inside blocks, and `syncScene` / text overlay cache keys (`attDisp`, `pdmode`, `pdsize`, `wipeoutFrame`, `ltScale`, `annoScale`).
+- 3D commands & viewport fixes:
+  - Fixed `View3D.setState()` crash (`syncOrthoSize is not defined`) affecting `3DWALK`/`3DFLY`, `CAMERA` restore, and `DVIEW` zoom.
+  - Fixed `SCALE3D` (Z-only) destroying exact solids (`w.v`/`w.t` instead of `w.verts`/`w.edges`).
+  - Added missing `Kernel.load()`/`Kernel.ok()` guards in `PLANESURF` and `VIEWUPDATE`/`VIEWPROJ`/`VIEWSECTION`/`VIEWDETAIL`, fixed `Kernel.chamferEdges()` missing `mk.Build()`/`mk.IsDone()`, fixed `SOLIDEDIT` rejecting surface entities, fixed `MESHSPLIT` world-space transform, fixed `SURFSWEEP` accepting helix paths, and improved `CONVTOSOLID` negative-volume handling.
+  - Unified `SOLID_CMDS` between `view3d.js` and `app.js` (adding `POLYSOLID`, `3DFACE`, `3DALIGN`, `ROTATE3D`, `OFFSETEDGE`, `TAPER`, `SEPARATE`, `REVSURF`/`TABSURF`/`RULESURF`/`EDGESURF`, `MESHSPLIT`) so 3D clicks are no longer flattened to `z=0`.
+  - Fixed Dynamic UCS locking the drawing plane on click, `3DROTATE` angle click respecting X/Y/Z axis, `REVOLVE` negative full-angle sign & clamp, `LOFT` mesh fallback top-cap triangulation, `FLATSHOT` raycast disposal, `PYRAMID` `lastHeight`, `RENDER` capturing `#cv3d`, desktop `licence::require_active` propagation on `mesh_boolean`, async boolean tab-switch guard, `pick2D` perspective/ray/xline clipping, `drawUCS` orienting to `doc.ucs`, ViewCube arrow animation, `drawCursor` height resize, `clearTransient`, and `pvRenderer` disposal.
+
 ## v1.2.138
 - 3D view now shows a drawing the way the 2D view does. Colours were washed out in the Enhanced visual style (every colour was pushed towards pale tones); drawing lines, fills and images now keep their true colours.
 - 3D view: linetypes (dashed, hidden, centre, dash-dot, phantom, dot) are drawn as dashes, using the layer or object linetype and the linetype scales.
