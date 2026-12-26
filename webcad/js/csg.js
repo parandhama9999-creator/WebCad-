@@ -440,14 +440,14 @@ const CSG3 = (() => {
     return out;
   }
   /* rings: array of rings (same point count). Side quads between consecutive rings, caps on the ends unless closed. */
-  function loft(rings, pts2, closed, triangulateSides) {
+  function loft(rings, pts2, closed, triangulateSides, topPts2) {
     const faces = [], n = rings[0].length;
     const R = closed ? [...rings, rings[0]] : rings;
     for (let k = 0; k < R.length - 1; k++) for (let i = 0; i < n; i++) {
       const j = (i + 1) % n, q = [R[k][i], R[k][j], R[k + 1][j], R[k + 1][i]];
       if (triangulateSides) { faces.push([q[0], q[1], q[2]], [q[0], q[2], q[3]]); } else faces.push(q);
     }
-    if (!closed) { for (const f of capFaces(rings[0], pts2, true)) faces.push(f); for (const f of capFaces(rings[rings.length - 1], pts2, false)) faces.push(f); }
+    if (!closed) { for (const f of capFaces(rings[0], pts2, true)) faces.push(f); for (const f of capFaces(rings[rings.length - 1], topPts2 || pts2, false)) faces.push(f); }
     return fromFaces(faces);
   }
 

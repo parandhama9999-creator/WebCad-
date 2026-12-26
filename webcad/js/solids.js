@@ -199,7 +199,10 @@ const Solid3D = (() => {
         const polys = []; let k = 0;
         for (const n of r.n) { const v = []; for (let i = 0; i < n; i++) { v.push([r.v[3 * (k + i)], r.v[3 * (k + i) + 1], r.v[3 * (k + i) + 2]]); } polys.push({ v }); k += n; }
         return CSG3.fromPolys(polys);
-      } catch (e) { console.warn('Rust boolean failed, using JS', e); }
+      } catch (e) {
+        if (String((e && e.message) || e).startsWith('Licence required:')) throw e;
+        console.warn('Rust boolean failed, using JS', e);
+      }
     }
     return CSG3.boolean(op, a, b);
   }
@@ -208,13 +211,20 @@ const Solid3D = (() => {
   function solidsOf(api, ids) { return ids.map((id) => api.get(id)).filter((e) => isSolidEnt(api.get(e.id) || e)); }
   function runAsync(label, fn) {
     const w = W();
+    const originTab = w.tabId;
     w.log(`${label}…`, 'muted');
     document.body.style.cursor = 'progress';
     setTimeout(async () => {
       try {
         const t0 = performance.now();
         const res = await fn();
-        if (res) w.recordChange(() => res(w.api));
+        if (res) {
+          if (w.tabId !== originTab) {
+            w.log(`${label} finished after switching tabs; result discarded to protect the active drawing.`, 'muted');
+          } else {
+            w.recordChange(() => res(w.api));
+          }
+        }
         w.log(`${label} done (${Math.round(performance.now() - t0)} ms).`, 'muted');
       } catch (e) { w.log(`${label} failed: ${e.message || e}`, 'err'); }
       document.body.style.cursor = '';
@@ -420,6 +430,7 @@ const Solid3D = (() => {
       const h = yield req('distance', `Specify height or [Top radius] <${Ent.fmt(lastH())}>`, { base: c, zDir, options: ['Top radius'], default: lastH() });
       if (opt(h) === 'Top radius') { const v = yield req('distance', 'Specify top radius <0>', { base: c, default: 0 }); if (typeof v === 'number' && v >= 0) rt = v; continue; }
       if (typeof h !== 'number' || Math.abs(h) < 1e-9) return;
+      if (W().S) W().S.lastHeight = h;
       const ex = exact('Pyramid', () => Kernel.prim.pyramid(lc.x, lc.y, z0, R, sides, h, rt));
       api.add(placeOnWP(wp ? ex : (h >= 0 ? feat(ex, { op: 'pyramid', cx: lc.x, cy: lc.y, z: z0, R, sides, h, rt }) : ex), wp) || mk(h));
       return;
@@ -685,7 +696,7 @@ const Solid3D = (() => {
       const dcl = Math.max(-360, Math.min(360, deg));
       let ex = feat(exact('Revolve', () => Kernel.revolve(profileFace(p.e), Al, Ul, dcl)), { op: 'revolve', prof: Features.profileCopy(p.e), ...sketchLink(p.e), A: [...Al], U: [...Ul], deg: dcl });
       if (ex && pl) ex = { ...ex, m: planeMat(pl) };
-      api.add({ ...(ex || solidEnt(meshOnPlane(CSG3.revolve(p.loop, Al, Ul, deg * Math.PI / 180 * (Math.abs(deg) >= 360 ? Math.sign(deg) : 1), Math.max(24, SEG())), pl), 'Revolve')), ...keepProps(p.e) });
+      api.add({ ...(ex || solidEnt(meshOnPlane(CSG3.revolve(p.loop, Al, Ul, dcl * Math.PI / 180, Math.max(24, SEG())), pl), 'Revolve')), ...keepProps(p.e) });
     }
     removeProfiles(api, profs);
   }
@@ -869,7 +880,7 @@ const Solid3D = (() => {
       const M = Mof(deg), m2 = axisName === 'Z' ? G.mRotate(P(b.x, b.y), G.rad(deg)) : null;
       return orig.map((e) => transformEnt3D(e, M, m2)).filter(Boolean);
     };
-    const a = yield req('angle', 'Specify angle start point or type an angle', { base: b }); if (typeof a !== 'number') return;
+    const a = yield req('angle', 'Specify angle start point or type an angle', { base: b, axis: axisName }); if (typeof a !== 'number') return;
     apply3D(api, ids, Mof(a), ax[2] === 1 ? G.mRotate(P(b.x, b.y), G.rad(a)) : null);
     api.log(`${ids.length} object(s) rotated ${Ent.fmt(a)}° about ${axisName}.`);
   }
@@ -1033,23 +1044,27 @@ const Solid3D = (() => {
       return rc.intersectObjects(objs, false).length === 0;
     };
     const proj = (p) => [CSG3.vec.dot(p, R), CSG3.vec.dot(p, U)];
-    for (const m of meshes) {
-      const ed = CSG3.edges(m, 25, D);
-      for (let i = 0; i < ed.length; i += 2) {
-        const a = [m.v[3 * ed[i]], m.v[3 * ed[i] + 1], m.v[3 * ed[i] + 2]], b = [m.v[3 * ed[i + 1]], m.v[3 * ed[i + 1] + 1], m.v[3 * ed[i + 1] + 2]];
-        const pa = proj(a), pb = proj(b);
-        if (Math.hypot(pa[0] - pb[0], pa[1] - pb[1]) < size * 1e-7) continue;
-        const L = CSG3.vec.len(CSG3.vec.sub(b, a)), n = Math.max(1, Math.min(16, Math.ceil(L / (size / 60))));
-        let runStart = 0, runVis = null;
-        for (let k = 0; k <= n; k++) {
-          const vis = k < n ? visible(CSG3.vec.lerp(a, b, (k + 0.5) / n)) : null;
-          if (k === 0) { runVis = vis; continue; }
-          if (vis !== runVis) {
-            if (runVis || withHidden) { const s = CSG3.vec.lerp(a, b, runStart / n), e2 = CSG3.vec.lerp(a, b, k / n), ps = proj(s), pe = proj(e2); out.push([ps[0], ps[1], pe[0], pe[1], !runVis]); }
-            runStart = k; runVis = vis;
+    try {
+      for (const m of meshes) {
+        const ed = CSG3.edges(m, 25, D);
+        for (let i = 0; i < ed.length; i += 2) {
+          const a = [m.v[3 * ed[i]], m.v[3 * ed[i] + 1], m.v[3 * ed[i] + 2]], b = [m.v[3 * ed[i + 1]], m.v[3 * ed[i + 1] + 1], m.v[3 * ed[i + 1] + 2]];
+          const pa = proj(a), pb = proj(b);
+          if (Math.hypot(pa[0] - pb[0], pa[1] - pb[1]) < size * 1e-7) continue;
+          const L = CSG3.vec.len(CSG3.vec.sub(b, a)), n = Math.max(1, Math.min(16, Math.ceil(L / (size / 60))));
+          let runStart = 0, runVis = null;
+          for (let k = 0; k <= n; k++) {
+            const vis = k < n ? visible(CSG3.vec.lerp(a, b, (k + 0.5) / n)) : null;
+            if (k === 0) { runVis = vis; continue; }
+            if (vis !== runVis) {
+              if (runVis || withHidden) { const s = CSG3.vec.lerp(a, b, runStart / n), e2 = CSG3.vec.lerp(a, b, k / n), ps = proj(s), pe = proj(e2); out.push([ps[0], ps[1], pe[0], pe[1], !runVis]); }
+              runStart = k; runVis = vis;
+            }
           }
         }
       }
+    } finally {
+      for (const o of objs) { o.geometry.dispose(); o.material.dispose(); }
     }
     return out;
   }
@@ -1279,14 +1294,15 @@ const Solid3D = (() => {
           const pl = Ent.hasPlane && Ent.hasPlane(profs[i].e) ? profs[i].e.plane : null;
           return r.map(([x, y]) => { const q = pl ? Ent.planeTo3D(pl, P(x, y)) : { x, y, z: 0 }; return [q.x, q.y, q.z || 0]; });
         });
-        const mesh = CSG3.loft(rings, rings2[0], false, false);
+        const mesh = CSG3.loft(rings, rings2[0], false, false, rings2[rings2.length - 1]);
         if (!mesh || !mesh.t.length) { api.log('Loft failed — profiles may be incompatible.'); return; }
         ent = solidEnt(mesh, 'Loft');
       } else {
         rings = rings2.map((r, i) => r.map(([x, y]) => [x, y, i * d]));
         if (d < 0) rings.reverse();
         bottomRing = d < 0 ? rings2[rings2.length - 1] : rings2[0];
-        const mesh = CSG3.loft(rings, bottomRing, false, false);
+        const topRing = d < 0 ? rings2[0] : rings2[rings2.length - 1];
+        const mesh = CSG3.loft(rings, bottomRing, false, false, topRing);
         if (!mesh || !mesh.t.length) { api.log('Loft failed — profiles may be incompatible.'); return; }
         ent = solidEnt(meshOnPlane(mesh, pl0), 'Loft');
       }

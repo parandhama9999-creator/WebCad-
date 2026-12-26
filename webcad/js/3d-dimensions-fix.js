@@ -46,12 +46,92 @@
     /* The text overlay only changes with the drawing or the camera. A mouse move redraws the 3D view many times a second,
        so rebuild it only when its inputs changed. */
     const S3 = View3D.state, W3 = WebCAD._int && WebCAD._int.sceneToken ? WebCAD._int.sceneToken() : '';
-    const key = !S3 ? '' : [W3, S3.persp ? 1 : 0, S3.halfH, S3.dir.join(','), S3.up.join(','), S3.target.join(','), svg.parentElement ? svg.parentElement.clientWidth + 'x' + svg.parentElement.clientHeight : ''].join('|');
-    if (S3 && svg._key === key && svg.firstChild) return;
+    const appS = WebCAD.api && WebCAD.api.S ? WebCAD.api.S : {};
+    const anno = (WebCAD.doc && WebCAD.doc.annoScale) || 1;
+    const key = !S3 ? '' : [W3, anno, appS.attDisp || 'Normal', S3.persp ? 1 : 0, S3.halfH, S3.dir.join(','), S3.up.join(','), S3.target.join(','), svg.parentElement ? svg.parentElement.clientWidth + 'x' + svg.parentElement.clientHeight : ''].join('|');
+    if (S3 && svg._key === key) return;
     svg._key = key;
     svg.replaceChildren();
     const ns = 'http://www.w3.org/2000/svg';
-    const entities = (WebCAD.api && WebCAD.api.visibleEntities && WebCAD.api.visibleEntities()) || [];
+    const visLayer = (lName) => { const l = WebCAD.layerOf ? WebCAD.layerOf(lName) : null; return !l || (l.visible !== false && !l.frozen); };
+    const proxies = (WebCAD._int && WebCAD._int.proxyEnts ? WebCAD._int.proxyEnts() : []).filter((e) => e && visLayer(e.layer));
+    const visEnts = (WebCAD.api && WebCAD.api.visibleEntities && WebCAD.api.visibleEntities()) || [];
+    const entities = proxies.length ? [...proxies, ...visEnts] : visEnts;
+
+    const byId = new Map();      // the label elements of each object, so a hover or selection can mark them
+    const put = (id, el) => { if (id != null) { let a = byId.get(id); if (!a) byId.set(id, a = []); a.push(el); } svg.appendChild(el); };
+    const emitTextEnt = (e, toW, depth, topId) => {
+      if (!e || depth > 8) return;
+      const pic = e.type === 'dim' && e._pic ? Ent.dimPicture(e) : null;
+      const src = pic || (e.type === 'insert' ? e : null);
+      if (src) {
+        let kids = [];
+        try { kids = Ent.children(src) || []; } catch (_) { return; }
+        for (const k of kids) {
+          if (!k || !visLayer(k.layer)) continue;
+          emitTextEnt(k, toW, depth + 1, topId);
+        }
+        return;
+      }
+      if (!TEXT_TYPES.has(e.type)) return;
+      let prims = [];
+      try { prims = Ent.prims(e) || []; } catch (_) { return; }
+      const col = (WebCAD.colorOf && WebCAD.colorOf(e)) || '#f4f7fb';
+      for (const pr of prims) {
+        if (pr.k !== 'text' || pr.s == null || pr.s === '') continue;
+        const p = projectPoint(toW(pr.p));
+        if (!p) continue;
+        const rot = pr.rot || 0;
+        const h = pr.h || 2.5;
+        const pRight = projectPoint(toW({ x: pr.p.x + Math.cos(rot) * h, y: pr.p.y + Math.sin(rot) * h, z: pr.p.z || 0 }));
+        const pUp = projectPoint(toW({ x: pr.p.x - Math.sin(rot) * h, y: pr.p.y + Math.cos(rot) * h, z: pr.p.z || 0 }));
+        const pxH = pUp ? Math.hypot(pUp.x - p.x, pUp.y - p.y) : (pRight ? Math.hypot(pRight.x - p.x, pRight.y - p.y) : 0);
+        if (pxH < 2.5) continue;
+        const angDeg = pRight ? (Math.atan2(pRight.y - p.y, pRight.x - p.x) * 180 / Math.PI) : 0;
+
+        if (pr.shx && typeof SHXFonts !== 'undefined' && SHXFonts.canDraw(pr.s)) {
+          const lay = SHXFonts.layout(pr.s, h, pr.shx, { wf: pr.wf || 1, align: pr.align || 'left', rot, x: pr.p.x, y: pr.p.y, italic: !!pr.italic });
+          let d = '';
+          const z0 = pr.p.z || 0;
+          for (const pl of lay.polylines) {
+            const pts = [];
+            for (const pt of pl) {
+              const sp = projectPoint(toW({ x: pt.x, y: pt.y, z: z0 }));
+              if (sp) pts.push(`${sp.x.toFixed(1)} ${sp.y.toFixed(1)}`);
+            }
+            if (pts.length >= 2) d += 'M' + pts.join('L') + ' ';
+          }
+          if (d) {
+            const path = document.createElementNS(ns, 'path');
+            path.setAttribute('d', d.trim());
+            path.setAttribute('fill', 'none');
+            path.setAttribute('stroke', pr.color || col);
+            path.setAttribute('stroke-width', Math.max(0.6, pxH * (pr.bold ? 0.095 : lay.strokeRatio)).toFixed(2));
+            path.setAttribute('stroke-linecap', 'round');
+              put(topId, path);
+          }
+          continue;
+        }
+
+        const wf = pr.wf && pr.wf > 0 ? pr.wf : 1;
+        const text = document.createElementNS(ns, 'text');
+        text.setAttribute('x', '0');
+        text.setAttribute('y', '0');
+        text.setAttribute('fill', pr.color || col);
+        text.setAttribute('font-family', (Ent.fontCss && Ent.fontCss(pr.font)) || 'Arial, sans-serif');
+        text.setAttribute('font-size', pxH.toFixed(2) + 'px');
+        if (pr.bold) text.setAttribute('font-weight', 'bold');
+        if (pr.italic) text.setAttribute('font-style', 'italic');
+        text.setAttribute('text-anchor', pr.align === 'center' ? 'middle' : pr.align === 'right' ? 'end' : 'start');
+        text.setAttribute('dominant-baseline', 'alphabetic');
+        const parts = [`translate(${p.x.toFixed(2)} ${p.y.toFixed(2)})`];
+        if (Math.abs(angDeg) > 0.2) parts.push(`rotate(${angDeg.toFixed(2)})`);
+        if (Math.abs(wf - 1) > 0.01) parts.push(`scale(${wf.toFixed(3)} 1)`);
+        text.setAttribute('transform', parts.join(' '));
+        text.textContent = String(pr.s);
+        put(topId, text);
+      }
+    };
 
     // what is drawn: block references and unedited imported dimensions are opened into their parts, each with its own colour (as in 2D)
     const parts = [];
@@ -60,74 +140,14 @@
       let lv; try { lv = Ent.leaves ? Ent.leaves(e0) : [e0]; } catch (_) { lv = [e0]; }
       for (const k of lv) if (TEXT_TYPES.has(k.type) || k.type === 'insert') parts.push([k, e0.id]);
     }
-    const byId = new Map();      // the label elements of each object, so a hover or selection can mark them
-    const put = (id, el) => { let a = byId.get(id); if (!a) byId.set(id, a = []); a.push(el); svg.appendChild(el); };
     for (const [e, topId] of parts) {
       const isIns = e.type === 'insert';
-
-      let prims = [];
-      try { prims = Ent.prims(e) || []; } catch (_) { continue; }
-      const col = (WebCAD.colorOf && WebCAD.colorOf(e)) || '#f4f7fb';
+      if (!TEXT_TYPES.has(e.type) && !isIns) continue;
       const lvl = isIns && (e.z || (e.arr && (e.arr.levels | 0) > 1)) && Ent.arrLevelPlanes ? Ent.arrLevelPlanes(e) : null;
       const planes = lvl && lvl.length ? lvl : [e.plane || null];
-
       for (const pl of planes) {
         const toW = (q) => (pl ? Ent.planeTo3D(pl, q) : { x: q.x, y: q.y, z: q.z || 0 });
-        for (const pr of prims) {
-          if (pr.k !== 'text' || pr.s == null || pr.s === '') continue;
-          const p = projectPoint(toW(pr.p));
-          if (!p) continue;
-          const rot = pr.rot || 0;
-          const h = pr.h || 2.5;
-          const pRight = projectPoint(toW({ x: pr.p.x + Math.cos(rot) * h, y: pr.p.y + Math.sin(rot) * h, z: pr.p.z || 0 }));
-          const pUp = projectPoint(toW({ x: pr.p.x - Math.sin(rot) * h, y: pr.p.y + Math.cos(rot) * h, z: pr.p.z || 0 }));
-          const pxH = pUp ? Math.hypot(pUp.x - p.x, pUp.y - p.y) : (pRight ? Math.hypot(pRight.x - p.x, pRight.y - p.y) : 0);
-          if (pxH < 2.5) continue;
-          const angDeg = pRight ? (Math.atan2(pRight.y - p.y, pRight.x - p.x) * 180 / Math.PI) : 0;
-
-          if (pr.shx && typeof SHXFonts !== 'undefined' && SHXFonts.canDraw(pr.s)) {
-            const lay = SHXFonts.layout(pr.s, h, pr.shx, { wf: pr.wf || 1, align: pr.align || 'left', rot, x: pr.p.x, y: pr.p.y, italic: !!pr.italic });
-            let d = '';
-            const z0 = pr.p.z || 0;
-            for (const pl of lay.polylines) {
-              const pts = [];
-              for (const pt of pl) {
-                const sp = projectPoint(toW({ x: pt.x, y: pt.y, z: z0 }));
-                if (sp) pts.push(`${sp.x.toFixed(1)} ${sp.y.toFixed(1)}`);
-              }
-              if (pts.length >= 2) d += 'M' + pts.join('L') + ' ';
-            }
-            if (d) {
-              const path = document.createElementNS(ns, 'path');
-              path.setAttribute('d', d.trim());
-              path.setAttribute('fill', 'none');
-              path.setAttribute('stroke', pr.color || col);
-              path.setAttribute('stroke-width', Math.max(0.65, Math.min(2000, pxH) * (pr.bold ? 0.095 : lay.strokeRatio)).toFixed(2));
-              path.setAttribute('stroke-linecap', 'round');
-              path.setAttribute('stroke-linejoin', 'round');
-              put(topId, path);
-            }
-            continue;
-          }
-
-          const text = document.createElementNS(ns, 'text');
-          text.setAttribute('x', p.x.toFixed(1));
-          text.setAttribute('y', p.y.toFixed(1));
-          text.setAttribute('fill', pr.color || col);
-          text.setAttribute('font-family', (Ent.fontCss && Ent.fontCss(pr.font)) || 'Arial, sans-serif');
-          text.setAttribute('font-size', Math.min(2000, pxH).toFixed(2) + 'px');   // the real size: 2D draws it exactly so
-          if (pr.bold) text.setAttribute('font-weight', 'bold');
-          if (pr.italic) text.setAttribute('font-style', 'italic');
-          text.setAttribute('text-anchor', pr.align === 'center' ? 'middle' : pr.align === 'right' ? 'end' : 'start');
-          text.setAttribute('dominant-baseline', 'alphabetic');
-          const wf = pr.wf && pr.wf !== 1 ? pr.wf : 1;      // width factor: the text is stretched sideways from its start point
-          const tf = [];
-          if (Math.abs(angDeg) > 0.2) tf.push(`rotate(${angDeg.toFixed(2)} ${p.x.toFixed(1)} ${p.y.toFixed(1)})`);
-          if (wf !== 1) tf.push(`translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${wf} 1) translate(${(-p.x).toFixed(1)} ${(-p.y).toFixed(1)})`);
-          if (tf.length) text.setAttribute('transform', tf.join(' '));
-          text.textContent = String(pr.s);
-          put(topId, text);
-        }
+        emitTextEnt(e, toW, 0, topId);
       }
     }
     labels = byId; marked = new Map(); mark(lastSel, lastHover);

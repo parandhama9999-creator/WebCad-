@@ -222,7 +222,7 @@
     const size = { HD: [1280, 720], FullHD: [1920, 1080], '4K': [3840, 2160] }[opt(s)] || null;
     let width = 1920, height = 1080;
     if (size) [width, height] = size;
-    else { const c = document.querySelector('#canvas') || document.querySelector('canvas'); if (c) { width = Math.max(320, c.clientWidth); height = Math.max(240, c.clientHeight); } }
+    else { const c = (window.View3D && View3D.active && View3D.active() && document.querySelector('#cv3d')) || document.querySelector('#canvas') || document.querySelector('canvas'); if (c) { width = Math.max(320, c.clientWidth); height = Math.max(240, c.clientHeight); } }
     const t0 = performance.now();
     try { last = renderImage({ quality: opt(k) || 'Medium', width, height }); } catch (e) { api.log(`Render failed: ${(e && e.message) || e}`, 'err'); return; }
     api.log(`Rendered ${last.objects} object(s) at ${width} × ${height} in ${Math.round(performance.now() - t0)} ms.`);

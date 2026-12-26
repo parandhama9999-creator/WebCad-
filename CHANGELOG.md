@@ -1,13 +1,24 @@
 # Changelog
 
-## v1.2.139
+## v1.2.140
 - 3D view: object snap tracking. Rest the pointer on a snap point to acquire it, then the pointer locks to the paths through it along the working plane's axes (and the polar angles with Polar on, and Z for solid commands) and to where two paths cross, with green guides and a label as in 2D. Polar tracking shows its guide too.
 - 3D view: intersection, apparent intersection, perpendicular, tangent and nearest snaps work for objects on the XY plane; every snap shows the same marker and name as in 2D. The snap marker no longer appears when no point is asked for.
 - 3D view: faster pointer. Hover highlights, the selection window and line previews are drawn on the light cursor layer, so moving over a crowded drawing no longer redraws it.
 - 3D view: highlights. A hovered object is thickened in its own colour, a selected one is wide blue; texts and dimension texts are highlighted too, and the highlight follows an object that was moved or edited.
 - 3D view: lineweights are shown when the lineweight display is on, also together with linetypes. Dashes follow the zoom exactly as in 2D.
-- 3D view: mid-tone colours (orange, grey ...) and pictures were still too pale; they now match 2D exactly. Arrowheads are filled.
-- Fixed: a drawing with a fill inside a raised or multi-level block could stop the 3D view (since v1.2.138).
+- 3D view: the background is the 2D background colour again (it had turned almost black in v1.2.139), and a command started while the view is still turning no longer leaves the view tilted.
+
+## v1.2.139
+- 2D → 3D visual fidelity (building on v1.2.138):
+  - True Three.js r144 linear colour conversion (`convertSRGBToLinear`) and `sRGBEncoding` for embedded image textures, plus continuous dash patterns across polyline vertices (`dashPolyline`).
+  - Preserved `BYBLOCK` (`62=0` / `BYBLOCK` linetype) vs `BYLAYER` inheritance in DXF import/proxy/block expansion, enabled `trueColor` (group 420) on entities and layers in 2D and 3D, imported table-level `DIMSTYLE` colours (`176`/`177`/`178`), and preserved layer `frozen` flags.
+  - Added top-level verbatim DXF/DWG proxy rendering (`OLE2FRAME`, `3DFACE`, `WIPEOUT`, `MLINE`, block `MULTILEADER`, `ACAD_TABLE`, etc.) in 3D and the 3D text overlay; fixed `3DPOLY` Z-flattening, filled `SOLID`/`TRACE`/arrowhead triangles, multi-loop/island hatch triangulation, `WIPEOUT` masking without spurious frames, `pdmode=0` point dots, elevated/multi-level block fills, hidden/frozen layers inside blocks, and `syncScene` / text overlay cache keys (`attDisp`, `pdmode`, `pdsize`, `wipeoutFrame`, `ltScale`, `annoScale`).
+- 3D commands & viewport fixes:
+  - Fixed `View3D.setState()` crash (`syncOrthoSize is not defined`) affecting `3DWALK`/`3DFLY`, `CAMERA` restore, and `DVIEW` zoom.
+  - Fixed `SCALE3D` (Z-only) destroying exact solids (`w.v`/`w.t` instead of `w.verts`/`w.edges`).
+  - Added missing `Kernel.load()`/`Kernel.ok()` guards in `PLANESURF` and `VIEWUPDATE`/`VIEWPROJ`/`VIEWSECTION`/`VIEWDETAIL`, fixed `Kernel.chamferEdges()` missing `mk.Build()`/`mk.IsDone()`, fixed `SOLIDEDIT` rejecting surface entities, fixed `MESHSPLIT` world-space transform, fixed `SURFSWEEP` accepting helix paths, and improved `CONVTOSOLID` negative-volume handling.
+  - Unified `SOLID_CMDS` between `view3d.js` and `app.js` (adding `POLYSOLID`, `3DFACE`, `3DALIGN`, `ROTATE3D`, `OFFSETEDGE`, `TAPER`, `SEPARATE`, `REVSURF`/`TABSURF`/`RULESURF`/`EDGESURF`, `MESHSPLIT`) so 3D clicks are no longer flattened to `z=0`.
+  - Fixed Dynamic UCS locking the drawing plane on click, `3DROTATE` angle click respecting X/Y/Z axis, `REVOLVE` negative full-angle sign & clamp, `LOFT` mesh fallback top-cap triangulation, `FLATSHOT` raycast disposal, `PYRAMID` `lastHeight`, `RENDER` capturing `#cv3d`, desktop `licence::require_active` propagation on `mesh_boolean`, async boolean tab-switch guard, `pick2D` perspective/ray/xline clipping, `drawUCS` orienting to `doc.ucs`, ViewCube arrow animation, `drawCursor` height resize, `clearTransient`, and `pvRenderer` disposal.
 
 ## v1.2.138
 - 3D view now shows a drawing the way the 2D view does. Colours were washed out in the Enhanced visual style (every colour was pushed towards pale tones); drawing lines, fills and images now keep their true colours.

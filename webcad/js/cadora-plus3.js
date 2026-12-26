@@ -156,7 +156,7 @@
     if (!e || e.type !== 'insert' || !e.view) { api.log('Select a drawing view made by VIEWBASE.'); return; }
     const solids = (e.view.src || []).map(modelEnt).filter((s) => s && (Solid3D.isSolid ? Solid3D.isSolid(s) : (s.type === 'solid' && !s.surface && !s.isMesh)));
     if (!solids.length) { api.log('The model of this view was deleted.'); return; }
-    if (!Kernel.ok()) yield* waitFor(Kernel.load());
+    if (!Kernel.ok()) { yield* waitFor(Kernel.load()); if (!Kernel.ok()) { api.log('3D kernel could not be loaded.', 'err'); return; } }
     const n = yield* projectedLoop(api, solids, { d: e.view.d, x: e.view.x }, P(e.x, e.y), e.sx, e.view.hidden, e.view.first, e.view);
     api.log(`${n} projected view(s) created.`);
   }
@@ -227,7 +227,7 @@
   }
   const allViews = () => { const d = W().doc; return [...d.entities, ...(d.layouts || []).flatMap((L) => L.ents)].filter((e) => e.type === 'insert' && e.view); };
   function* VIEWUPDATE(api) {
-    if (!Kernel.ok()) yield* waitFor(Kernel.load());
+    if (!Kernel.ok()) { yield* waitFor(Kernel.load()); if (!Kernel.ok()) { api.log('3D kernel could not be loaded.', 'err'); return; } }
     const views = allViews();
     let n = 0, gone = 0;
     for (const e of views) {
@@ -257,7 +257,7 @@
   }
   function* VIEWSECTION(api) {
     const pv = yield* pickView(api, 'Select parent view'); if (!pv) return;
-    if (!Kernel.ok()) yield* waitFor(Kernel.load());
+    if (!Kernel.ok()) { yield* waitFor(Kernel.load()); if (!Kernel.ok()) { api.log('3D kernel could not be loaded.', 'err'); return; } }
     const solids = pv.view.src.map(modelEnt).filter((x) => x && x.type === 'solid');
     if (!solids.every((x) => Kernel.hasBrep(x))) { api.log('Section views need exact solids (made while the 3D kernel was loaded).'); return; }
     const k = pv.sx, toLocal = (q) => P((q.x - pv.x) / k, (q.y - pv.y) / k);
@@ -321,7 +321,7 @@
   }
   function* VIEWDETAIL(api) {
     const pv = yield* pickView(api, 'Select parent view'); if (!pv) return;
-    if (!Kernel.ok()) yield* waitFor(Kernel.load());
+    if (!Kernel.ok()) { yield* waitFor(Kernel.load()); if (!Kernel.ok()) { api.log('3D kernel could not be loaded.', 'err'); return; } }
     const k = pv.sx;
     const c = yield req('point', 'Specify center point of detail'); if (!isPt(c)) return;
     api.preview = (q) => [{ type: 'circle', cx: c.x, cy: c.y, r: Math.max(1e-6, G.dist(c, q)) }];

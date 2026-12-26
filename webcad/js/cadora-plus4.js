@@ -40,7 +40,7 @@
     const r = yield req('entity', prompt);
     if (!r || !r.id) return null;
     const e = api.get(r.id);
-    if (!e || e.type !== 'solid' || e.isMesh) { api.log('Select a 3D solid.'); return null; }
+    if (!e || e.type !== 'solid' || e.isMesh || e.surface) { api.log('Select a 3D solid.'); return null; }
     if (!Kernel.hasBrep(e)) { api.log('This solid has no exact geometry (made without the 3D kernel); SOLIDEDIT needs an exact solid.'); return null; }
     return e;
   }
@@ -224,9 +224,10 @@
   }
 
   /* ================= surfaces ================= */
-  const OPEN_CURVES = new Set(['line', 'arc', 'pline', 'spline', 'ellipse', 'circle', 'poly3d']);
+  const OPEN_CURVES = new Set(['line', 'arc', 'pline', 'spline', 'ellipse', 'circle', 'poly3d', 'helix']);
   const surfEnt = (shape, kind, src) => ({ ...ent(shape, kind, { surface: true }), ...keep(src) });
   function* PLANESURF(api) {
+    if (!(yield* kernelReady(api))) return;
     const r = yield req('point', 'Specify first corner or [Object]', { options: ['Object'] });
     if (opt(r) === 'Object') {
       const ids = yield* sel(api, 'Select closed planar objects'); if (!ids) return;
@@ -607,7 +608,7 @@
       const m = Solid3D.world(e);
       let out = null;
       if (exactOk && m.t.length / 3 <= 6000) out = K(api, 'Convert to solid', () => ent(Kernel.meshToSolid(m), 'Solid'));
-      if (!out) { const vol = CSG3.massProps(m).volume; if (!(vol > 0)) { api.log('The mesh is not closed; it cannot become a solid.'); continue; } out = { type: 'solid', kind: 'Solid', mesh: { v: Array.from(m.v), t: Array.from(m.t) } }; }
+      if (!out) { const vol = CSG3.massProps(m).volume; if (Math.abs(vol) < 1e-9) { api.log('The mesh is not closed; it cannot become a solid.'); continue; } out = { type: 'solid', kind: 'Solid', mesh: { v: Array.from(vol < 0 ? CSG3.flip(m).v : m.v), t: Array.from(vol < 0 ? CSG3.flip(m).t : m.t) } }; }
       api.replace(e.id, { ...out, ...keep(e) }); n++;
     }
     api.log(`${n} mesh object(s) converted to solids.`);
@@ -682,7 +683,8 @@
       if (Math.hypot(n[0], n[1], n[2]) < 1e-9) n = [-line[1], line[0], 0];   // plan view: a vertical plane through the line
       p0 = [a.x, a.y, a.z || 0];
     }
-    const parts = splitMeshByPlane(e.pmesh, p0, n);
+    const worldPm = e.m && window.Solid3D && Solid3D.tx ? { v: e.pmesh.v.map((p) => Solid3D.tx(e.m, p)), f: e.pmesh.f } : e.pmesh;
+    const parts = splitMeshByPlane(worldPm, p0, n);
     if (parts.length < 2) { api.log('The cutting plane does not cross the mesh; nothing split.'); return; }
     api.remove(e.id);
     for (const p of parts) api.add({ ...meshEntity(p, 0), ...keep(e) });

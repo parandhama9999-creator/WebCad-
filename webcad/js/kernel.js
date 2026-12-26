@@ -277,6 +277,10 @@ const Kernel = (() => {
         if (!best) { mk.Add(d1, edge.wrapped); continue; }
         mk.Add(d1, d2, edge.wrapped, best.wrapped);
       }
+      const range = new oc.Message_ProgressRange();
+      mk.Build(range);
+      if (range.delete) range.delete();
+      if (!mk.IsDone()) throw new Error('chamfer could not be built for the selected edge(s)');
       return validShape(mk.Shape());
     } finally { mk.delete(); }
   }

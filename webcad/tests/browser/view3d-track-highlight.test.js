@@ -102,6 +102,14 @@ const near = (a, b, t = 1e-6) => Math.abs(a - b) < t;
   const mv = await shot([[31, 40], [31, 30]]);
   check('the highlight follows a moved object', mv[0].n === 0 && mv[1].n >= 2, JSON.stringify(mv));
 
+  /* ---- a command typed while the view is still turning does not leave it tilted; the background is the 2D one ---- */
+  await page.evaluate(() => { WebCAD.selection.clear(); View3D.setView('SE Isometric'); }); await page.waitForTimeout(700);
+  await page.evaluate(() => { View3D.setView('Top'); ['ZOOM', 'W', '0,-10', '60,60'].forEach((c) => WebCAD.submit(c)); }); await page.waitForTimeout(900);
+  const dir = await page.evaluate(() => View3D.state.dir);
+  check('view change completes although a command ran meanwhile', dir[2] === 1, JSON.stringify(dir));
+  const bg = await page.evaluate(async (im) => { const i = new Image(); i.src = 'data:image/png;base64,' + im; await i.decode(); const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d'); x.drawImage(i, -300, -500); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); }, (await page.screenshot()).toString('base64'));
+  check('3D background is the 2D background colour', bg.join() === '33,40,48', JSON.stringify(bg));
+
   /* ---- lineweight, linetype, colours ---- */
   await setS({ lwt: true });
   await load({ layers: [{ name: '0', color: 7 }, { name: 'D', color: 3, lt: 'DASHED' }, { name: 'W', color: 30, lw: 1.0 }], entities: [

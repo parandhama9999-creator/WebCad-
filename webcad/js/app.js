@@ -188,8 +188,12 @@
   const isVpFrozen = (layerName) => { const vp = curVport(); return !!(vp && Array.isArray(vp.vpFrozen) && vp.vpFrozen.includes(layerName)); };
   const isVisible = (e) => { const l = layerOf(e.layer); return !e._refHidden && !e._hidden && l.visible !== false && !l.frozen && !isVpFrozen(e.layer); };   // a reference open in REFEDIT or HIDEOBJECTS is hidden
   const isEditable = (e) => isVisible(e) && !layerOf(e.layer).locked;
-  const colorIdx = (e) => (e.color != null ? e.color : layerOf(e.layer).color);
-  const colorOf = (e) => ACI[colorIdx(e)] || '#ffffff';
+  const trueHex = (tc) => (tc != null && tc > 0 ? '#' + ((tc | 0) & 0xffffff).toString(16).padStart(6, '0') : null);
+  const colorIdx = (e) => (e.color != null && e.color !== 0 ? e.color : layerOf(e.layer).color);
+  const colorOf = (e) => {
+    const tc = e.trueColor != null ? trueHex(e.trueColor) : (e.color == null ? trueHex(layerOf(e.layer).trueColor) : null);
+    return tc || ACI[colorIdx(e)] || '#ffffff';
+  };
   const ltOf = (e) => e.lt || layerOf(e.layer).lt || 'CONTINUOUS';
   const lwOf = (e) => (e.lw != null ? e.lw : (layerOf(e.layer).lw != null ? layerOf(e.layer).lw : 0.25));
   const bboxCache = new WeakMap();
@@ -375,7 +379,7 @@
     doc = normalizeDoc(JSON.parse(json));
     if (activity) Object.defineProperty(doc, 'activityLog', { value: activity, writable: true, configurable: true, enumerable: false });
     selection.clear();
-    if (window.View3D && View3D.clearTransient) View3D.clearTransient();
+    if (window.View3D && View3D.clearTransient) View3D.clearTransient(true);
     if (space.mode !== 'model' && (!doc.layouts[space.li] || (space.mode === 'mspace' && !doc.layouts[space.li].ents.some((e) => e.id === space.vid)))) space = { mode: 'model' };
     styleVersion++;
     syncMap(); refreshLayoutTabs(); refreshAll();
@@ -6223,8 +6227,8 @@
       sync3dCursor: (p3, snapHit3, cx, cy, hvId, hvGrip, heightVal) => {
         const rc = canvas.getBoundingClientRect();
         mouse.inside = true; mouse.sx = cx - rc.left; mouse.sy = cy - rc.top;
-        const SOLID_CMDS = { BOX:1,WEDGE:1,CYLINDER:1,CONE:1,SPHERE:1,TORUS:1,PYRAMID:1,POLYSOLID:1,EXTRUDE:1,PRESSPULL:1,REVOLVE:1,SWEEP:1,LOFT:1,UNION:1,SUBTRACT:1,INTERSECT:1,INTERFERE:1,SLICE:1,SECTIONPLANE:1,SEPARATE:1,SOLIDEDIT:1,FILLETEDGE:1,CHAMFEREDGE:1,SHELL:1,OFFSETEDGE:1,IMPRINT:1,PROJECTGEOMETRY:1 };
-        const plane = (cmd && cmd.req && (cmd.req.type === 'point' || cmd.req.type === 'distance' || cmd.req.type === 'angle') && cmd.plane && !SOLID_CMDS[cmd.name]) ? cmd.plane : null;
+        const isSolidCmd = !!(cmd && ((window.View3D && View3D.SOLID_CMDS && View3D.SOLID_CMDS.has(cmd.name)) || ({ BOX:1,WEDGE:1,CYLINDER:1,CONE:1,SPHERE:1,TORUS:1,PYRAMID:1,POLYSOLID:1,EXTRUDE:1,PRESSPULL:1,REVOLVE:1,SWEEP:1,LOFT:1,UNION:1,SUBTRACT:1,INTERSECT:1,INTERFERE:1,SLICE:1,SECTIONPLANE:1,SEPARATE:1,SOLIDEDIT:1,FILLETEDGE:1,CHAMFEREDGE:1,SHELL:1,OFFSETEDGE:1,IMPRINT:1,PROJECTGEOMETRY:1 })[cmd.name]));
+        const plane = (cmd && cmd.req && (cmd.req.type === 'point' || cmd.req.type === 'distance' || cmd.req.type === 'angle') && cmd.plane && !isSolidCmd) ? cmd.plane : null;
         const local = (plane && Ent.planeFrom3D) ? Ent.planeFrom3D(plane, p3) : null;
         cursor = local ? { x: local.x, y: local.y, z: p3.z || 0 } : { x: p3.x, y: p3.y, z: p3.z || 0 };
         snapHit = snapHit3 ? { x: snapHit3[0], y: snapHit3[1], z: snapHit3[2] || 0, type: snapHit3[3], _w: { x: snapHit3[0], y: snapHit3[1], z: snapHit3[2] || 0 } } : null;
@@ -6238,7 +6242,7 @@
       refreshSelectionUI, render, groupMembers, editEntityAt, closeTextEditor, showSnapOverrideMenu,
       tracked: () => tracked, toggleTracked, findSnapAt, drawSnapMarkerOn: (g, x, y, k) => drawSnapMarker({ k }, g, { x, y }), labelOn: (g, t, x, y, c) => label(t, x, y, c, g),
       w2s, s2w, pickAllAt, gripAt, selectDone, hoverId: () => hoverId, setHoverHighlight: (id) => { hoverId = id; render(); },
-      typeNames: TYPE_NAMES, setWorkspace, applyUiTheme, saveSettings: autosave,
+      typeNames: TYPE_NAMES, setWorkspace, applyUiTheme, saveSettings: autosave, proxyEnts: () => proxyEnts(),
     },
   };
   setTimeout(() => {
