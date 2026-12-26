@@ -338,3 +338,6 @@ jobs:
 
       - name: 3D object tracking, snaps, highlight, lineweight and linetype
         run: node webcad/tests/browser/view3d-track-highlight.test.js
+
+      - name: Snaps on the edges of solids
+        run: node webcad/tests/browser/snap-solid-edges.test.js

@@ -998,10 +998,8 @@ const View3D = (() => {
     }
     flushFills();
     for (const o of gSolids.children) {
-      const s = Solid3D.edgeSegs(o.userData.e);
-      for (let i = 0; i < s.length && snapPts.length < 60000; i += 6) {
-        snapPts.push([s[i], s[i + 1], s[i + 2], 'end'], [s[i + 3], s[i + 4], s[i + 5], 'end'], [(s[i] + s[i + 3]) / 2, (s[i + 1] + s[i + 4]) / 2, (s[i + 2] + s[i + 5]) / 2, 'mid']);
-      }
+      const room = 60000 - snapPts.length;
+      if (room > 0) for (const q of solidEdges(o.userData.e).snaps.slice(0, room)) snapPts.push(q);
       for (const c of Solid3D.centers(o.userData.e)) snapPts.push([c[0], c[1], c[2], 'cen']);
     }
     while (g2d.children.length) disposeObject(g2d.children.pop());
@@ -1726,6 +1724,180 @@ const View3D = (() => {
     return (snapScr = out);
   }
   const isXY = (pl) => !pl || (Math.abs(pl.x.x - 1) < 1e-9 && Math.abs(pl.y.y - 1) < 1e-9 && Math.abs(pl.o.x) + Math.abs(pl.o.y) + Math.abs(pl.o.z || 0) < 1e-9);
+  /* ---------- snapping on edges in space ----------
+     Edges of solids are stored as short straight pieces. edgeModel() finds the pieces that together are a circle or an arc, so round edges
+     snap on the true curve (and have quadrants and an arc midpoint, not an "endpoint" at every piece). seg: 6 numbers per piece. */
+  const vs = { sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], at: (a, d, k) => [a[0] + d[0] * k, a[1] + d[1] * k, a[2] + d[2] * k],
+    cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], len: (a) => Math.hypot(a[0], a[1], a[2]) };
+  function circle3(a, b, c) {
+    const u = vs.sub(b, a), v = vs.sub(c, a), n = vs.cross(u, v), nn = vs.dot(n, n), uu = vs.dot(u, u), vv = vs.dot(v, v);
+    if (nn < 1e-18 * uu * vv || !(nn > 0)) return null;
+    const w = vs.cross(n, u), x = vs.cross(v, n), o = [0, 1, 2].map((i) => a[i] + (vv * w[i] + uu * x[i]) / (2 * nn)), L = Math.sqrt(nn);
+    return { c: o, n: [n[0] / L, n[1] / L, n[2] / L], r: vs.len(vs.sub(a, o)) };
+  }
+  function edgeModel(seg) {
+    const n = seg.length / 6, ends = new Int32Array(2 * n), arcOf = new Int32Array(n).fill(-1), verts = [], at = [], ids = new Map(), arcs = [];
+    for (let i = 0; i < 2 * n; i++) {
+      const v = [seg[3 * i], seg[3 * i + 1], seg[3 * i + 2]], k = Math.round(v[0] * 1e5) + ',' + Math.round(v[1] * 1e5) + ',' + Math.round(v[2] * 1e5);
+      let id = ids.get(k); if (id === undefined) { id = verts.length; ids.set(k, id); verts.push(v); at.push([]); }
+      ends[i] = id; at[id].push(i >> 1);
+    }
+    const other = (e, v) => (ends[2 * e] === v ? ends[2 * e + 1] : ends[2 * e]);
+    const COS = Math.cos(13 * Math.PI / 180);       // pieces of a curve turn only a little at each joint; more is a real corner
+    const turnOk = (a, b, c) => { const u = vs.sub(verts[b], verts[a]), v = vs.sub(verts[c], verts[b]), q = vs.len(u) * vs.len(v); return q > 0 && vs.dot(u, v) / q > COS; };
+    const next = (e, from, to, C) => {               // the piece that carries the curve on past vertex 'to'
+      for (const f of at[to]) {
+        if (f === e || arcOf[f] >= 0) continue;
+        const w = other(f, to); if (w === from || !turnOk(from, to, w)) continue;
+        if (C) { const d = vs.sub(verts[w], C.c); if (Math.abs(vs.len(d) - C.r) < 1e-3 * C.r && Math.abs(vs.dot(d, C.n)) < 1e-3 * C.r) return f; } else return f;
+      }
+      return -1;
+    };
+    for (let e = 0; e < n; e++) {
+      if (arcOf[e] >= 0 || ends[2 * e] === ends[2 * e + 1]) continue;
+      const a = ends[2 * e], b = ends[2 * e + 1], f = next(e, a, b, null); if (f < 0) continue;
+      const c = other(f, b), l1 = vs.len(vs.sub(verts[b], verts[a])), l2 = vs.len(vs.sub(verts[c], verts[b]));
+      if (Math.abs(l1 - l2) > 0.05 * Math.max(l1, l2)) continue;       // two pieces of one curve are equally long (cut ones join in below)
+      const C = circle3(verts[a], verts[b], verts[c]); if (!C) continue;
+      const pcs = [e, f], pts = [a, b, c], used = new Set(pcs);
+      for (const dir of [1, 0]) for (;;) {
+        const L = pts.length, from = dir ? pts[L - 2] : pts[1], to = dir ? pts[L - 1] : pts[0];
+        if (pts[0] === pts[L - 1]) break;
+        const g = next(dir ? pcs[pcs.length - 1] : pcs[0], from, to, C); if (g < 0 || used.has(g)) break;
+        used.add(g); const w = other(g, to); if (dir) { pcs.push(g); pts.push(w); } else { pcs.unshift(g); pts.unshift(w); }
+      }
+      if (pcs.length < 3) continue;
+      const L = pts.length, closed = pts[0] === pts[L - 1], T = circle3(verts[pts[0]], verts[pts[Math.floor(L / 3)]], verts[pts[Math.floor(2 * L / 3)]]) || C;
+      const id = arcs.length; arcs.push({ ...T, closed, pts }); for (const q of pcs) arcOf[q] = id;
+    }
+    const snaps = [], done = new Uint8Array(verts.length);
+    for (const A of arcs) for (let i = A.closed ? 0 : 1; i < A.pts.length - 1; i++) if (at[A.pts[i]].length === 2) done[A.pts[i]] = 1;      // joints inside a curve
+    for (let v = 0; v < verts.length; v++) if (!done[v]) snaps.push([...verts[v], 'end']);
+    for (let e = 0; e < n; e++) if (arcOf[e] < 0) { const o = 6 * e; snaps.push([(seg[o] + seg[o + 3]) / 2, (seg[o + 1] + seg[o + 4]) / 2, (seg[o + 2] + seg[o + 5]) / 2, 'mid']); }
+    for (const A of arcs) {
+      const X = Math.abs(A.n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]; let u = vs.at(X, A.n, -vs.dot(X, A.n)); u = u.map((q) => q / vs.len(u)); const w = vs.cross(A.n, u);
+      const onArc = (p) => A.closed || A.pts.some((q, i) => { if (!i) return false; const a = verts[A.pts[i - 1]], d = vs.sub(verts[q], a), t = vs.dot(vs.sub(p, a), d) / vs.dot(d, d); return t >= -1e-6 && t <= 1 + 1e-6 && vs.len(vs.sub(p, vs.at(a, d, t))) < 0.02 * A.r; });
+      for (const [d, k] of [[u, A.r], [u, -A.r], [w, A.r], [w, -A.r]]) { const p = vs.at(A.c, d, k); if (onArc(p)) snaps.push([...p, 'quad']); }
+      if (!A.closed) {      // middle of the arc, by angle
+        const a = vs.sub(verts[A.pts[0]], A.c), m = verts[A.pts[A.pts.length >> 1]], b = vs.sub(verts[A.pts[A.pts.length - 1]], A.c); let h = [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+        if (vs.len(h) < 1e-6 * A.r) h = vs.cross(A.n, a); if (vs.dot(h, vs.sub(m, A.c)) < 0) h = h.map((q) => -q);
+        snaps.push([...vs.at(A.c, h, A.r / vs.len(h)), 'mid']);
+      }
+    }
+    return { seg, arcOf, arcs, ends, snaps };
+  }
+  const solidEdgeCache = new WeakMap();
+  function solidEdges(e) { let m = solidEdgeCache.get(e); if (!m) solidEdgeCache.set(e, m = edgeModel(Solid3D.edgeSegs(e))); return m; }
+  /* every edge a point can be calculated on: the solids' edges, and drawn objects (lines, circles ...) in space or beside a solid */
+  let spaceEdges = null, spaceFor = null, spaceScr = null, spaceScrKey = '';
+  function edgesInSpace() {
+    if (spaceEdges && spaceFor === snapPts) return spaceEdges;
+    spaceFor = snapPts; spaceScr = null;
+    const list = gSolids.children.map((o) => ({ id: o.userData.id, m: solidEdges(o.userData.e), flat: false }));
+    const skip = new Set(['solid', 'dim', 'hatch', 'text', 'mtext', 'table', 'gdtol', 'datum', 'attdef', 'image', 'leader']);
+    const raised = (e) => Ent.hasPlane(e) || !!e.z || e.type === 'poly3d' || e.type === 'helix';
+    const ents = lastEnts.filter((e) => e.id != null && !skip.has(e.type));
+    let left = 60000;
+    if (list.length || ents.some(raised)) for (const e of ents) {
+      const ks = segsOf(e.id); if (!ks || ks.length > 4000 || (left -= ks.length) < 0) continue;
+      const a = new Float64Array(6 * ks.length); ks.forEach((k, i) => { for (let j = 0; j < 6; j++) a[6 * i + j] = seg2d[6 * k + j]; });
+      list.push({ id: e.id, m: edgeModel(a), flat: !raised(e) });
+    }
+    return (spaceEdges = list);
+  }
+  const lineAt = (a, d, ray) => {      // parameter on a + k d nearest the line of sight
+    const o = [ray.origin.x, ray.origin.y, ray.origin.z], r = [ray.direction.x, ray.direction.y, ray.direction.z], w = vs.sub(a, o), dd = vs.dot(d, d), b = vs.dot(d, r), den = dd - b * b;
+    return den > 1e-9 * dd ? (b * vs.dot(r, w) - vs.dot(d, w)) / den : null;
+  };
+  function meet(A, B, tol) {      // where two edges (straight or round) really cross in space
+    const out = [];
+    const lineCircle = (a, d, C) => {
+      const k = vs.dot(d, C.n), h = vs.dot(vs.sub(a, C.c), C.n), D = vs.len(d);
+      if (Math.abs(k) < 1e-9 * D) {
+        if (Math.abs(h) > tol) return [];
+        const m = vs.sub(a, C.c), qa = D * D, qb = vs.dot(m, d), q = qb * qb - qa * (vs.dot(m, m) - C.r * C.r);
+        if (q < -2 * tol * C.r * qa) return []; const w = Math.sqrt(Math.max(0, q));
+        return [(-qb - w) / qa, (-qb + w) / qa].map((t) => vs.at(a, d, t));
+      }
+      const p = vs.at(a, d, -h / k); return Math.abs(vs.len(vs.sub(p, C.c)) - C.r) <= tol ? [p] : [];
+    };
+    if (A.arc && !B.arc) return meet(B, A, tol);
+    if (!A.arc && !B.arc) {
+      const w = vs.sub(A.a, B.a), aa = vs.dot(A.d, A.d), bb = vs.dot(B.d, B.d), ab = vs.dot(A.d, B.d), den = aa * bb - ab * ab; if (den < 1e-12 * aa * bb) return out;
+      const aw = vs.dot(A.d, w), bw = vs.dot(B.d, w), p = vs.at(A.a, A.d, (ab * bw - bb * aw) / den), q = vs.at(B.a, B.d, (aa * bw - ab * aw) / den);
+      if (vs.len(vs.sub(p, q)) <= tol) out.push(p);
+    } else if (!A.arc) out.push(...lineCircle(A.a, A.d, B.arc));
+    else {
+      const P = A.arc, Q = B.arc, d = vs.cross(P.n, Q.n), dd = vs.dot(d, d); let a, u;
+      if (dd > 1e-12) {      // the line both planes share
+        const hp = vs.dot(P.n, P.c), hq = vs.dot(Q.n, Q.c), x = vs.cross(Q.n, d), y = vs.cross(d, P.n); a = [0, 1, 2].map((i) => (hp * x[i] + hq * y[i]) / dd); u = d;
+      } else {
+        const c = vs.sub(Q.c, P.c), L = vs.len(c); if (L < tol || Math.abs(vs.dot(c, P.n)) > tol) return out;
+        a = vs.at(P.c, c, (L * L + P.r * P.r - Q.r * Q.r) / (2 * L * L)); u = vs.cross(P.n, c);
+      }
+      for (const p of lineCircle(a, u, P)) if (Math.abs(vs.len(vs.sub(p, Q.c)) - Q.r) <= tol) out.push(p);
+    }
+    return out;
+  }
+  const onPiece = (E, p, tol) => { const t = vs.dot(vs.sub(p, E.a), E.d) / vs.dot(E.d, E.d), s = tol / vs.len(E.d) + (E.arc ? 1e-4 : 0); return t >= -s && t <= 1 + s && vs.len(vs.sub(p, vs.at(E.a, E.d, t))) <= (E.arc ? 0.02 * E.arc.r + tol : tol); };
+  /* intersection, apparent intersection, perpendicular, tangent and nearest on edges in space. base: world point or null */
+  function edgeSnap(cx, cy, modes, base, ap) {
+    if (!['int', 'appint', 'per', 'tan', 'nea'].some((k) => modes[k])) return null;
+    const list = edgesInSpace(); if (!list.length) return null;
+    const r = rects().cv, sx = cx - r.left, sy = cy - r.top, key = viewKey();
+    if (!spaceScr || spaceScrKey !== key) {
+      spaceScrKey = key; const c = cam(), v = new THREE.Vector3(); c.updateMatrixWorld(); c.matrixWorldInverse.copy(c.matrixWorld).invert();
+      const M = new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
+      spaceScr = list.map(({ m }) => { const S = m.seg, o = new Float32Array(S.length / 3 * 2); for (let i = 0; i < S.length / 3; i++) { v.set(S[3 * i], S[3 * i + 1], S[3 * i + 2]).applyMatrix4(M); const ok = v.z >= -1 && v.z <= 1; o[2 * i] = ok ? (v.x + 1) / 2 * r.width : NaN; o[2 * i + 1] = ok ? (1 - v.y) / 2 * r.height : NaN; } return o; });
+    }
+    let near = [], big = 1;
+    list.forEach((L, li) => {
+      const q = spaceScr[li], S = L.m.seg;
+      for (let i = 0, k = 0; i < q.length; i += 4, k++) {
+        const ax = q[i], ay = q[i + 1], bx = q[i + 2], by = q[i + 3];
+        if (!(Math.max(ax, bx) >= sx - ap && Math.min(ax, bx) <= sx + ap && Math.max(ay, by) >= sy - ap && Math.min(ay, by) <= sy + ap)) continue;
+        const d = G.distPtSeg({ x: sx, y: sy }, { x: ax, y: ay }, { x: bx, y: by }); if (d > ap) continue;
+        const o = 6 * k, a = [S[o], S[o + 1], S[o + 2]], b = [S[o + 3], S[o + 4], S[o + 5]], ai = L.m.arcOf[k];
+        if (vs.len(vs.sub(b, a)) < 1e-9) continue;
+        big = Math.max(big, ...a.map(Math.abs));
+        near.push({ a, d: vs.sub(b, a), arc: ai >= 0 ? L.m.arcs[ai] : null, li, flat: L.flat, v0: L.m.ends[2 * k], v1: L.m.ends[2 * k + 1], dist: d, scr: [ax, ay, bx, by] });
+      }
+    });
+    if (!near.length) return null;
+    near.sort((a, b) => a.dist - b.dist); near = near.slice(0, 40);
+    const tol = Math.max(1e-5, 2e-7 * big); let best = null, bd = ap, bz = Infinity;
+    const offer = (p, k) => { const s = toScreen(p), d = Math.hypot(s[0] - sx, s[1] - sy); if (s[2] < -1 || s[2] > 1 || d > ap) return; if (d < bd - 0.5 || (d < bd + 0.5 && s[2] < bz)) { bd = d; bz = s[2]; best = [p[0], p[1], p[2], k]; } };
+    raycaster.setFromCamera(ndcOf(cx, cy), cam());
+    if (modes.int || modes.appint) for (let i = 0; i < near.length; i++) for (let j = i + 1; j < near.length; j++) {
+      const A = near[i], B = near[j];
+      if ((A.flat && B.flat) || (A.li === B.li && ((A.arc && A.arc === B.arc) || A.v0 === B.v0 || A.v0 === B.v1 || A.v1 === B.v0 || A.v1 === B.v1))) continue;      // flat pairs: the 2D search; neighbours: a corner
+      let real = false;
+      for (const p of meet(A, B, tol)) if (onPiece(A, p, tol) && onPiece(B, p, tol)) { real = true; if (modes.int) offer(p, 'int'); }
+      if (!real && modes.appint) {
+        const [x1, y1, x2, y2] = A.scr, [x3, y3, x4, y4] = B.scr, den = (x2 - x1) * (y4 - y3) - (y2 - y1) * (x4 - x3); if (Math.abs(den) < 1e-6) continue;
+        const t = ((x3 - x1) * (y4 - y3) - (y3 - y1) * (x4 - x3)) / den, u = ((x3 - x1) * (y2 - y1) - (y3 - y1) * (x2 - x1)) / den; if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+        raycaster.setFromCamera(ndcOf(r.left + x1 + t * (x2 - x1), r.top + y1 + t * (y2 - y1)), cam());
+        for (const E of [A, B]) { const k = lineAt(E.a, E.d, raycaster.ray); if (k != null) offer(vs.at(E.a, E.d, k), 'appint'); }      // the nearer edge wins
+      }
+    }
+    if (base && (modes.per || modes.tan)) for (const E of near) {
+      const C = E.arc;
+      if (!C) { if (modes.per) { const p = vs.at(E.a, E.d, vs.dot(vs.sub(base, E.a), E.d) / vs.dot(E.d, E.d)); if (onPiece(E, p, tol) && vs.len(vs.sub(p, base)) > tol) offer(p, 'per'); } continue; }
+      const h = vs.dot(vs.sub(base, C.c), C.n), f = vs.sub(vs.at(base, C.n, -h), C.c), L = vs.len(f); if (L < tol) continue;
+      const u = f.map((q) => q / L);
+      if (modes.per) for (const k of [C.r, -C.r]) { const p = vs.at(C.c, u, k); if (onPiece(E, p, tol) && vs.len(vs.sub(p, base)) > tol) offer(p, 'per'); }
+      if (modes.tan && Math.abs(h) <= tol && L > C.r + tol) { const w = vs.cross(C.n, u), c = C.r / L, n = Math.sqrt(1 - c * c); for (const g of [n, -n]) { const p = vs.at(vs.at(C.c, u, C.r * c), w, C.r * g); if (onPiece(E, p, tol)) offer(p, 'tan'); } }
+    }
+    if (!best && modes.nea) {
+      raycaster.setFromCamera(ndcOf(cx, cy), cam());
+      for (const E of near) {
+        const k = lineAt(E.a, E.d, raycaster.ray); if (k == null) continue; let p = vs.at(E.a, E.d, Math.max(0, Math.min(1, k)));
+        if (E.arc) { const f = vs.sub(p, E.arc.c), g = vs.at(f, E.arc.n, -vs.dot(f, E.arc.n)); p = vs.at(E.arc.c, g, E.arc.r / vs.len(g)); }
+        offer(p, 'nea');
+      }
+    }
+    return best;
+  }
   function findSnap3D(cx, cy, rq, cobj) {
     const r = rects().cv, sx = cx - r.left, sy = cy - r.top;
     const one = I().oneShot ? I().oneShot() : null;   // a typed or picked one-time snap (MID, END, NONE ...)
@@ -1739,16 +1911,20 @@ const View3D = (() => {
       const k = snapPts[i][3]; if (one ? !modes[k] : modes[k] === false) continue;   // a snap type switched off in Drafting Settings
       const d = Math.hypot(dx, dy); if (d < bd) { bd = d; best = snapPts[i]; }
     }
-    /* Intersection, perpendicular, tangent and nearest are found by the 2D search, for objects lying in the world XY plane */
+    /* intersection, perpendicular, tangent and nearest: by the 2D search for objects lying in the world XY plane */
     const pl = cobj && cobj.plane !== undefined ? cobj.plane : VIEW_PLANES[st.view] || null;
     if (I().findSnapAt && isXY(pl) && Math.abs(st.dir.z) > 0.1) {
       const p = planePoint(cx, cy, null), base = rq.base && !(Math.abs(rq.base.z || 0) > 1e-9) ? rq.base : null;
       const q = I().findSnapAt({ x: p.x, y: p.y }, r.height / (2 * st.halfH) * Math.max(0.2, Math.abs(st.dir.z)), base, rq.ignoreId);
       if (q) {
         const t = toScreen([q.x, q.y, 0]), d = Math.hypot(t[0] - sx, t[1] - sy);
-        if (d < ap && (!best || (q.k !== 'nea' && d < bd - 2))) best = [q.x, q.y, 0, q.k];
+        if (d < ap && (!best || (q.k !== 'nea' && d < bd - 2))) { best = [q.x, q.y, 0, q.k]; bd = d; }
       }
     }
+    /* the same on edges of solids and on objects in space */
+    const cp = cobj && !SOLID_CMDS.has(cobj.name) ? cobj.plane : null, bw = rq.base ? (cp ? Ent.planeTo3D(cp, rq.base) : rq.base) : null;
+    const h = edgeSnap(cx, cy, modes, bw ? [bw.x, bw.y, bw.z || 0] : null, ap);
+    if (h) { const t = toScreen(h), d = Math.hypot(t[0] - sx, t[1] - sy); if (!best || best[3] === 'nea' || (h[3] !== 'nea' && d < bd - 2)) best = h; }
     return best;
   }
   /* Object snap tracking: rest on a snap point to acquire it (rest on it again to drop it); the pointer then locks to lines through

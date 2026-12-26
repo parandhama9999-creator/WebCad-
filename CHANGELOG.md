@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.141
+- 3D view: intersection, perpendicular, tangent, nearest and apparent intersection snaps now work on the edges of solids, and on lines and curves drawn on any plane, also between a solid and a drawn object. Round edges snap on the true circle or arc.
+- 3D view: a round edge of a solid now gives quadrants (and the midpoint of an arc) instead of a false endpoint and midpoint at every small piece it is stored as.
+
 ## v1.2.140
 - 3D view: object snap tracking. Rest the pointer on a snap point to acquire it, then the pointer locks to the paths through it along the working plane's axes (and the polar angles with Polar on, and Z for solid commands) and to where two paths cross, with green guides and a label as in 2D. Polar tracking shows its guide too.
 - 3D view: intersection, apparent intersection, perpendicular, tangent and nearest snaps work for objects on the XY plane; every snap shows the same marker and name as in 2D. The snap marker no longer appears when no point is asked for.
