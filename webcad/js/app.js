@@ -1013,7 +1013,12 @@
         break;
       }
       case 'distance': case 'number': case 'angle':
-        if (isNum(text)) step(+text);
+        if (isNum(text)) {
+          // PRESSPULL: a plain number goes the way the pointer shows (r.h is the height last shown for this prompt)
+          const back = r.followPointer && r.h < 0 && +text > 0, v = back ? -text : +text;
+          if (back) { const A = window.WebCADAuto; if (A && A.recording && A.recorded.length) A.recorded[A.recorded.length - 1] = String(v); }
+          step(v);
+        }
         else log('Requires a numeric value' + (r.options ? ' or option keyword.' : '.'), 'err');
         break;
       case 'select': {

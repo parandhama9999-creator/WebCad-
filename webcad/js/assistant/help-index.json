@@ -2351,9 +2351,9 @@
     "aliases": [
       "PP"
     ],
-    "description": "Click inside any closed area and pull it into a 3D solid (inner closed shapes become holes)",
+    "description": "Presses or pulls closed areas, faces of solids (also a part bounded by objects drawn on the face), walls of round holes and open curves. Ctrl + click keeps the slope of the neighbouring faces",
     "options": [
-      "inner closed shapes become holes"
+      "also a part bounded by objects drawn on the face"
     ]
   },
   {

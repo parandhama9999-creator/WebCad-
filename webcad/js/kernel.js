@@ -336,6 +336,150 @@ const Kernel = (() => {
     const tool = R.basicFaceExtrusion(f.translate(n.map((c) => c * pad)), new R.Vector(n.map((c) => -c * (L + pad))));
     return shape.cut(tool);
   }
+  /* ---------------- PRESSPULL ---------------- */
+  /* the faces of a shape with what is needed to find the one under the pointer quickly: { index, face, plane, box, n, c } */
+  function faceTable(shape) {
+    return shape.faces.map((face, index) => {
+      const b = face.boundingBox.bounds, plane = face.geomType === 'PLANE';
+      const c = face.center;
+      return { index, face, type: face.geomType, plane, box: [...b[0], ...b[1]], c: [c.x, c.y, c.z], n: plane ? faceNormal(face) : null };
+    });
+  }
+  const distTo = (shape, p) => { const v = R.makeVertex(P3(p)), d = R.measureDistanceBetween(shape, v); return d; };
+  /* world edges of a drawn object; anything the exact edges cannot describe (part of an ellipse) comes as short lines */
+  function worldEdges(e) {
+    let ed = null; try { ed = edgesOf(e); } catch (x) { ed = null; }
+    if (!ed) {
+      ed = [];
+      if (['ellipse', 'line', 'arc', 'pline', 'spline'].includes(e.type)) for (const pr of Ent.geomPrims({ ...e, plane: undefined })) for (const poly of Ent.tessAll(pr)) for (let i = 0; i + 1 < poly.length; i++) if (G.dist(poly[i], poly[i + 1]) > 1e-9) ed.push(R.makeLine([poly[i].x, poly[i].y, 0], [poly[i + 1].x, poly[i + 1].y, 0]));
+    }
+    return Ent.hasPlane && Ent.hasPlane(e) ? ed.map((x) => transformed(x, planeMat3(e.plane))) : ed;
+  }
+  /* the areas a flat face is divided into by objects drawn on it, as faces with exact edges (the face itself when nothing divides it) */
+  function faceAreas(face, ents) {
+    const edges = ents.flatMap(worldEdges);
+    if (!edges.length || edges.length > 2000) return [face];
+    const List = oc.TopTools_ListOfShape_1 || oc.NCollection_List_TopoDS_Shape, args = new List(), tools = new List(), out = [];
+    args.Append(face.wrapped); for (const x of edges) tools.Append(x.wrapped);
+    const spl = new oc.BRepAlgoAPI_Splitter();
+    spl.SetArguments(args); spl.SetTools(tools); spl.Build(new oc.Message_ProgressRange());
+    const bad = spl.HasErrors(), res = bad ? null : R.cast(spl.Shape());
+    spl.delete(); args.delete(); tools.delete();
+    if (bad) return [face];
+    for (const f of res.faces) {
+      // a line that ends inside an area stays in it as a loose edge: rebuild that area from its closed outlines only
+      const inner = f.clone().innerWires(), open = inner.filter((w) => !w.isClosed);
+      out.push(open.length ? R.makeFace(f.clone().outerWire(), inner.filter((w) => w.isClosed)) : f);
+    }
+    return out.length > 1 ? out : [face];
+  }
+  /* body between a flat face and the same face moved by d along the unit normal n; pad reaches back over the face for clean cuts */
+  function facePrism(face, n, d, pad = 0) {
+    const s = Math.sign(d) || 1;
+    return R.basicFaceExtrusion(pad ? face.clone().translate(n.map((c) => -c * s * pad)) : face.clone(), new R.Vector(n.map((c) => c * (d + s * pad))));
+  }
+  /* a round wall (hole or shaft) at a face: { hole, r, axis:{p,d}, faces } , or null when the wall does not go all the way round */
+  function roundWall(shape, index) {
+    const cyl = (f) => {
+      if (f.geomType !== 'CYLINDRE') return null;
+      const ad = new oc.BRepAdaptor_Surface(f.wrapped, true), c = ad.Cylinder(), a = c.Axis(), q = a.Location(), d = a.Direction();
+      const o = { r: c.Radius(), p: [q.X(), q.Y(), q.Z()], d: [d.X(), d.Y(), d.Z()], span: ad.LastUParameter() - ad.FirstUParameter() };
+      ad.delete(); return o;
+    };
+    const f0 = shape.faces[index], a = cyl(f0); if (!a) return null;
+    const tol = sizeOf(shape) * 1e-6 + 1e-7, b0 = f0.boundingBox.bounds, faces = []; let span = 0;
+    const along = (b) => { let lo = Infinity, hi = -Infinity; for (let k = 0; k < 8; k++) { const t = [b[k & 1][0], b[(k >> 1) & 1][1], b[(k >> 2) & 1][2]].reduce((q, v, i) => q + (v - a.p[i]) * a.d[i], 0); lo = Math.min(lo, t); hi = Math.max(hi, t); } return [lo, hi]; }, r0 = along(b0);
+    for (const f of shape.faces) {
+      const c = cyl(f); if (!c || Math.abs(c.r - a.r) > tol) continue;
+      const v = c.p.map((x, i) => x - a.p[i]);
+      if (Math.hypot(...cross(c.d, a.d)) > 1e-6 || Math.hypot(...cross(v, a.d)) > tol) continue;
+      const r1 = along(f.boundingBox.bounds); if (Math.min(r0[1], r1[1]) - Math.max(r0[0], r1[0]) < tol) continue;      // the same axis farther along: another hole
+      faces.push(f); span += c.span;
+    }
+    if (span < 2 * Math.PI - 1e-3) return null;
+    const uv = f0.UVBounds, at = f0.pointOnSurface(0.5, 0.5), nm = f0.normalAt(at), w = [at.x, at.y, at.z].map((x, i) => x - a.p[i]), t = w[0] * a.d[0] + w[1] * a.d[1] + w[2] * a.d[2];
+    const rad = norm(w.map((x, i) => x - t * a.d[i])), out = nm.x * rad[0] + nm.y * rad[1] + nm.z * rad[2];
+    void uv;
+    return { hole: out < 0, r: a.r, axis: { p: a.p, d: a.d }, faces };
+  }
+  /* the wall of a round hole or shaft moved to another radius: body between the old and the new wall */
+  function wallBody(wall, r2) {
+    let body = null;
+    for (const f of wall.faces) {
+      const at = f.pointOnSurface(0.5, 0.5), w = [at.x, at.y, at.z].map((x, i) => x - wall.axis.p[i]), t = w.reduce((q, x, i) => q + x * wall.axis.d[i], 0), rad = norm(w.map((x, i) => x - t * wall.axis.d[i]));
+      const dr = r2 - wall.r, mid = [at.x, at.y, at.z].map((x, i) => x + rad[i] * dr / 2);
+      const thick = (t) => { const s = thicken(f.clone(), t); return separate(s)[0] || s; };
+      let b = thick(dr); if (distTo(b, mid) > Math.abs(dr) * 0.01) b = thick(-dr);      // which way "positive" goes depends on how the face was made
+      if (distTo(b, mid) > Math.abs(dr) * 0.01) throw new Error('the wall cannot be moved');
+      body = body ? body.fuse(b) : b;
+    }
+    return body;
+  }
+  /* For Ctrl + click: how each outline point of a flat face travels per unit of distance when the neighbouring faces keep their slope.
+     Returns { straight:true }, or { loops:[{ pts, vel, circle }] } (outer outline first); throws when a neighbour cannot be followed. */
+  function slopedOutline(shape, face, n) {
+    const others = shape.faces.filter((f) => !sameShape(f, face)), tol = 1e-6;
+    const wires = [face.clone().outerWire(), ...face.clone().innerWires()], loops = []; let straight = true;
+    const neighbour = (e) => others.find((f) => f.edges.some((x) => sameShape(x, e)));
+    for (const w of wires) {
+      const es = w.edges.map((e) => {
+        const nb = neighbour(e), a = e.startPoint, b = e.endPoint, o = { type: e.geomType, a: [a.x, a.y, a.z], b: [b.x, b.y, b.z], e, nb, lat: null, slope: 0 };
+        if (!nb) throw new Error('a neighbouring face was not found');
+        const m = e.pointAt(0.5), nn = nb.normalAt(m), N = [nn.x, nn.y, nn.z], k = N[0] * n[0] + N[1] * n[1] + N[2] * n[2], side = N.map((x, i) => x - k * n[i]), L = Math.hypot(...side);
+        if (L < 1e-6) throw new Error('a neighbouring face is parallel to this one');
+        o.lat = side.map((x) => x / L); o.slope = -k / L;      // moving 1 along n, this edge moves `slope` along its outward side
+        if (Math.abs(k) > tol) straight = false;
+        return o;
+      });
+      loops.push(es);
+    }
+    if (straight) return { straight: true };
+    return { loops: loops.map((es) => {
+      if (es.length === 1 && es[0].type === 'CIRCLE' && ['CONE', 'CYLINDRE'].includes(es[0].nb.geomType)) {
+        const p0 = es[0].e.pointAt(0), p1 = es[0].e.pointAt(0.5), c = [(p0.x + p1.x) / 2, (p0.y + p1.y) / 2, (p0.z + p1.z) / 2], r = Math.hypot(p0.x - p1.x, p0.y - p1.y, p0.z - p1.z) / 2;
+        const m = [p1.x - c[0], p1.y - c[1], p1.z - c[2]], out = Math.sign(m[0] * es[0].lat[0] + m[1] * es[0].lat[1] + m[2] * es[0].lat[2]) || 1;
+        return { circle: { c, r, k: es[0].slope * out } };
+      }
+      if (es.some((e) => e.type !== 'LINE' || e.nb.geomType !== 'PLANE')) throw new Error('a curved neighbouring face cannot be followed');
+      const eq = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < sizeOf(face) * 1e-6 + 1e-9, chain = [{ ...es[0] }], rest = es.slice(1);
+      while (rest.length) {
+        const end = chain[chain.length - 1].b, i = rest.findIndex((e) => eq(e.a, end) || eq(e.b, end)); if (i < 0) throw new Error('the outline is not closed');
+        const e = rest.splice(i, 1)[0]; chain.push(eq(e.a, end) ? { ...e } : { ...e, a: e.b, b: e.a });
+      }
+      const pts = [], vel = [];
+      chain.forEach((e, i) => {      // the corner between this edge and the one before it: moves to where the three planes meet
+        const q = chain[(i + chain.length - 1) % chain.length], c = e.lat[0] * q.lat[0] + e.lat[1] * q.lat[1] + e.lat[2] * q.lat[2], D = 1 - c * c;
+        let u, v; if (D < 1e-9) { u = e.slope; v = 0; if (Math.abs(e.slope - q.slope) > 1e-6) throw new Error('the neighbouring faces do not meet'); } else { u = (e.slope - q.slope * c) / D; v = (q.slope - e.slope * c) / D; }
+        pts.push(e.a); vel.push(n.map((x, k) => x + e.lat[k] * u + q.lat[k] * v));
+      });
+      return { pts, vel };
+    }) };
+  }
+  /* body swept by a flat face moved by d while the neighbouring faces keep their slope */
+  function slopedBody(so, n, d) {
+    const body = (l) => {
+      if (l.circle) {
+        const { c, r, k } = l.circle, r2 = r + k * d; if (r2 < 1e-6) throw new Error('the face would shrink to nothing at that distance');
+        return R.loft([R.assembleWire([R.makeCircle(r, c, n)]), R.assembleWire([R.makeCircle(r2, c.map((x, i) => x + n[i] * d), n)])], { ruled: true });
+      }
+      const far = l.pts.map((p, i) => p.map((x, j) => x + l.vel[i][j] * d)), m = far.length;
+      for (let i = 0; i < m; i++) { const a = l.pts[i], b = l.pts[(i + 1) % m], a2 = far[i], b2 = far[(i + 1) % m]; if (b.reduce((q, x, j) => q + (x - a[j]) * (b2[j] - a2[j]), 0) <= 0) throw new Error('the face would shrink to nothing at that distance'); }
+      const wire = (ps) => R.assembleWire(ps.map((p, i) => R.makeLine(p, ps[(i + 1) % m])));
+      return R.loft([wire(l.pts), wire(far)], { ruled: true });
+    };
+    let r = body(so.loops[0]); for (const l of so.loops.slice(1)) r = r.cut(body(l));
+    return r;
+  }
+  const placed = (shape, m) => transformed(shape, m);
+  const distTo2 = (a, b) => R.measureDistanceBetween(a, b);
+  /* union that also works where tidying up the joined faces fails (cones): then the seam between the two parts stays */
+  function join(a, b) {
+    let r = null; try { r = a.fuse(b); } catch (e) { r = null; }
+    if (!r || isEmpty(r)) r = a.fuse(b, { simplify: false });
+    return r;
+  }
+  /* display triangles of a shape */
+  const meshOf = (shape) => { const m = shape.mesh({ tolerance: Math.max(1e-4, sizeOf(shape) * 1e-3), angularTolerance: 0.25 }); return { v: Array.from(m.vertices), t: Array.from(m.triangles) }; };
   /* taper (draft) faces by an angle about a neutral plane through point p with normal dir */
   function faceTaper(shape, indices, angleDeg, p, dir) {
     const dr = new oc.BRepOffsetAPI_DraftAngle(shape.wrapped);
@@ -810,7 +954,7 @@ const Kernel = (() => {
   window.addEventListener('load', () => setTimeout(() => load().then((r) => { if (r && window.WebCAD) window.WebCAD.log('3D kernel (OpenCascade) ready: solids are exact.', 'muted'); }), 300));
 
   return { ok, load, attempt, shapeOf, hasBrep, toEnt, transformed, prim, faceOf, extrudeRegion, regionBoolean, sectionLoops, wireOf, extrude, extrudeDir, revolve, sweep, loftFaces, boolean, fillet, chamfer, shell, halfSpaceCut, massProps, isEmpty, toSTEP, fromSTEP, projectView, VIEWS,
-    edgeList, filletEdges, chamferEdges, faceOutline, faceAt, planarFaceAt, faceExtrude, faceTaper, separate, clean, check, interfere, planarSurface, rectSurface, extrudeSurface, revolveSurface, loftSurface, offsetSurface, sewnShape, sculptSurfaces, filledSurface, networkSurface, sweepSurface, thicken, meshToSolid,
+    edgeList, filletEdges, chamferEdges, faceOutline, faceAt, planarFaceAt, faceExtrude, faceLoops, join, placed, distTo2, faceTable, faceAreas, facePrism, roundWall, wallBody, slopedOutline, slopedBody, meshOf, distTo, planeMat3, isValid: (sh) => check(sh), faceTaper, separate, clean, check, interfere, planarSurface, rectSurface, extrudeSurface, revolveSurface, loftSurface, offsetSurface, sewnShape, sculptSurfaces, filledSurface, networkSurface, sweepSurface, thicken, meshToSolid,
     splitShape, trimSurface, untrimSurface, extendSurface, filletSurface };
 })();
 window.Kernel = Kernel;

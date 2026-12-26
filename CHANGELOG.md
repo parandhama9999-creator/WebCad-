@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.145
+- PRESSPULL: only the part of a face under the pointer is pressed or pulled when lines, circles or other objects drawn on the face divide it. Before, the whole face moved without a warning.
+- PRESSPULL: the area under the pointer lights up before the click, with its whole boundary (outer edge and the edges of holes in it). It stays lit during the pull, and the result is shown live: blue where material is added, red where it is cut away.
+- PRESSPULL: a click on the wall of a round hole or shaft changes its radius. A click on an open line, arc, polyline or curve makes a surface.
+- PRESSPULL: the Multiple option pulls several areas by one distance. Ctrl + click on a face of a tapered block or cone keeps the slope of the neighbouring faces.
+- PRESSPULL: a distance typed without a sign goes the way the pointer shows. A negative number still presses in.
+- PRESSPULL: areas sketched on a plane in the air are found along the line of sight, so the area that looks to be under the pointer is taken. A distance that would leave no solid, or a broken one, is refused and the solid stays as it was.
+
 ## v1.2.144
 - Dimension text moved by hand stays related to its dimension (linear, aligned, angular and arc length, in 2D and 3D). Text taken away from the dimension line is joined to it by a leader line. Text set down beside the end of the line lengthens the line to reach it, and text set down on the line breaks the line around it.
 - Text moved by hand now goes along when the dimension line or a measured point is dragged, or when the measured object is moved, stretched or edited through the dimension. It used to stay behind.

@@ -634,7 +634,7 @@ const UI = (() => {
       { name: 'Primitive', items: [
         { t: 'L', label: 'Box', split: [X('BOX', 'Box', 'm3box', 'Creates a 3D solid box.'), X('CYLINDER', 'Cylinder', 'm3cyl', 'Creates a 3D solid cylinder.'), X('CONE', 'Cone', 'm3cone', 'Creates a 3D solid cone or frustum.'), X('SPHERE', 'Sphere', 'm3sphere', 'Creates a 3D solid sphere.'), X('PYRAMID', 'Pyramid', 'm3pyr', 'Creates a 3D solid pyramid.'), X('WEDGE', 'Wedge', 'm3wedge', 'Creates a 3D solid wedge.'), X('TORUS', 'Torus', 'm3torus', 'Creates a donut-shaped 3D solid.')] },
         L('EXTRUDE', 'Extrude', 'm3ext', 'Extrudes closed 2D objects into 3D solids (height, direction, path, taper).'),
-        L('PRESSPULL', 'Presspull', 'm3ext', 'Click inside any closed area and pull it into a 3D solid. Closed shapes inside it become holes.'),
+        L('PRESSPULL', 'Presspull', 'm3ext', 'Click a closed area, a face of a solid (or a part of it), the wall of a round hole or an open curve, and press or pull it. Ctrl + click keeps the slope of the neighbouring faces.'),
         { t: 'col', items: [S('REVOLVE', 'Revolve', 'm3rev', 'Revolves closed 2D objects about an axis.'), S('SWEEP', 'Sweep', 'm3sweep', 'Sweeps closed profiles along a path or helix.'), S('HELIX', 'Helix', 'm3helix', 'Creates a 3D spiral, e.g. as a path for springs and threads.')] },
       ], drawer: [
         X('BOX', 'Box', 'm3box', 'Creates a 3D solid box.'),

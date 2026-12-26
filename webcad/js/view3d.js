@@ -1210,6 +1210,17 @@ const View3D = (() => {
     let list; try { list = api.preview(pvCursor) || []; } catch (e) { return; }
     const pos = [], colored = {};
     for (const e of list) {
+      if (e.type === 'tint3d') {   // a tinted area or body: triangles in world coordinates, seen through the model
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(e.v, 3)); g.setIndex(e.t);
+        const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ toneMapped: false, color: e.color, transparent: true, opacity: e.opacity || 0.3, side: THREE.DoubleSide, depthTest: false, depthWrite: false })); m.renderOrder = 19; gPrev.add(m);
+        continue;
+      }
+      if (e.type === 'hl3d' && e.wide) {   // a thick outline
+        const g = { pos: [], col: [], dist: [], w: e.wide }, c = new THREE.Color(e.color || 0xff8c1a);      // the preview layer shows colours as they are given
+        for (const poly of e.polys || []) for (let i = 0; i < poly.length - 1; i++) { g.pos.push(...poly[i], ...poly[i + 1]); g.col.push(c.r, c.g, c.b); g.dist.push(0, 0); }
+        if (g.pos.length) { const o = lineObject(g, null, true); o.material.depthTest = false; o.material.depthWrite = false; o.renderOrder = 20; gPrev.add(o); }
+        continue;
+      }
       if (e.type === 'hl3d') {   // highlighted 3D polylines (picked / hovered edges), drawn on top
         const hp = [];
         for (const poly of e.polys || []) for (let i = 0; i < poly.length - 1; i++) hp.push(...poly[i], ...poly[i + 1]);
@@ -1289,6 +1300,7 @@ const View3D = (() => {
     gPrev.visible = !pvFlat;
     if (pvFlat && !pvLit) return;
     pvLit = !pvFlat;
+    if (!pvFlat) updateLineMats();      // the thick outlines of a preview need the screen size
     pvRenderer.setViewport(0, 0, pvCanvas.width / pvRenderer.getPixelRatio(), pvCanvas.height / pvRenderer.getPixelRatio());
     pvRenderer.render(pvScene, c || cam());
   }
@@ -2477,6 +2489,7 @@ const View3D = (() => {
           return;
         }
         const P2 = { x: p.x, y: p.y, z: p.z };
+        if (ev.ctrlKey || ev.metaKey) Object.defineProperty(P2, 'ctrl', { value: true });      // not enumerable, so never copied into a drawing
         if (r.type === 'point') { I().feedPoint(P2); return; }
         if (!r.base) { r.base = P2; if (I().clearOneShot) I().clearOneShot(); I().render(); return; }
         const b = r.base;
@@ -2565,6 +2578,7 @@ const View3D = (() => {
             const d = Array.isArray(r.zDir) ? r.zDir : [0, 0, 1];
             setCursor({ x: r.base.x + d[0] * h, y: r.base.y + d[1] * h, z: (r.base.z || 0) + d[2] * h });
             cursor3.h = h;
+            { const s0 = toScreen([r.base.x, r.base.y, r.base.z || 0]), s1 = toScreen([cursor3.x, cursor3.y, cursor3.z]); r.h = Math.hypot(s1[0] - s0[0], s1[1] - s0[1]) > 4 ? h : 0; }
           } else setCursor(p);
           const wantPick = !r || r.type === 'select' || r.type === 'entity';
           const hv = wantPick && !win ? pickEntity(clientX, clientY) : null;
