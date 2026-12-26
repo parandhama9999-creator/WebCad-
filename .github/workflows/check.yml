@@ -50,135 +50,11 @@ jobs:
             node --check "$f" || exit 1
           done
 
-      - name: MTEXT parser tests
-        run: node webcad/tests/mtext-parse.test.js
-
-      - name: OLE picture tests (compound files, pictures in drawings)
-        run: node webcad/tests/ole-pictures.test.js
-
-      - name: Run AI pipeline tests
-        run: node webcad/tests/ai-pipeline.test.js
-
-      - name: Run dimension import & edit tests
-        run: node webcad/tests/dim-edit.test.js
-
-      - name: Run layer & text command tests
-        run: node webcad/tests/layer-text-cmds.test.js
-
-      - name: Run AutoCAD 2024 command tests
-        run: node webcad/tests/cadora-cmds.test.js
-      - name: SOLIDEDIT, surfaces, mesh, styles, FIELD and RECOVER tests
-        run: node webcad/tests/cadora-plus4.test.js
-
-      - name: Run 3D dimension overlay tests
-        run: node webcad/tests/dim3d-overlay.test.js
-
-      - name: Run UI Depth & 3D quality unit tests
-        run: node webcad/tests/ui-depth-view3d.test.js
-
-      - name: Run block & tolerance tests
-        run: node webcad/tests/block-tolerance.test.js
-
-      - name: Run 3D commands & View3D fixes test
-        run: node webcad/tests/3d-commands-fix.test.js
-
-      - name: Run DXF/DWG round-trip fidelity tests
-        run: node webcad/tests/roundtrip-fidelity.test.js
-
-      - name: Run DWG text-encoding tests
-        run: node webcad/tests/dwg-unicode.test.js
-
-      - name: Run DWG elevation-UCS import tests
-        run: node webcad/tests/dwg-ucs-plane.test.js
-
-      - name: Run older-AutoCAD import tests (nested blocks, attributes, layouts, xrefs)
-        run: node webcad/tests/legacy-import.test.js
-
-      - name: Run imported leader / multileader tests (select, edit, save back)
-        run: node webcad/tests/leader-import.test.js
-
-      - name: Run AI context trimming test
-        run: node webcad/tests/ai-context.test.js
-
-      - name: Run electrical / mechanical / civil command tests
-        run: node webcad/tests/disciplines.test.js
-
-      - name: Every way of drawing an arc
-        run: node webcad/tests/arc-types.test.js
-
-      - name: Tolerance vertical position (top / middle / bottom)
-        run: node webcad/tests/tol-position.test.js
-
-      - name: Polygon across flats / across corners / edge
-        run: node webcad/tests/polygon-modes.test.js
-      - name: Rectangle chamfer / fillet corners and center marks
-        run: node webcad/tests/rect-corners.test.js
-      - name: Trim / extend many objects by a drag, fence or crossing window
-        run: node webcad/tests/trim-fence.test.js
-      - name: Circle tan-tan-radius and tan-tan-tan
-        run: node webcad/tests/circle-tangent.test.js
-      - name: Gear types (spur, helical, internal, rack, pair, bevel, worm, sprocket)
-        run: node webcad/tests/gear-types.test.js
-      - name: Dimension commands pick objects (linear, aligned, angular, arc, baseline, continue)
-        run: node webcad/tests/dim-object.test.js
-
-      - name: Run dimension style tabs test (colours, hidden parts, units, alternate units, DXF)
-        run: node webcad/tests/dim-style-tabs.test.js
-
-      - name: Run imported feature control frame (TOLERANCE) tests (select, edit, save back)
-        run: node webcad/tests/tolerance-import.test.js
-
-      - name: Run desktop path & converter guard tests
-        run: node webcad/tests/desktop-guards.test.js
-
-      - name: Run Text-to-Drawing DSL tests
-        run: node webcad/tests/t2d/t2d.test.js
-
-      - name: Run Text-to-Drawing regression tests
-        run: node webcad/tests/t2d-regressions.test.js
-
       - name: Run T2D Rust engine tests
         run: cargo test --manifest-path webcad-desktop/t2d/Cargo.toml
 
       - name: Build the T2D Rust CLI for parity tests
         run: cargo build --manifest-path webcad-desktop/t2d/Cargo.toml
-
-      - name: Run T2D JS/Rust parity tests
-        run: node webcad/tests/t2d-parity/run.js
-
-      - name: Run JOIN & PLINE arc/close tests
-        run: node webcad/tests/join.test.js
-
-      - name: Run close-document prompt tests
-        run: node webcad/tests/close-prompt.test.js
-
-      - name: Run autosave/undo/import robustness tests
-        run: node webcad/tests/app-robustness.test.js
-
-      - name: Run command registry & help index consistency tests
-        run: node webcad/tests/registry-consistency.test.js
-
-      - name: Run licence & trial tests
-        run: node webcad/tests/licence.test.js
-
-      - name: Run plugin manager tests (registry, unload, licence gating)
-        run: node webcad/tests/plugins.test.js
-
-      - name: Run productivity module tests (Quick Measure geometry)
-        run: node webcad/tests/cadora-ux.test.js
-
-      - name: Run Text-to-Drawing accept execute tests
-        run: node webcad/tests/ai-execute.test.js
-
-      - name: Run updates command tests (3DPOLY, DIMREASSOC, ATTIN, BINDXREF, Express tools)
-        run: |
-          for t in updates dimreassoc attin-bindxref express-tools mesh-prims; do node webcad/tests/$t.test.js || exit 1; done
-
-      - name: Run gap-analysis command tests (SETVAR, VPCLIP, MESHSPLIT, 3DWALK/3DFLY, SOLIDCHECK)
-        run: node webcad/tests/gaps.test.js
-
-      - name: Run headless Text-to-Drawing accept smoke
-        run: node webcad/tests/t2d-browser-smoke.js
 
       - name: Install browser test dependencies
         run: npm ci
@@ -188,104 +64,18 @@ jobs:
         run: npx playwright install --with-deps chromium
         working-directory: webcad
 
-      - name: Run real-browser Text-to-Drawing accept test
-        run: node webcad/tests/browser/accept.test.js
+      - name: Help index matches the command registry
+        run: |
+          node webcad/js/assistant/gen-help-index.js
+          git diff --exit-code webcad/js/assistant/help-index.json webcad/js/assistant/help-index.js
 
-      - name: Run real-browser UI Depth & 3D quality test
-        run: node webcad/tests/browser/depth-view3d.test.js
+      - name: Rust core (unit tests)
+        run: cargo test --release --manifest-path webcad-core/Cargo.toml
 
-      - name: Run real-browser 3D object snap test
-        run: node webcad/tests/browser/snap-3d.test.js
-
-      - name: Run real-browser Feature Manager and sketch mode test
-        run: node webcad/tests/browser/feature-manager.test.js
-
-      - name: Run real-browser sketch-on-face test
-        run: node webcad/tests/browser/sketch-face.test.js
-
-      - name: Run real-browser PRESSPULL hole and boss test
-        run: node webcad/tests/browser/presspull-hole.test.js
-
-      - name: Run real-browser OLE picture test
-        run: node webcad/tests/browser/ole-image.test.js
-
-      - name: Run real-browser imported dimension picture test
-        run: node webcad/tests/browser/dim-picture.test.js
-
-      - name: Run real-browser layout viewport and filled triangle test
-        run: node webcad/tests/browser/layout-viewport.test.js
-
-      - name: Plot window is full screen with printer choice
-        run: node webcad/tests/browser/plot-fullscreen.test.js
-
-      - name: Dimension text position is kept and adjustable
-        run: node webcad/tests/browser/dim-text-position.test.js
-
-      - name: OOPS, REGEN, QNEW, CLOSE, CLIP and other command additions
-        run: node webcad/tests/browser/lt-commands.test.js
-
-      - name: TOOLPALETTES, WORKSPACE, DVIEW, MVSETUP, DYNBLOCK
-        run: node webcad/tests/browser/lt-commands2.test.js
-
-      - name: 3D commands (UCS, POLYSOLID, TAPER, surfaces, lights ...)
-        run: node webcad/tests/browser/lt-3d.test.js
-
-      - name: Command prompt options are links
-        run: node webcad/tests/browser/prompt-links.test.js
-
-      - name: Run real-browser pick test (geometry before a block)
-        run: node webcad/tests/browser/pick-prefers-geometry.test.js
-
-      - name: Run real-browser licence gate test
-        run: node webcad/tests/browser/licence-gate.test.js
-
-      - name: Run real-browser productivity module test (Smart DIM, Quick Measure, Count, Trace, cycling, grip menu)
-        run: node webcad/tests/browser/cadora-ux.test.js
-
-      - name: Run real-browser older-AutoCAD drawing test (title block, named layouts, kept objects)
-        run: node webcad/tests/browser/legacy-open.test.js
-
-      - name: Run real-browser command line auto-minimise test
-        run: node webcad/tests/browser/cmd-mini.test.js
-
-      - name: Run real-browser command history test (hidden until asked)
-        run: node webcad/tests/browser/cmd-history.test.js
-
-      - name: Run real-browser Insert and Annotate ribbon test
-        run: node webcad/tests/browser/ribbon-insert-annotate.test.js
-
-      - name: Run real-browser damaged drawing file test
-        run: node webcad/tests/browser/damaged-files.test.js
-
-      - name: Run damaged DXF file test
-        run: node webcad/tests/dxf-damaged.test.js
-
-      - name: Run real-browser text fonts test
-        run: node webcad/tests/browser/text-fonts.test.js
-
-      - name: Run real-browser dimension grip test
-        run: node webcad/tests/browser/dimgrips.test.js
-
-      - name: Run real-browser menu bar test
-        run: node webcad/tests/browser/menubar.test.js
-
-      - name: Run real-browser updates command test (DIMREASSOC, MOCORO, MPEDIT, ALIASEDIT, plot stamp, ATTIN)
-        run: node webcad/tests/browser/updates-cmds.test.js
-
-      - name: Run real-browser Block Editor and save test
-        run: node webcad/tests/browser/block-editor.test.js
-
-      - name: Run real-browser block double-click test
-        run: node webcad/tests/browser/block-dblclick.test.js
-
-      - name: Run real-browser imported tolerance edit test
-        run: node webcad/tests/browser/tolerance-edit.test.js
-
-      - name: Run real-browser tolerance height test
-        run: node webcad/tests/browser/tol-height.test.js
-
-      - name: Run real-browser text tabs test
-        run: node webcad/tests/browser/text-tabs.test.js
+      # Every test is found by run-all.js. Put new tests in webcad/tests; do not add steps for them here: GitHub refuses to publish a release
+      # for a tag whose workflow files differ from those on main, so this file must not change with every new test.
+      - name: All tests
+        run: node webcad/tests/run-all.js
 
       - name: Upload UI Depth & 3D quality screenshots
         if: always()
@@ -294,56 +84,3 @@ jobs:
           name: depth-view3d-screenshots
           path: webcad/tests/browser/screenshots/*.png
           if-no-files-found: ignore
-
-      - name: Run WebCAD Assistant tests
-        run: node webcad/tests/assistant/assistant.test.js
-
-      - name: Help index matches the command registry
-        run: |
-          node webcad/js/assistant/gen-help-index.js
-          git diff --exit-code webcad/js/assistant/help-index.json webcad/js/assistant/help-index.js
-
-      - name: 3D workspace interface
-        run: node webcad/tests/browser/ws3d-ui.test.js
-
-      - name: 3D viewport label menus
-        run: node webcad/tests/browser/vp-label-menus.test.js
-
-      - name: ViewCube
-        run: node webcad/tests/browser/viewcube.test.js
-
-      - name: Steering wheel
-        run: node webcad/tests/browser/navwheel.test.js
-
-      - name: Rust core (unit tests)
-        run: cargo test --release --manifest-path webcad-core/Cargo.toml
-
-      - name: Rust core in the browser (WebAssembly)
-        run: node webcad/tests/browser/core-wasm.test.js
-
-      - name: Ribbon minimise cycle
-        run: node webcad/tests/browser/ribbon-min.test.js
-
-      - name: XATTACH accepts a DWG file
-        run: node webcad/tests/browser/xattach-dwg.test.js
-
-      - name: 3D cursor moves stay light
-        run: node webcad/tests/browser/cursor-3d-fast.test.js
-
-      - name: Dimension grips - every kind, text drag
-        run: node webcad/tests/browser/dim-text-grips.test.js
-
-      - name: 3D shows the same colours, linetypes and blocks as 2D
-        run: node webcad/tests/browser/view3d-parity.test.js
-
-      - name: 3D object tracking, snaps, highlight, lineweight and linetype
-        run: node webcad/tests/browser/view3d-track-highlight.test.js
-
-      - name: Snaps on the edges of solids
-        run: node webcad/tests/browser/snap-solid-edges.test.js
-
-      - name: Dimensions, right-click and temporary track points in 3D
-        run: node webcad/tests/browser/dim-3d.test.js
-
-      - name: Dimension text placed by hand stays joined to its dimension
-        run: node webcad/tests/browser/dim-text-leader.test.js
