@@ -1,12 +1,26 @@
 # Changelog
 
-## v1.2.142
+## v1.2.143
 - Dimensions in 3D: the dimension commands (linear, aligned, radius, diameter, angular, arc length, and the smart DIM) work on the edges of solids. The edge under the pointer lights up, and the dimension lies on that edge's plane. Between two points at different heights the dimension stands upright, so heights can be measured. For a radius or diameter a click on the wall of a cylinder or hole is enough.
 - Dimensions in 3D: lines and texts get a dark outline over shaded solids, so white dimensions can be read on light faces. Baseline and continued dimensions stay on the plane of the dimension they start from, and a dimension of an object drawn on another plane lies on that plane.
 - 3D view: the right mouse button opens its menus again (shortcut menu, command menu, and the snap menu with Shift).
 - Temporary track points (TT, or Shift + right-click) work in 3D for every command that asks for a point, a distance, an angle or a height; a height locks level with a snapped or track point.
 - 3D view: no false intersection snap along the round edge of a solid standing on the ground.
 - 3D view: nothing disappears any more while the view is panned, zoomed or orbited. Texts and dimensions stay visible and move with the drawing, and every line is drawn (in large drawings texts were hidden and every second line was left out until the view stopped).
+- Fixed in the 3D gizmos of v1.2.142: dragging an arrow, plane or ring stopped with an error; an object dragged by an arrow now follows the pointer, in the right direction and without a jump. Intersection, perpendicular, tangent and nearest snaps on drawn objects work again.
+
+## v1.2.142
+- Interactive 3D Gizmos & AutoCAD 3D UX:
+  - Added interactive **3D Gizmos** in `View3D` for `3DMOVE` (X/Y/Z arrows + XY/YZ/ZX plane squares), `3DROTATE`/`ROTATE3D` (X/Y/Z rotation rings), and `3DSCALE`/`SCALE3D` (X/Y/Z axis handles + uniform center box), with hover highlighting and constrained drag alongside typed/point input.
+  - Fixed `PRESSPULL` on solid faces: pulls along the real **face normal** instead of World Z, shows live face-extrude outline preview instead of empty `[]`, and preserves negative heights in the dynamic input tooltip.
+  - Fixed `BOX` live 3D ghost preview during `Length`/`Width` prompts, `SLICE` live 3D slicing-plane preview & `[Both sides]` prompt, `MIRROR3D` live ghost preview, `POLYSOLID` `Justify [Left/Center/Right]` & distance prompts for `Height`/`Width`, `SWEEP` redundant helix path removal, `SOLIDEDIT` `Body -> Imprint`, and `wrapBoolean` rejecting mixed solid+region selections (removing misleading `"surfaces"` prompt text).
+- 2D commands inside 3D view:
+  - Raycast picked entity's `ent.plane` directly on `entity` picks and double-clicks (`TRIM`, `EXTEND`, `FILLET`, `CHAMFER`, `OFFSET`, `DIM*`, text editing on `Front`/`Right`/elevated/tilted planes).
+  - Fixed `findSnap3D` to find `int`, `per`, `tan`, and `nea` snaps on **non-XY planes** (`Front`, `Back`, `Left`, `Right`, elevated, tilted/Dynamic UCS) instead of XY only.
+  - Fixed `sync3dCursor` mixing plane-local `(x, y)` with world `z` (fixes Direct Distance Entry on non-XY planes), `openTextEditor` missing `plane` (`MTEXT`/`LEADER` editor position), `windowSelect` frustum Z clipping, `syncPreview` preserving `poly3d`/`POLYSOLID` Z coords and rendering static/`_pvResult` previews even when `cursor3` is null, `keepSrcPlane` preview orientation, `TRIM`/`EXTEND` plane filtering & `EXTEND` preview plane, `FILLET`/`CHAMFER` plane preservation, and `HATCH` `Select` mode plane preservation.
+  - Added `PROJECTGEOMETRY` to `View3D.SOLID_CMDS`.
+- 3D Modeling workspace ribbon (AutoCAD 2027 layout parity):
+  - Added `Mesh`, `Section`, `Selection` panels to 3D `Home` tab; added `Analysis` panels to `Solid` & `Surface` tabs; exposed all implemented Cadora 3D commands (`IMPRINT`, `SOLIDCHECK`, `CURVATURE`, `DRAFTANALYSIS`, `SCALE3D`, `3DPOLY`, `3DALIGN`, `ROTATE3D`, `3DARRAY`, `OBJOUT`, `STEPIN`, `FLATTEN`, `DYNAMICUCS`, `UCSICON`, `UCS:Z`, `SURFSWEEP`, `SURFPATCH`, `SURFBLEND`, `SURFNETWORK`, `SURFSCULPT`, `SURFTRIM`, `SURFUNTRIM`, `SURFEXTEND`, `SURFFILLET`, `CVHIDE`, `MESHSPLIT`, `MESHUNCREASE`, `CONVTOSURFACE`, `ZEBRA`, `VS_ZEBRA`, `3DWALK`, `3DFLY`, `DVIEW`, `VIEWCUBESETTINGS`, `STEERINGWHEEL`).
 
 ## v1.2.141
 - 3D view: intersection, perpendicular, tangent, nearest and apparent intersection snaps now work on the edges of solids, and on lines and curves drawn on any plane, also between a solid and a drawn object. Round edges snap on the true circle or arc.

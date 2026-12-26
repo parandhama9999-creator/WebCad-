@@ -74,6 +74,14 @@ const near = (a, b, t = 1e-4) => Math.abs(a - b) < t;
   const n0 = await count(); await S('CYLINDER', '100,-120,0', '15', 'TT'); await click([230, 0, 40], 2, 2); await click([100, -120, 40], 3, 2); await page.waitForTimeout(150);
   const top = await page.evaluate(() => { const e = WebCAD.doc.entities[WebCAD.doc.entities.length - 1]; return e.type === 'solid' ? Math.max(...[...Solid3D.edgeSegs(e)].filter((v, i) => i % 3 === 2)) : null; });
   check('a height locks level with the track point', (await count()) === n0 + 1 && near(top, 40), String(top)); await stop();
+  /* ---- the 3DMOVE gizmo: dragging an arrow moves along that axis only ---- */
+  await page.evaluate(() => { WebCAD.S.osnap = false; }); await S('BOX', '-150,-60,0', '-110,-20', '30'); await page.waitForTimeout(150);
+  const bx = () => page.evaluate(() => { const e = WebCAD.doc.entities[WebCAD.doc.entities.length - 1], g = Solid3D.edgeSegs(e), m = [1e9, 1e9, 1e9]; for (let i = 0; i < g.length; i++) m[i % 3] = Math.min(m[i % 3], g[i]); return m; });
+  const b0 = await bx(); await S('ZOOM', 'E'); await page.waitForTimeout(400);
+  await S('3DMOVE'); await page.evaluate(() => WebCAD._int.step([WebCAD.doc.entities[WebCAD.doc.entities.length - 1].id])); await page.waitForTimeout(80); await S('-110,-60,0');
+  const len = await page.evaluate(() => View3D.state.halfH * 0.24), s0 = await scr([-110 + len * 0.7, -60, 0]), s1 = await scr([-110 + len * 0.7 + 25, -60, 0]);
+  await page.mouse.move(s0[0] - 6, s0[1]); await page.mouse.move(s0[0], s0[1]); await page.waitForTimeout(80); await page.mouse.down(); await page.mouse.move((s0[0] + s1[0]) / 2, (s0[1] + s1[1]) / 2 + 9); await page.waitForTimeout(60); await page.mouse.move(s1[0], s1[1]); await page.waitForTimeout(80); await page.mouse.up(); await page.waitForTimeout(200);
+  const b1 = await bx(); check('dragging the X arrow of the move gizmo moves along X only', Math.abs(b1[0] - b0[0] - 25) < 1 && near(b1[1], b0[1], 1e-3) && near(b1[2], b0[2], 1e-3), JSON.stringify([b0, b1])); await stop();
   check('no page errors', errs.length === 0, errs.join(' | ').slice(0, 300));
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   await b.close(); process.exit(fails ? 1 : 0);

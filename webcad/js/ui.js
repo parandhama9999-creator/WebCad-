@@ -680,16 +680,17 @@ const UI = (() => {
         X('INTERFERE', 'Interfere', 'm3int', 'Checks solids for interference.'),
       ] },
       { name: 'Modify', items: [
-        { t: 'col', items: [S('3DMOVE', '3D Move', 'move', 'Moves objects in X, Y and Z.'), S('3DROTATE', '3D Rotate', 'rotate', 'Rotates objects about the X, Y or Z axis.'), S('MIRROR3D', '3D Mirror', 'mirror', 'Mirrors objects about the XY, YZ or ZX plane.')] },
+        { t: 'col', items: [S('3DMOVE', '3D Move', 'move', 'Moves objects in X, Y and Z.'), S('3DROTATE', '3D Rotate', 'rotate', 'Rotates objects about the X, Y or Z axis.'), S('SCALE3D', '3D Scale', 'scale', 'Scales objects uniformly or along Z in 3D.')] },
+        { t: 'col', items: [S('MIRROR3D', '3D Mirror', 'mirror', 'Mirrors objects about the XY, YZ or ZX plane.'), S('3DARRAY', '3D Array', 'array', 'Rectangular or polar array of objects in 3D.'), S('3DALIGN', '3D Align', 'align', 'Aligns objects with up to three point pairs.')] },
       ] },
       { name: 'View', items: [
         { t: 'L', label: 'Views', split: [X('VIEWSEISO', 'SE Isometric', 'v3iso', 'South-east isometric view (default 3D view).'), X('VIEWSWISO', 'SW Isometric', 'v3iso', 'South-west isometric view.'), X('VIEWNEISO', 'NE Isometric', 'v3iso', 'North-east isometric view.'), X('VIEWNWISO', 'NW Isometric', 'v3iso', 'North-west isometric view.'), X('VIEWTOP', 'Top', 'v3top', 'Plan view from above.'), X('VIEWBOTTOM', 'Bottom', 'v3top', 'View from below.'), X('VIEWLEFT', 'Left', 'v3side', 'View from the left.'), X('VIEWRIGHT', 'Right', 'v3side', 'View from the right.'), X('VIEWFRONT', 'Front', 'v3side', 'View from the front.'), X('VIEWBACK', 'Back', 'v3side', 'View from the back.')] },
-        { t: 'L', label: 'Visual\nStyles', split: [X('VS_CONCEPTUAL', 'Conceptual', 'vsconc', 'Shaded, warm colours, edges.'), X('VS_SHADEDEDGES', 'Shaded with edges', 'vsshade', 'Shaded with visible edges.'), X('VS_SHADED', 'Shaded', 'vsshade', 'Smooth shading.'), X('VS_REALISTIC', 'Realistic', 'vsreal', 'Metallic shading.'), X('VS_HIDDEN', 'Hidden', 'vshidden', 'Lines with hidden edges removed.'), X('VS_WIREFRAME', 'Wireframe', 'vswire', 'Edges only.'), X('VS_XRAY', 'X-ray', 'vsxray', 'Transparent faces.'), X('VS_GRAY', 'Shades of Gray', 'vsshade', 'Gray shading with edges.'), X('VS_2D', '2D Wireframe', 'vswire', '2D wireframe (plan view drafting).')] },
+        { t: 'L', label: 'Visual\nStyles', split: [X('VS_CONCEPTUAL', 'Conceptual', 'vsconc', 'Shaded, warm colours, edges.'), X('VS_SHADEDEDGES', 'Shaded with edges', 'vsshade', 'Shaded with visible edges.'), X('VS_SHADED', 'Shaded', 'vsshade', 'Smooth shading.'), X('VS_REALISTIC', 'Realistic', 'vsreal', 'Metallic shading.'), X('VS_HIDDEN', 'Hidden', 'vshidden', 'Lines with hidden edges removed.'), X('VS_WIREFRAME', 'Wireframe', 'vswire', 'Edges only.'), X('VS_XRAY', 'X-ray', 'vsxray', 'Transparent faces.'), X('VS_GRAY', 'Shades of Gray', 'vsshade', 'Gray shading with edges.'), X('VS_ZEBRA', 'Zebra', 'vsshade', 'Zebra stripe surface continuity analysis.'), X('VS_2D', '2D Wireframe', 'vswire', '2D wireframe (plan view drafting).')] },
         { t: 'col', items: [S('3DORBIT', 'Orbit', 'v3orbit', 'Rotates the view (also Shift + middle mouse button).'), S('PERSPECTIVE', 'Perspective', 'v3iso', 'Parallel / perspective projection.'), S('PLAN', 'Plan View', 'v3top', 'Back to the 2D plan view.')] },
       ] },
       { name: 'Output', items: [
         L('FLATSHOT', 'Flatshot', 'm3flat', 'Creates a 2D drawing (with hidden lines) of the solids as seen in the current view.'),
-        { t: 'col', items: [S('MASSPROP', 'Mass Props', 'm3mass', 'Volume, mass, centroid and moments of inertia.'), { t: 'S', label: 'Export 3D', split: [X('STLOUT', 'STL Export', 'm3stl', 'Exports solids to STL for 3D printing.'), X('STEPOUT', 'STEP Export', 'm3stl', 'Exports solids to STEP AP214 for other CAD software.'), X('IGESOUT', 'IGES Export', 'm3stl', 'Exports solids to IGES format.')] }] },
+        { t: 'col', items: [S('MASSPROP', 'Mass Props', 'm3mass', 'Volume, mass, centroid and moments of inertia.'), { t: 'S', label: 'Export 3D', split: [X('STLOUT', 'STL Export', 'm3stl', 'Exports solids to STL for 3D printing.'), X('STEPOUT', 'STEP Export', 'm3stl', 'Exports solids to STEP AP214 for other CAD software.'), X('IGESOUT', 'IGES Export', 'm3stl', 'Exports solids to IGES format.'), X('OBJOUT', 'OBJ Export', 'm3stl', 'Exports 3D solids/meshes to Wavefront OBJ.')] }, S('STEPIN', 'Import STEP', 'dxf', 'Imports STEP (.stp/.step) 3D solids.')] },
       ] },
     ] },
     { tab: 'Fasteners & Tools', panels: [
@@ -781,46 +782,78 @@ const UI = (() => {
     solid.tab = 'Solid'; solid.ws = ['3d'];
     const home3d = { tab: 'Home', ws: ['3d'], panels: [
       { ...pnl('Primitive'), name: 'Modeling' },
-      { name: 'Inquiry', items: [S('MASSPROP', 'Mass\nProps', 'm3mass', 'Volume, mass, centroid and moments of inertia of the selected solids.'), S('DENSITY', 'Material\n(Density)', 'm3mass', 'Chooses the material or density used for the mass.')] },
+      { name: 'Mesh', items: [
+        { t: 'L', label: 'Mesh\nBox', split: [X('MESH', 'Mesh Primitive', 'm3box', 'Creates mesh boxes, cylinders, cones, pyramids, spheres and tori.'), X('MESHSMOOTH', 'Smooth Object', 'm3uni', 'Converts solids/surfaces into smooth meshes.'), X('CONVTOSOLID', 'Convert to Solid', 'm3box', 'Converts closed meshes into solids.')] },
+        { t: 'col', items: [S('MESHSMOOTHMORE', 'Smooth More', 'm3uni', 'Increases mesh smoothness.'), S('MESHREFINE', 'Refine', 'm3uni', 'Refines mesh faces.'), S('MESHSPLIT', 'Split Mesh', 'm3slice', 'Splits a mesh with a plane.')] },
+      ] },
       pnl('Solid Editing'),
       { name: 'Draw', items: [L('LINE', 'Line', 'line', 'Creates straight line segments.'), L('PLINE', 'Polyline', 'pline', 'Creates a 2D polyline.'),
-        { t: 'col', items: [S('CIRCLE', 'Circle', 'circle', 'Creates a circle.'), S('RECTANG', 'Rectangle', 'rect', 'Creates a rectangle.'), S('HELIX', 'Helix', 'm3helix', 'Creates a 3D spiral.')] }] },
-      { name: 'Modify', items: [{ t: 'col', items: [S('3DMOVE', '3D Move', 'move', 'Moves objects in X, Y and Z.'), S('3DROTATE', '3D Rotate', 'rotate', 'Rotates objects about the X, Y or Z axis.'), S('MIRROR3D', '3D Mirror', 'mirror', 'Mirrors objects about a plane.')] },
-        { t: 'col', items: [S('3DARRAY', '3D Array', 'array', 'Rectangular or polar array of solids in 3D.'), S('COPY', 'Copy', 'copy', 'Copies objects.'), S('ERASE', 'Erase', 'erase', 'Removes objects.')] }] },
+        { t: 'col', items: [S('CIRCLE', 'Circle', 'circle', 'Creates a circle.'), S('ARC', 'Arc', 'arc', 'Creates an arc.'), S('RECTANG', 'Rectangle', 'rect', 'Creates a rectangle.')] },
+        { t: 'col', items: [S('SPLINE', 'Spline', 'spline', 'Creates a smooth spline curve.'), S('3DPOLY', '3D Polyline', 'pline', 'Draws a polyline with X, Y and Z points.'), S('HELIX', 'Helix', 'm3helix', 'Creates a 3D spiral.')] }] },
+      { name: 'Modify', items: [
+        { t: 'col', items: [S('3DMOVE', '3D Move', 'move', 'Moves objects in X, Y and Z with gizmo or points.'), S('3DROTATE', '3D Rotate', 'rotate', 'Rotates objects about X, Y or Z with gizmo or angle.'), S('SCALE3D', '3D Scale', 'scale', 'Scales objects in 3D with gizmo or factor.')] },
+        { t: 'col', items: [S('MIRROR3D', '3D Mirror', 'mirror', 'Mirrors objects about a plane.'), S('3DARRAY', '3D Array', 'array', 'Rectangular or polar array in 3D.'), S('3DALIGN', '3D Align', 'align', 'Aligns objects using up to 3 point pairs.')] },
+        { t: 'col', items: [S('MOVE', 'Move', 'move', 'Moves objects.'), S('COPY', 'Copy', 'copy', 'Copies objects.'), S('ERASE', 'Erase', 'erase', 'Removes objects.')] },
+        { t: 'col', items: [S('TRIM', 'Trim', 'trim', 'Trims objects to cutting edges.'), S('EXTEND', 'Extend', 'extend', 'Extends objects to boundary edges.'), S('FILLET', 'Fillet', 'fillet', 'Rounds corners of 2D objects.')] },
+      ] },
+      { name: 'Section', items: [
+        L('SECTIONPLANE', 'Section\nPlane', 'section', 'Cuts solids with a plane and creates a hatched 2D section.'),
+        { t: 'col', items: [S('VIEWBASE', 'Base View', 'section', 'Creates 2D drawing views of 3D solids.'), S('VIEWSECTION', 'Section View', 'section', 'Creates a hatched section view.'), S('FLATTEN', 'Flatten', 'm3flat', 'Projects 3D objects onto the XY plane.')] },
+      ] },
       { name: 'Coordinates', items: [L('UCS', 'UCS', 'ucs', 'Sets a user coordinate system: on a face, by axis rotation, by view, by object or by three points.'),
-        { t: 'col', items: [S('UCS:WORLD', 'World', 'ucs', 'Returns to the World coordinate system.'), S('UCS:FACE', 'Face', 'ucs', 'Aligns the UCS to a flat face of a solid.'), S('UCS:VIEW', 'View', 'ucs', 'Aligns the UCS to the screen.')] }] },
+        { t: 'col', items: [S('UCS:WORLD', 'World', 'ucs', 'Returns to the World coordinate system.'), S('UCS:FACE', 'Face', 'ucs', 'Aligns the UCS to a flat face of a solid.'), S('UCS:VIEW', 'View', 'ucs', 'Aligns the UCS to the screen.')] },
+        { t: 'col', items: [S('UCS:Z', 'Z Axis', 'ucs', 'Rotates UCS about the Z axis.'), S('DYNAMICUCS', 'Dynamic UCS', 'ucs', 'Toggles Dynamic UCS following solid faces.'), S('UCSICON', 'UCS Icon', 'ucs', 'Toggles the 3D UCS axis icon.')] }] },
       pnl('View'),
+      { name: 'Selection', items: [
+        { t: 'col', items: [S('SELECTALL', 'Select All', 'select', 'Selects all visible objects.'), S('QSELECT', 'Quick Select', 'select', 'Selects objects by properties.'), S('GROUP', 'Group', 'group', 'Groups selected objects.')] },
+      ] },
+      { name: 'Inquiry', items: [S('MASSPROP', 'Mass\nProps', 'm3mass', 'Volume, mass, centroid and moments of inertia of the selected solids.'), S('DENSITY', 'Material\n(Density)', 'm3mass', 'Chooses the material or density used for the mass.')] },
     ] };
     const visualize = { tab: 'Visualize', ws: ['3d'], panels: [pnl('View'),
       { name: 'Render', items: [L('RENDER', 'Render', 'm3uni', 'Renders a realistic image of the 3D model with materials, lights and shadows.'),
         { t: 'col', items: [S('MATERIALS', 'Materials', 'm3mass', 'Assigns realistic materials (steel, brass, glass, plastic...) to solids.'), S('LIGHT', 'Lights', 'm3sphere', 'Adds point, spot and distant lights.'), S('RENDERENVIRONMENT', 'Environment', 'gear', 'Background, shadows and exposure of rendered images.')] },
-        { t: 'col', items: [S('CAMERA', 'Cameras', 'v3iso', 'Saves and restores named camera views.')] }] },
+        { t: 'col', items: [S('CAMERA', 'Cameras', 'v3iso', 'Saves and restores named camera views.'), S('ZEBRA', 'Zebra', 'vsshade', 'Zebra stripe surface continuity analysis.')] }] },
       pnl('Output')] };
     const surface = { tab: 'Surface', ws: ['3d'], panels: [
-      { name: 'Create', items: [L('PLANESURF', 'Planar', 'rect', 'Creates a flat surface from two corners or from closed objects.'), L('SURFEXTRUDE', 'Extrude', 'm3ext', 'Extrudes lines, arcs and curves into surfaces (EXTRUDE of an open curve does the same).'),
-        { t: 'col', items: [S('SURFREVOLVE', 'Revolve', 'm3rev', 'Revolves curves about an axis into a surface.'), S('SURFLOFT', 'Loft', 'm3ext', 'Lofts a surface through cross-section curves.'), S('CONVTOSURFACE', 'Convert', 'region', 'Converts closed 2D objects and regions into surfaces.')] }] },
-      { name: 'Edit', items: [L('SURFOFFSET', 'Offset', 'offset', 'Creates a parallel surface at a distance.'), L('THICKEN', 'Thicken', 'm3ext', 'Turns surfaces into solids of a given thickness.')] },
+      { name: 'Create', items: [L('PLANESURF', 'Planar', 'rect', 'Creates a flat surface from two corners or from closed objects.'), L('SURFEXTRUDE', 'Extrude', 'm3ext', 'Extrudes lines, arcs and curves into surfaces.'),
+        { t: 'col', items: [S('SURFREVOLVE', 'Revolve', 'm3rev', 'Revolves curves about an axis into a surface.'), S('SURFLOFT', 'Loft', 'm3ext', 'Lofts a surface through cross-section curves.'), S('SURFSWEEP', 'Sweep', 'm3sweep', 'Sweeps a curve along a path into a surface.')] },
+        { t: 'col', items: [S('SURFPATCH', 'Patch', 'rect', 'Caps a closed boundary curve with a surface.'), S('SURFNETWORK', 'Network', 'rect', 'Builds a surface from U and V curve networks.'), S('SURFBLEND', 'Blend', 'm3ext', 'Blends smoothly between two surface edges.')] },
+        { t: 'col', items: [S('CONVTOSURFACE', 'Convert', 'region', 'Converts closed 2D objects and regions into surfaces.')] }] },
+      { name: 'Edit', items: [L('SURFOFFSET', 'Offset', 'offset', 'Creates a parallel surface at a distance.'), L('THICKEN', 'Thicken', 'm3ext', 'Turns surfaces into solids of a given thickness.'),
+        { t: 'col', items: [S('SURFTRIM', 'Trim', 'trim', 'Trims a surface with cutting curves or surfaces.'), S('SURFUNTRIM', 'Untrim', 'extend', 'Restores trimmed surface regions.'), S('SURFEXTEND', 'Extend', 'extend', 'Extends a surface edge.')] },
+        { t: 'col', items: [S('SURFFILLET', 'Fillet', 'fillet', 'Creates a fillet surface between two surfaces.'), S('SURFSCULPT', 'Sculpt', 'm3uni', 'Converts watertight enclosing surfaces into a solid.')] }] },
       { name: 'Control Vertices', items: [L('NURBSSURF', 'NURBS\nSurface', 'rect', 'Creates a NURBS surface shaped by a grid of control vertices.'), L('CVEDIT', 'Move\nCVs', 'move', 'Drags control vertices to reshape a NURBS surface.'),
-        { t: 'col', items: [S('CONVTONURBS', 'Convert to NURBS', 'region', 'Converts surfaces into NURBS surfaces with control vertices.'), S('CVREBUILD', 'Rebuild', 'm3uni', 'Rebuilds a NURBS surface with a new number of control vertices.'), S('CVSHOW', 'Show CVs', 'rect', 'Shows the control vertex grid (CVHIDE hides it).')] }] },
+        { t: 'col', items: [S('CONVTONURBS', 'Convert to NURBS', 'region', 'Converts surfaces into NURBS surfaces with control vertices.'), S('CVREBUILD', 'Rebuild', 'm3uni', 'Rebuilds a NURBS surface with a new number of control vertices.'), S('CVSHOW', 'Show CVs', 'rect', 'Shows the control vertex grid.'), S('CVHIDE', 'Hide CVs', 'rect', 'Hides the control vertex grid.')] }] },
+      { name: 'Analysis', items: [
+        { t: 'col', items: [S('ZEBRA', 'Zebra', 'vsshade', 'Zebra stripe surface continuity analysis.'), S('CURVATURE', 'Curvature', 'm3mass', 'Displays curvature analysis.'), S('DRAFTANALYSIS', 'Draft', 'm3mass', 'Checks draft angles on faces.')] },
+      ] },
     ] };
     const mesh = { tab: 'Mesh', ws: ['3d'], panels: [
       { name: 'Primitives', items: [L('MESH', 'Mesh\nPrimitive', 'm3box', 'Creates mesh boxes, cylinders, cones, pyramids, spheres and tori.'), L('MESHSMOOTH', 'Smooth\nObject', 'm3uni', 'Converts solids and surfaces into mesh objects.')] },
       { name: 'Mesh', items: [{ t: 'col', items: [S('MESHSMOOTHMORE', 'Smooth More', 'm3uni', 'Rounds the mesh one level more (Catmull-Clark subdivision).'), S('MESHSMOOTHLESS', 'Smooth Less', 'm3uni', 'Goes back one level of smoothness.'), S('MESHREFINE', 'Refine', 'm3uni', 'Multiplies the mesh faces at the current smoothness.')] }] },
       { name: 'Edit Faces', items: [L('MESHEXTRUDE', 'Extrude\nFace', 'm3ext', 'Pulls mesh faces out (or in) by a distance.'),
-        { t: 'col', items: [S('MESHCREASE', 'Add Crease', 'm3box', 'Keeps the selected edges sharp when the mesh is smoothed (MESHUNCREASE removes it).'), S('MESHMERGE', 'Merge Faces', 'm3box', 'Merges neighbouring faces into one.'), S('MESHCOLLAPSE', 'Collapse Face', 'm3box', 'Collapses a face to its centre point.')] }] },
-      { name: 'Convert Mesh', items: [L('CONVTOSOLID', 'Convert\nto Solid', 'm3box', 'Turns closed mesh objects into exact 3D solids.')] },
+        { t: 'col', items: [S('MESHCREASE', 'Add Crease', 'm3box', 'Keeps the selected edges sharp when the mesh is smoothed.'), S('MESHUNCREASE', 'Remove Crease', 'm3box', 'Removes crease from selected mesh edges.'), S('MESHMERGE', 'Merge Faces', 'm3box', 'Merges neighbouring faces into one.')] },
+        { t: 'col', items: [S('MESHCOLLAPSE', 'Collapse Face', 'm3box', 'Collapses a face to its centre point.'), S('MESHSPLIT', 'Split Mesh', 'm3slice', 'Splits a mesh object with a cutting plane.')] }] },
+      { name: 'Convert Mesh', items: [L('CONVTOSOLID', 'Convert\nto Solid', 'm3box', 'Turns closed mesh objects into exact 3D solids.'), L('CONVTOSURFACE', 'Convert\nto Surface', 'region', 'Converts mesh/closed objects into surfaces.')] },
     ] };
     solid.panels.splice(solid.panels.indexOf(pnl('Modify')), 0,
       { name: 'Solid Tools', items: [L('POLYSOLID', 'Polysolid', 'm3box', 'Draws a wall-like solid along a polyline path with a set width and height.'),
         { t: 'col', items: [S('TAPER', 'Taper Faces', 'm3ext', 'Drafts the side faces of a solid by an angle.'), S('SEPARATE', 'Separate', 'm3sub', 'Splits a solid made of disjoint parts into separate solids.'), S('OFFSETEDGE', 'Offset Edge', 'offset', 'Offsets the edges of a face on the same plane.')] },
+        { t: 'col', items: [S('IMPRINT', 'Imprint', 'm3uni', 'Imprints a curve onto a solid face.'), S('SOLIDCHECK', 'Check Solid', 'm3mass', 'Checks a solid for geometry errors.'), S('FLATTEN', 'Flatten', 'm3flat', 'Flattens 3D geometry onto the XY plane.')] },
         { t: 'col', items: [S('3DFACE', '3D Face', 'rect', 'Creates a flat three- or four-sided face anywhere in 3D.'), S('3DALIGN', '3D Align', 'move', 'Aligns objects to others with up to three point pairs.'), S('ROTATE3D', 'Rotate 3D', 'rotate', 'Rotates objects about any axis.')] }] },
+      { name: 'Analysis', items: [
+        { t: 'col', items: [S('CURVATURE', 'Curvature', 'm3mass', 'Curvature analysis.'), S('DRAFTANALYSIS', 'Draft', 'm3mass', 'Draft angle analysis.'), S('ZEBRA', 'Zebra', 'vsshade', 'Zebra stripe analysis.')] },
+      ] },
       { name: 'Coordinates', items: [L('UCS', 'UCS', 'ucs', 'Sets a user coordinate system.'),
-        { t: 'col', items: [S('UCS:WORLD', 'World', 'ucs', 'Returns to the World coordinate system.'), S('UCS:FACE', 'Face', 'ucs', 'Aligns the UCS to a flat face of a solid.'), S('UCS:VIEW', 'View', 'ucs', 'Aligns the UCS to the screen.')] }] });
+        { t: 'col', items: [S('UCS:WORLD', 'World', 'ucs', 'Returns to the World coordinate system.'), S('UCS:FACE', 'Face', 'ucs', 'Aligns the UCS to a flat face of a solid.'), S('UCS:VIEW', 'View', 'ucs', 'Aligns the UCS to the screen.')] },
+        { t: 'col', items: [S('UCS:Z', 'Z Axis', 'ucs', 'Rotates UCS about Z.'), S('DYNAMICUCS', 'Dynamic UCS', 'ucs', 'Toggles Dynamic UCS.'), S('UCSICON', 'UCS Icon', 'ucs', 'Toggles UCS icon.')] }] });
     surface.panels.splice(1, 0, { name: 'Surface Tools', items: [{ t: 'col', items: [S('REVSURF', 'Revolved Surface', 'm3rev', 'Revolves a curve about an axis into a mesh surface.'), S('TABSURF', 'Tabulated Surface', 'm3ext', 'Sweeps a curve along a direction vector.'), S('RULESURF', 'Ruled Surface', 'm3ext', 'Joins two curves with a ruled surface.')] },
       { t: 'col', items: [S('EDGESURF', 'Edge Surface', 'rect', 'Coons patch between four edges.'), S('SURFTAB1', 'Mesh Density M', 'gear', 'Sets the mesh density in the first direction.'), S('SURFTAB2', 'Mesh Density N', 'gear', 'Sets the mesh density in the second direction.')] }] });
     visualize.panels.splice(2, 0, { name: 'Lights', items: [{ t: 'col', items: [S('LIGHT', 'Point', 'm3sphere', 'Adds a point light.'), S('SPOTLIGHT', 'Spot', 'm3sphere', 'Adds a spot light with a cone.'), S('DISTANTLIGHT', 'Distant', 'm3sphere', 'Adds a distant (sun-like) light.')] }] },
       { name: 'Navigate', items: [{ t: 'col', items: [S('CONSTRAINEDORBIT', 'Constrained Orbit', 'v3orbit', 'Orbits keeping the vertical axis upright.'), S('CONTINUOUSORBIT', 'Continuous Orbit', 'v3orbit', 'Keeps the model spinning until you stop it.'), S('WALKFLY', 'Walk / Fly', 'v3orbit', 'Moves through the model step by step.')] },
-        { t: 'col', items: [S('VPOINT', 'View Point', 'v3iso', 'Sets the view direction from a point or angles.'), S('SHADEMODE', 'Shade Mode', 'vsshade', 'Quickly picks a visual style.'), S('VISUALSTYLES', 'Visual Styles', 'vsshade', 'Manages visual styles.')] }] });
+        { t: 'col', items: [S('3DWALK', '3D Walk', 'v3orbit', 'Walk through the 3D scene.'), S('3DFLY', '3D Fly', 'v3orbit', 'Fly freely through the 3D scene.'), S('DVIEW', 'Dynamic View', 'v3iso', 'Dynamic camera/zoom/target view.')] },
+        { t: 'col', items: [S('STEERINGWHEEL', 'Steering Wheel', 'v3orbit', 'Opens the 3D navigation wheel.'), S('VIEWCUBESETTINGS', 'Cube Settings', 'gear', 'ViewCube appearance and behavior.'), S('VPOINT', 'View Point', 'v3iso', 'Sets the view direction from a point or angles.')] },
+        { t: 'col', items: [S('SHADEMODE', 'Shade Mode', 'vsshade', 'Quickly picks a visual style.'), S('VISUALSTYLES', 'Visual Styles', 'vsshade', 'Manages visual styles.')] }] });
     const at = RIBBON.indexOf(solid);
     RIBBON.splice(at, 1);
     RIBBON.splice(1, 0, home3d, solid, surface, mesh, visualize);
