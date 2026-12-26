@@ -2223,6 +2223,16 @@
     "options": []
   },
   {
+    "name": "PDFTO3D",
+    "aliases": [
+      "PDF2CAD",
+      "PDF3D",
+      "PDFTOCAD"
+    ],
+    "description": "Makes an editable 2D drawing and a 3D solid from the drawing in a PDF in one step",
+    "options": []
+  },
+  {
     "name": "PDFUNDERLAY",
     "aliases": [],
     "description": "Attach a PDF page as an underlay reference",

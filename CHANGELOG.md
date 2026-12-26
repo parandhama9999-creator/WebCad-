@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.150
+- PDFTO3D (new, button "PDF to 2D + 3D"): one click turns the drawing in a PDF into an editable 2D drawing in real size, sorted into layers, and a 3D solid beside it. Opening a PDF or dropping it on the window does the same. One step of undo takes all of it back.
+- PDFTO3D makes the 3D of turned parts (also in section, also several parts in each other, with holes, flats and hexagons from the end view), of parts with a front view and a top or side view, of flat parts whose thickness is written, and of balls. First and third angle are recognised.
+- PDFTO3D uses the written sizes, also when the drawing is not to scale, lists the sizes it did not use, and says how many lines of the views the solid shows. Scans and photos cannot be read: a message says so. Compare the solid with the drawing before you make the part.
+- PDFIMPORT: circles and arcs come as circles and arcs instead of many short lines, pages that are stored turned come upright, and parts of a page that were placed or scaled as a group stand where they belong.
+
 ## v1.2.149
 - 3DTO2D (new, button "3D to 2D Drawing"): one click makes a drawing sheet of the 3D solids with all their dimensions. It chooses the views, the scale and the paper size, and adds the title block, centre lines and a 3D picture. Lengths, steps, hole sizes and depths, countersinks, bolt circles, slots, roundings, chamfers, cones and hexagons are recognised in the solids and each size is given once. Select solids first to draw only those.
 - 3DTO2D: a turned part with a bore is shown as a hatched section with its diameters and lengths, beside an end view. Solids that lie inside each other on one axis are drawn the same way, each with its own hatching.

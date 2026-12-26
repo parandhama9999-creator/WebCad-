@@ -2691,7 +2691,7 @@
       ['File', [c('New', 'NEW', 'Ctrl+N'), c('Open...', 'OPEN', 'Ctrl+O'), { label: 'Close', key: 'Ctrl+W', fn: () => closeTab(activeTab) }, { label: 'Close All', fn: () => closeAllTabs() }, '-',
         c('Save', 'SAVE', 'Ctrl+S'), c('Save As...', 'SAVEAS', 'Ctrl+Shift+S'), c('Save as DWG...', 'SAVEDWG'),
         sub('Export', [c('DXF (2000)', 'DXFOUT'), c('DXF R12', 'DXFOUTR12'), c('PDF', 'EXPORTPDF'), c('STEP', 'STEPOUT'), c('IGES', 'IGESOUT'), c('STL', 'STLOUT'), c('OBJ', 'OBJOUT'), c('SVG', 'SVG'), c('PNG', 'PNG')]),
-        sub('Import', [c('Import File...', 'IMPORT'), c('PDF Import', 'PDFIMPORT'), c('STEP', 'STEPIN')]), '-',
+        sub('Import', [c('Import File...', 'IMPORT'), c('PDF to 2D + 3D', 'PDFTO3D'), c('PDF Import', 'PDFIMPORT'), c('STEP', 'STEPIN')]), '-',
         c('Page Setup Manager...', 'PAGESETUP'), c('Plot...', 'PLOT', 'Ctrl+P'), c('Publish...', 'PUBLISH'), c('Sheet Set Manager', 'SHEETSET'), '-',
         sub('Drawing Utilities', [c('Audit', 'AUDIT'), c('Recover...', 'RECOVER'), c('Purge...', 'PURGE'), c('Overkill', 'OVERKILL'), c('Units / Limits', 'LIMITS')])]],
       ['Edit', [c('Undo', 'UNDO', 'Ctrl+Z'), c('Redo', 'REDO', 'Ctrl+Y'), '-', c('Cut', 'CUTCLIP', 'Ctrl+X'), c('Copy', 'COPYCLIP', 'Ctrl+C'), c('Copy with Base Point', 'COPYBASE'), '-',
@@ -5397,7 +5397,7 @@
       return;
     }
     if (/\.(step|stp)$/i.test(f.name) && window.importSTEPFile) { window.importSTEPFile(f); return; }
-    if (/\.pdf$/i.test(f.name) && window.CadoraPlus2) { f.arrayBuffer().then((b) => window.CadoraPlus2.importPDF(new Uint8Array(b), f.name)); return; }
+    if (/\.pdf$/i.test(f.name) && window.CadoraPlus2) { f.arrayBuffer().then((b) => window.Pdf3D.open(new Uint8Array(b), f.name)); return; }
     const rd = new FileReader();
     rd.onload = () => loadText(f.name, String(rd.result));
     rd.readAsText(f);
@@ -5441,7 +5441,7 @@
     for (const f of files) {
       if (/\.dwg$/i.test(f.name)) { loadDWG(f); continue; }
       if (/\.(step|stp)$/i.test(f.name) && window.importSTEPFile) { window.importSTEPFile(f); continue; }
-      if (/\.pdf$/i.test(f.name) && window.CadoraPlus2) { f.arrayBuffer().then((b) => window.CadoraPlus2.importPDF(new Uint8Array(b), f.name)); continue; }
+      if (/\.pdf$/i.test(f.name) && window.CadoraPlus2) { f.arrayBuffer().then((b) => window.Pdf3D.open(new Uint8Array(b), f.name)); continue; }
       const rd = new FileReader();
       rd.onload = () => loadText(f.name, String(rd.result));
       rd.readAsText(f);

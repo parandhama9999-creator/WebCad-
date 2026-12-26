@@ -1046,7 +1046,8 @@ const Kernel = (() => {
 
   window.addEventListener('load', () => setTimeout(() => load().then((r) => { if (r && window.WebCAD) window.WebCAD.log('3D kernel (OpenCascade) ready: solids are exact.', 'muted'); }), 300));
 
-  return { ok, load, attempt, shapeOf, hasBrep, toEnt, transformed, prim, faceOf, extrudeRegion, regionBoolean, sectionLoops, wireOf, extrude, extrudeDir, revolve, revolveAt, revolveRegion, splitBy, wireFrom, reversedWire, curveWire, polyWire, faceWires, pipe, pieces, loftFaces, boolean, fillet, chamfer, shell, halfSpaceCut, massProps, isEmpty, toSTEP, fromSTEP, projectView, VIEWS,
+  const compound = (list) => R.makeCompound(list);      // several bodies as one, without joining them
+  return { ok, load, compound, attempt, shapeOf, hasBrep, toEnt, transformed, prim, faceOf, extrudeRegion, regionBoolean, sectionLoops, wireOf, extrude, extrudeDir, revolve, revolveAt, revolveRegion, splitBy, wireFrom, reversedWire, curveWire, polyWire, faceWires, pipe, pieces, loftFaces, boolean, fillet, chamfer, shell, halfSpaceCut, massProps, isEmpty, toSTEP, fromSTEP, projectView, VIEWS,
     edgeList, edgeNet, faceInfo, inside, besideEdge, filletEdges, chamferEdges, faceOutline, faceAt, planarFaceAt, faceExtrude, faceLoops, join, placed, distTo2, faceTable, faceAreas, facePrism, roundWall, wallBody, slopedOutline, slopedBody, meshOf, distTo, planeMat3, isValid: (sh) => check(sh), faceTaper, separate, clean, check, interfere, planarSurface, rectSurface, extrudeSurface, revolveSurface, loftSurface, offsetSurface, sewnShape, sculptSurfaces, filledSurface, networkSurface, sweepSurface, thicken, meshToSolid,
     splitShape, trimSurface, untrimSurface, extendSurface, filletSurface };
 })();

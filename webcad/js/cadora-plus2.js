@@ -490,81 +490,19 @@
       document.body.appendChild(inp); inp.click();
     });
   }
-  const mul6 = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
-  const ap6 = (m, x, y) => P(m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]);
-  const toHex = (a) => (typeof a[0] === 'string' ? a[0] : '#' + Array.from(a).slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join(''));
   /* vector geometry and text of one PDF page as Cadora entities (units: mm, y up, origin at the page's lower left) */
   async function pdfPageEnts(page, lib, k, opts = {}) {
-    const O = lib.OPS, ops = await page.getOperatorList();
-    const out = [];
-    let ctm = [1, 0, 0, 1, 0, 0], stroke = '#000000', fill = '#000000';
-    const stack = [];
-    let path = [];   // subpaths: { pts, closed }
-    const cur = () => path[path.length - 1];
-    const X = (x, y) => { const q = ap6(ctm, x, y); return P(q.x * k, q.y * k); };
-    const bez = (a, b, c, d) => { const o = []; for (let i = 1; i <= 12; i++) { const t = i / 12, u = 1 - t; o.push(P(u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * d.x, u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * d.y)); } return o; };
-    const build = (sub, coords) => {
-      let j = 0;
-      for (const op of sub) {
-        const c = cur(), last = c && c.pts[c.pts.length - 1];
-        if (op === O.moveTo) { path.push({ pts: [X(coords[j], coords[j + 1])], closed: false }); j += 2; }
-        else if (op === O.lineTo) { const q = X(coords[j], coords[j + 1]); j += 2; if (c) c.pts.push(q); else path.push({ pts: [q], closed: false }); }
-        else if (op === O.curveTo) { const b = X(coords[j], coords[j + 1]), cc = X(coords[j + 2], coords[j + 3]), d = X(coords[j + 4], coords[j + 5]); j += 6; if (c) c.pts.push(...bez(last, b, cc, d)); }
-        else if (op === O.curveTo2) { const cc = X(coords[j], coords[j + 1]), d = X(coords[j + 2], coords[j + 3]); j += 4; if (c) c.pts.push(...bez(last, last, cc, d)); }
-        else if (op === O.curveTo3) { const b = X(coords[j], coords[j + 1]), d = X(coords[j + 2], coords[j + 3]); j += 4; if (c) c.pts.push(...bez(last, b, d, d)); }
-        else if (op === O.closePath) { if (c) c.closed = true; }
-        else if (op === O.rectangle) { const x = coords[j], y = coords[j + 1], w = coords[j + 2], h = coords[j + 3]; j += 4; path.push({ pts: [X(x, y), X(x + w, y), X(x + w, y + h), X(x, y + h)], closed: true }); }
-      }
-    };
-    const clean = (pts) => pts.filter((q, i) => i === 0 || G.dist(q, pts[i - 1]) > 1e-6);
-    const emitStroke = () => {
-      const color = nearestAci(stroke);
-      for (const sp of path) {
-        let pts = clean(sp.pts);
-        if (sp.closed && pts.length > 2 && G.dist(pts[0], pts[pts.length - 1]) < 1e-6) pts = pts.slice(0, -1);
-        if (pts.length < 2) continue;
-        if (pts.length === 2 && !sp.closed) out.push({ type: 'line', x1: pts[0].x, y1: pts[0].y, x2: pts[1].x, y2: pts[1].y, color });
-        else out.push({ type: 'pline', pts, closed: sp.closed && pts.length > 2, color });
-      }
-    };
-    const emitFill = () => {
-      if (opts.fills === false) return;
-      const loops = path.map((sp) => clean(sp.pts)).filter((l) => l.length >= 3);
-      if (loops.length) out.push({ type: 'hatch', pattern: 'SOLID', loops, color: nearestAci(fill) });
-    };
-    for (let i = 0; i < ops.fnArray.length; i++) {
-      const fn = ops.fnArray[i], a = ops.argsArray[i];
-      switch (fn) {
-        case O.save: stack.push({ ctm, stroke, fill }); break;
-        case O.restore: if (stack.length) ({ ctm, stroke, fill } = stack.pop()); break;
-        case O.transform: ctm = mul6(ctm, a); break;
-        case O.setStrokeRGBColor: stroke = toHex(a); break;
-        case O.setFillRGBColor: fill = toHex(a); break;
-        case O.setStrokeGray: stroke = toHex([a[0] * 255, a[0] * 255, a[0] * 255]); break;
-        case O.setFillGray: fill = toHex([a[0] * 255, a[0] * 255, a[0] * 255]); break;
-        case O.constructPath: build(a[0], a[1]); break;
-        case O.stroke: emitStroke(); path = []; break;
-        case O.closeStroke: if (cur()) cur().closed = true; emitStroke(); path = []; break;
-        case O.fill: case O.eoFill: emitFill(); path = []; break;
-        case O.fillStroke: case O.eoFillStroke: emitFill(); emitStroke(); path = []; break;
-        case O.closeFillStroke: case O.closeEOFillStroke: path.forEach((sp) => { sp.closed = true; }); emitFill(); emitStroke(); path = []; break;
-        case O.endPath: path = []; break;
-        default: break;
-      }
+    const r = await PdfRead.read(page, lib, opts), out = [], areas = PdfRead.grouped(r.paths), done = new Set(), f = k / (25.4 / 72);      // the reader gives millimetres
+    for (const p of r.paths) {
+      if (p.fill && opts.fills !== false) { const g = p.group || p; if (!done.has(g)) { done.add(g); const loops = areas.get(g).map((q) => PdfRead.outline(q)).filter((l) => l.length >= 3); if (loops.length) out.push({ type: 'hatch', pattern: 'SOLID', loops, color: nearestAci(p.fill) }); } }
+      if (p.stroke) for (const e of PdfRead.ents(p)) out.push({ ...e, color: nearestAci(p.stroke) });
     }
-    if (opts.text !== false) {
-      const tc = await page.getTextContent();
-      for (const it of tc.items) {
-        if (!it.str || !it.str.trim()) continue;
-        const t = it.transform, h = Math.hypot(t[2], t[3]) * k, q = P(t[4] * k, t[5] * k);
-        out.push({ type: 'text', x: q.x, y: q.y, h: h || 2.5, rot: Math.atan2(t[1], t[0]), text: it.str, color: 7 });
-      }
-    }
-    return out;
+    if (opts.text !== false) for (const t of r.texts) out.push({ type: 'text', x: t.x, y: t.y, h: t.h, rot: t.rot, text: t.s, color: 7 });
+    return Math.abs(f - 1) < 1e-9 ? out : out.map((e) => Ent.transform(e, G.mScale(P(0, 0), f)));
   }
   async function readPDF(bytes) {
     const lib = await pdfjs();
-    return lib.getDocument({ data: bytes, isEvalSupported: false, useSystemFonts: true }).promise;
+    return lib.getDocument({ data: bytes.slice(), isEvalSupported: false, useSystemFonts: true }).promise;
   }
   let pendingPdf = null;
   function importPDF(bytes, name) { pendingPdf = { bytes, name }; W().startCommand('PDFIMPORT'); }
@@ -590,7 +528,7 @@
     const sc = yield req('number', 'Specify scale factor (1 = real PDF size in mm) <1>', { default: 1 });
     const scale = typeof sc === 'number' && sc > 0 ? sc : 1;
     let ents;
-    try { const page = yield* waitFor(pdf.getPage(pageNo)); ents = yield* waitFor(pdfPageEnts(page, pdfLib, 25.4 / 72 * scale)); } catch (e) { api.log(`PDF import failed: ${e.message || e}`, 'err'); return; }
+    try { const page = yield* waitFor(pdf.getPage(pageNo)); ents = yield* waitFor(pdfPageEnts(page, pdfLib, 25.4 / 72 * scale, { pdf })); } catch (e) { api.log(`PDF import failed: ${e.message || e}`, 'err'); return; }
     if (!ents.length) { api.log('No vector geometry found on this page (it may be a scanned image).'); return; }
     const layer = ensureLayer(api, 'PDF_Geometry', 7);
     const m = G.mTranslate(ins.x, ins.y);
@@ -688,5 +626,5 @@
   });
   Object.assign(Commands.aliases, { XL: 'XLINE', ML: 'MLINE', REG: 'REGION', GD: 'GRADIENT', SECTION: 'SECTIONPLANE', PDFATTACH: 'PDFIMPORT', BPARAM: 'BPARAMETER', UCSMAN: 'UCS' });
   wrapBoolean('UNION', 'union'); wrapBoolean('SUBTRACT', 'subtract'); wrapBoolean('INTERSECT', 'intersect');
-  window.CadoraPlus2 = { importPDF, pdfPageEnts, readPDF, pdfjs, mitred, nearestAci, regionArea };
+  window.CadoraPlus2 = { pickFile, importPDF, pdfPageEnts, readPDF, pdfjs, mitred, nearestAci, regionArea };
 })();

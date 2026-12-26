@@ -47,6 +47,7 @@ The AutoCAD 2027-aligned ribbon and command line expose 460+ command definitions
 ### 3D, AI, LISP and automation
 
 - Mesh & OpenCascade/replicad 3D modeling: primitives, extrude, revolve, sweep, loft, helix, booleans (Rust BSP CSG on desktop), slice, shell, fillet/chamfer edges, NURBS/mesh surfaces, 3D move/rotate/scale/mirror/array, visual styles, ViewCube, orbit, `VIEWBASE`/`VIEWSECTION`/`VIEWDETAIL`, one-click dimensioned drawings (`3DTO2D`), `FLATSHOT`, mass properties, STEP/IGES/STL/OBJ output.
+- `PDFTO3D`: a PDF drawing becomes editable 2D in real size on layers and, for turned parts, parts with several views and flat parts, a 3D solid, in one click
 - Fastener and tool library with 2D and 3D parts (ISO/DIN families excluded by default pending provenance verification).
   To re-enable them, set `window.WEBCAD_BUILD_CONFIG = { excludeIsoDin: false }` before `js/fastlib.js` loads, or change `excludeIsoDin: true` to `false` in `webcad/js/fastlib.js`.
 - AI Assistant (`AI`, local zero-token routing + BYOK), Text to Drawing (`TEXT2DWG` with Rust T2D DSL engine) and Markup Assist (`MARKUPIMPORT`).

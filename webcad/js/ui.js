@@ -10,6 +10,7 @@ const UI = (() => {
     wipeout: '<path d="M2 10h16" class="a"/><rect class="fa" x="6" y="5" width="8" height="10" style="fill:#2b323c"/><rect x="6" y="5" width="8" height="10"/>',
     gradient: '<defs><linearGradient id="icg" x1="0" x2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#fff"/></linearGradient></defs><rect x="3" y="4" width="14" height="12" fill="url(#icg)"/>',
     region: '<path class="fa" d="M3 4h14v12H3z" style="fill-opacity:.25"/><path d="M3 4h14v12H3z"/><circle cx="10" cy="10" r="3"/>',
+    pdf3d: '<path d="M4 2h6l3 3v4M4 2v15h4"/><path d="M10 2v3h3"/><path d="M14.5 10.5l4 2v4.5l-4 2-4-2v-4.5zM10.5 12.5l4 2 4-2M14.5 14.5V19"/>',
     pdfimp: '<path d="M5 2h7l4 4v12H5z"/><path d="M12 2v4h4"/><text x="6.2" y="15" font-size="5" font-family="Arial" stroke="none" fill="currentColor">PDF</text>',
     section: '<path d="M4 6l6-3 6 3v8l-6 3-6-3z"/><path class="r" d="M2 11h16"/><path class="a" d="M4 11l6 3 6-3"/>',
     bparam: '<rect x="3" y="7" width="10" height="8"/><path class="a" d="M3 4h14M15 2.5L17 4l-2 1.5"/><rect class="fa" x="15.5" y="9.5" width="3" height="3"/>',
@@ -522,6 +523,7 @@ const UI = (() => {
         { t: 'col', items: [S('XREF', 'External References', 'xref', 'Lists, reloads, detaches and binds attached references.'), S('BINDXREF', 'Bind', 'xref', 'Binds an attached reference into the drawing as a block.')] },
       ] },
       { name: 'Import', items: [
+        L('PDFTO3D', 'PDF to\n2D + 3D', 'pdf3d', 'Reads the drawing in a PDF in one click: an editable 2D drawing in real size on layers, and the 3D solid of a turned part, a part with front, top or side views, or a flat part.'),
         L('PDFIMPORT', 'PDF\nImport', 'pdfimp', 'Imports the lines, curves, fills and text of a PDF page as editable objects (layer PDF_Geometry).'),
         L('TXT2MTXT', 'Combine\nText', 'mtext', 'Joins several single-line texts into one paragraph of multiline text.'),
         { t: 'col', items: [S('OPEN', 'Import DXF / DWG', 'import', 'Opens a DXF, DWG or Cadora drawing file.'), S('MARKUPIMPORT', 'Markup Import', 'markup', 'Imports a scanned marked-up print and places its notes on layer MARKUP.')] },
@@ -802,7 +804,7 @@ const UI = (() => {
         { t: 'col', items: [S('MOVE', 'Move', 'move', 'Moves objects.'), S('COPY', 'Copy', 'copy', 'Copies objects.'), S('ERASE', 'Erase', 'erase', 'Removes objects.')] },
         { t: 'col', items: [S('TRIM', 'Trim', 'trim', 'Trims objects to cutting edges.'), S('EXTEND', 'Extend', 'extend', 'Extends objects to boundary edges.'), S('FILLET', 'Fillet', 'fillet', 'Rounds corners of 2D objects.')] },
       ] },
-      { name: 'Drawing', items: [L('3DTO2D', '3D to 2D\nDrawing', 'm3sheet', 'Makes a finished drawing sheet of the 3D solids in one click: front, top and side views, a 3D picture, all dimensions, centre lines and title block.')] },
+      { name: 'Drawing', items: [L('PDFTO3D', 'PDF to\n2D + 3D', 'pdf3d', 'Reads the drawing in a PDF in one click: an editable 2D drawing in real size on layers, and the 3D solid of a turned part, a part with front, top or side views, or a flat part.'), L('3DTO2D', '3D to 2D\nDrawing', 'm3sheet', 'Makes a finished drawing sheet of the 3D solids in one click: front, top and side views, a 3D picture, all dimensions, centre lines and title block.')] },
       { name: 'Section', items: [
         L('SECTIONPLANE', 'Section\nPlane', 'section', 'Cuts solids with a plane and creates a hatched 2D section.'),
         { t: 'col', items: [S('VIEWBASE', 'Base View', 'section', 'Creates 2D drawing views of 3D solids.'), S('VIEWSECTION', 'Section View', 'section', 'Creates a hatched section view.'), S('FLATTEN', 'Flatten', 'm3flat', 'Projects 3D objects onto the XY plane.')] },

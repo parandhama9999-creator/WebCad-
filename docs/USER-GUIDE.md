@@ -191,7 +191,7 @@ Available on the **Parametric** ribbon tab and command line:
   - `.wcad.json`: Cadora native drawing project.
   - **DWG (`OPEN` / `SAVEDWG`):** Built-in `acad-ts` (MIT) DWG R2000–2018+ import & export works out of the box offline. Optional external converters (ODA File Converter or LibreDWG) can be configured via `DWGSETUP`.
   - **DXF:** AutoCAD 2000 DXF (`DXFIN`/`DXFOUT`) + legacy `DXFOUTR12`, plus `RECOVER` / damaged DXF/JSON guard rails.
-  - **CAD / Vector / Image Export:** `STEPOUT` / `STEPIN`, `IGESOUT`, `STLOUT`, `OBJOUT`, `SVG`, `PNG`, `JPGOUT`, `PDF` vector import (`PDFIMPORT`).
+  - **CAD / Vector / Image Export:** `STEPOUT` / `STEPIN`, `IGESOUT`, `STLOUT`, `OBJOUT`, `SVG`, `PNG`, `JPGOUT`, `PDF` vector import (`PDFIMPORT`), `PDF` to 2D and 3D in one click (`PDFTO3D`).
 
 ---
 
@@ -205,6 +205,12 @@ Switch to the **3D Modeling** workspace (or choose a 3D view from the ViewCube /
 - **Surfaces & NURBS:** `PLANESURF`, `SURFEXTRUDE`, `SURFREVOLVE`, `SURFLOFT`, `SURFOFFSET`, `CONVTOSURFACE`, `THICKEN`, `NURBSSURF`, `CONVTONURBS`, `CVEDIT`, `CVREBUILD`, `CVSHOW`, `CVHIDE`.
 - **Mesh Modeling:** `MESH`, `MESHSMOOTH`, `MESHSMOOTHMORE`, `MESHSMOOTHLESS`, `MESHREFINE`, `MESHEXTRUDE`, `MESHCREASE`, `MESHUNCREASE`, `MESHMERGE`, `MESHCOLLAPSE`, `CONVTOSOLID`.
 - **Views, Drawing Generation & Analysis:** `VSCURRENT` (`SHADE` — Wireframe, Hidden, Shaded, Shaded with edges, Conceptual, Realistic, Gray, X-Ray), `3DORBIT` (`3DO`), `CAMERA`, `LIGHT`, `MATERIALS`, `RENDER`, `RENDERENVIRONMENT`, `FLATSHOT`, `VIEWBASE`, `VIEWPROJ`, `VIEWSECTION`, `VIEWDETAIL`, `VIEWUPDATE`, `3DTO2D`, `MASSPROP` (volume, mass via `DENSITY`, centroid, inertia), `STLOUT`.
+
+**From a PDF to 2D and 3D in one click (`PDFTO3D`):** open a PDF, drop it on the window, or press **PDF to 2D + 3D** (*Insert* tab, *Import* panel; in 3D the *Drawing* panel of the Home tab). The drawing on the page becomes editable 2D in real size, sorted into the layers *Outline*, *Hidden*, *Center*, *Hatching*, *Dimensions*, *Text* and *Sheet*. Beside it stands the 3D solid, on the layer *3D*. One `U` takes everything back.
+- **What becomes 3D:** turned parts (shafts, pins, sleeves, screws, bushes, also in section, also several parts in each other), with the holes, flats and hexagons that a view from the end shows; parts with a front view and a top or side view level with it; flat parts with one view when the thickness is written (`5 mm THK`, `t = 5`); balls (`SØ40`). First and third angle are read from the projection symbol or from the words; without them the setting of the drawing counts.
+- **Sizes:** the written sizes are used, also when the drawing is not to scale. What has no size is taken from the lines. The command line says which sizes were not used, and for parts with several views how many of the drawn lines the solid shows. **Always compare the solid with the drawing before you make the part.**
+- **What it cannot do:** scans and photos (only PDFs that a CAD program made have lines), free-form surfaces, threads and gears (they stay plain cylinders), and details that are drawn only in an enlarged view. Where the 3D cannot be read you get the 2D, and `REBUILD` makes a solid from the views that you click.
+- `PDFIMPORT` still imports a page as it is, with a scale and an insertion point of your choice.
 
 **A dimensioned drawing in one click (`3DTO2D`):** press **3D to 2D Drawing** in the *Drawing* panel of the 3D Home tab (also in the *Layout* and *Output* tabs), or type `3DTO2D`. A new layout is made with the views, a title block, centre lines, a 3D picture and all dimensions. Select solids first to draw only those; otherwise all visible solids are drawn.
 - Turned parts with a bore, and sets of solids inside each other on one axis, are shown as a hatched section with an end view. Other parts get a front, a plan and a side view.
