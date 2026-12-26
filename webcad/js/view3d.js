@@ -408,7 +408,7 @@ const View3D = (() => {
       if (e.type === 'poly3d') { for (const q of (e.pts || [])) b.expandByPoint(new THREE.Vector3(q.x, q.y, q.z || 0)); continue; }
       if (Ent.hasPlane(e) || (e.type === 'insert' && (e.z || (e.arr && (e.arr.levels | 0) > 1)))) {
         let had = false;
-        const lvl = e.type === 'insert' && (e.z || (e.arr && (e.arr.levels | 0) > 1)) && Ent.arrLevelPlanes ? Ent.arrLevelPlanes(e) : [undefined];
+      const lvl = e.type === 'insert' && (e.z || (e.arr && (e.arr.levels | 0) > 1)) && Ent.arrLevelPlanes ? Ent.arrLevelPlanes(e) : [undefined];
         try {
           const prs = Ent.prims(e);
           for (const lp of lvl) {
@@ -659,7 +659,7 @@ const View3D = (() => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(fillPos, 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(fillCol, 3));
-      const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
+      const mat = new THREE.MeshBasicMaterial({ toneMapped: false, vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
       const m = new THREE.Mesh(g, mat);
       m.renderOrder = -2; m.userData.fills = true;
       gFills.add(m);
@@ -687,9 +687,46 @@ const View3D = (() => {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     const op = Math.max(0.05, 1 - (e.fade || 0) / 100);
-    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, transparent: op < 1, opacity: op, polygonOffset: true, polygonOffsetFactor: 3 }));
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ toneMapped: false, map: tex, side: THREE.DoubleSide, transparent: op < 1, opacity: op, polygonOffset: true, polygonOffsetFactor: 3 }));
     m.renderOrder = -3;
     gFills.add(m);
+  }
+  /* Linetypes: the dash pattern of an entity in drawing units (as the 2D view uses it), or null for a continuous line */
+  function patternOf(ent) {
+    try {
+      if (!ent || ent.type === 'dim' || ent.type === 'text') return null;
+      const w = W(), lay = w.layerOf ? w.layerOf(ent.layer) : null;
+      const name = ent.lt || (lay && lay.lt) || 'CONTINUOUS';
+      const def = typeof LINETYPES !== 'undefined' ? LINETYPES[name] : null;
+      if (!def || !def.pat || !def.pat.length) return null;
+      const k = ((w.S && w.S.ltScale) || 1) * (ent.ltScale > 0 ? ent.ltScale : 1);
+      return { pat: def.pat, k };
+    } catch (er) { return null; }
+  }
+  /* cut a polyline (points {x,y,z}) into the dashes of a pattern; the pattern runs on from one segment to the next */
+  function dashPolyline(pts, lp, emit) {
+    const { pat, k } = lp, n = pat.length;
+    const len = (v) => (v === 0 ? 0.25 : Math.abs(v)) * k;
+    let total = 0; for (let i = 0; i < pat.length; i++) total += len(pat[i]);
+    if (!(total > 0)) { for (let i = 0; i < pts.length - 1; i++) emit(pts[i], pts[i + 1]); return; }
+    let plen = 0; for (let i = 0; i < pts.length - 1; i++) plen += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y, (pts[i + 1].z || 0) - (pts[i].z || 0));
+    if (plen / total * n > 4000) { for (let i = 0; i < pts.length - 1; i++) emit(pts[i], pts[i + 1]); return; }   // far too fine to show: keep it continuous
+    let idx = 0, rem = len(pat[0]);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1], L = Math.hypot(b.x - a.x, b.y - a.y, (b.z || 0) - (a.z || 0));
+      if (L < 1e-12) continue;
+      let pos = 0;
+      while (pos < L - 1e-12) {
+        const take = Math.min(rem, L - pos);
+        if (pat[idx] >= 0) {
+          const t0 = pos / L, t1 = (pos + take) / L;
+          emit({ x: a.x + (b.x - a.x) * t0, y: a.y + (b.y - a.y) * t0, z: (a.z || 0) + ((b.z || 0) - (a.z || 0)) * t0 },
+               { x: a.x + (b.x - a.x) * t1, y: a.y + (b.y - a.y) * t1, z: (a.z || 0) + ((b.z || 0) - (a.z || 0)) * t1 });
+        }
+        pos += take; rem -= take;
+        if (rem <= 1e-12) { idx = (idx + 1) % n; rem = len(pat[idx]); }
+      }
+    }
   }
   function syncScene() {
     const api = W().api, ents = api.visibleEntities();
@@ -731,22 +768,28 @@ const View3D = (() => {
       if (e.type === 'image') addImageQuad(e);
       let pr;
       try {
-        pr = Ent.prims(e);
-        /* An imported dimension that has not been edited is shown from its original picture (own line colours, text position),
-           exactly as the 2D view does; without this 3D redrew it from its numbers and it looked different. */
-        const pic = e.type === 'dim' && e._pic ? Ent.dimPicture(e) : null;
-        const src = pic || (e.type === 'insert' && !e.z && !(e.arr && (e.arr.levels | 0) > 1) ? e : null);
-        if (src) { const out = []; for (const k of Ent.children(src)) { const ck = colorOf(k); for (const q of Ent.prims(k)) out.push({ ...q, _c: ck }); } pr = out; }
+        const lv = Ent.leaves(e);
+        if (lv.length === 1 && lv[0] === e) pr = Ent.prims(e);
+        else {
+          /* A block reference, or an unedited imported dimension (shown from its original picture), is drawn from its contents with
+             the colour and linetype each part ends up with, exactly as the 2D view does. */
+          pr = [];
+          for (const k of lv) { if (k.type === 'image') addImageQuad(k); const ck = colorOf(k), kp = patternOf(k); for (const q of Ent.prims(k)) pr.push({ ...q, _c: ck, _lp: kp }); }
+        }
       } catch (er) { continue; }
       // an array with levels (or an insert with an elevation) is drawn once per level plane
+      const entPat = patternOf(e);
       const lvl = e.type === 'insert' && (e.z || (e.arr && (e.arr.levels | 0) > 1)) && Ent.arrLevelPlanes ? Ent.arrLevelPlanes(e) : null;
       for (const lp of lvl || [undefined]) {
         const E = lp === undefined ? e : { plane: lp };
         for (const q of pr) {
           if (q.k === 'text') { try { textBoxes.push({ id: e.id, poly: Ent.textRect(q).map((w) => pt3(E, w)) }); } catch (er) {} continue; }
-          if (q.k === 'fill' && (!lvl || lp === lvl[0])) addFillMesh(e, q, c);
-          const qc = primColour(q);
-          for (const pl of Ent.tessAll(q)) for (let i = 0; i < pl.length - 1; i++) add(pt3(E, pl[i]), pt3(E, pl[i + 1]), qc);
+          if (q.k === 'fill' && (!lvl || lp === lvl[0])) addFillMesh(e, q, q._c || c);
+          const qc = primColour(q), lp = q._lp !== undefined ? q._lp : entPat;
+          for (const pl of Ent.tessAll(q)) {
+            if (lp && pl.length > 1) dashPolyline(pl.map((u) => pt3(E, u)), lp, (a2, b2) => add(a2, b2, qc));
+            else for (let i = 0; i < pl.length - 1; i++) add(pt3(E, pl[i]), pt3(E, pl[i + 1]), qc);
+          }
         }
         if (snapPts.length < 40000) try { for (const s of Ent.snaps(e)) {
           // snaps of an entity with a plane are already 3D: shift them to the level; others go onto the level plane
@@ -765,7 +808,7 @@ const View3D = (() => {
     }
     if (lines2d) { g2d.remove(lines2d); lines2d.geometry.dispose(); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    lines2d = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true })); g2d.add(lines2d);
+    lines2d = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ toneMapped: false, vertexColors: true })); g2d.add(lines2d);
     /* A drawing with very many line segments draws only every second one while the view is orbited or panned (lite index),
        and everything again when it stops. */
     lines2d.userData.lite = null;
@@ -805,8 +848,8 @@ const View3D = (() => {
     const build = (grp, pos, color, op) => {
       if (!pos.length) return;
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      grp.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, depthTest: true, transparent: true, opacity: op })));
-      grp.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true, opacity: op * 0.25 })));
+      grp.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ toneMapped: false, color, depthTest: true, transparent: true, opacity: op })));
+      grp.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ toneMapped: false, color, depthTest: false, transparent: true, opacity: op * 0.25 })));
     };
     if (selChanged) { clear(gSel); const pos = []; collect(sel, pos); build(gSel, pos, 0x4da3ff, 0.95); }
     clear(gHover);
@@ -918,11 +961,11 @@ const View3D = (() => {
         for (const poly of e.polys || []) for (let i = 0; i < poly.length - 1; i++) hp.push(...poly[i], ...poly[i + 1]);
         if (hp.length) {
           const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(hp, 3));
-          const ln = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: e.color || 0xff8c1a, depthTest: false, depthWrite: false })); ln.renderOrder = 20; gPrev.add(ln);
+          const ln = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ toneMapped: false, color: e.color || 0xff8c1a, depthTest: false, depthWrite: false })); ln.renderOrder = 20; gPrev.add(ln);
           if (e.dots !== false) {   // small end markers make short edges easier to see
             const dp = []; for (const poly of e.polys || []) dp.push(...poly[0], ...poly[poly.length - 1]);
             const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3));
-            const pt = new THREE.Points(pg, new THREE.PointsMaterial({ color: e.color || 0xff8c1a, size: 6, sizeAttenuation: false, depthTest: false })); pt.renderOrder = 21; gPrev.add(pt);
+            const pt = new THREE.Points(pg, new THREE.PointsMaterial({ toneMapped: false, color: e.color || 0xff8c1a, size: 6, sizeAttenuation: false, depthTest: false })); pt.renderOrder = 21; gPrev.add(pt);
           }
         }
         continue;
@@ -951,10 +994,10 @@ const View3D = (() => {
         }
       } catch (er) { /* ignore */ }
     }
-    if (pos.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gPrev.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x9fd0ff }))); }
+    if (pos.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gPrev.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ toneMapped: false, color: 0x9fd0ff }))); }
     for (const [col, cp] of Object.entries(colored)) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3));
-      const ln = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: new THREE.Color(col), depthTest: false, depthWrite: false })); ln.renderOrder = 19; gPrev.add(ln);
+      const ln = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ toneMapped: false, color: new THREE.Color(col), depthTest: false, depthWrite: false })); ln.renderOrder = 19; gPrev.add(ln);
     }
   }
 
@@ -1887,6 +1930,17 @@ const View3D = (() => {
   const api = {
     get interacting() { return interacting; },
     get gridBuilds() { return gridBuilds; },
+    /* what the 3D scene holds for the drawing's lines: segment count and how many of each colour (used by tests) */
+    sceneStats() {
+      const out = { segments: 0, colours: {}, fillTriangles: 0, images: 0, toneMapped: false };
+      if (lines2d) {
+        const c = lines2d.geometry.attributes.color, n = lines2d.geometry.attributes.position.count;
+        out.segments = n / 2; out.toneMapped = !!lines2d.material.toneMapped || gFills.children.some((m) => m.material.toneMapped);
+        for (let i = 0; i < n; i += 2) { const k = new THREE.Color(c.getX(i), c.getY(i), c.getZ(i)).getHexString(); out.colours[k] = (out.colours[k] || 0) + 1; }
+      }
+      for (const m of gFills.children) { if (m.userData.fills) out.fillTriangles += m.geometry.attributes.position.count / 3; else out.images++; }
+      return out;
+    },
     get state() { return { view: st.view, style: st.style, quality: st.quality, persp: st.persp, dir: st.dir ? st.dir.toArray() : [0, 0, 1], up: st.up ? st.up.toArray() : [0, 1, 0], target: st.target ? st.target.toArray() : [0, 0, 0], halfH: st.halfH }; },
     VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, WS_VIEW, navPan, navOrbit, navZoom, navCenter, navWalk, navLook, navUpDown, snapshot, restore, openCubeSettings, applyCubeSettings, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
     toggleCube, syncVisibility, clearTransient, setState,

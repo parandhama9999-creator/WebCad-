@@ -332,3 +332,6 @@ jobs:
 
       - name: Dimension grips - every kind, text drag
         run: node webcad/tests/browser/dim-text-grips.test.js
+
+      - name: 3D shows the same colours, linetypes and blocks as 2D
+        run: node webcad/tests/browser/view3d-parity.test.js

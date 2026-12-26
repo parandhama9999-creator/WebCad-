@@ -1492,6 +1492,22 @@ const Ent = (() => {
     kidCache.set(e, { blocks, attDisp, kids });
     return kids;
   }
+  /* The drawn leaves of an entity, the way the 2D view draws it: a block reference is replaced by its contents (nested blocks too, each
+     with the colour, layer and linetype it ends up with), an unedited imported dimension by its original picture. Anything else is
+     its own single leaf. The 3D view uses this so a drawing looks the same there as in 2D. */
+  function leaves(e, out = [], depth = 0) {
+    const hidden = (k) => { try { const W = typeof window !== 'undefined' && window.WebCAD; const l = W && W.layerOf ? W.layerOf(k.layer) : null; return !!(l && l.visible === false); } catch (x) { return false; } };
+    if (e.type === 'dim' && e._pic && depth < 6) {
+      const pic = dimPicture(e);
+      if (pic) { leaves(pic, out, depth + 1); return out; }
+    }
+    if (e.type === 'insert' && depth < 6 && !e.z && !(e.arr && (e.arr.levels | 0) > 1) && !e.plane) {
+      for (const k of children(e)) { if (hidden(k)) continue; leaves(k, out, depth + 1); }
+      return out;
+    }
+    out.push(e);
+    return out;
+  }
   function usesBlock(e, name, seen = new Set()) {
     if (e.type !== 'insert') return false;
     if (e.name === name) return true;
@@ -2614,7 +2630,7 @@ const Ent = (() => {
   return {
     clone, fmt, measure, prims, tess, tessAll, textRect, bbox, hitDist, hitDistInfo, insideRect, crossesRect, snaps, grips,
     transform, transformInPlane, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
-    geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, arrLevelPlanes, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
+    leaves, geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, arrLevelPlanes, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
     bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, shxOf: resolveShx, dimStyleOf, addFonts, fontNames, dimExtra, dimNum, dimAngText: fmtAng, dimLabel, dimTolerance, arrowShape, insertMatrix, invAff, attribItems, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
     hasPlane, planeTo3D, planeFrom3D, planeNormal3: planeNorm3, displayPrims, viewPrims, dimPicture, dimPicSig, sealDimPictures,
     setStyleSource(fn) { styleSource = fn; },

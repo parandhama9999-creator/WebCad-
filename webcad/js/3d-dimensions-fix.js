@@ -53,9 +53,15 @@
     const ns = 'http://www.w3.org/2000/svg';
     const entities = (WebCAD.api && WebCAD.api.visibleEntities && WebCAD.api.visibleEntities()) || [];
 
-    for (const e of entities) {
+    // what is drawn: block references and unedited imported dimensions are opened into their parts, each with its own colour (as in 2D)
+    const parts = [];
+    for (const e0 of entities) {
+      if (!TEXT_TYPES.has(e0.type) && e0.type !== 'insert') continue;
+      let lv; try { lv = Ent.leaves ? Ent.leaves(e0) : [e0]; } catch (_) { lv = [e0]; }
+      for (const k of lv) if (TEXT_TYPES.has(k.type) || k.type === 'insert') parts.push(k);
+    }
+    for (const e of parts) {
       const isIns = e.type === 'insert';
-      if (!TEXT_TYPES.has(e.type) && !isIns) continue;
 
       let prims = [];
       try { prims = Ent.prims(e) || []; } catch (_) { continue; }
@@ -94,7 +100,7 @@
               path.setAttribute('d', d.trim());
               path.setAttribute('fill', 'none');
               path.setAttribute('stroke', pr.color || col);
-              path.setAttribute('stroke-width', Math.max(0.75, Math.min(72, pxH) * (pr.bold ? 0.095 : lay.strokeRatio)).toFixed(2));
+              path.setAttribute('stroke-width', Math.max(0.65, Math.min(2000, pxH) * (pr.bold ? 0.095 : lay.strokeRatio)).toFixed(2));
               path.setAttribute('stroke-linecap', 'round');
               path.setAttribute('stroke-linejoin', 'round');
               svg.appendChild(path);
@@ -107,12 +113,16 @@
           text.setAttribute('y', p.y.toFixed(1));
           text.setAttribute('fill', pr.color || col);
           text.setAttribute('font-family', (Ent.fontCss && Ent.fontCss(pr.font)) || 'Arial, sans-serif');
-          text.setAttribute('font-size', Math.max(9, Math.min(72, pxH)).toFixed(1) + 'px');
+          text.setAttribute('font-size', Math.min(2000, pxH).toFixed(2) + 'px');   // the real size: 2D draws it exactly so
           if (pr.bold) text.setAttribute('font-weight', 'bold');
           if (pr.italic) text.setAttribute('font-style', 'italic');
           text.setAttribute('text-anchor', pr.align === 'center' ? 'middle' : pr.align === 'right' ? 'end' : 'start');
           text.setAttribute('dominant-baseline', 'alphabetic');
-          if (Math.abs(angDeg) > 0.2) text.setAttribute('transform', `rotate(${angDeg.toFixed(2)} ${p.x.toFixed(1)} ${p.y.toFixed(1)})`);
+          const wf = pr.wf && pr.wf !== 1 ? pr.wf : 1;      // width factor: the text is stretched sideways from its start point
+          const tf = [];
+          if (Math.abs(angDeg) > 0.2) tf.push(`rotate(${angDeg.toFixed(2)} ${p.x.toFixed(1)} ${p.y.toFixed(1)})`);
+          if (wf !== 1) tf.push(`translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${wf} 1) translate(${(-p.x).toFixed(1)} ${(-p.y).toFixed(1)})`);
+          if (tf.length) text.setAttribute('transform', tf.join(' '));
           text.textContent = String(pr.s);
           svg.appendChild(text);
         }
