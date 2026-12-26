@@ -515,7 +515,7 @@
     const ids = yield req('select', 'Select objects'); if (!ids || !ids.length) return;
     for (const id of ids.slice(0, 50)) describe(api.get(id)).forEach((l) => api.log(l, 'mono'));
     if (ids.length > 50) api.log(`… and ${ids.length - 50} more.`);
-    W().togglePalette('#cmdHistory');
+    W().listed('The list');
   }
   function* MEASUREGEOM(api) {
     const k = yield req('keyword', 'Enter an option [Quick/Distance/Radius/Angle/ARea] <Quick>', { options: ['Quick', 'Distance', 'Radius', 'Angle', 'ARea'], default: { option: 'Quick' } });
@@ -548,7 +548,7 @@
     if (ex) api.log(`Extents  X ${f(ex.x1)} .. ${f(ex.x2)}   Y ${f(ex.y1)} .. ${f(ex.y2)}`, 'mono');
     if (d.limits) api.log(`Limits   ${f(d.limits.x1)},${f(d.limits.y1)}  to  ${f(d.limits.x2)},${f(d.limits.y2)}`, 'mono');
     api.log(`Snap ${w.S.snap ? 'on' : 'off'}  Grid ${w.S.grid ? 'on' : 'off'}  Ortho ${w.S.ortho ? 'on' : 'off'}  Osnap ${w.S.osnap ? 'on' : 'off'}  LTSCALE ${w.S.ltScale}`, 'mono');
-    w.togglePalette('#cmdHistory');
+    w.listed('The status');
   }
 
   /* ---------------- dimensions ---------------- */

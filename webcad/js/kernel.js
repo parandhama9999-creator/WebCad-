@@ -215,19 +215,26 @@ const Kernel = (() => {
     const turn = (l) => revolve(R.makePolygon(l.map((p) => [p.x, p.y, 0])), A, U, deg);
     return loops.slice(1).reduce((s, l) => s.cut(turn(l)), turn(loops[0]));
   }
-  /* profile face placed perpendicular to the start of the path, then swept */
-  function sweep(e, pathEnt) {
-    const face = faceOf(e), spine = wireOf(pathEnt);
-    if (!face || !spine) return null;
-    const c = face.center;
-    const sp = spine.startPoint, tg = spine.tangentAt(0);
-    const toOrigin = face.translate([-c.x, -c.y, -c.z]);
-    const z = [0, 0, 1], t = [tg.x, tg.y, tg.z], ax = [z[1] * t[2] - z[2] * t[1], z[2] * t[0] - z[0] * t[2], z[0] * t[1] - z[1] * t[0]];
-    const ang = Math.acos(Math.max(-1, Math.min(1, t[2] / Math.hypot(...t))));
-    let placed = Math.hypot(...ax) > 1e-9 ? toOrigin.rotate(G.deg(ang), [0, 0, 0], ax) : (t[2] < 0 ? toOrigin.rotate(180, [0, 0, 0], [1, 0, 0]) : toOrigin);
-    placed = placed.translate([sp.x, sp.y, sp.z]);
-    return R.genericSweep(placed.outerWire(), spine, { frenet: true, transitionMode: 'round' });
+  /* ---- parts of SWEEP (sweep.js) ---- */
+  const wireFrom = (edges) => R.assembleWire(edges), reversedWire = (w) => R.cast(w.wrapped.Reversed()), curveWire = (pts) => R.assembleWire([R.makeBSplineApproximation(pts, { tolerance: 1e-5, degMax: 8, smoothing: null })]);
+  const polyWire = (pts, closed = true) => R.assembleWire(pts.slice(0, closed ? undefined : -1).map((p, i) => [p, pts[(i + 1) % pts.length]]).filter(([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > 1e-9).map(([a, b]) => R.makeLine(a, b)));
+  /* the outlines of a face, the outer one first */
+  const faceWires = (f) => [f.clone().outerWire(), ...f.clone().innerWires()];
+  /* a wire that stands at the start of a path, swept along it with mitred corners. scale: at the end; guide: points of a line that the wire turns with */
+  function pipe(wire, spine, o) {
+    const mk = new oc.BRepOffsetAPI_MakePipeShell(spine.wrapped);
+    try {
+      mk.SetTransitionMode(oc.BRepBuilderAPI_TransitionMode.BRepBuilderAPI_RightCorner);
+      if (o.guide) mk.SetMode(curveWire(o.guide).wrapped, false, oc.BRepFill_TypeOfContact.BRepFill_NoContact); else if (o.helix) mk.SetMode(true);
+      if (o.scale !== 1) { const l = new oc.Law_Linear(); l.Set(0, 1, R.measureLength(spine), o.scale); mk.SetLaw(wire.wrapped, l, false, false); } else mk.Add(wire.wrapped, false, false);
+      const range = new oc.Message_ProgressRange(); mk.Build(range); range.delete();
+      if (!mk.IsDone()) throw new Error('the profile cannot be swept along that path');
+      if (!o.open) mk.MakeSolid();
+      const s = R.cast(mk.Shape()); return !o.open && R.measureVolume(s) < 0 ? R.cast(s.wrapped.Reversed()) : s;
+    } finally { mk.delete(); }
   }
+  /* straight pieces between outlines (each a list of points), joined */
+  const pieces = (rings) => rings.slice(1).map((r, i) => R.loft([polyWire(rings[i]), polyWire(r)], { ruled: true })).reduce((a, b) => a.fuse(b));
   function loftFaces(faces) { return R.loft(faces.map((f) => f.outerWire()), { ruled: false }); }
   function boolean(op, a, b) { return op === 'union' ? a.fuse(b) : op === 'subtract' ? a.cut(b) : a.intersect(b); }
   /* edges: 'all' | 'vertical' | 'top' | 'bottom' */
@@ -241,10 +248,15 @@ const Kernel = (() => {
   const chamfer = (shape, d, which) => shape.chamfer(d, edgeFilter(shape, which));
   /* ---------------- single edges: list (with points for picking), fillet / chamfer chosen edges ---------------- */
   const sameShape = (a, b) => { try { return a.wrapped.IsSame(b.wrapped); } catch (e) { return false; } };
+  /* things kept by shape: get(shape) gives what was put in for the same shape */
+  function shapeMap() {
+    const m = new Map(), key = (s) => oc.ReplicadShapeHasher.HashCode(s.wrapped || s, 2147483647);
+    return { get: (s) => { const l = m.get(key(s)), w = s.wrapped || s, x = l && l.find(([q]) => q.IsSame(w)); return x ? x[1] : undefined; }, set: (s, v) => { const k = key(s); if (!m.has(k)) m.set(k, []); m.get(k).push([s.wrapped || s, v]); } };
+  }
   function edgeList(shape) {
-    const out = [], tiny = sizeOf(shape) * 1e-6;
+    const out = [], tiny = sizeOf(shape) * 1e-6, seen = shapeMap();
     for (const e of shape.edges) {
-      if (out.some((o) => sameShape(o.edge, e))) continue;
+      if (seen.get(e)) continue; seen.set(e, true);
       const pts = [];
       try {
         const n = e.geomType === 'LINE' ? 1 : 48;
@@ -255,6 +267,29 @@ const Kernel = (() => {
       out.push({ edge: e, index: out.length, pts, len: L });
     }
     return out;
+  }
+  /* The edges of a solid as FILLETEDGE and CHAMFEREDGE take them. chains: edges that run on smoothly into each other and are always
+     rounded together; a seam, or a joint that is smooth already, is in no chain. Every edge knows the faces on both sides of it,
+     every face its loops (each a list of edges). */
+  function edgeNet(shape) {
+    const list = edgeList(shape), at = shapeMap(), mk = new oc.BRepFilletAPI_MakeFillet(shape.wrapped, oc.ChFi3d_FilletShape.ChFi3d_Rational), chains = [];
+    for (const it of list) { at.set(it.edge, it); it.faces = []; it.chain = null; }
+    const faces = shape.faces.map((face, index) => {
+      const f = { face, index, loops: face.clone().wires.map((w) => w.edges.map((e) => at.get(e)).filter(Boolean)) };
+      for (const l of f.loops) for (const it of l) if (!it.faces.includes(f)) it.faces.push(f);
+      return f;
+    });
+    try {
+      for (const it of list) { try { mk.Add(1, it.edge.wrapped); } catch (x) { /* a seam */ } }
+      for (let i = 1; i <= mk.NbContours(); i++) { const c = []; for (let j = 1; j <= mk.NbEdges(i); j++) { const it = at.get(mk.Edge(i, j)); if (it && !it.chain) { it.chain = c; c.push(it); } } if (c.length) chains.push(c); }
+    } finally { mk.delete(); }
+    return { list, faces, chains };
+  }
+  /* a point of a face right next to the middle of one of its edges */
+  function besideEdge(it, face) {
+    const p = it.edge.pointAt(0.5), t = it.edge.tangentAt(0.5), n = face.normalAt(p), P0 = [p.x, p.y, p.z], T = [t.x, t.y, t.z], N = [n.x, n.y, n.z], d = [N[1] * T[2] - N[2] * T[1], N[2] * T[0] - N[0] * T[2], N[0] * T[1] - N[1] * T[0]], L = Math.hypot(...d) || 1;
+    const at = [1, -1].map((s) => { const q = P0.map((v, k) => v + d[k] / L * s * it.len * 0.01), v = R.makeVertex(q); return { q, far: R.measureDistanceBetween(face, v) }; });
+    return (at[0].far <= at[1].far ? at[0] : at[1]).q;
   }
   function validShape(s) {
     const out = R.cast(s);
@@ -977,8 +1012,8 @@ const Kernel = (() => {
 
   window.addEventListener('load', () => setTimeout(() => load().then((r) => { if (r && window.WebCAD) window.WebCAD.log('3D kernel (OpenCascade) ready: solids are exact.', 'muted'); }), 300));
 
-  return { ok, load, attempt, shapeOf, hasBrep, toEnt, transformed, prim, faceOf, extrudeRegion, regionBoolean, sectionLoops, wireOf, extrude, extrudeDir, revolve, revolveAt, revolveRegion, splitBy, sweep, loftFaces, boolean, fillet, chamfer, shell, halfSpaceCut, massProps, isEmpty, toSTEP, fromSTEP, projectView, VIEWS,
-    edgeList, filletEdges, chamferEdges, faceOutline, faceAt, planarFaceAt, faceExtrude, faceLoops, join, placed, distTo2, faceTable, faceAreas, facePrism, roundWall, wallBody, slopedOutline, slopedBody, meshOf, distTo, planeMat3, isValid: (sh) => check(sh), faceTaper, separate, clean, check, interfere, planarSurface, rectSurface, extrudeSurface, revolveSurface, loftSurface, offsetSurface, sewnShape, sculptSurfaces, filledSurface, networkSurface, sweepSurface, thicken, meshToSolid,
+  return { ok, load, attempt, shapeOf, hasBrep, toEnt, transformed, prim, faceOf, extrudeRegion, regionBoolean, sectionLoops, wireOf, extrude, extrudeDir, revolve, revolveAt, revolveRegion, splitBy, wireFrom, reversedWire, curveWire, polyWire, faceWires, pipe, pieces, loftFaces, boolean, fillet, chamfer, shell, halfSpaceCut, massProps, isEmpty, toSTEP, fromSTEP, projectView, VIEWS,
+    edgeList, edgeNet, besideEdge, filletEdges, chamferEdges, faceOutline, faceAt, planarFaceAt, faceExtrude, faceLoops, join, placed, distTo2, faceTable, faceAreas, facePrism, roundWall, wallBody, slopedOutline, slopedBody, meshOf, distTo, planeMat3, isValid: (sh) => check(sh), faceTaper, separate, clean, check, interfere, planarSurface, rectSurface, extrudeSurface, revolveSurface, loftSurface, offsetSurface, sewnShape, sculptSurfaces, filledSurface, networkSurface, sweepSurface, thicken, meshToSolid,
     splitShape, trimSurface, untrimSurface, extendSurface, filletSurface };
 })();
 window.Kernel = Kernel;

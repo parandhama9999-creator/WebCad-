@@ -123,17 +123,6 @@
     }
   }
 
-  function* CUTBASE(api) {
-    const ids = yield* sel(api, 'Select objects to cut with base point');
-    if (!ids) return;
-    const base = yield req('point', 'Specify base point');
-    if (!isPt(base)) return;
-    const ents = ids.map((id) => Ent.transform(api.get(id), G.mTranslate(-base.x, -base.y)));
-    if (api.setClipboard) api.setClipboard(ents);
-    for (const id of ids) api.remove(id);
-    api.log(`${ids.length} object(s) cut to clipboard.`);
-  }
-
   function* REVCLOUDPROPERTIES(api) {
     const r = yield req('entity', 'Select a revision cloud');
     if (!r || !r.id) return;
@@ -584,7 +573,6 @@
     APERTURE: [APERTURE, 'Set object snap target box radius in pixels'],
     COPYTOLAYER: [COPYTOLAYER, 'Copy selected objects to another layer'],
     CHSPACE: [CHSPACE, 'Move objects between model space and paper space'],
-    CUTBASE: [CUTBASE, 'Cut selected objects with a base point to the clipboard'],
     REVCLOUDPROPERTIES: [REVCLOUDPROPERTIES, 'Modify arc chord length of a revision cloud'],
     TEXTALIGN: [TEXTALIGN, 'Align multiple text objects horizontally or vertically'],
     ARCTEXT: [ARCTEXT, 'Place text along a selected arc'],

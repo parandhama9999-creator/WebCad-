@@ -173,7 +173,7 @@ const Solid3D = (() => {
     if (e.type === 'arc') { const s = G.arcSpan(e.a1, e.a2), n = Math.max(8, Math.ceil(s / (2 * Math.PI) * seg)); return { pts: Array.from({ length: n + 1 }, (_, i) => { const a = e.a1 + s * i / n; return mapPt({ x: e.cx + e.r * Math.cos(a), y: e.cy + e.r * Math.sin(a) }); }), closed: false }; }
     if (e.type === 'pline') { const pts = orderPline(e, seg).map(([x, y]) => mapPt({ x, y })); if (!e.closed) { const l = e.pts[e.pts.length - 1]; pts.push(mapPt({ x: l.x, y: l.y })); } return { pts: densify(pts, e.closed), closed: !!e.closed }; }
     if (e.type === 'spline') { const pts = Ent.splinePts(e).map((p) => mapPt(p)); return { pts, closed: !!e.closed }; }
-    if (e.type === 'ellipse') { const pts = Ent.ellipsePts(e, seg).map((p) => mapPt(p)); return { pts, closed: true }; }
+    if (e.type === 'ellipse') { const pts = Ent.ellipsePts(e, seg).map((p) => mapPt(p)); return { pts, closed: e.a1 == null || Math.abs(G.arcSpan(e.a1, e.a2) - 2 * Math.PI) < 1e-6 }; }
     return null;
   }
   /* add points near sharp corners so sweeps turn cleanly */
@@ -495,7 +495,7 @@ const Solid3D = (() => {
       api.preview = (c) => mk((c.h != null ? c.h : G.dist(base, c)) || 1e-6);
       const h = yield req('distance', `Specify height of extrusion or [Direction/Path/Taper angle] <${Ent.fmt(lastH())}>`, { base, zDir, options: ['Direction', 'Path', 'Taper angle'], default: lastH() });
       if (opt(h) === 'Taper angle') { const a = yield req('number', `Specify angle of taper <${taper}>`, { default: taper }); if (typeof a === 'number' && Math.abs(a) < 89) taper = a; continue; }
-      if (opt(h) === 'Path') { yield* sweepWith(api, profs); return; }
+      if (opt(h) === 'Path') { yield* SweepTool.sweepAlong(api, profs); return; }
       if (opt(h) === 'Direction') {
         const p1 = yield req('point', 'Specify start point of direction'); if (!isPt(p1)) return;
         const p2 = yield req('point', 'Specify end point of direction', { base: p1 }); if (!isPt(p2)) return;
@@ -810,27 +810,6 @@ const Solid3D = (() => {
     }
     return { ...placed3(s, solidEnt(CSG3.revolve(prof.loop, A, U, deg * Math.PI / 180, Math.max(24, SEG())), 'Revolve'), M, true), ...(prof.face ? {} : keepProps(e)) };
   }
-  function* sweepWith(api, profs) {
-    const r = yield req('entity', 'Select sweep path (line, arc, circle, polyline, spline or helix)'); if (!r || !r.id) return;
-    const pe = api.get(r.id), path = pathOf(pe);
-    if (!path) { api.log('That object cannot be used as a path.'); return; }
-    for (const p of profs) {
-      const pl = Ent.hasPlane && Ent.hasPlane(p.e) ? p.e.plane : null;
-      // profile centred on its centroid, perpendicular to the path start
-      let cx = 0, cy = 0; for (const [x, y] of p.loop) { cx += x; cy += y; } cx /= p.loop.length; cy /= p.loop.length;
-      const prof = p.loop.map(([x, y]) => [x - cx, y - cy]);
-      const ex = exact('Sweep', () => { const s = Kernel.sweep(p.e, pe); if (!s) throw new Error('unsupported profile or path'); return s; });
-      api.add({ ...(ex || solidEnt(CSG3.sweep(prof, path.pts, path.closed), 'Sweep')), ...keepProps(p.e) });
-    }
-    removeProfiles(api, profs);
-    if ((W().S.delobj ?? 1) !== 0 && pe.type !== 'helix') api.remove(r.id);
-  }
-  function* SWEEP(api) {
-    const ids = yield* Commands.selectObjects(api, 'Select objects to sweep');
-    if (!ids) return;
-    const profs = profilesFrom(api, ids); if (!profs.length) return;
-    yield* sweepWith(api, profs);
-  }
   function* HELIX(api) {
     const c = yield req('point', 'Specify center point of base'); if (!isPt(c)) return;
     const r1 = yield* radiusPrompt(api, c, 'Specify base radius or [Diameter]', W().S.helixR || 10); if (!r1) return;
@@ -1061,7 +1040,6 @@ const Solid3D = (() => {
     const note = 'Set the material with DENSITY.';
     api.log(note, 'muted'); text.push(note);
     showMassReport(report, rho, mat, tot);
-    W().togglePalette('#cmdHistory', true);   // show the figures in the command history, as AutoCAD's text window does
     const ans = yield req('keyword', 'Write analysis to a file? [Yes/No] <No>', { options: ['Yes', 'No'], default: { option: 'No' } });
     if (opt(ans) === 'Yes') {
       const name = (W().fileName || 'drawing') + '.mpr';
@@ -1213,151 +1191,8 @@ const Solid3D = (() => {
     }
   }
 
-  /* ---------------- fillet / chamfer / loft / shell commands ---------------- */
-  /* which edges / faces to work on (exact solids only) */
-  function* edgeChoice(label) {
-    const k = yield req('keyword', `${label} [All/Vertical/Top/Bottom] <All>`, { options: ['All', 'Vertical', 'Top', 'Bottom'], default: { option: 'All' } });
-    return String(opt(k) || 'All').toLowerCase();
-  }
-  /* ---- FILLETEDGE / CHAMFEREDGE: pick single edges (hover highlights the edge under the cursor), then a live result preview ---- */
   const in3D = () => !!(window.View3D && View3D.active());
-  const dPtPoly = (p, poly, flat) => {   // distance from a point to a 3D polyline (flat: ignore z, for plan views)
-    let best = Infinity;
-    for (let i = 0; i < poly.length - 1; i++) {
-      const a = poly[i], b = poly[i + 1], d = [b[0] - a[0], b[1] - a[1], flat ? 0 : b[2] - a[2]], w = [p[0] - a[0], p[1] - a[1], flat ? 0 : p[2] - a[2]];
-      const L2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2], t = L2 ? Math.max(0, Math.min(1, (w[0] * d[0] + w[1] * d[1] + w[2] * d[2]) / L2)) : 0;
-      best = Math.min(best, Math.hypot(w[0] - t * d[0], w[1] - t * d[1], w[2] - t * d[2]));
-    }
-    return best;
-  };
-  function edgeSets(api) {
-    const out = [];
-    for (const e of api.visibleEntities()) {
-      if (e.type !== 'solid' || e.isMesh || e.surface || !Kernel.hasBrep(e)) continue;
-      try { const shape = Kernel.shapeOf(e); out.push({ id: e.id, e, shape, list: Kernel.edgeList(shape), picks: [] }); } catch (x) { /* skip */ }
-    }
-    return out;
-  }
-  /* returns the sets with picks, or null when cancelled; extra: { Keyword: function* () {} } run on that option */
-  function* pickEdges(api, sets, prompt, extra = {}) {
-    const flat = []; sets.forEach((st, si) => st.list.forEach((it) => flat.push({ si, it })));
-    const polys = flat.map((f) => f.it.pts);
-    const order = [];
-    let hover = null;
-    const showPicks = () => {
-      const sel = sets.flatMap((st) => st.picks.map((k) => k.it.pts));
-      if (!in3D()) return sel.map((poly) => ({ type: 'pline', pts: poly.map((q) => P(q[0], q[1])) }));
-      const out = [];
-      if (sel.length) out.push({ type: 'hl3d', polys: sel, color: 0xff8c1a });
-      if (hover) out.push({ type: 'hl3d', polys: [polys[hover.i]], color: 0x34d1ff });
-      return out;
-    };
-    api.preview = () => { hover = in3D() ? View3D.nearestPoly(polys, 12) : null; return showPicks(); };
-    api.log(in3D() ? 'Click the edges (the edge under the cursor is highlighted). Click a picked edge again to remove it. Enter when done.'
-      : 'Tip: edges are easiest to pick in a 3D view (orbit or choose an isometric view). In plan view the nearest edge to the point is used.', 'muted');
-    for (;;) {
-      const n = order.length;
-      const r = yield req('point', `${prompt(n)} [${['Undo', ...Object.keys(extra)].join('/')}]${n ? ' <done>' : ''}`, { options: ['Undo', ...Object.keys(extra)], noSnap: true });
-      const o = opt(r);
-      if (o === 'Undo') { const k = order.pop(); if (k) { const st = sets[k.si], j = st.picks.indexOf(k.pk); if (j >= 0) st.picks.splice(j, 1); } continue; }
-      if (o && extra[o]) { yield* extra[o](); api.preview = () => { hover = in3D() ? View3D.nearestPoly(polys, 12) : null; return showPicks(); }; continue; }
-      if (!isPt(r)) break;
-      let f = null;
-      if (in3D() && View3D.nearestPoly) { const h = View3D.nearestPoly(polys, 12) || hover; if (h) f = flat[h.i]; }
-      if (!f) {   // typed point or plan view: nearest edge to the point
-        const p = [r.x, r.y, r.z || 0], flatZ = !in3D() && r.z == null;
-        let bd = Infinity;
-        for (const c of flat) { const d = dPtPoly(p, c.it.pts, flatZ); if (d < bd) { bd = d; f = c; } }
-        const size = sets.reduce((m, st) => { const b = st.shape.boundingBox.bounds; return Math.max(m, Math.hypot(b[1][0] - b[0][0], b[1][1] - b[0][1], b[1][2] - b[0][2])); }, 0);
-        if (bd > size * 0.04 + 1e-6) f = null;
-      }
-      if (!f) { api.log('No edge there. Point at an edge of a solid (it lights up) and click.'); continue; }
-      const st = sets[f.si], j = st.picks.findIndex((k) => k.it === f.it);
-      if (j >= 0) { const [pk] = st.picks.splice(j, 1); const oi = order.findIndex((k) => k.pk === pk); if (oi >= 0) order.splice(oi, 1); continue; }
-      const pk = { it: f.it, edge: f.it.edge, near: [r.x, r.y, r.z || 0] };
-      st.picks.push(pk); order.push({ si: f.si, pk });
-    }
-    api.preview = null;
-    return order.length ? sets.filter((st) => st.picks.length) : null;
-  }
-  /* compute the results, show them in place of the solids, ask to accept; returns true when applied */
-  function* previewAndApply(api, sets, compute, label, extra) {
-    for (;;) {
-      const res = sets.map((st) => { try { return { st, ent: compute(st) }; } catch (x) { return { st, err: (x && x.message) || String(x) }; } });
-      const bad = res.filter((x) => !x.ent);
-      for (const b of bad) api.log(`${label} failed on a solid: ${/WebAssembly|object/.test(b.err) ? 'the size is too large for the selected edges, or the edges cannot be ' + label.toLowerCase() + 'ed together' : b.err}. Try a smaller value.`, 'err');
-      const good = res.filter((x) => x.ent);
-      api.previewHide = new Set(good.map((x) => x.st.id));
-      const sel = good.map((x) => ({ ...x.ent, _pvResult: true }));
-      api.preview = () => sel;
-      const k = yield req('keyword', `Press Enter to accept the ${label.toLowerCase()} or [${Object.keys(extra).join('/')}]`, { options: ['Accept', ...Object.keys(extra)], default: { option: 'Accept' } });
-      api.preview = null; api.previewHide = null;
-      const o = opt(k);
-      if (o && extra[o]) { yield* extra[o](); continue; }
-      if (o !== 'Accept') return false;
-      for (const x of good) api.replace(x.st.id, { ...x.ent, ...keepProps(x.st.e) });
-      return good.length;
-    }
-  }
-  let lastFilletR = 1, lastCham = [1, 1];
-  function* FILLETEDGE(api) {
-    let r = lastFilletR;
-    const askR = function* () { const v = yield req('distance', `Specify fillet radius <${Ent.fmt(r)}>`, { default: r }); if (typeof v === 'number' && v > 0) r = lastFilletR = v; };
-    if (window.Kernel && Kernel.ok()) {
-      const sets = edgeSets(api);
-      if (sets.length) {
-        api.log(`Radius = ${Ent.fmt(r)}`, 'muted');
-        const picked = yield* pickEdges(api, sets, (n) => (n ? `Select an edge (${n} selected)` : 'Select an edge'), { Radius: askR });
-        if (!picked) return;
-        const n = yield* previewAndApply(api, picked, (st) => { const ent = Kernel.toEnt(Kernel.filletEdges(st.shape, r, st.picks.map((k) => k.edge)), 'Solid'); return window.Features ? Features.recordEdges(ent, st, 'fillet', { r }) : ent; }, 'Fillet', { Radius: askR });
-        if (n) api.log(`${picked.reduce((a, st) => a + st.picks.length, 0)} edge(s) filleted with radius ${Ent.fmt(r)}.`);
-        return;
-      }
-    }
-    // solids without exact geometry: all sharp edges (mesh method)
-    const v = yield req('distance', `Specify fillet radius <${Ent.fmt(r)}>`, { default: r }); if (typeof v === 'number' && v > 0) r = v;
-    const ids = yield* Commands.selectObjects(api, 'Select solids to fillet (solids without exact geometry: all sharp edges)'); if (!ids) return;
-    const segs = yield req('number', 'Number of segments <8>', { default: 8 }); const seg = typeof segs === 'number' && segs >= 2 ? Math.round(segs) : 8;
-    let count = 0;
-    for (const id of ids) {
-      const e = api.get(id); if (!isSolidEnt(e)) continue;
-      const m = world(e), sharp = CSG3.findSharpEdges(m, 30);
-      if (!sharp.length) { api.log('No sharp edges found on a solid (it may already be smooth).'); continue; }
-      const result = CSG3.fillet(m, sharp, r, seg);
-      if (result.t.length) { api.replace(id, { ...solidEnt(result, 'Solid'), ...keepProps(e) }); count++; }
-    }
-    api.log(`${count} solid(s) filleted with radius ${Ent.fmt(r)}.`);
-  }
-  function* CHAMFEREDGE(api) {
-    let [d1, d2] = lastCham;
-    const askD = function* () {
-      const a = yield req('distance', `Specify base surface distance <${Ent.fmt(d1)}>`, { default: d1 }); if (typeof a === 'number' && a > 0) d1 = a;
-      const b = yield req('distance', `Specify other surface distance <${Ent.fmt(d2)}>`, { default: d2 }); if (typeof b === 'number' && b > 0) d2 = b;
-      lastCham = [d1, d2];
-    };
-    if (window.Kernel && Kernel.ok()) {
-      const sets = edgeSets(api);
-      if (sets.length) {
-        api.log(`Distance1 = ${Ent.fmt(d1)}, Distance2 = ${Ent.fmt(d2)} (Distance1 is on the face you click on)`, 'muted');
-        const picked = yield* pickEdges(api, sets, (n) => (n ? `Select an edge (${n} selected)` : 'Select an edge'), { Distance: askD });
-        if (!picked) return;
-        const n = yield* previewAndApply(api, picked, (st) => { const ent = Kernel.toEnt(Kernel.chamferEdges(st.shape, d1, d2, st.picks), 'Solid'); return window.Features ? Features.recordEdges(ent, st, 'chamfer', { d1, d2 }) : ent; }, 'Chamfer', { Distance: askD });
-        if (n) api.log(`${picked.reduce((a, st) => a + st.picks.length, 0)} edge(s) chamfered (${Ent.fmt(d1)} × ${Ent.fmt(d2)}).`);
-        return;
-      }
-    }
-    yield* askD();
-    const ids = yield* Commands.selectObjects(api, 'Select solids to chamfer (solids without exact geometry: all sharp edges)'); if (!ids) return;
-    let count = 0;
-    for (const id of ids) {
-      const e = api.get(id); if (!isSolidEnt(e)) continue;
-      const m = world(e), sharp = CSG3.findSharpEdges(m, 30);
-      if (!sharp.length) { api.log('No sharp edges found on a solid.'); continue; }
-      const result = CSG3.chamfer(m, sharp, d1, d2);
-      if (result.t.length) { api.replace(id, { ...solidEnt(result, 'Solid'), ...keepProps(e) }); count++; }
-    }
-    api.log(`${count} solid(s) chamfered (${Ent.fmt(d1)} × ${Ent.fmt(d2)}).`);
-  }
+  /* ---------------- loft / shell commands (FILLETEDGE and CHAMFEREDGE: solidedges.js) ---------------- */
   /* loop resampled to n points by arc length, counter-clockwise, starting nearest the +X direction from its centre */
   function resampleLoop(loop, n, aligned) {
     let pts = loop.slice();
@@ -1504,10 +1339,9 @@ const Solid3D = (() => {
     SPHERE: [SPHERE, 'Creates a 3D solid sphere'], TORUS: [TORUS, 'Creates a donut-shaped 3D solid'], PYRAMID: [PYRAMID, 'Creates a 3D solid pyramid'],
     EXTRUDE: [EXTRUDE, 'Extrudes closed 2D objects, and flat faces of solids taken with Ctrl + click, into 3D solids (height, direction, path, taper)'],
 REVOLVE: [REVOLVE, 'Revolves closed 2D objects and flat faces about an axis into solids, open curves into surfaces'],
-    SWEEP: [SWEEP, 'Sweeps closed 2D profiles along a path (line, arc, polyline, spline, helix)'], HELIX: [HELIX, 'Creates a 2D or 3D spiral (path for springs and threads)'],
+    HELIX: [HELIX, 'Creates a 2D or 3D spiral (path for springs and threads)'],
     UNION: [(api) => booleanCmd(api, 'union'), 'Combines solids into one'], SUBTRACT: [(api) => booleanCmd(api, 'subtract'), 'Subtracts solids from other solids'],
     INTERSECT: [(api) => booleanCmd(api, 'intersect'), 'Keeps only the common volume of solids'], SLICE: [SLICE, 'Cuts solids with a plane or a surface'],
-    FILLETEDGE: [FILLETEDGE, 'Rounds (fillets) the edges of a solid you pick'], CHAMFEREDGE: [CHAMFEREDGE, 'Bevels (chamfers) the edges of a solid you pick'],
     LOFT: [LOFTCMD, 'Creates a 3D solid by lofting through 2 or more cross-section profiles'], SHELL: [SHELLCMD, 'Hollows a 3D solid to a wall thickness; click the faces to leave open'],
     '3DMOVE': [MOVE3D, 'Moves objects in 3D (x,y,z)'], '3DROTATE': [ROTATE3D, 'Rotates objects about the X, Y or Z axis'], MIRROR3D: [MIRROR3D, 'Mirrors objects about any plane'],
     IMPRINT: [function* (api) {
@@ -1547,6 +1381,6 @@ REVOLVE: [REVOLVE, 'Revolves closed 2D objects and flat faces about an axis into
     FIL: 'FILLETEDGE', CHA: 'CHAMFEREDGE', SH: 'SHELL', '3DMIRROR': 'MIRROR3D',
     VS: 'VSCURRENT', CYL: 'CYLINDER', PYR: 'PYRAMID', TOR: 'TORUS', V3D: '-VIEW', SEISO: 'VIEWSEISO', SWISO: 'VIEWSWISO', NEISO: 'VIEWNEISO', NWISO: 'VIEWNWISO', FSHOT: 'FLATSHOT' });
 
-  return { keepProps, removeProfiles, lastHeight: lastH, world, edgeSegs, prims2D, snaps2D, centers, applyAffine, solidEnt, isSolid: isSolidEnt, helixPath, helixPrims, helixTransform, loopOf, pathOf, boolean, flatLines, mmul, rotateAxis, mirrorPlane, translate, I4, transformEnt3D, apply3D, planeMat, planeNormal3, meshOnPlane, xformPt3 };
+  return { typedValue, profilesOrFaces, nestProfiles, exact, feat, keepProps, removeProfiles, lastHeight: lastH, world, edgeSegs, prims2D, snaps2D, centers, applyAffine, solidEnt, isSolid: isSolidEnt, helixPath, helixPrims, helixTransform, loopOf, pathOf, boolean, flatLines, mmul, rotateAxis, mirrorPlane, translate, I4, transformEnt3D, apply3D, planeMat, planeNormal3, meshOnPlane, xformPt3 };
 })();
 window.Solid3D = Solid3D;

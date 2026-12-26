@@ -58,7 +58,7 @@ Cadora follows standard AutoCAD 2027 drafting ergonomics so existing CAD users f
   - **3D Modeling:** Activates 3D view/style controls and displays `Home` (3D), `Solid`, `Surface`, `Mesh`, `Visualize`, plus shared engineering tabs.
 - **Command Line (`Ctrl+9`) & History (`F2`):**
   - Type any command or alias (`L`, `C`, `REC`, `M`, `CO`, `TR`, etc.), press `Enter`, `Space`, or right-click to confirm; press `Enter` on an empty line to repeat the last command; `Esc` cancels.
-  - Auto-minimises cleanly when idle (`CMDAUTOHIDE`); click or type anywhere to expand, click bracketed options like `[Undo/Close]`, or press `F2` for full scrollable history.
+  - Auto-minimises cleanly when idle (`CMDAUTOHIDE`); click or type anywhere to expand, click bracketed options like `[Undo/Close]`, or press `F2` for full scrollable history. The history opens only with `F2` (or its button) and closes with `F2`, `Esc` or a click in the drawing.
 - **Properties Palette (`Ctrl+1`):** Live editing of entity geometry, layer, color, linetype, lineweight, transparency, tolerances, and bidirectional dimension measurements.
 - **ViewCube & Navigation Bar:** Pan (`P` / middle mouse drag), Zoom cursor (`mouse wheel`), Zoom Extents (`ZE` / double-click middle button), Zoom Window (`Z`), 3D Orbit (`Shift + middle drag` / `3DORBIT`).
 - **Status Bar Toggles (Bottom Right):**

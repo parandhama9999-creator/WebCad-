@@ -1258,9 +1258,9 @@ const View3D = (() => {
     if (!api.preview) return;
     const cobj = I().cmd ? I().cmd() : null;
     const solidCmd = cobj && SOLID_CMDS.has(cobj.name);
-    const keepSrc = cobj && ['MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'OFFSET'].includes(cobj.name);
+    const keepSrc = cobj && ['MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'OFFSET', 'PASTECLIP', 'PASTEBLOCK', 'PASTESPEC'].includes(cobj.name);
     const pl = !solidCmd ? (cobj && cobj.plane !== undefined ? cobj.plane : workingPlane()) : null;
-    const pvCursor = !solidCmd && pl ? (cursor3 ? Ent.planeFrom3D(pl, cursor3) : { x: pl.o.x, y: pl.o.y, z: 0 }) : (cursor3 || { x: 0, y: 0, z: 0 });
+    const pvCursor = !solidCmd && pl && !(req() && req().inSpace) ? (cursor3 ? Ent.planeFrom3D(pl, cursor3) : { x: pl.o.x, y: pl.o.y, z: 0 }) : (cursor3 || { x: 0, y: 0, z: 0 });
     let list; try { list = api.preview(pvCursor) || []; } catch (e) { return; }
     const pos = [], colored = {};
     for (const e of list) {
@@ -1272,7 +1272,7 @@ const View3D = (() => {
       if (e.type === 'hl3d' && e.wide) {   // a thick outline
         const g = { pos: [], col: [], dist: [], w: e.wide }, c = new THREE.Color(e.color || 0xff8c1a);      // the preview layer shows colours as they are given
         for (const poly of e.polys || []) for (let i = 0; i < poly.length - 1; i++) { g.pos.push(...poly[i], ...poly[i + 1]); g.col.push(c.r, c.g, c.b); g.dist.push(0, 0); }
-        if (g.pos.length) { const o = lineObject(g, null, true); o.material.depthTest = false; o.material.depthWrite = false; o.renderOrder = 20; gPrev.add(o); }
+        if (g.pos.length) { const o = lineObject(g, null, true); o.material.depthTest = false; o.material.depthWrite = false; o.material.transparent = true; o.renderOrder = 20; gPrev.add(o); }      // transparent: drawn after the see-through result
         continue;
       }
       if (e.type === 'hl3d') {   // highlighted 3D polylines (picked / hovered edges), drawn on top
@@ -1280,7 +1280,7 @@ const View3D = (() => {
         for (const poly of e.polys || []) for (let i = 0; i < poly.length - 1; i++) hp.push(...poly[i], ...poly[i + 1]);
         if (hp.length) {
           const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(hp, 3));
-          const ln = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ toneMapped: false, color: e.color || 0xff8c1a, depthTest: false, depthWrite: false })); ln.renderOrder = 20; gPrev.add(ln);
+          const ln = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ toneMapped: false, color: e.color || 0xff8c1a, depthTest: false, depthWrite: false, transparent: true })); ln.renderOrder = 20; gPrev.add(ln);
           if (e.dots !== false) {   // small end markers make short edges easier to see
             const dp = []; for (const poly of e.polys || []) dp.push(...poly[0], ...poly[poly.length - 1]);
             const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3));
@@ -1692,13 +1692,15 @@ const View3D = (() => {
     'MESH', 'MESHEXTRUDE', 'MESHMERGE', 'MESHCOLLAPSE', 'MESHCREASE', 'MESHUNCREASE', 'MESHSMOOTH', 'MESHSMOOTHMORE', 'MESHSMOOTHLESS', 'MESHREFINE', 'MESHSPLIT',
     'CAMERA', '3DORBIT', 'POINT', 'ID', 'DIST', 'AREA', 'ZOOM',
   ]);
-  /* index of the polyline (array of [x,y,z]) nearest the mouse on screen, within tol pixels: { i, d } or null */
-  function nearestPoly(polys, tol = 10) {
+  /* index of the polyline (array of [x,y,z]) nearest the mouse on screen, within tol pixels: { i, d } or null.
+     seen: only polylines that are not hidden behind a solid (in the wireframe styles nothing is hidden) */
+  function nearestPoly(polys, tol = 10, seen = false) {
     if (!active() || !mouse.in) return null;
     const r = rects().cv, sx = mouse.x - r.left, sy = mouse.y - r.top, c = cam(), v = new THREE.Vector3();
     const scr = (p) => { v.set(p[0], p[1], p[2]).project(c); return [(v.x + 1) / 2 * r.width, (1 - v.y) / 2 * r.height, v.z]; };
-    let best = null;
+    let best = null; const all = seen && !st.style.includes('Wireframe') && st.style !== 'X-ray' ? [] : null;
     polys.forEach((poly, i) => {
+      if (all) { all.push(best); best = null; }
       let a = scr(poly[0]);
       for (let k = 1; k < poly.length; k++) {
         const b = scr(poly[k]);
@@ -1706,12 +1708,30 @@ const View3D = (() => {
           const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((sx - a[0]) * dx + (sy - a[1]) * dy) / L2)) : 0;
           const d = Math.hypot(sx - a[0] - t * dx, sy - a[1] - t * dy), z = a[2] + t * (b[2] - a[2]);
           // nearer on screen wins; among (almost) equal screen distances the edge in front wins
-          if (d < tol && (!best || d < best.d - 1.5 || (Math.abs(d - best.d) <= 1.5 && z < best.z))) best = { i, d, z };
+          if (d < tol && (!best || d < best.d - 1.5 || (Math.abs(d - best.d) <= 1.5 && z < best.z))) best = { i, d, z, p: poly[k - 1].map((q, m) => q + t * (poly[k][m] - q)) };
         }
         a = b;
       }
     });
-    return best;
+    if (!all) return best;
+    for (const h of [...all, best].filter(Boolean).sort((a, b) => (Math.abs(a.d - b.d) <= 1.5 ? a.z - b.z : a.d - b.d))) if (inSight(h.p)) return h;
+    return null;
+  }
+  /* nothing solid stands in front of a point */
+  function inSight(p) {
+    const r = rects().cv, s = toScreen(p), h = pickSolid(r.left + s[0], r.top + s[1]); if (!h) return true;
+    const q = new THREE.Vector3(...p), o = raycaster.ray; return h.point.clone().sub(q).dot(o.direction) > -st.halfH * 0.01;
+  }
+  /* how far the pointer is from the nearest of some polylines as seen on screen, in drawing units (a radius shown by the pointer) */
+  function reach(polys) {
+    const h = nearestPoly(polys, Infinity), u = 2 * st.halfH / rects().cv.height; if (!h || h.d < 4) return null;
+    const s = 10 ** Math.floor(Math.log10(u * 2)); return +(Math.round(h.d * u / s) * s).toPrecision(9);      // no finer than the pointer can be placed
+  }
+  /* the pointer is within px pixels of what a box [low corner, high corner] covers on the screen */
+  function nearBox([a, b], px = 0) {
+    if (!active() || !mouse.in) return false;
+    const r = rects().cv, x = mouse.x - r.left, y = mouse.y - r.top, q = Array.from({ length: 8 }, (_, i) => toScreen([i & 1 ? b[0] : a[0], i & 2 ? b[1] : a[1], i & 4 ? b[2] : a[2]]));
+    return [[x, 0], [y, 1]].every(([v, k]) => v > Math.min(...q.map((s) => s[k])) - px && v < Math.max(...q.map((s) => s[k])) + px);
   }
   function pick2D(cx, cy) {
     if (!seg2d) return null;
@@ -2491,7 +2511,7 @@ const View3D = (() => {
       if (I().hideMenus) I().hideMenus();
       const r = req();
       $('#cmd').focus({ preventScroll: true });
-      const ch = $('#cmdHistory'); if (ch && ch.classList.contains('expanded')) ch.classList.remove('expanded');
+      if ($('#cmdHistory').classList.contains('expanded')) W().showHistory(false);
       if (I().closeTextEditor && I().closeTextEditor(true)) return;
       if (ev.button === 1 || (ev.button === 0 && (st.orbit || (r && r.type === 'pan')))) {
         ev.preventDefault();
@@ -2542,6 +2562,7 @@ const View3D = (() => {
       }
       const p = compute3DPoint(ev.clientX, ev.clientY);
       if (r && r.turn && !(I().ptModType && I().ptModType())) { const a = turnAngle(ev.clientX, ev.clientY, r.turn); if (I().clearOneShot) I().clearOneShot(); if (a != null) I().step(a); return; }
+      if (r && r.reach && !(I().ptModType && I().ptModType())) { mouse = { ...mouse, x: ev.clientX, y: ev.clientY, in: true }; const v = reach(r.reach); if (I().clearOneShot) I().clearOneShot(); if (v) I().step(v); return; }
       if (wantsPoint(r) && I().ptModType && I().ptModType() === 'tt') { I().trackPoint({ x: p.x, y: p.y, z: p.z }); if (I().clearOneShot) I().clearOneShot(); drawCursor(); return; }
       if (r && (r.type === 'point' || r.type === 'distance' || r.type === 'angle')) {
         const cobj = I().cmd ? I().cmd() : null;
@@ -3029,7 +3050,7 @@ const View3D = (() => {
     VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, WS_VIEW, navPan, navOrbit, navZoom, navCenter, navWalk, navLook, navUpDown, snapshot, restore, openCubeSettings, applyCubeSettings, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
     toggleCube, syncVisibility, clearTransient, setState,
     SOLID_CMDS, zoomer, screenRect,
-    workingPlane, planeForPoint,
+    workingPlane, planeForPoint, dynPlane: () => (active() ? lastDynPlane : null),
     dimTarget: () => dimTarget, ctrlHeld: () => !!mouse.ctrl,
     trackHit: () => trackHit && { p: [trackHit.p.x, trackHit.p.y, trackHit.p.z], lines: trackHit.lines.length }, polarHit: () => polarHit, hoverId: () => hoverId,
     snapHit: () => snapHit, snapCount: () => snapPts.length,
@@ -3040,7 +3061,7 @@ const View3D = (() => {
       const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
       return { id: h.object.parent && h.object.parent.userData ? h.object.parent.userData.id : null, point: [h.point.x, h.point.y, h.point.z], normal: [n.x, n.y, n.z] };
     },
-    camera: () => (ready ? cam() : null), toScreen, pickEntity, dragPicks, compute3DPoint, nearestPoly, renderer: () => renderer,
+    camera: () => (ready ? cam() : null), toScreen, pickEntity, dragPicks, compute3DPoint, nearestPoly, reach, nearBox, renderer: () => renderer,
   };
   return api;
 })();

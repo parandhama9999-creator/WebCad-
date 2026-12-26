@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.148
+- Undo and Redo also go back and forth through the views: zoom, pan, Top, Front, 3D views and orbit, in the order in which things were done. Zooms and pans made one after the other are one step.
+- Copy and paste between views: objects copied in one view (Top, Front, Side or on a UCS) are pasted flat on the plane of the view they are pasted in, with their shape unchanged. The pasted objects are shown at the pointer first. Paste to Original Coordinates puts them where they were.
+- The command history opens only with F2 or its button, and closes with F2, Esc or a click in the drawing. MASSPROP, LIST, STATUS and HELP no longer leave their lines over the drawing.
+- FILLETEDGE: the edge under the pointer lights up, chosen edges stay lit and the rounded solid is shown before Enter. The radius can be typed at once or shown with the pointer. Edges that run on smoothly are taken together, Loop takes the edges round a face, and Undo leaves the last one out. Edges of several solids can be rounded at once. A radius that is too large is refused, with the largest one that fits.
+- CHAMFEREDGE: the same, with one or two distances. The face of the first distance is tinted, and Flip changes the sides.
+- SWEEP: the path lights up under the pointer and the result is shown before the click. The path can be a line, arc, circle, ellipse, polyline, spline, helix, 3D polyline or an edge of a solid. Corners are mitred, and the profile keeps its upright position along the path.
+- SWEEP: takes regions with holes and flat faces of solids (Ctrl + click); open curves become surfaces. New options: Alignment, Base point, Scale, Twist and Rotate. A path that bends more sharply than the profile is wide is refused with the reason. EXTRUDE along a path works the same way.
+
 ## v1.2.147
 - ZOOM has all its options: All, Center, Dynamic, Extents, Previous, Scale, Window and Object. Z, Enter, A, Enter shows the whole drawing together with its limits; Z, Enter, Enter starts real-time zoom (drag up to zoom in, down to zoom out, Esc to end). Scale factors can be typed as n, nx or nxp.
 - ZOOM works the same way in the 3D view, on a layout sheet and inside a layout viewport. A window in a turned 3D view zooms to exactly what the rectangle shows, and Extents shows everything in perspective too.

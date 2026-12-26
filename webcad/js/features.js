@@ -101,6 +101,7 @@ const Features = (() => {
         if (Kn.isEmpty(s)) throw new Error('the ' + n.op + ' result is empty');
         break;
       }
+      case 'sweep': s = window.SweepTool.fromRecipe(n); break;
       case 'fillet': case 'chamfer': {
         const base = build(n.base);
         if (n.off) { s = base; break; }
@@ -126,7 +127,7 @@ const Features = (() => {
   }
 
   /* ---------------- describing the tree ---------------- */
-  const LABEL = { box: 'Box', wedge: 'Wedge', cylinder: 'Cylinder', cone: 'Cone', sphere: 'Sphere', torus: 'Torus', pyramid: 'Pyramid', extrude: 'Extrusion', revolve: 'Revolve', union: 'Union', subtract: 'Subtract', intersect: 'Intersect', fillet: 'Fillet', chamfer: 'Chamfer' };
+  const LABEL = { box: 'Box', wedge: 'Wedge', cylinder: 'Cylinder', cone: 'Cone', sphere: 'Sphere', torus: 'Torus', pyramid: 'Pyramid', extrude: 'Extrusion', revolve: 'Revolve', sweep: 'Sweep', union: 'Union', subtract: 'Subtract', intersect: 'Intersect', fillet: 'Fillet', chamfer: 'Chamfer' };
   const PARAMS = {
     box: [['L', 'Length'], ['W', 'Width'], ['H', 'Height'], ['x', 'X'], ['y', 'Y'], ['z', 'Z']],
     wedge: [['L', 'Length'], ['W', 'Width'], ['H', 'Height']],
@@ -137,10 +138,11 @@ const Features = (() => {
     pyramid: [['R', 'Base radius'], ['rt', 'Top radius'], ['h', 'Height'], ['sides', 'Sides']],
     extrude: [['h', 'Height']],
     revolve: [['deg', 'Angle']],
+    sweep: [['scale', 'Scale at the end'], ['twist', 'Twist angle']],
     fillet: [['r', 'Radius']],
     chamfer: [['d1', 'Distance 1'], ['d2', 'Distance 2']],
   };
-  const POSITIVE = new Set(['L', 'W', 'H', 'r', 'r1', 'R', 'sides', 'd1', 'd2']);
+  const POSITIVE = new Set(['L', 'W', 'H', 'r', 'r1', 'R', 'sides', 'd1', 'd2', 'scale']);
   const isPos = (op, k) => POSITIVE.has(k) || (k === 'h' && op !== 'extrude');
   /* depth-first list: [{ node, depth, path, canOff }] — path is the array of child keys from the root */
   function flatten(root) {

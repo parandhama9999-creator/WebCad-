@@ -291,16 +291,24 @@
     histEl.appendChild(d);
     while (histEl.childNodes.length > 400) histEl.removeChild(histEl.firstChild);
     histEl.scrollTop = histEl.scrollHeight;
-    /* The history stays out of the way: it opens only when asked (the history button, F2 or a command
-       that lists things). A message that is an error shows just its own line for a few seconds, so a
-       refusal is not missed; echoes and info lines are only kept in the history. */
+    /* The history stays out of the way: it opens only when asked (F2, the history button or TEXTSCR), never by itself.
+       A message that is an error, or a hint that there is something to read, shows just its own line for a few seconds;
+       echoes and info lines are only kept in the history. */
     if (histEl.classList.contains('expanded')) return;
     clearTimeout(fadeTimer);
-    if (cls === 'err') {
+    if (cls === 'err' || cls === 'hint') {
       histEl.classList.add('peek'); histEl.classList.remove('faded');
       fadeTimer = setTimeout(() => { histEl.classList.add('faded'); histEl.classList.remove('peek'); }, 5000);
     } else { histEl.classList.add('faded'); histEl.classList.remove('peek'); }
   }
+  /* opens or closes the command history; closed, nothing of it stays on the drawing */
+  function showHistory(open = !histEl.classList.contains('expanded')) {
+    clearTimeout(fadeTimer); histEl.classList.remove('peek'); histEl.classList.toggle('expanded', open); histEl.classList.toggle('faded', !open);
+    if (open) histEl.scrollTop = histEl.scrollHeight;
+    syncCmdMini();
+  }
+  /* a command that lists things says where to read them */
+  const listed = (what) => { if (!histEl.classList.contains('expanded')) log(`${what} is in the command history: press F2 to read it.`, 'hint'); };
   /* Auto-minimised command line (S.cmdAutoHide, on by default): while no command is running and
      nothing is typed, the bar shrinks to a small "Command" button so it does not cover the drawing.
      Typing, a running command, F2 history, a click on the button or the mouse over it brings the
@@ -384,6 +392,8 @@
     styleVersion++;
     syncMap(); refreshLayoutTabs(); refreshAll();
   }
+  /* The undo and redo lists hold the drawing before a change (as text), and views: { view, length: 0 } is where the user was looking from
+     before the view was changed. So U goes back through both, in the order in which they happened. */
   const UNDO_MAX_ENTRIES = 200, UNDO_MAX_CHARS = 32 * 1024 * 1024;   // ~64 MB of UTF-16 strings
   let undoBytes = 0, redoBytes = 0;
   function trimUndo() {
@@ -402,6 +412,7 @@
   }
   function historyBytes(stack) { let n = 0; for (const s of stack) n += s ? s.length : 0; return n; }
   function pushUndo(snap) {
+    markView();      // a view change that has just been made comes first
     docTick++;
     undoStack.push(snap);
     undoBytes += snap.length;
@@ -519,7 +530,7 @@
     if (cmd && cmd.plane && !cmd.keepSrcPlane && !t.plane && t.type !== 'solid' && t.type !== 'helix') t.plane = JSON.parse(JSON.stringify(cmd.plane));
     // a dimension on a plane of its own follows an object only when that object lies on the same plane
     if (t.type === 'dim' && t.assoc) { const same = (id) => { const o = byId(id); return !!o && JSON.stringify(o.plane || null) === JSON.stringify(t.plane || null); }; if (Object.values(t.assoc).some((q) => q && q.id != null && !same(q.id))) delete t.assoc; }
-    if (S.annoNew && ANNO_NEW.has(t.type) && t.anno == null && !(t.type === 'hatch' && t.grad)) t.anno = true;
+    if (S.annoNew && !(cmd && cmd.keepSrcPlane) && ANNO_NEW.has(t.type) && t.anno == null && !(t.type === 'hatch' && t.grad)) t.anno = true;
     t.id = doc.nextId++;
     if (!t.layer) t.layer = doc.currentLayer;
     if (t.color === undefined && doc.curColor != null) t.color = doc.curColor;
@@ -582,8 +593,10 @@
     // inside a command that has its own Undo option (LINE, COPY, PLINE ...): take back only its last step
     if (cmd && cmd.req && Array.isArray(cmd.req.options) && cmd.req.options.includes('Undo')) { log(`${promptText()}: Undo`, 'muted'); step({ option: 'Undo' }); return; }
     if (cmd) cancelCommand();
+    markView(); dropStale(undoStack);
     if (!undoStack.length) { log('Nothing to undo.'); return; }
     const snap = undoStack.pop();
+    if (snap.view) { const now = viewNow(); if (showView(snap.view)) { redoStack.push({ view: now, length: 0 }); log('Undo: view.'); } return; }
     undoBytes -= snap ? snap.length : 0;
     const cur = serialize();
     redoStack.push(cur); redoBytes += cur.length; trimRedo();
@@ -592,8 +605,10 @@
   }
   function redo() {
     if (cmd) cancelCommand();
+    markView(); dropStale(redoStack);
     if (!redoStack.length) { log('Nothing to redo.'); return; }
     const snap = redoStack.pop();
+    if (snap.view) { const now = viewNow(); if (showView(snap.view)) { undoStack.push({ view: now, length: 0 }); log('Redo: view.'); } return; }
     redoBytes -= snap ? snap.length : 0;
     const cur = serialize();
     undoStack.push(cur); undoBytes += cur.length; trimUndo();
@@ -671,7 +686,7 @@
   function runGen(name, gen, opts = {}) {
     if (cmd) cancelCommand();
     if (window.View3D && View3D.clearTransient) View3D.clearTransient();
-    const keepSrcPlane = ['COPY','MIRROR','OFFSET','ARRAYRECT','ARRAYPOLAR','ARRAYPATH','3DARRAY','PASTECLIP','MOVE','ROTATE','SCALE','ALIGN','STRETCH','PASTEBLOCK'].includes(name);
+    const keepSrcPlane = ['COPY','MIRROR','OFFSET','ARRAYRECT','ARRAYPOLAR','ARRAYPATH','3DARRAY','PASTECLIP','MOVE','ROTATE','SCALE','ALIGN','STRETCH','PASTEBLOCK','PASTESPEC'].includes(name);
     cmd = { name, gen, req: null, snapshot: serialize(), dirty: false, steps: 0, keepSrcPlane, plane: opts.plane !== undefined ? opts.plane : (window.FeatureMgr ? FeatureMgr.activePlane(name) : undefined) };   // inside a sketch the drawing commands work on its plane
     api.preview = null; api.highlight = []; api.previewHide = null; api.gripIds = null; if (win && win.fence) win = null;
     if (!opts.silent) log(`Command: ${name}`, 'echo');
@@ -704,7 +719,8 @@
   function commitStep(undoOpt) {
     if (!cmd || !cmd.dirty) return;
     if (undoOpt && cmd.steps > 0) {   // the command's own Undo took back its last step: drop that step's undo entry too
-      undoStack.pop(); cmd.steps--; docTick++;
+      for (let i = undoStack.length - 1; i >= 0; i--) if (!undoStack[i].view) { undoBytes -= undoStack[i].length; undoStack.splice(i, 1); break; }
+      cmd.steps--; docTick++;
       cmd.snapshot = serialize(); cmd.dirty = false; autosave();
       return;
     }
@@ -813,8 +829,8 @@
     LAYERCLOSE: [() => togglePalette('#palLayers', false), 'Closes the Layer Properties Manager'],
     CLASSICINSERT: [() => insertBlockFromFile(), 'Inserts a block from a drawing file'],
     COMMANDLINEHIDE: [() => { if (S.cmdLine !== false) toggle('cmdLine'); }, 'Hides the command line window'],
-    TEXTSCR: [() => togglePalette('#cmdHistory', true), 'Opens the expanded command history window'],
-    GRAPHSCR: [() => { $('#cmdHistory').classList.remove('expanded'); syncCmdMini(); }, 'Switches from the text window to the drawing area'],
+    TEXTSCR: [() => showHistory(true), 'Opens the expanded command history window'],
+    GRAPHSCR: [() => showHistory(false), 'Switches from the text window to the drawing area'],
     HIDEPALETTES: [() => { ['#palProps', '#palLayers', '#palHatch'].forEach((s) => togglePalette(s, false)); }, 'Hides all currently displayed palettes'],
     MODEL: [() => { if (space.mode !== 'model') setSpace({ mode: 'model' }); }, 'Switches from a layout tab to the Model tab'],
     RIBBON: [() => { const rb = $('#ribbon'); if (rb) rb.hidden = false; setRibbonState(''); }, 'Shows the ribbon'],
@@ -873,7 +889,7 @@
     log('Coordinates: x,y absolute | @dx,dy relative | @dist<angle polar | a number = distance toward cursor', 'mono');
     log('F2 history · F3 OSNAP · F7 GRID · F8 ORTHO · F9 SNAP · F10 POLAR · F12 DYN · Ctrl+1 Properties · Ctrl+9 Cmd line · Ctrl+0 Clean screen', 'mono');
     log('Run USERGUIDE (or Help -> User Guide) to open the complete packaged User Guide.', 'muted');
-    togglePalette('#cmdHistory', true);
+    listed('The list of commands');
   }
   function openUserGuide() {
     const dlg = $('#dlgGuide'), frame = $('#guideFrame');
@@ -1180,18 +1196,38 @@
   }
   function keepView(h) {
     clearTimeout(h.timer); if (!h.next) return;
-    if (h.next.sig !== h.cur.sig) { h.back.push(h.cur); if (h.back.length > 10) h.back.shift(); h.cur = h.next; }
+    if (h.next.sig !== h.cur.sig) { h.back.push(h.cur); if (h.back.length > 10) h.back.shift(); pushView(h.cur.v, h.next.v); h.cur = h.next; }
     h.next = null;
+  }
+  /* A view change as a step of Undo. Zooms and pans one after the other are one step; every turn (Top, Front, orbit, 2D to 3D) is one of its own. */
+  let viewsFrom = 0;      // while a drawing is being opened or shown its view settles by itself: that is no step
+  const facing = (v) => (v.three ? JSON.stringify([...v.three.dir, ...v.three.up, v.three.persp ? 1 : 0].map((x) => +x.toFixed(6))) : '2D');
+  function pushView(from, to) {
+    if (performance.now() < viewsFrom) return;
+    const top = undoStack[undoStack.length - 1], f = facing(to);
+    if (top && top.view && top.view.key === to.key && facing(top.view) === f && facing(from) === f) return;
+    undoStack.push({ view: from, length: 0 });
+    if (undoStack.length > UNDO_MAX_ENTRIES) { const i = undoStack.findIndex((s) => s.view); undoStack.splice(i, 1); }      // rather an old view than a change of the drawing
+  }
+  /* views that belong to another sheet or viewport, or that are shown already, are passed over */
+  function dropStale(list) {
+    const now = viewNow(), sig = now && viewSig(now);
+    for (let t = list[list.length - 1]; t && t.view && (!now || t.view.key !== now.key || viewSig(t.view) === sig); t = list[list.length - 1]) list.pop();
+  }
+  /* goes to a view; false when the viewport is locked */
+  function showView(v) {
+    if (v.three) View3D.zoomer.apply(v.three);
+    else if (v.vp) { const vp = curVport(); if (vp.locked) { log('The viewport display is locked.', 'muted'); return false; } Object.assign(vp, v.vp); } else { if (in3D()) View3D.zoomer.leave(); Object.assign(viewObj(), v.two); }
+    syncMap(); render(); const now = viewNow(), h = viewHist(now.key), sig = viewSig(now); clearTimeout(h.timer); h.cur = { v: now, sig }; h.next = null;
+    if (h.back.length && h.back[h.back.length - 1].sig === sig) h.back.pop();
+    return true;
   }
   /* before a zoom command: the view it starts from is a step of its own */
   function markView() { const v = viewNow(); if (!v) return; const h = viewHist(v.key); noteView(); keepView(h); }
   function zoomPrevious() {
     markView(); const v0 = viewNow(); if (!v0) return; const h = viewHist(v0.key), e = h.back.pop();
     if (!e) { log('No previous view saved.'); return; }
-    const v = e.v;
-    if (v.three) View3D.zoomer.apply(v.three);
-    else if (v.vp) { const vp = curVport(); if (vp.locked) { log('The viewport display is locked.', 'muted'); h.back.push(e); return; } Object.assign(vp, v.vp); } else { if (in3D()) View3D.zoomer.leave(); Object.assign(viewObj(), v.two); }
-    syncMap(); render(); const now = viewNow(); h.cur = { v: now, sig: viewSig(now) }; h.next = null;
+    if (showView(e.v)) pushView(v0, e.v); else h.back.push(e);
   }
   const viewSize = () => { const vp = curVport(); return vp ? [vp.x2 - vp.x1, vp.y2 - vp.y1] : [W, H]; };
   const scaleNow = () => { const vp = curVport(); return vp ? vp.k : viewObj().scale; };
@@ -2346,6 +2382,7 @@
         html += ` <span class="dynbox">${fmt(d)}</span> <span class="dynbox">${a.toFixed(0)}°</span>`;
       }
     } else if (S.dynDim !== false && r.turn && r.turn.now != null) html += ` <span class="dynbox">${r.turn.now.toFixed(0)}°</span>`;
+    else if (S.dynDim !== false && r.reach) { const d = View3D.reach(r.reach); if (d) html += ` <span class="dynbox">${fmt(d)}</span>`; }
     else if (S.dynPointer !== false && wantsPointReq(r) && r.type === 'point') {
       html += ` <span class="dynbox">${fmt(cursor.x)}</span> <span class="dynbox">${fmt(cursor.y)}</span>` +
         (window.View3D && View3D.active() ? ` <span class="dynbox">${fmt(cursor.z || 0)}</span>` : '');
@@ -2917,7 +2954,7 @@
     const fkeys = { F3: 'osnap', F7: 'grid', F8: 'ortho', F9: 'snap', F10: 'polar', F11: 'otrack', F12: 'dyn' };
     if (fkeys[ev.key]) { ev.preventDefault(); toggle(fkeys[ev.key]); return; }
     if (ev.key === 'F1') { ev.preventDefault(); showHelp(); return; }
-    if (ev.key === 'F2') { ev.preventDefault(); histEl.classList.toggle('expanded'); histEl.classList.remove('faded'); histEl.scrollTop = histEl.scrollHeight; syncCmdMini(); return; }
+    if (ev.key === 'F2') { ev.preventDefault(); showHistory(); return; }
     if (ev.key === 'F5') { ev.preventDefault(); render(); log('Display refreshed.', 'muted'); return; }
     if (ev.key === 'Escape') {
       ev.preventDefault();
@@ -2954,7 +2991,6 @@
   /* ================================ Palettes ================================ */
   function togglePalette(sel, show) {
     const el = $(sel);
-    if (sel === '#cmdHistory') { el.classList.add('expanded'); el.classList.remove('faded', 'peek'); syncCmdMini(); return; }
     const vis = show !== undefined ? show : el.hidden;
     el.hidden = !vis;
     if (vis) { el.style.zIndex = nextZ(); if (sel === '#palLayers') refreshLayers(); if (sel === '#palProps') updateProps(); if (sel === '#dlgSettings') loadSettingsDialog(); }
@@ -4033,6 +4069,7 @@
     doc = t.doc; fileName = t.fileName; undoStack = t.undo; redoStack = t.redo; space = t.space || { mode: 'model' };
     undoBytes = historyBytes(undoStack); redoBytes = historyBytes(redoStack);
     if (t.view) Object.assign(view, t.view);
+    viewsFrom = performance.now() + 1500; for (const h of Object.values(viewHists.get(t) || {})) { clearTimeout(h.timer); h.cur = h.next = null; }
     selection.clear(); styleVersion++;
     setModified(t.modified);
     syncMap(); refreshLayoutTabs(); refreshStyleControls(); refreshAll();
@@ -5530,12 +5567,12 @@
 
   /* ViewCube & nav bar */
   $('#viewcube').addEventListener('click', (ev) => { if (ev.target.closest('.vc-face, .vc-home')) zoomExtents(); });
-  $('#cmdHistToggle').onclick = () => { histEl.classList.toggle('expanded'); histEl.classList.remove('faded', 'peek'); if (!histEl.classList.contains('expanded')) histEl.classList.add('faded'); histEl.scrollTop = histEl.scrollHeight; syncCmdMini(); };
+  $('#cmdHistToggle').onclick = () => showHistory();
   $('#cmdBar').addEventListener('click', (ev) => {
     if (ev.target.closest('button, #prompt a')) return;
     cmdInput.focus();   // the history opens only from its own button or F2, never by just clicking or typing here
   });
-  cv.addEventListener('pointerdown', () => { histEl.classList.remove('expanded'); syncCmdMini(); });
+  cv.addEventListener('pointerdown', () => { if (histEl.classList.contains('expanded')) showHistory(false); });
   $('#cmdWrap').addEventListener('mouseenter', () => { cmdMini.hover = true; syncCmdMini(); });
   $('#cmdWrap').addEventListener('mouseleave', () => { cmdMini.hover = false; syncCmdMini(); });
   $('#cmdMini').onclick = () => { $('#cmdWrap').classList.remove('mini'); cmdInput.focus(); syncCmdMini(); };
@@ -5546,7 +5583,6 @@
     showMenu(splitMenu, items, r.left, r.top - 8 - items.length * 28);
   };
   $('#cmdClose').onclick = () => toggle('cmdLine');
-  histEl.addEventListener('mouseenter', () => { if (histEl.classList.contains('peek')) { clearTimeout(fadeTimer); } });
 
   /* ================================ Groups ================================ */
   function groupMembers(id) {
@@ -6332,7 +6368,7 @@
   if (restored) log(`Restored your previous session (${doc.entities.length} objects).`, 'muted');
   else if (!window.WebCADDesktop) {
     idbDocGet().then((d) => {
-      if (!d || modified || doc.entities.length || undoStack.length || tabs.length > 1) return;
+      if (!d || modified || doc.entities.length || undoStack.some((s) => !s.view) || tabs.length > 1) return;
       try {
         const j = JSON.parse(d);
         if (Array.isArray(j.entities) && Array.isArray(j.layers) && j.layers.length && j.entities.length > 0) {
@@ -6364,7 +6400,7 @@
     dirtyTabs: () => { stashTab(); return tabs.filter((t) => t.modified).map((t) => ({ id: t.id, name: t.fileName, json: JSON.stringify({ app: 'WebCAD', version: 3, ...t.doc }) })); },
     openRecovered: (name, json) => { try { const j = JSON.parse(json); openInNewTab(j, name + ' (recovered)', null, true); } catch (e) { log('Could not recover ' + name + ': ' + e.message, 'err'); } },
     newDrawing, switchTab, closeTab, saveAll, get tabCount() { return tabs.length; },
-    api, recordChange, refreshAll, runGen, cancelCommand, togglePalette,
+    api, recordChange, refreshAll, runGen, cancelCommand, togglePalette, showHistory, listed,
     isImmediate: (n) => Object.prototype.hasOwnProperty.call(IMMEDIATE, n),
     get busy() { return !!cmd; }, get prompt() { return cmd && cmd.req ? promptText() : ''; },
     viewRect: () => api.viewRect(), extents: () => extents(), colorOf, layerOf, newLayer,

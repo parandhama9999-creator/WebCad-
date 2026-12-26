@@ -741,10 +741,8 @@
     "aliases": [
       "CHA"
     ],
-    "description": "Bevels (chamfers) the edges of a solid you pick",
-    "options": [
-      "chamfers"
-    ]
+    "description": "Bevels edges of solids with one or two distances: single edges or the loop round a face",
+    "options": []
   },
   {
     "name": "CHANGE",
@@ -1415,10 +1413,8 @@
     "aliases": [
       "FIL"
     ],
-    "description": "Rounds (fillets) the edges of a solid you pick",
-    "options": [
-      "fillets"
-    ]
+    "description": "Rounds edges of solids: single edges with all that run on smoothly from them, or the loop round a face",
+    "options": []
   },
   {
     "name": "FILTER",
@@ -2194,7 +2190,7 @@
   {
     "name": "PASTECLIP",
     "aliases": [],
-    "description": "Paste objects from the clipboard",
+    "description": "Paste objects from the clipboard onto the plane of the current view",
     "options": []
   },
   {
@@ -2957,14 +2953,8 @@
   {
     "name": "SWEEP",
     "aliases": [],
-    "description": "Sweeps closed 2D profiles along a path (line, arc, polyline, spline, helix)",
-    "options": [
-      "line",
-      "arc",
-      "polyline",
-      "spline",
-      "helix"
-    ]
+    "description": "Sweeps closed objects, regions and faces of solids along a path into solids, open curves into surfaces",
+    "options": []
   },
   {
     "name": "SYSVDLG",

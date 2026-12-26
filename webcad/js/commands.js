@@ -1743,61 +1743,6 @@ const Commands = (() => {
     api.log(n ? `Properties matched on ${n} object(s).` : 'No objects were changed.');
   }
 
-  let clipBase = null;   // base point chosen with COPYBASE (null: lower-left corner of the copied objects)
-  function* COPYCLIP(api) {
-    const ids = yield req('select', 'Select objects');
-    if (!ids || !ids.length) return;
-    api.setClipboard(ids.map((id) => api.get(id))); clipBase = null;
-    api.log(`${ids.length} object(s) copied to clipboard.`);
-  }
-  function* CUTCLIP(api) {
-    const ids = yield* selectObjects(api);
-    if (!ids) return;
-    api.setClipboard(ids.map((id) => api.get(id))); clipBase = null;
-    removeAll(api, ids);
-    api.log(`${ids.length} object(s) cut to clipboard.`);
-  }
-  function* COPYBASE(api) {
-    const b = yield req('point', 'Specify base point'); if (!isPt(b)) return;
-    const ids = yield req('select', 'Select objects');
-    if (!ids || !ids.length) return;
-    api.setClipboard(ids.map((id) => api.get(id))); clipBase = P(b.x, b.y);
-    api.log(`${ids.length} object(s) copied with base point ${Ent.fmt(b.x)},${Ent.fmt(b.y)}.`);
-  }
-  function clipAnchor(clip) {
-    if (clipBase) return clipBase;
-    let bx = Infinity, by = Infinity;
-    for (const e of clip) { const b = Ent.bbox(e); bx = Math.min(bx, b.x1); by = Math.min(by, b.y1); }
-    return P(bx, by);
-  }
-  function* PASTEORIG(api) {
-    const clip = api.getClipboard();
-    if (!clip || !clip.length) { api.log('The clipboard is empty.'); return; }
-    clip.forEach((e) => { const t = Ent.clone(e); delete t.id; if (!api.layerExists(t.layer)) t.layer = '0'; api.add(t); });
-    api.log(`${clip.length} object(s) pasted at their original coordinates.`);
-  }
-  function* PASTEBLOCK(api) {
-    const clip = api.getClipboard();
-    if (!clip || !clip.length) { api.log('The clipboard is empty.'); return; }
-    const a = clipAnchor(clip);
-    let n = 1; while (api.blocks()['A$C' + n]) n++;
-    const name = 'A$C' + n;
-    api.defineBlock(name, { base: P(a.x, a.y), ents: clip.map((e) => { const t = Ent.clone(e); delete t.id; return t; }) });
-    api.preview = (c) => [{ type: 'insert', name, x: c.x, y: c.y, sx: 1, sy: 1, rot: 0 }];
-    const p = yield req('point', 'Specify insertion point'); if (!isPt(p)) return;
-    api.add({ type: 'insert', name, x: p.x, y: p.y, sx: 1, sy: 1, rot: 0 });
-    api.log(`Pasted as block ${name}.`);
-  }
-  function* PASTECLIP(api) {
-    const clip = api.getClipboard();
-    if (!clip || !clip.length) { api.log('The clipboard is empty.'); return; }
-    const { x: bx, y: by } = clipAnchor(clip);
-    api.preview = (c) => clip.map((e) => Ent.transform(e, G.mTranslate(c.x - bx, c.y - by)));
-    const p = yield req('point', 'Specify insertion point');
-    if (!isPt(p)) return;
-    clip.forEach((e) => { const t = Ent.transform(e, G.mTranslate(p.x - bx, p.y - by)); delete t.id; if (!api.layerExists(t.layer)) t.layer = '0'; api.add(t); });
-  }
-
   /* layer tools */
   function* pickLayers(api, prompt, fn) {
     for (;;) {
@@ -3694,9 +3639,9 @@ const Commands = (() => {
   function* PASTESPEC(api) {
     const k = yield req('keyword', 'Paste special format [Entities/Block/Original coordinates] <Entities>', { options: ['Entities', 'Block', 'Original coordinates'], default: { option: 'Entities' } });
     const o = opt(k) || 'Entities';
-    if (o === 'Block') { yield* PASTEBLOCK(api); return; }
-    if (o === 'Original coordinates') { yield* PASTEORIG(api); return; }
-    yield* PASTECLIP(api);
+    if (o === 'Block') { yield* defs.PASTEBLOCK[0](api); return; }
+    if (o === 'Original coordinates') { yield* defs.PASTEORIG[0](api); return; }
+    yield* defs.PASTECLIP[0](api);
   }
 
   const COMMON_TYPOS = {
@@ -3779,7 +3724,6 @@ const Commands = (() => {
     DIMDIAMETER: [DIMDIAMETER, 'Diameter dimension'],
     DIMANGULAR: [DIMANGULAR, 'Angular dimension'],
     HATCH: [HATCH, 'Fill an area with a hatch pattern'],
-    COPYBASE: [COPYBASE, 'Copy objects to the clipboard with a base point'], PASTEBLOCK: [PASTEBLOCK, 'Paste the clipboard as a block'], PASTEORIG: [PASTEORIG, 'Paste the clipboard at its original coordinates'],
     CENTERMARK: [CENTERMARK, 'Center mark (cross and extension lines) on circles, arcs, polygons and rectangles'],
     CENTERLINE: [CENTERLINE, 'Centerline between two lines (parallel or not)'],
     BLOCK: [BLOCK, 'Create a block from objects'],
@@ -3833,9 +3777,6 @@ const Commands = (() => {
     CHAMFER: [CHAMFER, 'Chamfer two lines'],
     STRETCH: [STRETCH, 'Stretch objects crossed by a window'],
     MATCHPROP: [MATCHPROP, 'Copy properties between objects'],
-    COPYCLIP: [COPYCLIP, 'Copy objects to the clipboard'],
-    CUTCLIP: [CUTCLIP, 'Cut objects to the clipboard'],
-    PASTECLIP: [PASTECLIP, 'Paste objects from the clipboard'],
     LAYOFF: [LAYOFF, "Turn off an object's layer"],
     LAYISO: [LAYISO, 'Isolate layers of selected objects'],
     LAYON: [LAYON, 'Turn all layers on'],
