@@ -2736,7 +2736,8 @@ const View3D = (() => {
         I().render();
       }
     });
-    const clearDrag = () => { if (orbitDrag || panDrag || win) { orbitDrag = panDrag = win = null; endInteractSoon(); I().render(); } };
+    /* The browser lets go of the pointer after every button release: a window that was started with a click waits for its second corner */
+    const clearDrag = () => { const w = win && !win.click; if (orbitDrag || panDrag || w) { orbitDrag = panDrag = null; if (w) win = null; endInteractSoon(); I().render(); } };
     canvas.addEventListener('pointercancel', clearDrag);
     canvas.addEventListener('lostpointercapture', clearDrag);
     canvas.addEventListener('pointerleave', () => { mouse.in = false; hoverId = null; endInteractSoon(); I().render(); });
@@ -3050,7 +3051,7 @@ const View3D = (() => {
       return out;
     },
     get state() { return { view: st.view, style: st.style, quality: st.quality, persp: st.persp, dir: st.dir ? st.dir.toArray() : [0, 0, 1], up: st.up ? st.up.toArray() : [0, 1, 0], target: st.target ? st.target.toArray() : [0, 0, 0], halfH: st.halfH }; },
-    VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, WS_VIEW, navPan, navOrbit, navZoom, navCenter, navWalk, navLook, navUpDown, snapshot, restore, openCubeSettings, applyCubeSettings, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
+    VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, WS_VIEW, navPan, navOrbit, navZoom, navCenter, navWalk, navLook, navUpDown, snapshot, restore, openCubeSettings, applyCubeSettings, active, still: () => !anim, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
     toggleCube, syncVisibility, clearTransient, setState,
     SOLID_CMDS, zoomer, screenRect,
     workingPlane, planeForPoint, dynPlane: () => (active() ? lastDynPlane : null),

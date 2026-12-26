@@ -1510,7 +1510,8 @@
     }
     tracked = []; trackHit = null;
     lastPoint = p;
-    step(typed ? toHeight(p) : p);
+    if (!typed) { step(p); return; }
+    const q = toHeight(p); step(Object.defineProperty(q, 'keyed', { value: true }));      // typed at the keyboard: nothing may move this point
   }
   let snapOnly = null, snapPlane = null;
   const samePlane3 = (a, b) => {

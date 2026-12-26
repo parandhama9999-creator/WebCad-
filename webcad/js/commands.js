@@ -1990,7 +1990,7 @@ const Commands = (() => {
     let s = 1, rot = 0, smart = api.S.smartPlace !== false;
     const mk0 = (p) => ({ type: 'insert', name: nm, x: p.x, y: p.y, sx: s, sy: s, rot });
     const mk = (p) => {
-      const pl = smart && typeof SmartBlocks !== 'undefined' ? SmartBlocks.place(api, nm, p, rot) : null;
+      const pl = smart && !p.keyed && typeof SmartBlocks !== 'undefined' ? SmartBlocks.place(api, nm, p, rot) : null;      // a typed point counts as it is
       return pl ? { ...mk0(P(pl.x, pl.y)), rot: pl.rot } : mk0(p);
     };
     for (;;) {

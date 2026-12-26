@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.153
+- PDFTO3D: parts that look different from each end now come out right. The views from both ends are used together with the section: a hexagon, oval, square or flattened collar on one side and a flange on the other, each with its own holes. Before, only one of the end views was used and the other end came out round or without its holes.
+- PDFTO3D reads what is written about holes: number, diameter, THRU or depth, thread and tapping drill, countersink, counterbore and bolt circle ("6x M3 x 6 DEEP, DRILL Ø2.5 x 8 DEEP ON Ø42 PCD"). Threads stay plain holes with the size of the drill.
+- PDFTO3D also reads drawings with only one view from the end, and drawings on which the section stands upright. The command line says when no view shows the shape of an end or the depth of a hole and what was taken instead.
+- PDFTO3D says for more parts how many of the drawn lines the solid shows, and gives each note only once. A part of which nothing is left after the cuts no longer stops the command.
+- 3D view: a selection window can be drawn by click, move, click as in the 2D view, also while a command asks for objects. Before, the window disappeared when the mouse button was released. The two-click crossing window of TRIM and EXTEND in 3D works the same way.
+- INSERT: a block stands exactly at a point that was typed. Before, it was moved beside a line that was close by. A point that is clicked beside a line still lines up with it.
+
 ## v1.2.152
 - DXF and DWG: heights and directions are read and written for every kind of object. Drawings from other programs with raised objects, objects on the front or a side, slanting ones, rising lines, and blocks with heights inside now stand in the 3D view where they belong. Before, most of them lay flat at height 0.
 - DXF, DXF R12 and DWG: what you draw in the Front or Side view, on the face of a solid or at a height lies in the same place for other programs too, dimensions, texts, hatches, wipeouts and tables included.

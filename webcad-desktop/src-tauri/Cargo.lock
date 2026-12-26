@@ -4990,7 +4990,7 @@ dependencies = [
 
 [[package]]
 name = "webcad-desktop"
-version = "1.2.152"
+version = "1.2.153"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",

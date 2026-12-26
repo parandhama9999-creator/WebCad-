@@ -88,6 +88,7 @@ Cadora follows standard AutoCAD 2027 drafting ergonomics so existing CAD users f
 - **Pick:** Left-click an object; `Shift+click` removes from selection.
 - **Window Selection (Blue):** Click left → drag right selects only objects **fully inside** the box.
 - **Crossing Selection (Green):** Click right → drag left selects objects **inside or crossed**.
+- **In the 3D view** both windows are drawn the same way: click, move, click, or press and drag.
 - **Lasso Selection:** Click and drag freely.
 - **Selection Cycling (`SC`):** Toggle `SC` on the status bar to pick among overlapping entities cleanly from a popup list.
 - **Advanced Selection:** `QSELECT`, `FILTER` (property filter dialog), `SELECTSIMILAR`, `ADDSELECTED`, `SELECT` (`ALL`, Window, Crossing).
@@ -171,6 +172,7 @@ All newly placed `DIM`, `DIMLINEAR`, `DIMALIGNED`, `DIMRADIUS`, `DIMDIAMETER`, `
 - **Layer Commands:** `LAYOFF`, `LAYISO`, `LAYON`, `LAYMCUR`, `LAYLCK`, `LAYULK`, `LAYMCH`, `LAYMRG`, `LAYDEL`, `LAYWALK`, `LAYTRANSLATOR`, `VPLAYER`, `SETBYLAYER`, `MATCHPROP` (`MA`).
 - **Blocks & Attributes:**
   - `BLOCK` (`B`), `WBLOCK` (`W`), `INSERT` (`I`), `MINSERT`, `BEDIT` (`BE` — visual Block Editor tab), `BSAVEAS`, `BCLOSE`, `RESETBLOCK`.
+  - `INSERT` puts the block exactly at a point that you type. A point that you click close to a line lines the block up with that line.
   - **Smart Blocks & Dynamic Parameters:** `BCONVERT` (detects & converts matching rotated copies), `BREPLACE`, `BPARAMETER2` (Polar/XY/Alignment/Lookup/Scale/Array parameters), `BCOUNT`, `COUNT` / `COUNTLIST`.
   - **Attributes:** `ATTDEF` (`ATT`), `EATTEDIT` (`ATE`), `ATTIPEDIT`, `BATTMAN` (`BMAN`), `BATTORDER`, `ATTREDEF`, `ATTDISP` (`Normal`/`ON`/`OFF`), `ATTOUT`, `ATTIN`, `ATTEXT`, `DATAEXTRACTION` (`EATTEXT`).
 - **References & Underlays:** `XREF` (`XR`), `XBIND`, `BINDXREF`, `XOPEN`, `XCLIP`, `IMAGEATTACH`, `PDFUNDERLAY` (`PDFATTACH`).
@@ -209,8 +211,9 @@ Switch to the **3D Modeling** workspace (or choose a 3D view from the ViewCube /
 - **Views, Drawing Generation & Analysis:** `VSCURRENT` (`SHADE` — Wireframe, Hidden, Shaded, Shaded with edges, Conceptual, Realistic, Gray, X-Ray), `3DORBIT` (`3DO`), `CAMERA`, `LIGHT`, `MATERIALS`, `RENDER`, `RENDERENVIRONMENT`, `FLATSHOT`, `VIEWBASE`, `VIEWPROJ`, `VIEWSECTION`, `VIEWDETAIL`, `VIEWUPDATE`, `3DTO2D`, `MASSPROP` (volume, mass via `DENSITY`, centroid, inertia), `STLOUT`.
 
 **From a PDF to 2D and 3D in one click (`PDFTO3D`):** open a PDF, drop it on the window, or press **PDF to 2D + 3D** (*Insert* tab, *Import* panel; in 3D the *Drawing* panel of the Home tab). The drawing on the page becomes editable 2D in real size, sorted into the layers *Outline*, *Hidden*, *Center*, *Hatching*, *Dimensions*, *Text* and *Sheet*. Beside it stands the 3D solid, on the layer *3D*. One `U` takes everything back.
-- **What becomes 3D:** turned parts (shafts, pins, sleeves, screws, bushes, also in section, also several parts in each other), with the holes, flats and hexagons that a view from the end shows; parts with a front view and a top or side view level with it; flat parts with one view when the thickness is written (`5 mm THK`, `t = 5`); balls (`SØ40`). First and third angle are read from the projection symbol or from the words; without them the setting of the drawing counts.
+- **What becomes 3D:** turned parts (shafts, pins, sleeves, screws, bushes, also in section, also several parts in each other), with the holes, flats and hexagons that a view from the end shows; parts with a different shape at each end (a collar on one side, a flange on the other) when a section and a view from each end are drawn; parts with a front view and a top or side view level with it; flat parts with one view when the thickness is written (`5 mm THK`, `t = 5`); balls (`SØ40`). First and third angle are read from the projection symbol or from the words; without them the setting of the drawing counts.
 - **Sizes:** the written sizes are used, also when the drawing is not to scale. What has no size is taken from the lines. The command line says which sizes were not used, and for parts with several views how many of the drawn lines the solid shows. **Always compare the solid with the drawing before you make the part.**
+- **Holes:** notes such as `4x Ø5.5 THRU, CSK Ø8 x 90°`, `6x Ø5.5 THRU, CBORE Ø9.5 x 5.5 DEEP` or `6x M3 x 6 DEEP, DRILL Ø2.5 x 8 DEEP ON Ø42 PCD` give the depth, the countersink, the counterbore and the bolt circle. A threaded hole is made with the size of its drill. When the depth of a hole or the shape of an end is not shown anywhere, the command line says what was taken.
 - **What it cannot do:** scans and photos (only PDFs that a CAD program made have lines), free-form surfaces, threads and gears (they stay plain cylinders), and details that are drawn only in an enlarged view. Where the 3D cannot be read you get the 2D, and `REBUILD` makes a solid from the views that you click.
 - `PDFIMPORT` still imports a page as it is, with a scale and an insertion point of your choice.
 

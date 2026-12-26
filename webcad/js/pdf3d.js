@@ -199,8 +199,8 @@ const Pdf3D = (() => {
       const c = dia.length ? median(dia.map((d) => (d.p[n] + d.q[n]) / 2)) : along.length ? along[0].a[n] : mid, m = (p) => (lying ? P(p.x, 2 * c - p.y) : P(2 * c - p.x, p.y));
       const probe = lines.flatMap((s) => [s.a, s.b, P((s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2)]), total = Math.min(probe.length, 240), step = probe.length / total; let same = 0; for (let i = 0; i < total; i++) { const q = m(probe[Math.floor(i * step)]); if (lines.some((s) => away(s, q) < 0.15)) same++; }
       const lo2 = lying ? b.y1 : b.x1, hi2 = lying ? b.y2 : b.x2, ends = mates.filter((o) => o !== v && Math.abs((lying ? o.box.y1 : o.box.x1) - lo2) < 0.35 && Math.abs((lying ? o.box.y2 : o.box.x2) - hi2) < 0.35), steps = lines.filter((s) => (lying ? flat(s) : upright(s))).map((s) => Math.abs(s.a[n] - c));
-      const round = ends.find((o) => { const m = middle(o, c, lying); return m && m.radii.some((r) => steps.some((q) => Math.abs(q - r) < 0.12)); }) || null, disc = lines.some((s) => whole(s) && Math.abs(s.r - half) < 0.2 && Math.abs(s.c[n] - c) < 0.2);
-      out.push({ lying, c, half, sym: same / total, dia: dia.length, along: along.length > 0, round, other: !round && ends.length > 0, disc, score: same / total + Math.min(dia.length, 3) * 0.3 + (along.length ? 0.2 : 0) + (round ? 1 : 0) - (ends.length && !round ? 1 : 0) - (disc ? 2 : 0) });
+      const fits = ends.filter((o) => { const m = middle(o, c, lying); return m && m.radii.some((r) => steps.some((q) => Math.abs(q - r) < 0.12)); }), round = fits[0] || null, after = (o) => (lying ? o.box.x1 > b.x1 : o.box.y1 > b.y1), gapTo = (o) => (lying ? Math.max(o.box.x1 - b.x2, b.x1 - o.box.x2) : Math.max(o.box.y1 - b.y2, b.y1 - o.box.y2)), beside = [true, false].map((w) => fits.filter((o) => after(o) === w).sort((p, q) => gapTo(p) - gapTo(q))[0]).filter(Boolean), disc = lines.some((s) => whole(s) && Math.abs(s.r - half) < 0.2 && Math.abs(s.c[n] - c) < 0.2);
+      out.push({ lying, c, half, sym: same / total, dia: dia.length, along: along.length > 0, round, beside: beside.map((o) => ({ o, after: after(o) })), other: !round && ends.length > 0, disc, score: same / total + Math.min(dia.length, 3) * 0.3 + (along.length ? 0.2 : 0) + (round ? 1 : 0) - (ends.length && !round ? 1 : 0) - (disc ? 2 : 0) });
     }
     return out.sort((p, q) => q.score - p.score);
   }
@@ -260,7 +260,15 @@ const Pdf3D = (() => {
     const pick = (up) => { const L = local(v, ax.c, ax.lying, up), all = v.segs.map(L.piece), hatch = v.hatch.map(L.piece); return { L, up, all, hatch: hatch.filter((s) => (s.a.y + s.b.y) / 2 > 0) }; };
     const top = pick(1), low = pick(-1), len = (h) => h.hatch.reduce((n, s) => n + dist(s.a, s.b), 0), H = len(low) > 1.15 * len(top) + 1 ? low : len(top) > 1.15 * len(low) + 1 ? top : (low.all.filter((s) => s.a.y > 0).length > top.all.filter((s) => s.a.y > 0).length + 2 ? low : top);
     const clip = (s) => s.a.y > -0.03 || s.b.y > -0.03 || (s.k === 'arc' && s.c.y + s.r > 0.03), list = H.all.filter(clip), cut = !outside && len(H) > 4;
-    const known = (r) => !end || end.radii.some((q) => Math.abs(q - r) < 0.15), bore = (s) => s.role !== 'hidden' || known(s.a.y) || known(s.b.y), bores = [];
+    const known = (r) => !end || end.radii.some((q) => Math.abs(q - r) < 0.15), bores = [];
+    /* dashed lines of a hole beside the axis, or the round mouth of a hole from the side, are no bore */
+    const aside = (s) => !!end && [1, -1].some((d) => end.holes.some((h) => { const t = h.c.x * d, in2 = (y) => Math.abs(y - t) < h.r + 0.1, rim = (y) => Math.abs(Math.abs(y - t) - h.r) < 0.1; return Math.abs(s.a.y - s.b.y) < 0.03 ? rim(s.a.y) && !end.radii.some((q) => Math.abs(q - s.a.y) < 0.06) : in2(s.a.y) && in2(s.b.y) && (rim(s.a.y) || rim(s.b.y)) && Math.min(Math.abs(s.a.y - t), Math.abs(s.b.y - t)) < h.r - 0.1; }));
+    /* short or slanted dashed pieces count when their chain runs into a longer line along the axis: a chamfer or a rounding does, the round mouth of a hole from the side does not */
+    const small = new Set(); if (end) {
+      const bits = list.filter((s) => s.role === 'hidden' && !(s.k === 'line' && Math.abs(s.a.y - s.b.y) < 0.03 && Math.abs(s.a.x - s.b.x) > 0.35) && !(s.k === 'line' && Math.abs(s.a.x - s.b.x) < 0.03)), long = list.filter((s) => s.k === 'line' && Math.abs(s.a.y - s.b.y) < 0.03 && Math.abs(s.a.x - s.b.x) > 0.35 && known(s.a.y)).flatMap((s) => [s.a, s.b]), left = new Set(bits), touch = (s, t) => [s.a, s.b].some((p) => dist(p, t.a) < 0.06 || dist(p, t.b) < 0.06);
+      for (const s0 of bits) { if (!left.has(s0)) continue; left.delete(s0); const g = [s0]; for (let i = 0; i < g.length; i++) for (const t of [...left]) if (touch(g[i], t)) { left.delete(t); g.push(t); } if (!g.some((s) => [s.a, s.b].some((p) => long.some((q) => dist(p, q) < 0.1)))) for (const s of g) small.add(s); }
+    }
+    const bore = (s) => s.role !== 'hidden' || ((known(s.a.y) || known(s.b.y)) && !small.has(s) && !aside(s));
     const col = columns(cut ? list.filter((s) => s.role === 'line') : list.filter(bore)), lineR = (q, u) => (q ? rAt(q.s, u) : 0), notes = [];
     for (const c of col) c.cells = c.lines.map((q, i) => ({ c, lo: c.lines[i - 1] || null, hi: q, len: new Map(), root: null }));
     if (cut) {
@@ -274,6 +282,8 @@ const Pdf3D = (() => {
       const full = [...areas.values()].filter((g) => g.len > 0.45 * g.area), shown = new Set(full.flatMap((g) => g.cells.map((q) => q.c))), long = (l) => l.reduce((n, c) => n + c.b - c.a, 0); if (long([...shown]) < 0.5 * long(col)) return section(v, ax, end, true);      // a hatched band on an outside view
       /* a hole beside the axis that the section runs through: the part goes on around it */
       if (end) for (const g of areas.values()) if (!full.includes(g)) { const c = g.cells[0], lo = lineR(c.lo, c.c.m), hi = lineR(c.hi, c.c.m), h = end.holes.find((o) => Math.abs(Math.hypot(o.c.x, o.c.y) - o.r - lo) < 0.2 && Math.abs(Math.hypot(o.c.x, o.c.y) + o.r - hi) < 0.2), side = h && full.find((f) => f.cells.some((q) => q.c === c.c && (q.hi === c.lo || q.lo === c.hi))); if (side) { g.kind = side.kind; g.filled = true; bores.push({ h, a: Math.min(...g.cells.map((q) => q.c.a)), b: Math.max(...g.cells.map((q) => q.c.b)) }); } }
+      /* the tip of a drill, beyond the end of such a hole */
+      for (const b of bores) for (const g of areas.values()) if (!g.filled && !full.includes(g)) { const m = Math.hypot(b.h.c.x, b.h.c.y), x = g.cells.map((q) => q.c.a), y = g.cells.map((q) => q.c.b), lo = Math.min(...x), hi = Math.max(...y); if ((Math.abs(lo - b.b) < 0.05 || Math.abs(hi - b.a) < 0.05) && hi - lo < b.h.r && g.cells.every((q) => lineR(q.lo, q.c.m) > m - b.h.r - 0.1 && lineR(q.hi, q.c.m) < m + b.h.r + 0.1)) { const f = [...areas.values()].find((o) => o.filled && o.cells.some((q) => q.c.a === b.a)); g.kind = (f || full[0]).kind; g.filled = true; b.tip = true; } }
       full.push(...[...areas.values()].filter((g) => g.filled));
       /* areas with the same hatching that lie against each other are one part */
       const alike = (p, q) => Math.abs(p.w - q.w) < 2.5 && (!p.sure || !q.sure || Math.abs(p.m - q.m) < 0.15 * Math.max(p.m, q.m)), bodies = full.sort((p, q) => q.area - p.area).map((g) => [g]), near = (g, h) => g.cells.some((p) => h.cells.some((q) => (p.c === q.c && (p.hi === q.lo || p.lo === q.hi)) || (Math.abs(p.c.b - q.c.a) < 1e-6 || Math.abs(q.c.b - p.c.a) < 1e-6) && Math.min(lineR(p.hi, p.c.b), lineR(q.hi, p.c.b)) - Math.max(lineR(p.lo, p.c.b), lineR(q.lo, p.c.b)) > 0.05));
@@ -377,15 +387,21 @@ const Pdf3D = (() => {
     return { bodies, U, pos: P1.pos, radius, bad: P1.bad.map((l) => l.d), used: [...new Set(spoken)], notes };
   }
 
+  /* what the section says about places: u on the paper in real size, the lines along the axis at a height t, written diameters */
+  function measures(v, sec, z, S, used) {
+    const k = v.k, tol = 0.02 * k + 1e-6, L = sec.H.L, up = sec.H.up, segs = v.segs.map((s) => ({ s, a: L.q(s.a), b: L.q(s.b) })).filter((q) => q.s.k === 'line' && Math.abs(q.a.y - q.b.y) < 0.03);      // both halves: lines along the axis
+    const uAt = (u) => { let j = 0; z.U.forEach((x, i) => { if (Math.abs(x - u) < Math.abs(z.U[j] - u)) j = i; }); if (Math.abs(z.U[j] - u) < 0.2) return z.pos[j]; let i = z.U.findIndex((x) => x > u); if (i <= 0) i = i === 0 ? 1 : z.U.length - 1; return nice(z.pos[i - 1] + (z.pos[i] - z.pos[i - 1]) * (u - z.U[i - 1]) / (z.U[i] - z.U[i - 1]), tol); };
+    const along = (t) => segs.filter((q) => Math.abs(q.a.y * up - t) < 0.13).map((q) => [Math.min(q.a.x, q.b.x), Math.max(q.a.x, q.b.x)]), join = (l) => { const o = []; for (const q of l.sort((x, y) => x[0] - y[0])) if (o.length && q[0] < o[o.length - 1][1] + 0.1) o[o.length - 1][1] = Math.max(o[o.length - 1][1], q[1]); else o.push(q.slice()); return o; }, longest = (l) => l.sort((x, y) => y[1] - y[0] - x[1] + x[0])[0];
+    const outer = (c) => { const l = c.lines.filter((q) => q.s.role === 'line'); return l.length ? l[l.length - 1].r : 0; };
+    const written = (paper, kind) => { const d = S.texts.filter((t) => t.size && t.size.kind === kind && !t.sheet && Math.abs(t.size.v / (kind === 'dia' ? 2 : 1) / (paper * k) - 1) < 0.03).sort((a, b) => Math.abs(a.size.v / 2 / paper / k - 1) - Math.abs(b.size.v / 2 / paper / k - 1))[0]; if (d) used.add(d); return d ? d.size.v / (kind === 'dia' ? 2 : 1) : null; };
+    return { uAt, along, join, longest, outer, written, whole0: z.U[0], whole1: z.U[z.U.length - 1] };
+  }
+
   /* A turned part, ready to be built: half outlines in real sizes, and what the view from the end adds:
    *   cut:  a prism (loop or circle, seen along the axis) taken away between two places; trim: only what lies inside the loop stays there */
   function turned(v, ax, V, S) {
     const end = fromEnd(v, ax), sec = section(v, ax, end); if (!sec || !sec.bodies.some((b) => b.length)) return null; const z = sized(v, ax, sec, V, S), notes = [...sec.notes], k = v.k, tol = 0.02 * k + 1e-6, ops = [], used = new Set(z.used);
-    const uAt = (u) => { let j = 0; z.U.forEach((x, i) => { if (Math.abs(x - u) < Math.abs(z.U[j] - u)) j = i; }); if (Math.abs(z.U[j] - u) < 0.2) return z.pos[j]; let i = z.U.findIndex((x) => x > u); if (i <= 0) i = i === 0 ? 1 : z.U.length - 1; return nice(z.pos[i - 1] + (z.pos[i] - z.pos[i - 1]) * (u - z.U[i - 1]) / (z.U[i] - z.U[i - 1]), tol); };
-    const L = sec.H.L, up = sec.H.up, segs = v.segs.map((s) => ({ s, a: L.q(s.a), b: L.q(s.b) })).filter((q) => q.s.k === 'line' && Math.abs(q.a.y - q.b.y) < 0.03);      // both halves: lines along the axis
-    const along = (t) => segs.filter((q) => Math.abs(q.a.y * up - t) < 0.13).map((q) => [Math.min(q.a.x, q.b.x), Math.max(q.a.x, q.b.x)]), join = (l) => { const o = []; for (const q of l.sort((x, y) => x[0] - y[0])) if (o.length && q[0] < o[o.length - 1][1] + 0.1) o[o.length - 1][1] = Math.max(o[o.length - 1][1], q[1]); else o.push(q.slice()); return o; }, longest = (l) => l.sort((x, y) => y[1] - y[0] - x[1] + x[0])[0];
-    const outer = (c) => { const l = c.lines.filter((q) => q.s.role === 'line'); return l.length ? l[l.length - 1].r : 0; }, whole0 = z.U[0], whole1 = z.U[z.U.length - 1];
-    const written = (paper, kind) => { const d = S.texts.filter((t) => t.size && t.size.kind === kind && !t.sheet && Math.abs(t.size.v / (kind === 'dia' ? 2 : 1) / (paper * k) - 1) < 0.03).sort((a, b) => Math.abs(a.size.v / 2 / paper / k - 1) - Math.abs(b.size.v / 2 / paper / k - 1))[0]; if (d) used.add(d); return d ? d.size.v / (kind === 'dia' ? 2 : 1) : null; };
+    const L = sec.H.L, { uAt, along, join, longest, outer, written, whole0, whole1 } = measures(v, sec, z, S, used);
     if (end) {
       /* holes beside the axis: equal ones on one circle stand on it exactly */
       const groups = []; for (const h of end.holes) { const d = Math.hypot(h.c.x, h.c.y), g = groups.find((q) => Math.abs(q.d - d) < 0.1 && Math.abs(q.r - h.r) < 0.05); if (g) g.l.push(h); else groups.push({ d, r: h.r, l: [h] }); }
@@ -419,6 +435,139 @@ const Pdf3D = (() => {
     return { kind: 'turned', view: v, axis: ax, bodies: z.bodies.filter((b) => b.length), ops, bad: z.bad, used: [...used], notes, back: L.back, pos: z.pos };
   }
 
+  /* ================= parts with a view from each end ================= */
+  /* What is written about holes: "6x M3 x 6 DEEP, DRILL Ø2.5 x 8 DEEP ON Ø42 PCD", "4x Ø5.5 THRU, CSK Ø8 x 90°", "2 HOLES Ø9 THRU".
+   * Gives the number, the drill, the thread, the countersink and the counterbore of each note */
+  function holeNotes(S) {
+    const list = S.texts.filter((t) => !t.sheet && Math.abs(t.rot || 0) < 0.02), used = new Set(), out = [], N = '(\\d*\\.\\d+|\\d+)';
+    const more = /^\s*(?:DRILL|CSK|C'?SINK|COUNTER|C'?BORE|SPOT|TAP|THRU|DEEP|DEPTH|[⌴⌵↧]|EQUI|EQ\b|ON\b|[A-Z ]*P\.?C\.?D)/i;
+    for (const t of list.slice().sort((a, b) => b.y - a.y)) {
+      if (used.has(t)) continue; let s = t.s; const own = [t]; for (let last = t; ;) { const u = list.find((q) => !used.has(q) && !own.includes(q) && more.test(q.s) && Math.abs(q.x - t.x) < 3 * t.h && last.y - q.y > 1.05 * t.h && last.y - q.y < 2.6 * t.h); if (!u) break; s += ' , ' + u.s; own.push(u); last = u; }
+      s = s.replace(/,(?=\d)/g, '.').replace(/%%c|[⌀ø∅]/gi, 'Ø').toUpperCase().replace(new RegExp(`${N}\\s*(?:MM\\s*)?DIA\\b\\.?`, 'g'), 'Ø$1').replace(/\bDIA\b\.?\s*(?=\d)/g, 'Ø');
+      const note = { n: 1, texts: own }; let m = s.match(/^\s*\(?(\d+)\)?\s*(?:[X×]\s*(?=[ØMDCS])|-\s*(?=[ØM])|(?:NO'?S?\b\.?|HOLES?\b|OFF\b|PLACES\b)[\s,-]*(?:HOLES?\b)?)/); if (m) { note.n = +m[1]; note.counted = true; s = s.slice(m[0].length); } else if ((m = s.match(/(\d+)\s*(?:HOLES?|PLACES|PLCS?|NO'?S)\b/))) { note.n = +m[1]; note.counted = true; s = s.replace(m[0], ' '); }
+      if ((m = s.match(new RegExp(`(?:\\bON\\s+)?Ø?\\s*${N}\\s*(?:P\\.?C\\.?D\\b|B\\.?C\\.?D?\\b)`))) || (m = s.match(new RegExp(`(?:P\\.?C\\.?D\\b|B\\.?C\\.?D?\\b)\\.?\\s*Ø?\\s*${N}`))) || (m = s.match(new RegExp(`\\bON\\s+Ø\\s*${N}`)))) { note.pcd = +m[1]; s = s.replace(m[0], ' '); }
+      const re = new RegExp(`(DRILL(?:ED)?|TAP(?:PED)?|CSK|C'?SINK|COUNTERSINK|CSINK|⌵|C'?BORE|COUNTERBORE|⌴|SPOT\\s?FACE)?\\s*(Ø|\\bM(?=\\d))?\\s*${N}`, 'g'), hits = []; for (let q; (q = re.exec(s));) if (q[1] || q[2]) hits.push({ key: q[1] || '', sym: q[2] || '', v: +q[3], at: q.index, end: q.index + q[0].length });
+      hits.forEach((h, i) => {
+        const tail = s.slice(h.end, i + 1 < hits.length ? hits[i + 1].at : s.length), key = h.key || (tail.match(/^\s*(CSK|C'?SINK|C'?BORE|SPOT\s?FACE)/) || [''])[0], thru = /THRU|THROUGH/.test(tail), deg = tail.match(new RegExp(`${N}\\s*°`)), rest = deg ? tail.replace(deg[0], ' ') : tail;
+        const deep = rest.match(new RegExp(`${N}\\s*(?:MM\\s*)?(?:DEEP|DEPTH|DP)\\b`)) || rest.match(new RegExp(`(?:DEEP|DEPTH|DP|↧)\\s*:?\\s*${N}`)), by = [...rest.matchAll(new RegExp(`[X×]\\s*${N}`, 'g'))].map((q) => +q[1]); if (h.sym === 'M' && by.length && by[0] <= Math.max(0.3 * h.v, 0.5)) by.shift();      // the pitch
+        const depth = deep ? +deep[1] : by.length ? by[by.length - 1] : null;
+        if (/CSK|SINK|⌵/.test(key)) note.csk = deg ? { d: h.v, ang: +deg[1] } : /^\s*°/.test(s.slice(h.end)) ? { d: 0, ang: h.v } : { d: h.v, ang: 90 }; else if (/BORE|⌴|SPOT/.test(key)) note.cbore = { d: h.v, depth };
+        else if (h.sym === 'M') note.thread = { d: h.v, depth, thru }; else if (/TAP/.test(key) && !h.sym && note.thread && /^\s*(?:MM\s*)?(?:DEEP|DEPTH|DP)/.test(s.slice(h.end))) note.thread.depth = h.v; else if (/DRILL/.test(key) && !h.sym && /^\s*(?:MM\s*)?(?:DEEP|DEPTH|DP)/.test(s.slice(h.end))) note.drill = { ...(note.drill || {}), depth: h.v, tip: true };
+        else if (!note.drill) note.drill = { d: h.v, depth, thru, tip: /DRILL/.test(key) || !!note.thread };
+      });
+      if ((note.drill || note.thread) && (note.counted || note.thread || (note.drill && (note.drill.depth || note.drill.thru)) || note.csk || note.cbore)) { for (const q of own) used.add(q); out.push(note); }
+    }
+    return out;
+  }
+  /* The places in a view from the end in real size, from the axis: a written distance that lies evenly about the axis counts half to each side */
+  function placesOf(list, k, tol, used) {
+    const A = [{ p: 0, r: 0 }], near = (x) => A.reduce((b, a) => (Math.abs(a.p - x) < Math.abs(b.p - x) ? a : b)), at = (x) => { const a = near(x); return Math.abs(a.p - x) < 0.1 ? a : null; }, put = (p, r, d) => { if (!at(p) && A.every((a) => (a.p < p) === (a.r < r))) { A.push({ p, r, d }); return true; } return false; }, left = [];
+    for (const l of list) if (Math.abs(l.a + l.b) < 0.25) { const h = (l.b - l.a) / 2; put(h, l.v / 2, l.d); put(-h, -l.v / 2, l.d); } else left.push(l);
+    for (let again = true; again;) { again = false; for (const l of left) { const a = at(l.a), b = at(l.b); if (a && !b) again = put(l.b, a.r + l.v, l.d) || again; else if (b && !a) again = put(l.a, b.r - l.v, l.d) || again; } }
+    for (const a of A.slice()) if (a.p) put(-a.p, -a.r, a.d); A.sort((a, b) => a.p - b.p);
+    return (x) => { const e = at(x); if (e) { if (e.d) used.add(e.d); return { v: e.r, sure: true }; } let i = A.findIndex((a) => a.p > x); const p = i > 0 ? A[i - 1] : null, q = i >= 0 ? A[i] : null; return { v: nice(p && q ? p.r + (q.r - p.r) * (x - p.p) / (q.p - p.p) : p ? p.r + (x - p.p) * k : (i === 0 ? A[0].r - (A[0].p - x) * k : A[A.length - 1].r + (x - A[A.length - 1].p) * k), tol), sure: false }; };
+  }
+  /* the pieces of a closed shape whose sides may be arcs */
+  const pieceOf = (a, b, w) => { if (Math.abs(w) < 1e-9) return { k: 'line', a, b }; const d = dist(a, b), h = d / 2 / Math.tan(w / 2), c = P((a.x + b.x) / 2 - (b.y - a.y) / d * h, (a.y + b.y) / 2 + (b.x - a.x) / d * h); return { k: 'arc', a, b, c, r: dist(a, c), sweep: w }; };
+  const within = (pts, p) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; };
+  const bent = (pts, bulges) => pts.flatMap((a, i) => { const b = pts[(i + 1) % pts.length], w = 4 * Math.atan(bulges[i] || 0); if (!w) return [a]; const s = pieceOf(a, b, w), n = Math.max(2, Math.ceil(Math.abs(w) / 0.2)), a0 = Math.atan2(a.y - s.c.y, a.x - s.c.x); return Array.from({ length: n }, (_, j) => P(s.c.x + s.r * Math.cos(a0 + w * j / n), s.c.y + s.r * Math.sin(a0 + w * j / n))); });
+
+  /* without the points that only cut a straight side in two, as a circle does that touches it */
+  function unsplit(pts, sw) {
+    const flat3 = (a, b, w) => Math.abs(w) < 1e-9 || dist(a, b) * Math.abs(w) / 8 < 0.01, n = pts.length, keep = pts.map((_, i) => i); let on = true;
+    while (on && keep.length > 3) { on = false; for (let j = 0; j < keep.length; j++) { const i = keep[j], h = keep[(j + keep.length - 1) % keep.length], m = keep[(j + 1) % keep.length], a = pts[h], p = pts[i], b = pts[m], d = dist(a, b); if (dist(a, p) > 0.03 && (!flat3(a, p, sw[h]) || !flat3(p, b, sw[i]))) continue; if (dist(a, p) <= 0.03 ? sw[h] && !flat3(a, p, sw[h]) : d < 0.05 || Math.abs((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / d > 0.02) continue; if (dist(a, p) <= 0.03) sw[h] = sw[i]; else sw[h] = 0; keep.splice(j, 1); on = true; break; } }
+    return keep.length === n ? { pts, sw } : { pts: keep.map((i) => pts[i]), sw: keep.map((i) => sw[i]) };
+  }
+  /* One view from the end, seen from the axis: x is the height t that the section has too, y goes to the side. mirror: -1 for the view from the other end */
+  function lookAt(v, ax, e, mirror) {
+    const { o } = e, M = middle(o, ax.c, ax.lying), q = (p) => (ax.lying ? P(p.y - ax.c, mirror * (p.x - M.w)) : P(p.x - ax.c, mirror * (p.y - M.w))), turn = ax.lying ? -mirror : mirror;
+    const list = drawn(o).map((s) => ({ ...s, a: q(s.a), b: q(s.b), ...(s.k === 'arc' ? { c: q(s.c), sweep: s.sweep * turn } : {}), ...(s.k === 'curve' ? { pts: s.pts.map(q) } : {}) })), O = P(0, 0), mid = (s) => s.k === 'arc' && dist(s.c, O) < 0.25;
+    /* closed shapes round the axis: what a step at this end looks like, and the outline of all */
+    const shapes = [], add = (h) => { if (!shapes.some((g) => Math.abs(g.area / h.area - 1) < 0.004 && Math.abs(g.top - h.top) < 0.12 && Math.abs(g.low - h.low) < 0.12)) shapes.push(h); };
+    for (const s of list) if (mid(s) && whole(s)) add({ round: true, r: s.r, area: Math.PI * s.r * s.r, top: s.r, low: s.r, hidden: s.role === 'hidden' });
+    for (const l of areas(list.filter((s) => s.role === 'line'))) {
+      let pts = l.pts, sw = l.sw; if (l.area < 0) { pts = pts.slice().reverse(); sw = sw.map((_, i) => -sw[(2 * sw.length - 2 - i) % sw.length]); } if (!l.circle) ({ pts, sw } = unsplit(pts, sw.slice())); const ring = pts.map((a, i) => pieceOf(a, pts[(i + 1) % pts.length], sw[i])), poly = bent(pts, sw.map((w) => Math.tan(w / 4))); if (!within(poly, O) || (l.circle && dist(l.circle.c, O) < 0.25)) continue;
+      const reach = (d) => ring.reduce((b, s) => { for (const c of corners(s)) if (Math.abs(c.y) < 0.02 && c.x * d > b) b = c.x * d; if (s.k === 'line' && (s.a.y > 0) !== (s.b.y > 0)) { const x = s.a.x + (s.b.x - s.a.x) * -s.a.y / (s.b.y - s.a.y); if (x * d > b) b = x * d; } return b; }, 0);
+      add({ pts, sw, ring, poly, area: Math.abs(l.area), all: l.area < 0, top: Math.max(...ring.flatMap(corners).map((c) => c.x)), low: -Math.min(...ring.flatMap(corners).map((c) => c.x)), upAt: reach(1), downAt: reach(-1), near: Math.min(...ring.map((s) => away(s, O))), far: Math.max(...ring.flatMap(corners).map((c) => dist(c, O))) });
+    }
+    /* a circle of which only parts show, behind something else */
+    for (const r of knots(list.filter((s) => mid(s) && !whole(s)).map((s) => s.r), 0.06)) { const own = list.filter((s) => !whole(s) && s.k === 'arc' && ((mid(s) && Math.abs(s.r - r) < 0.08) || (Math.abs(s.sweep) < 0.3 && [0, 0.5, 1].every((t) => { const w = Math.atan2(s.a.y - s.c.y, s.a.x - s.c.x) + s.sweep * t; return Math.abs(Math.hypot(s.c.x + s.r * Math.cos(w), s.c.y + s.r * Math.sin(w)) - r) < 0.05; })))); /* the middle of a short arc is not exact */ const spread = own.map((s) => Math.atan2(s.a.y + s.b.y, s.a.x + s.b.x)).sort((a, b) => a - b); if ((own.reduce((n, s) => n + Math.abs(s.sweep), 0) > 0.12 * TAU || (own.length > 2 && spread.every((w, i) => (i + 1 < spread.length ? spread[i + 1] : spread[0] + TAU) - w < Math.PI - 0.1))) && !shapes.some((h) => h.ring && h.ring.some((s) => s.k === 'arc' && mid(s) && Math.abs(s.r - r) < 0.08))) add({ round: true, r, area: Math.PI * r * r, top: r, low: r, part: true, hidden: own.every((s) => s.role === 'hidden') }); }
+    const holes = []; for (const s of list) if (whole(s) && !mid(s)) { const h = holes.find((p) => dist(p.c, s.c) < 0.12 && Math.abs(p.r - s.r) < 0.06); if (!h) holes.push({ c: s.c, r: s.r, hidden: s.role === 'hidden' }); else if (s.role !== 'hidden') h.hidden = false; }
+    /* a hole of which a round step in front hides a part: its arc, that may come in pieces, ends on the circle of that step */
+    const front = shapes.filter((h) => h.round && !h.part && !h.hidden).map((h) => h.r), bits = list.filter((s) => s.k === 'arc' && !whole(s) && !mid(s) && s.role === 'line');
+    for (const s of bits) if (Math.abs(s.sweep) > 0.8 && !holes.some((p) => dist(p.c, s.c) < 0.12 && Math.abs(p.r - s.r) < 0.06)) { const ends = bits.filter((t) => dist(t.c, s.c) < 0.3 && Math.abs(t.r - s.r) < 0.3).flatMap((t) => [t.a, t.b]); if (front.some((r) => s.r < 0.5 * r && ends.filter((q) => Math.abs(dist(q, O) - r) < 0.1).length > 1)) holes.push({ c: s.c, r: s.r, hidden: false, part: true }); }
+    return { ...e, mirror, shapes: shapes.sort((a, b) => a.area - b.area), holes, radii: M.radii, q };
+  }
+  /* A turned body whose steps take the shape that the view from their own end shows, with the holes that are seen from either end. method: 'first' or 'third'.
+   * plain: flats whose length the section does not show are left out (doubt says that there are some), for solve() to find */
+  function twoEnded(v, ax, V, S, method, plain) {
+    const E = ax.beside.map((e, i) => lookAt(v, ax, e, i && e.after !== ax.beside[0].after ? -1 : 1)), k = v.k, tol = 0.02 * k + 1e-6; if (!E.length) return null; for (const e of E) e.high = e.after === (method === 'third');      // sees the end where u is largest
+    /* the holes of both views in one list */
+    const holes = []; for (const half of [false, true]) for (const e of E) for (const h of e.holes) { if (!!h.part !== half) continue; let g = holes.find((q) => dist(q.c, h.c) < 0.2 && Math.abs(q.r - h.r) < 0.07); if (g && half && !g.part) continue; if (!g) { g = { c: h.c, r: h.r, part: half, seen: new Set(), dashed: new Set() }; holes.push(g); } (h.hidden ? g.dashed : g.seen).add(e); }
+    const end = { view: E[0].o, radii: knots(E.flatMap((e) => e.shapes.filter((h) => h.round).map((h) => h.r)), 0.06), holes, loops: [], chords: [], cuts: [] }, sec = section(v, ax, end); if (!sec || !sec.bodies.some((b) => b.length)) return null;
+    const z = sized(v, ax, sec, V, S), used = new Set(z.used), notes = [...sec.notes], ops = [], { uAt, along, join, longest, outer, written, whole0, whole1 } = measures(v, sec, z, S, used), up = sec.H.up, spans = (t) => join(along(t)), real = (r, u) => z.radius(r, u);
+    /* sizes across the axis, those of the section included */
+    const flat2 = (d) => d.q && Math.abs(d.p.y - d.q.y) < 0.06, up2 = (d) => d.q && Math.abs(d.p.x - d.q.x) < 0.06, link = (d, f) => { const [a, b] = [f(d.p), f(d.q)].sort((x, y) => x - y); return { a, b, v: d.v, d }; };
+    const T = placesOf([...E.flatMap((e) => e.o.dims.filter((d) => (ax.lying ? up2(d) : flat2(d)) && d.kind !== 'ang').map((d) => link(d, (p) => e.q(p).x))), ...v.dims.filter((d) => (ax.lying ? up2(d) : flat2(d)) && d.kind !== 'ang').map((d) => link(d, (p) => (ax.lying ? p.y : p.x) - ax.c))], k, tol, used), W = placesOf(E.flatMap((e) => e.o.dims.filter((d) => (ax.lying ? flat2(d) : up2(d)) && d.kind !== 'ang').map((d) => link(d, (p) => e.q(p).y))), k, tol, used);
+    /* the steps: where the outermost line runs along the axis */
+    const steps = []; for (const c of sec.col) { const r = outer(c), l = c.lines.filter((q) => q.s.role === 'line').pop(); if (!l || l.s.k !== 'line' || Math.abs(l.s.a.y - l.s.b.y) > 0.02) continue; const s = steps[steps.length - 1]; if (s && Math.abs(s.r - r) < 0.05 && c.a - s.b < 0.05) s.b = c.b; else steps.push({ a: c.a, b: c.b, r }); }
+    const vague = new Set(), size = (v) => +nice(v, 0.01).toFixed(3), round = (s) => v.dims.some((d) => d.q && d.kind === 'dia' && [d.p, d.q].map(sec.H.L.q).every((p) => p.x > s.a - 0.1 && p.x < s.b + 0.1 && Math.abs(Math.abs(p.y) - s.r) < 0.15));
+    const claimed = new Set(), claims = []; for (const s of steps) {
+      const all = E.flatMap((e) => {
+        const front = steps.filter((o) => (e.high ? o.a > s.a : o.a < s.a)), fit = e.shapes.filter((h) => (up > 0 ? [h.top, h.upAt] : [h.low, h.downAt]).some((x) => x !== undefined && Math.abs(x - s.r) < 0.15)); if (!fit.length) return []; const seen = fit.filter((h) => !h.hidden), hid = front.some((o) => o.r > s.r + 0.1);
+        const list = [...seen.filter((h) => !h.part), ...seen.filter((h) => h.part), ...fit.filter((h) => h.hidden)], before = front.filter((o) => Math.abs(o.r - s.r) < 0.15).length, h = list[Math.min(before, list.length - 1)]; return [{ s, h, e, unseen: hid || before > list.length - 1, cost: (e.high ? whole1 - s.b : s.a - whole0) + (hid ? 1000 : 0) + (before > list.length - 1 ? 200 : 0) }];
+      }).sort((p, q) => p.cost - q.cost); for (const c of all) claimed.add(c.h); if (!all.length && !round(s) && !written(s.r, 'dia') && [[s.a - whole0, false], [whole1 - s.b, true]].some(([d, high]) => d < 0.1 && !E.some((e) => e.high === high))) vague.add(`no view shows the shape of the step from ${size(uAt(s.a))} to ${size(uAt(s.b))}: it was taken round`);
+      if (!all.length || all[0].h.round || (all[0].unseen && round(s))) continue; claims.push(all[0]);
+      if (all[0].unseen && !all[0].h.hidden) vague.add(`no view shows the shape of the step from ${size(uAt(s.a))} to ${size(uAt(s.b))} from its own side: it was taken like the step in front of it`);
+    }
+    const shapeOf = (h) => {
+      /* across flats: one written size for all corners of a hexagon */
+      const across = h.sw.every((w) => !w) && h.pts.length > 4 ? S.dims.filter((d) => d.q && E.some((e) => d.view === e.o) && Math.abs(d.v / (2 * h.near * k) - 1) < 0.02)[0] : null; if (across) used.add(across); const f = across ? across.v / (2 * h.near) : 0;
+      return { pts: h.pts.map((p) => (f ? P(p.x * f, p.y * f) : P(T(p.x).v, W(p.y).v))), bulges: h.sw.map((w) => Math.tan(w / 4)) };
+    };
+    let doubt = false; for (const { s, h } of claims) {
+      let a = s.a, b = s.b; const O = P(0, 0), flats = h.ring.filter((q) => q.k === 'line'), onOne = h.ring.every((q) => q.k === 'line' || (dist(q.c, O) < 0.25 && Math.abs(q.r - h.far) < 0.1));
+      /* flats on a round step may be shorter than the step: the section shows their edges */
+      if (onOne && flats.length && flats.length < h.ring.length) { const f = flats.flatMap((q) => [q.a.x, q.b.x]).filter((t) => Math.abs(t) > 0.3).flatMap(spans).map(([p, q]) => [Math.max(p, a), Math.min(q, b)]).filter(([p, q]) => q - p > 0.2); if (f.length) [a, b] = longest(f); else { doubt = true; if (plain) continue; } }
+      const loop = shapeOf(h), ra = uAt(a), rb = uAt(b); ops.push({ op: 'trim', loop, a: ra, b: rb, from: real(s.r, a), far: 1.001 * Math.max(...bent(loop.pts, loop.bulges).map((p) => Math.hypot(p.x, p.y))) });
+    }
+    for (const x of ops) for (const b of z.bodies) for (const l of b) l.pts.forEach((p, i) => { if (p.x > x.a - tol && p.x < x.b + tol && Math.abs(p.y - x.from) < 2 * tol) l.pts[i] = P(p.x, x.far); });
+    /* a bore that is not round */
+    for (const e of E) for (const h of e.shapes) if (h.ring && !h.all && !claimed.has(h)) { const f = h.pts.map((p) => +p.x.toFixed(1)).filter((t, i, l) => Math.abs(t) > 0.3 && l.indexOf(t) === i).flatMap(spans); if (!f.length) continue; const [a, b] = longest(join(f)), near = real(h.near, a), cut = { op: 'cut', loop: shapeOf(h), a: uAt(a), b: uAt(b) }; if (ops.some((o) => o.op === 'cut' && Math.abs(o.a - cut.a) + Math.abs(o.b - cut.b) < tol)) continue; ops.push(cut); for (const g of z.bodies) for (const l of g) l.pts.forEach((p, i) => { if (p.y > 0 && p.x > cut.a - tol && p.x < cut.b + tol && h.pts.some((q) => Math.abs(real(Math.abs(q.x), a) - p.y) < 3 * tol) && !end.radii.some((r) => Math.abs(real(r, a) - p.y) < 2 * tol)) l.pts[i] = P(p.x, near / 2); }); }
+
+    /* where the part is solid along a line beside the axis */
+    const U = [...new Set(z.pos)].sort((a, b) => a - b), outlines = z.bodies.map((b) => b.map((l) => bent(l.pts, l.bulges))), solidAt = (c) => { const r = Math.hypot(c.x, c.y), out = []; for (let i = 1; i < U.length; i++) { const u = (U[i] + U[i - 1]) / 2; if (U[i] - U[i - 1] < 1e-6 || !outlines.some((b) => b.filter((l) => within(l, P(u, r))).length % 2) || ops.some((o) => o.op === 'trim' && u > o.a && u < o.b && !within(bent(o.loop.pts, o.loop.bulges), c))) continue; const l = out[out.length - 1]; if (l && Math.abs(l[1] - U[i - 1]) < 1e-6) l[1] = U[i]; else out.push([U[i - 1], U[i]]); } return out; };
+    /* equal holes on one circle are one group; circles about the middle of a smaller one are its countersink or counterbore */
+    const groups = [], sideOf = (h) => [...h.seen].map((e) => (e.high ? 1 : 0)).sort().join(); for (const h of holes) if (!holes.some((o) => o !== h && o.r < h.r - 0.05 && dist(o.c, h.c) < 0.2)) { h.rings = holes.filter((o) => o !== h && dist(o.c, h.c) < 0.2); const id = `${sideOf(h)};${h.rings.map((o) => o.r.toFixed(1) + sideOf(o)).join()}`, g = groups.find((q) => q.id === id && Math.abs(q.r - h.r) < 0.06); if (g) g.l.push(h); else groups.push({ id, r: h.r, l: [h] }); }
+    const slants = drawn(v).filter((s) => s.k === 'line').map((s) => ({ a: sec.H.L.q(s.a), b: sec.H.L.q(s.b) })).filter((s) => Math.abs(s.a.x - s.b.x) > 0.05 && Math.abs(s.a.y - s.b.y) > 0.05), leans = (h, r1, r2, u) => slants.some((s) => [[s.a, s.b], [s.b, s.a]].some(([p, q]) => Math.abs(uAt(p.x) - u) < 5 * tol && Math.abs(Math.abs(p.y * up - h.c.x) - r1) < 0.12 && Math.abs(Math.abs(q.y * up - h.c.x) - r2) < 0.12));      // a line from the radius r1 at u to the radius r2
+    const words = holeNotes(S), taken = new Set(), TIP = Math.tan(59 * Math.PI / 180);
+    for (const g of groups) {
+      const like = (r, d, t) => Math.abs(d / 2 / (r * k) - 1) < t, note = words.filter((n) => !taken.has(n) && (n.drill && n.drill.d ? like(g.r, n.drill.d, 0.03) || (n.thread && like(g.r, n.thread.d, 0.03)) : n.thread && g.r * k > 0.36 * n.thread.d && g.r * k < 0.52 * n.thread.d)).sort((a, b) => (a.n === g.l.length ? 0 : 1) - (b.n === g.l.length ? 0 : 1))[0]; if (note) { taken.add(note); for (const t of note.texts) used.add({ t, text: t.s }); }
+      const R = note && note.drill && note.drill.d ? note.drill.d / 2 : written(g.r, 'dia') || nice(g.r * k, tol), rings = g.l[0].rings;
+      const D = g.l.map((h) => Math.hypot(h.c.x, h.c.y)), one = Math.max(...D) - Math.min(...D) < 0.15, turn = g.l.map((h) => Math.atan2(h.c.y, h.c.x)).sort((a, b) => a - b), even = one && g.l.length > 2 && turn.every((w, i) => Math.abs((i + 1 < turn.length ? turn[i + 1] : turn[0] + TAU) - w - TAU / g.l.length) < 0.02), pcd = one ? (note && note.pcd && like(D[0], note.pcd, 0.03) ? note.pcd / 2 : written(D[0], 'dia')) : null;
+      for (const h of g.l) {
+        const x = T(h.c.x), y = W(h.c.y), w = nice(Math.atan2(h.c.y, h.c.x) * 180 / Math.PI, 0.12) * Math.PI / 180, far = pcd || (even ? nice(D[0] * k, tol) : 0), c = !pcd && x.sure && y.sure ? P(x.v, y.v) : far ? P(far * Math.cos(w), far * Math.sin(w)) : P(x.v, y.v), M = solidAt(h.part ? P(c.x * (1 + 0.9 * R / Math.hypot(c.x, c.y)), c.y * (1 + 0.9 * R / Math.hypot(c.x, c.y))) : c); if (!M.length) continue;
+        const high = [...h.seen].some((e) => e.high), low = [...h.seen].some((e) => !e.high), top = high || (!low && [...h.dashed].some((e) => !e.high)), first = top ? M[M.length - 1] : M[0], face = top ? first[1] : first[0], down = top ? -1 : 1, thick = first[1] - first[0];
+        const put = (a, b, r) => ops.push({ op: 'cut', c, r, a: Math.min(a, b), b: Math.max(a, b) }), cone = (a, b, r1, r2) => ops.push(a < b ? { op: 'cone', c, a, b, r1, r2 } : { op: 'cone', c, a: b, b: a, r1: r2, r2: r1 });      // r1 at a
+        const drill = (depth, tip) => { const e = face + down * depth; put(face, e, R); if (tip) cone(e, e + down * R / TIP, R, 0); };
+        const bore = sec.bores.find((q) => g.l.includes(q.h)), both = (t, r) => { const [p, q] = [spans((t - r) * 1), spans(t + r)]; return p.flatMap((a) => q.map((b) => [Math.max(a[0], b[0]), Math.min(a[1], b[1])])).filter((s) => s[1] - s[0] > 0.1); }, drawnAt = g.l.map((o) => both(o.c.x, o.r)).find((l) => l.length) || [], deep = note && ((note.drill && note.drill.depth) || (note.thread && note.thread.depth));
+        if (high && low) put(M[0][0], M[M.length - 1][1], R); else if (note && ((note.drill && note.drill.thru) || (note.thread && note.thread.thru))) put(first[0], first[1], R); else if (deep) { if (deep < thick - 1e-6) drill(deep, (note.drill && note.drill.tip) || !!note.thread || g.l.some((o) => leans(o, o.r, 0, face + down * deep))); else put(first[0], first[1], R); }
+        else if (drawnAt.length || bore) { let [a, b] = drawnAt.length ? longest(drawnAt) : [bore.a, bore.b]; const tipped = bore && (bore.tip || (top ? a - bore.a : bore.b - b) > 0.1); a = uAt(a); b = uAt(b); put(a, b, R); if (tipped) { if (top) cone(a, a - R / TIP, R, 0); else cone(b, b + R / TIP, R, 0); } }
+        else if (E.length > 1 && M.length === 1) { const d = nice(Math.min(thick / 2, 5 * R), 0.5); drill(d, false); vague.add(`the depth of the hole ${`Ø${+(2 * R).toFixed(3)}`} is not written and not shown: it was made ${d} deep`); }
+        else { put(first[0], first[1], R); vague.add(`the depth of the hole Ø${+(2 * R).toFixed(3)} is not written and not shown: it was made through`); }
+        /* the wider part at the mouth, on each side where it is seen */
+        const mouths = rings.length ? rings.flatMap((o) => [...(o.seen.size ? o.seen : o.dashed)].map((e) => ({ r: o.r, high: o.seen.size ? e.high : !e.high }))) : note && (note.csk || note.cbore) ? [{ r: 0, high: top }] : [];
+        if (E.length === 1 && high !== low && M.length === 1 && rings.length === 1) { const f = top ? M[0][0] : M[0][1]; if (g.l.some((o) => leans(o, rings[0].r, o.r, f))) mouths.push({ r: rings[0].r, high: !top }); }      // the other end shows only in dashed lines
+        for (const m of mouths) {
+          const s = m.high ? M[M.length - 1] : M[0], f = m.high ? s[1] : s[0], d = m.high ? -1 : 1, is = (q) => q && (!m.r || !q.d || like(m.r, q.d, 0.04));
+          if (note && note.csk && is(note.csk)) { const r = note.csk.d ? note.csk.d / 2 : nice(m.r * k, tol); if (r > R) cone(f, f + d * (r - R) / Math.tan(note.csk.ang * Math.PI / 360), r, R); } else if (note && note.cbore && note.cbore.depth && is(note.cbore)) put(f, f + d * note.cbore.depth, note.cbore.d / 2);
+          else { const l = m.r ? g.l.map((o) => both(o.c.x, m.r)).find((q) => q.length) : null; if (l) { const [a, b] = longest(l); put(uAt(a), uAt(b), written(m.r, 'dia') || nice(m.r * k, tol)); } else vague.add('the wider mouth of a hole has no depth on the drawing: it was left out'); }
+        }
+      }
+    }
+    return { kind: 'turned', view: v, axis: ax, doubt, bodies: z.bodies.filter((b) => b.length), ops, bad: z.bad, used: [...used], notes: [...notes, ...vague], vague: [...vague], back: sec.H.L.back, pos: z.pos };
+  }
+
   /* ================= the solids ================= */
   /* Built standing on its axis: t to the right, w away, u up. side: +1 when w runs the way of the drawing's depth */
   function buildTurned(m, side = 1) {
@@ -426,12 +575,17 @@ const Pdf3D = (() => {
     const lying = m.axis.lying, det = lying ? -side : side;      // a turn cannot mirror: the end view is mirrored instead where it has to be
     const prism = (l, a, b) => K.placed(K.extrude(K.faceOf(loop(l, det)), b - a), [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, a, 1]), far = 3 * Math.max(1e-6, ...m.bodies.flat().flatMap((l) => l.pts.map((p) => p.y))), pad = far * 0.01, U = m.bodies.flat().flatMap((l) => l.pts.map((p) => p.x)), lo = Math.min(...U), hi = Math.max(...U);
     const end = (v, d) => (d < 0 ? (v <= lo + 1e-6 ? v - pad : v) : v >= hi - 1e-6 ? v + pad : v);
+    const full = (r) => { try { return K.massProps(r).volume > 1e-9; } catch (e) { return false; } };
     const out = m.bodies.flatMap((b) => {
       const spin = (l) => K.placed(K.revolve(K.faceOf(loop(l)), [0, 0], [1, 0], 360), stand), s = Math.sign(area2(b[0])); let r = spin(b[0]); for (const l of b.slice(1)) if (Math.sign(area2(l)) !== s) r = K.boolean('subtract', r, spin(l)); else r = K.boolean('union', r, spin(l));
-      for (const o of m.ops) { if (o.op === 'split') continue; const tool = o.op === 'trim' ? K.boolean('subtract', K.prim.cylinder(0, 0, o.a, far, o.b - o.a), prism(o.loop, o.a - pad, o.b + pad)) : o.loop ? prism(o.loop, end(o.a, -1), end(o.b, 1)) : K.prim.cylinder(o.c.x, o.c.y * det, end(o.a, -1), o.r, end(o.b, 1) - end(o.a, -1)); r = K.boolean('subtract', r, tool); }
+      const toolOf = (o) => (o.op === 'cone' ? K.prim.frustum(o.c.x, o.c.y * det, o.a, Math.max(o.r1, 1e-4 * o.r2), Math.max(o.r2, 1e-4 * o.r1), o.b - o.a) : o.op === 'trim' ? K.boolean('subtract', K.prim.cylinder(0, 0, o.a, far, o.b - o.a), prism(o.loop, o.a - pad, o.b + pad)) : o.loop ? prism(o.loop, end(o.a, -1), end(o.b, 1)) : K.prim.cylinder(o.c.x, o.c.y * det, end(o.a, -1), o.r, end(o.b, 1) - end(o.a, -1)));
+      /* round tools that do not touch each other are taken away in one go */
+      const sets = [], reach = (o) => Math.max(o.r || 0, o.r1 || 0, o.r2 || 0); for (const o of m.ops) { if (o.op === 'split') continue; const g = o.c && sets.find((l) => l.every((q) => q.c && dist(q.c, o.c) > reach(q) + reach(o) + 1e-3)); if (g) g.push(o); else sets.push([o]); }
+      for (const l of sets) r = K.boolean('subtract', r, l.length > 1 ? K.compound(l.map(toolOf)) : toolOf(l[0]));
       const cut = m.ops.find((o) => o.op === 'split' && o.body === b); if (!cut) return [r];
       return cut.at.map((w, i) => { const e = cut.at[(i + 1) % cut.at.length], d = ((e - w) % 360 + 360) % 360, n = Math.max(1, Math.ceil(d / 60)), at = (g) => P(far * Math.cos(g * Math.PI / 180), far * Math.sin(g * Math.PI / 180)); const pts = [P(0, 0), ...Array.from({ length: n + 1 }, (_, j) => at(w + d * j / n))]; return K.boolean('intersect', r, prism({ pts, bulges: pts.map(() => 0) }, lo - pad, hi + pad)); });
     });
+    if (out.some((r) => !full(r))) out.splice(0, out.length, ...out.filter(full));      // nothing is left of a piece that the cuts took away whole
     return lying ? out.map((r) => K.placed(r, [0, 0, 1, 0, 0, side * det * 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1])) : out.map((r) => K.placed(r, [1, 0, 0, 0, 0, side * det, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
   }
   const area2 = (l) => l.pts.reduce((s, a, i) => { const b = l.pts[(i + 1) % l.pts.length]; return s + a.x * b.y - b.x * a.y; }, 0) / 2;
@@ -482,10 +636,12 @@ const Pdf3D = (() => {
     return null;
   }
   /* which views show the same part: they stand level with each other */
-  function triple(V, first) {
+  function triple(V, first, beside) {
     const same = (a, b, x) => Math.abs(a.box[x + 1] - b.box[x + 1]) < 0.4 && Math.abs(a.box[x + 2] - b.box[x + 2]) < 0.4, L = V.filter((v) => v.k && v.segs.length > 2 && v.segs.length < 2000); let best = null;
     for (const F of L) { if (first && F !== first) continue; const over = L.filter((v) => v !== F && same(F, v, 'x')), beside = L.filter((v) => v !== F && same(F, v, 'y'));
       for (const T of [...over, null]) for (const R of [...beside, null]) { if (!T && !R) continue; if (T && R && Math.abs((T.box.y2 - T.box.y1) - (R.box.x2 - R.box.x1)) > 0.5) continue; const m = (T && R ? 100 : 0) + [F, T, R].filter(Boolean).reduce((n, v) => n + Math.min(20, v.segs.length) * 0.1 + v.dims.length, 0) - (T ? Math.hypot(T.box.y1 - F.box.y1) : 0) / 1000; if (!best || m > best.m) best = { m, F, T, R }; } }
+    /* a turned part with a view from each end: both count */
+    if (first && beside && beside.length) { const [e, e2] = beside, lying = Math.abs(e.o.box.y1 - first.box.y1) < 0.4 && Math.abs(e.o.box.y2 - first.box.y2) < 0.4, T = best && best.T && lying && best.T, R = best && best.R && !lying && best.R; return lying ? { m: 0, F: first, T: T || null, R: e.o, R2: e2 && e2.o } : { m: 0, F: first, T: e.o, R: R || null, T2: e2 && e2.o }; }
     return best;
   }
   /* the lines of a view as whole pieces: dashes are put together */
@@ -501,9 +657,9 @@ const Pdf3D = (() => {
   }
   /* The views in real coordinates: x to the right, y away, z up. method: 'first' or 'third' */
   function aligned(t, S, method) {
-    const { F, T, R } = t, k = F.k, tol = 0.02 * k + 1e-6, third = method === 'third', views = [{ v: F, name: 'front', h: 0, u: 2, d: 1, hx: (p) => p.x - F.box.x1, ux: (p) => p.y - F.box.y1 }];
-    if (T) { const top = (T.box.y1 > F.box.y1) === third; views.push({ v: T, name: top ? 'top' : 'bottom', h: 0, u: 1, d: 2, flip: !top, hx: (p) => p.x - T.box.x1, ux: top ? (p) => p.y - T.box.y1 : (p) => T.box.y2 - p.y }); }
-    if (R) { const right = (R.box.x1 > F.box.x1) === third; views.push({ v: R, name: right ? 'right' : 'left', h: 1, u: 2, d: 0, flip: !right, hx: right ? (p) => p.x - R.box.x1 : (p) => R.box.x2 - p.x, ux: (p) => p.y - R.box.y1 }); }
+    const { F } = t, k = F.k, tol = 0.02 * k + 1e-6, third = method === 'third', views = [{ v: F, name: 'front', h: 0, u: 2, d: 1, hx: (p) => p.x - F.box.x1, ux: (p) => p.y - F.box.y1 }];
+    for (const T of [t.T, t.T2]) if (T) { const top = (T.box.y1 > F.box.y1) === third; views.push({ v: T, name: top ? 'top' : 'bottom', h: 0, u: 1, d: 2, flip: !top, hx: (p) => p.x - T.box.x1, ux: top ? (p) => p.y - T.box.y1 : (p) => T.box.y2 - p.y }); }
+    for (const R of [t.R, t.R2]) if (R) { const right = (R.box.x1 > F.box.x1) === third; views.push({ v: R, name: right ? 'right' : 'left', h: 1, u: 2, d: 0, flip: !right, hx: right ? (p) => p.x - R.box.x1 : (p) => R.box.x2 - p.x, ux: (p) => p.y - R.box.y1 }); }
     const at = [[], [], []]; for (const w of views) { w.list = smooth(drawn(w.v)); for (const s of w.list) for (const q of [...corners(s), ...(s.k === 'arc' ? [s.c] : [])]) { at[w.h].push(w.hx(q)); at[w.u].push(w.ux(q)); } }
     const U = at.map((l) => knots(l, 0.06)), near = (l, x) => l.reduce((b, v, i) => (Math.abs(v - x) < Math.abs(l[b] - x) ? i : b), 0), links = [[], [], []], used = new Set(), bad = [];
     for (const w of views) for (const d of w.v.dims) { if (!d.q || d.kind === 'ang') continue; const lie = Math.abs(d.p.y - d.q.y) < 0.06, up = Math.abs(d.p.x - d.q.x) < 0.06; if (!lie && !up) continue; const ax = lie ? w.h : w.u, m = lie ? w.hx : w.ux, [a, b] = [m(d.p), m(d.q)].sort((x, y) => x - y), i = near(U[ax], a), j = near(U[ax], b); if (i !== j && Math.abs(U[ax][i] - a) < 0.35 && Math.abs(U[ax][j] - b) < 0.35) links[ax].push({ i, j, v: d.v, loose: d.loose, d }); }
@@ -512,6 +668,11 @@ const Pdf3D = (() => {
     const size = pos.map((p) => (p ? Math.max(...p) : 0)); for (const w of views) { w.q = (p) => P(real(w.h, w.hx(p)), real(w.u, w.ux(p))); const turn = w.flip ? -1 : 1; w.turn = turn; w.lines = w.list.map((s) => ({ ...s, a: w.q(s.a), b: w.q(s.b), ...(s.k === 'arc' ? { c: w.q(s.c), r: s.r * k, sweep: s.sweep * turn } : {}), ...(s.k === 'curve' ? { pts: s.pts.map(w.q) } : {}) })); w.hidden = w.list.some((s) => s.role === 'hidden'); w.mid = w.v.center.map((s) => (s.span ? { k: 'line', a: w.q(s.span[0]), b: w.q(s.span[1]) } : s.k === 'line' ? { k: 'line', a: w.q(s.a), b: w.q(s.b) } : null)).filter(Boolean); }
     for (const w of views) if (w.v.hatch.length > 3) w.cut = size[w.d] / 2;      // a section: the half in front of the middle is taken away before it is compared
     return { views, k, tol, size, used, bad, method, S };
+  }
+  /* does a turned body look the same in a mirror along its axis? Then it need not be tried both ways round */
+  function evenOps(ops) {
+    const near = (a, b) => Math.abs(a - b) < 0.02, twin = (o) => ops.some((q) => q.op === o.op && near(q.a, o.a) && near(q.b, o.b) && (o.c ? q.c && near(q.c.x, o.c.x) && near(q.c.y, -o.c.y) && near(q.r || 0, o.r || 0) && near(q.r1 || 0, o.r1 || 0) : q.loop && q.loop.pts.length === o.loop.pts.length && o.loop.pts.every((p) => q.loop.pts.some((e) => near(e.x, p.x) && near(e.y, -p.y)))));
+    return ops.every((o) => o.op !== 'split' && twin(o));
   }
   /* What may have to be taken away: every area of a view, between the places where another view shows its edges */
   function candidates(M) {
@@ -654,15 +815,18 @@ const Pdf3D = (() => {
     const known = angleOf(r.S), t = triple(r.V), round = function* () {
       const m = r.model, o = m.axis.round, a = m.view.box, b = o && o.box, after = o && (m.axis.lying ? b.x1 > a.x1 : b.y1 > a.y1), side = (q, way) => (!o || after !== (way === 'first') ? 1 : -1), out = { solids: buildTurned(m, side(m, known || setting)), used: m.used.map((d) => d.t), bad: m.bad, notes: m.notes, kind: 'Turned part', k: m.view.k };
       /* Is there a view from the end? Then the lines of the views show whether holes and flats beside the axis were read well */
-      const t2 = o && out.solids.length === 1 && o.hatch.length < 4 ? triple(r.V, m.view) : null; if (!t2 || (t2.T !== o && t2.R !== o)) return out;
-      let best = null; const plain = turned(m.view, { ...m.axis, round: null }, r.V, r.S);
-      for (const way of known ? [known] : [setting, setting === 'first' ? 'third' : 'first']) {
-        const M = aligned(t2, r.S, way); let start = null; M.steps = candidates(M); if (!M.steps) continue;
-        for (const q of [m, plain]) for (const d of q && q.ops.length ? [1, -1] : [1]) { if (!q || !q.bodies.length) continue; try { const s0 = buildTurned(q, d), s1 = s0[0], lo = s1.boundingBox.bounds; if (s0.length !== 1 || [0, 1, 2].some((i) => M.size[i] && Math.abs(lo[1][i] - lo[0][i] - M.size[i]) > 0.02 * Math.max(...M.size))) continue; const s = Kernel.placed(s1, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -lo[0][0], -lo[0][1], -lo[0][2], 1]), g = agree(s, M); if (!start || g.score > start.score + 0.0004) start = { s, q, ...g }; } catch (e) { /* the other ways remain */ } yield; }
-        if (!start) continue; const q = yield* solve(M, known ? 12000 : 7000, start.s); if (q && (!best || q.score > best.score + 0.002)) best = { ...q, M, q: start.q };
-        if (best && best.seen > 0.998 && best.score > 0.99) break;
-      }
-      if (!best || best.seen < 0.8) return out; return { ...out, solids: [best.shape], used: [...new Set([...best.q.used, ...best.M.used].map((d) => d.t))], bad: best.q.bad, seen: best.seen, score: best.score, steps: best.steps, notes: best.seen > 0.99 ? [] : best.q.notes };
+      const ended = o && m.axis.beside.filter((e) => e.o.hatch.length < 4), t2 = o && ended.length ? triple(r.V, m.view, ended) : null; if (!t2) return out;
+      let best = null; const ends2 = { ...m.axis, beside: ended }, ways = (known ? [known] : [setting, setting === 'first' ? 'third' : 'first']).map((way) => { const M = aligned(t2, r.S, way); M.steps = candidates(M); return { way, M }; }).filter((w) => w.M.steps), t0 = Date.now(), left = () => Date.now() - t0 < 12000;
+      const good = () => best && best.seen > 0.998 && best.score > 0.99, enough = () => good() || (best && best.seen > 0.975 && best.score > 0.95 && Date.now() - t0 > 5000), tried = function* (list) {
+        const starts = []; for (const [q, M] of list) for (const d of q && q.ops.length && !evenOps(q.ops) ? [1, -1] : [1]) { if (!q || !q.bodies.length) continue; try { const s0 = buildTurned(q, d), s1 = s0[0], lo = s1.boundingBox.bounds; if (s0.length !== 1 || [0, 1, 2].some((i) => M.size[i] && Math.abs(lo[1][i] - lo[0][i] - M.size[i]) > 0.02 * Math.max(...M.size))) continue; const s = Kernel.placed(s1, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -lo[0][0], -lo[0][1], -lo[0][2], 1]), g = agree(s, M), old = starts.find((e) => e.q === q && e.M === M); if (!old) starts.push({ s, q, M, i: starts.length, ...g }); else if (g.score > old.score + 0.0004) Object.assign(old, { s, ...g }); } catch (e) { /* the other ways remain */ } yield; }
+        /* the start that agrees best is improved first; the others only while something is missing and there is time */
+        const step = (e) => Math.round(e.score / 0.002); starts.sort((a, b) => step(b) - step(a) || a.i - b.i);
+        for (const e of starts) { if (best && (!left() || enough() || e.score < best.score - 0.06)) break; const q = yield* solve(e.M, best ? 4000 : 9000, e.s); if (q && (!best || q.score > best.score + 0.002)) best = { ...q, M: e.M, q: e.q }; if (good()) break; }
+      };
+      /* first with the shapes that the views from the ends show, then turned as a whole */
+      yield* tried(ways.flatMap(({ way, M }) => { try { const two = twoEnded(m.view, ends2, r.V, r.S, way); return two ? [[two, M], ...(two.doubt ? [[twoEnded(m.view, ends2, r.V, r.S, way, true), M]] : [])] : []; } catch (e) { return []; } }));
+      if (!enough()) { const plain = turned(m.view, { ...m.axis, round: null }, r.V, r.S); yield* tried(ways.flatMap(({ M }) => [[m, M], [plain, M]])); }
+      if (!best || best.seen < (out.solids.length > 1 ? 0.95 : 0.8)) { try { const { M } = ways[0], s1 = out.solids.length > 1 ? Kernel.compound(out.solids.map((q) => q.clone())) : out.solids[0], lo = s1.boundingBox.bounds[0], g = agree(Kernel.placed(s1, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...lo.map((x) => -x), 1]), M); if (out.solids.length < 2 || g.seen < 0.95) Object.assign(out, { seen: g.seen, score: g.score }); } catch (e) { /* not compared */ } return out; } return { ...out, solids: [best.shape], used: [...new Set([...best.q.used, ...best.M.used].map((d) => d.t))], bad: best.q.bad, seen: best.seen, score: best.score, steps: best.steps, notes: best.seen > 0.99 ? best.q.vague || [] : best.q.notes };
     };
     if (r.model && (r.score >= 2.2 || !t)) return yield* round();
     if (t) {
@@ -710,13 +874,13 @@ const Pdf3D = (() => {
   }
   function report(api, r, m) {
     const used = new Set(m.used), left = r.sizes.filter((t) => !used.has(t)).map((t) => t.s.trim()), n = r.sizes.length; api.log(`Sizes on the drawing: ${n}. Used for the 3D: ${n - left.length}.`);
-    if (left.length) api.log(`Not used, check these yourself: ${left.join(', ')}.`, 'hint'); for (const d of m.bad || []) api.log(`The size ${d.text} contradicts the others and was left out.`, 'hint'); for (const t of m.notes) api.log(`Note: ${t}.`, 'hint');
+    if (left.length) api.log(`Not used, check these yourself: ${left.join(', ')}.`, 'hint'); for (const d of m.bad || []) api.log(`The size ${d.text} contradicts the others and was left out.`, 'hint'); for (const t of new Set(m.notes)) api.log(`Note: ${t}.`, 'hint');
     if (m.seen !== undefined) { const clean = m.score > (m.kind === 'Turned part' ? 0.9 : 0.96); if (m.seen > 0.995) api.log(clean ? 'Checked: the 3D part shows every line of the views.' : 'Checked: the 3D part shows every line of the views, but it also has edges that the drawing does not show. Compare the part with the drawing.', clean ? undefined : 'hint'); else api.log(`Checked: the 3D part shows ${Math.floor(m.seen * 100)}% of the lines of the views. Something is missing: compare the part with the drawing.`, 'err'); }
     api.log('A size that is not written was taken from the lines of the drawing. Compare the part with the drawing before you make it.', 'hint');
   }
   function open(bytes, name) { waiting = { bytes, name }; W().startCommand('PDFTO3D'); }
   if (typeof Commands !== 'undefined') { Commands.defs.PDFTO3D = [PDFTO3D, 'Makes an editable 2D drawing and a 3D solid from the drawing in a PDF in one step']; Object.assign(Commands.aliases, { PDF3D: 'PDFTO3D', PDF2CAD: 'PDFTO3D', PDFTOCAD: 'PDFTO3D' }); }
-  return { areas, angleOf, triple, aligned, candidates, solve, open, understand, model3d, drawing, sort, views, axisOf, fromEnd, turned, buildTurned, section, sized, area, sizeOf, scaleOf, away, whole, flat, upright, angle, boxOf, median };
+  return { areas, angleOf, triple, aligned, candidates, solve, open, understand, model3d, drawing, sort, views, axisOf, fromEnd, turned, buildTurned, agree, bodyOf, section, sized, twoEnded, lookAt, holeNotes, area, sizeOf, scaleOf, away, whole, flat, upright, angle, boxOf, median };
 })();
 if (typeof window !== 'undefined') window.Pdf3D = Pdf3D;
 if (typeof module !== 'undefined') module.exports = Pdf3D;
