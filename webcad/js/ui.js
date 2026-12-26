@@ -10,6 +10,7 @@ const UI = (() => {
     wipeout: '<path d="M2 10h16" class="a"/><rect class="fa" x="6" y="5" width="8" height="10" style="fill:#2b323c"/><rect x="6" y="5" width="8" height="10"/>',
     gradient: '<defs><linearGradient id="icg" x1="0" x2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#fff"/></linearGradient></defs><rect x="3" y="4" width="14" height="12" fill="url(#icg)"/>',
     region: '<path class="fa" d="M3 4h14v12H3z" style="fill-opacity:.25"/><path d="M3 4h14v12H3z"/><circle cx="10" cy="10" r="3"/>',
+    aidraw: '<path d="M3 3h9v7H3z"/><path d="M5 8l2-2.5 1.5 1.5 1-1 1 1.2" stroke-width="1"/><path d="M14.5 10.5l4 2v4.5l-4 2-4-2v-4.5zM10.5 12.5l4 2 4-2M14.5 14.5V19"/><path d="M16.5 2.5l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z" stroke-width="1"/>',
     traceimg: '<path d="M3 4h9v9H3z"/><path d="M4.5 11l2.5-3 2 2 1.2-1.4 1.8 2.4" stroke-width="1"/><circle cx="16" cy="15" r="4.2"/><path d="M8.5 15.5v4h5M14.6 15h2.8M16 13.6v2.8" stroke-width="1"/>',
     pdf3d: '<path d="M4 2h6l3 3v4M4 2v15h4"/><path d="M10 2v3h3"/><path d="M14.5 10.5l4 2v4.5l-4 2-4-2v-4.5zM10.5 12.5l4 2 4-2M14.5 14.5V19"/>',
     pdfimp: '<path d="M5 2h7l4 4v12H5z"/><path d="M12 2v4h4"/><text x="6.2" y="15" font-size="5" font-family="Arial" stroke="none" fill="currentColor">PDF</text>',
@@ -525,7 +526,8 @@ const UI = (() => {
       ] },
       { name: 'Import', items: [
         L('PDFTO3D', 'PDF to\n2D + 3D', 'pdf3d', 'Reads the drawing in a PDF in one click: an editable 2D drawing in real size on layers, and the 3D solid of a turned part, a part with front, top or side views, or a flat part.'),
-        L('TRACEIMAGE', 'Trace\nPicture', 'traceimg', 'Turns a scanned or photographed drawing into lines, arcs and circles in real size: straightens it, sorts it into layers, and marks in red what it is not sure of.'),
+        L('TRACEIMAGE', 'Trace\nPicture', 'traceimg', 'Turns a scanned or photographed drawing into lines, arcs, circles and dimensions in real size, without the internet: straightens it, sorts it into layers, marks in red what it is not sure of, and offers the 3D part where the views allow it.'),
+        L('AIDRAWING', 'AI Reads\nDrawing', 'aidraw', 'Sends the picture of a drawing to the AI service you have set up with your own key, after asking you each time, and proposes the 3D part and its 2D sheet. Check every size.'),
         L('PDFIMPORT', 'PDF\nImport', 'pdfimp', 'Imports the lines, curves, fills and text of a PDF page as editable objects (layer PDF_Geometry).'),
         L('TXT2MTXT', 'Combine\nText', 'mtext', 'Joins several single-line texts into one paragraph of multiline text.'),
         { t: 'col', items: [S('OPEN', 'Import DXF / DWG', 'import', 'Opens a DXF, DWG or Cadora drawing file.'), S('MARKUPIMPORT', 'Markup Import', 'markup', 'Imports a scanned marked-up print and places its notes on layer MARKUP.')] },

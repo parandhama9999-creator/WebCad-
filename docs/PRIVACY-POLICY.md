@@ -1,6 +1,6 @@
 # Privacy Policy — Cadora
 
-Effective date: 15 December 2026 (applies to Cadora v1.2.59 and later)
+Effective date: 26 December 2026 (applies to Cadora v1.2.156 and later)
 
 This policy explains what personal data Cadora handles, why, and what choices you have.
 It was written from a review of the Cadora source code at v1.2.59. It is not legal advice.
@@ -15,7 +15,7 @@ Contact for every privacy question: **parandhama9999@gmail.com**
 - Cadora has **no account, no sign-up and no analytics**. It does not track you.
 - Your drawings, settings and licence key stay on your computer.
 - The **only** time Cadora sends data over the internet is when **you** use the AI assistant
-  (or the AI markup tools) and have chosen an AI provider and entered its key. Then the
+  (or the AI markup tools, or the AI drawing reader) and have chosen an AI provider and entered its key. Then the
   content of that request goes to the provider you chose (section 4).
 - If you use only the drawing features, Cadora sends nothing from your computer.
 
@@ -48,6 +48,12 @@ The AI assistant is off until you add a provider and a key. When you use it, Cad
   dimension values, object types and coordinates, the first 80 objects and the current
   selection (up to 60 objects);
 - images, only if you use the markup import tool.
+
+**The AI drawing reader (`AIDRAWING`)** is different: it sends the **whole picture of the drawing sheet**
+that you choose, with everything on it (title block, company names, notes), and the instructions for
+reading it. It does not send the rest of your drawing. Cadora asks you every time before the picture
+is sent, and nothing is sent unless you answer Yes. Reading a scan with `TRACEIMAGE` and making 2D and
+3D from a PDF with `PDFTO3D` happen on your computer and send nothing.
 
 It is sent to the provider you chose: Anthropic, OpenAI, Google (Gemini), Mistral, Groq,
 DeepSeek, xAI, OpenRouter, or a custom server you enter. Each provider handles that data

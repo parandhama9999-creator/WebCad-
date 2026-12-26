@@ -309,6 +309,15 @@
     "options": []
   },
   {
+    "name": "AIDRAWING",
+    "aliases": [
+      "AIREAD",
+      "DRAWINGTO3D"
+    ],
+    "description": "Sends the picture of a drawing, if you say yes, to the AI service you have set up with your own key, and builds a 3D part and its 2D sheet from the answer as a proposal",
+    "options": []
+  },
+  {
     "name": "ALIASEDIT",
     "aliases": [],
     "description": "Add, remove and list your own command aliases",

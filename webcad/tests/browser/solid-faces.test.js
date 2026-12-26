@@ -36,7 +36,7 @@ async function session(b, work) {
     },
     at: (p) => page.evaluate((p) => { const r = document.getElementById('cv3d').getBoundingClientRect(), q = View3D.toScreen(p); return [r.left + q[0], r.top + q[1]]; }, p),
     hover: async (p) => { const a = await t.at(p); await page.mouse.move(a[0] - 3, a[1] + 1); await page.mouse.move(a[0], a[1]); await quiet(); },
-    click: async (p, ctrl) => { if (ctrl) await page.keyboard.down('Control'); if (p) await t.hover(p); await page.mouse.down(); await page.mouse.up(); if (ctrl) await page.keyboard.up('Control'); await page.waitForTimeout(150); },
+    click: async (p, ctrl) => { if (ctrl) await page.keyboard.down('Control'); if (p) await t.hover(p); await page.mouse.down(); await page.mouse.up(); if (ctrl) await page.keyboard.up('Control'); await page.waitForTimeout(150); await quiet(); },
     type: async (v) => { if (v) await page.keyboard.type(v); await page.keyboard.press('Enter'); await page.waitForTimeout(250); },
     shot: (n) => page.screenshot({ path: path.join(os.tmpdir(), `solid-faces-${n}.png`), clip: { x: 0, y: 230, width: 1220, height: 560 } }),
     prompt: () => page.evaluate(() => (WebCAD._int.req() || {}).prompt || ''),

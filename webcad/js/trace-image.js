@@ -72,7 +72,8 @@ const TraceImage = (() => {
 
   function* TRACEIMAGE(api) { const src = waiting; waiting = null; yield* trace(api, src); }
   /* src: { bytes, name } a file, { ent } a picture in the drawing, { pdf, page, name } a page, or nothing: ask */
-  function* trace(api, src) {
+  /* -> { got, ppi, name, src }, or nothing where there is no picture */
+  function* picture(api, src) {
     const L = window.CadoraPlus2;
     /* a picture that is already in the drawing, or a file */
     if (!src) {
@@ -86,11 +87,14 @@ const TraceImage = (() => {
       else { let url = null; const img = yield* wait(load(src.ent ? src.ent.src : (url = URL.createObjectURL(new Blob([src.bytes]))))); got = pixels(img); if (src.ent) got = clipped(got, src.ent); if (url) { URL.revokeObjectURL(url); ppi = density(src.bytes) * got.k; } }
     } catch (e) { api.log(`${name} cannot be read: ${e.message || e}`, 'err'); return; }
     if (Math.min(got.pic.w, got.pic.h) < 60 || Math.max(got.pic.w, got.pic.h) < 200) { api.log('This picture is too small to be traced.', 'err'); return; }
-    const work = reader(); let made = []; try {
+    return { got, ppi, name, src };
+  }
+  function* trace(api, src0) {
+    const pic = yield* picture(api, src0); if (!pic) return; const { got, ppi, name, src } = pic, work = reader(); let made = []; try {
       let shown = '', res; try { res = yield* wait(work.run(got.pic, {}, (at) => { const t = STAGE[at]; if (t && t !== shown) { shown = t; api.log(`Tracing: ${t}…`, 'muted'); } })); } catch (e) { api.log(`This picture could not be traced: ${e.message || e}`, 'err'); return; }
       let R = res.out; if (!R.pieces.length) { api.log('No lines were found in this picture.', 'err'); return; }
       /* where it goes: over the picture in the drawing, or beside what is there; the size: of the paper where it is known */
-      const e0 = src.ent, quarter = Math.PI / 2, old = !e0 && W().doc.entities.length ? api.extents && api.extents() : null, place = { k: ppi ? 25.4 / ppi : 297 / Math.max(R.w, R.h), x: 0, y: 0, rot: 0 };
+      const e0 = src.ent, quarter = Math.PI / 2, old = !e0 && W().doc.entities.length ? W().extents() : null, place = { k: ppi ? 25.4 / ppi : 297 / Math.max(R.w, R.h), x: 0, y: 0, rot: 0 };
       if (e0) { const m = got.part || { x: 0, y: 0, w: got.pic.w }; place.k = e0.w / m.w * (got.pic.w / R.w); const w = (e0.rot || 0) - R.picture.rot, n = Math.round(w / quarter) * quarter; place.rot = Math.abs(w - n) < 0.1 ? n : w; const u = e0.w / m.w, co = Math.cos(e0.rot || 0), si = Math.sin(e0.rot || 0); place.x = e0.x + (m.x * co - m.y * si) * u; place.y = e0.y + (m.x * si + m.y * co) * u; if (got.part) api.log('Only the part inside the clip is traced.', 'muted'); } else if (old && Number.isFinite(old.x2)) { place.x = old.x2 + R.w * place.k * 0.08; place.y = old.y1; }
       const image = under(got.c, res.flat), put = (R, first, dims) => {
         const list = objects(R, place, dims && R.dims.length ? style(R, place.k) : null); layers(api, new Set([...list.map((e) => e.layer), LAYERS.picture[0]])); const p = { x: place.x, y: place.y, w: R.w * place.k, h: R.h * place.k, rot: place.rot + R.picture.rot };
@@ -119,7 +123,16 @@ const TraceImage = (() => {
       }
       if (!real && (ppi || e0) && R.dims.length) { real = true; R = yield* wait(work.again({ scale: place.k, step: 0, numbers: 'compare' })); put(R, false, true); if (N && N.good && Math.abs(N.k / place.k - 1) > 0.012) api.log(`The size was kept, but the numbers in the picture say that the drawing is ${f(+(N.k / place.k).toPrecision(3))} times as large. Start again and choose Numbers for the real size.`, 'hint'); } measured(api, R, place.k, real);
       const near = 0.3 * place.k; api.log(`Sizes from a picture are only as exact as the picture: here mostly within ±${f(+near.toPrecision(1))}, single ones up to ±${f(+place.k.toPrecision(1))}${R.poor ? ' or worse, it is grainy' : ''}. Check every size against the numbers on the drawing before you make the part.`, 'hint');
+      if (real) yield* solid(api, R, place, name);
     } finally { work.end(); }
+  }
+  /* the views as a clean sheet, and from that the 3D part, where they allow it */
+  function* solid(api, R, place, name) {
+    let r = null; try { r = R.dims.length ? Pdf3D.understand(TracePart.page(R, place.k)) : null; } catch (e) { r = null; } if (!r || !r.k || !Pdf3D.able(r)) { api.log('No 3D part was offered: that needs a turned part with its diameters, or a front view with a top or side view level with it, and dimensions. AIDRAWING can let an AI service of your choice read the picture; it asks before anything is sent.', 'muted'); return; }
+    const a = yield req('keyword', 'Make the 3D part from these views? [Yes/No] <Yes>', { options: ['Yes', 'No'], default: { option: 'Yes' } }); if (!a || opt(a) !== 'Yes') return;
+    const m = yield* Pdf3D.build(api, r); if (!m || !m.solids.length) { if (Kernel.ok()) api.log('The 3D part could not be read from these views by itself. REBUILD makes it from views that you point at.', 'hint'); return; }
+    const b = W().extents(); Pdf3D.place(api, m.solids, m.kind, P(b && Number.isFinite(b.x2) ? b.x2 : place.x + R.w * place.k, place.y + R.h * place.k / 2)); Pdf3D.report(api, r, m);
+    if (m.seen === undefined) api.log('There was no second view that the 3D part could be compared with: check it with care.', 'hint'); api.log(`It comes from ${name === 'The picture' ? 'a picture' : name}: a line or number that was read wrongly makes a wrong part. Lay it beside the drawing and check every size.`, 'hint'); Pdf3D.show3d(); api.markDirty();
   }
   /* what the dimensions say, for comparing with the drawing. They are measured: a figure on the drawing can differ, and then the drawing counts */
   function measured(api, R, k, real) {
@@ -139,6 +152,6 @@ const TraceImage = (() => {
   }
   function open(o) { waiting = o; W().startCommand('TRACEIMAGE'); }
   if (typeof Commands !== 'undefined') { Commands.defs.TRACEIMAGE = [TRACEIMAGE, 'Turns a scanned or photographed drawing into lines, arcs, circles and measured dimensions, reads the numbers to find the real size, and marks what is doubtful']; Object.assign(Commands.aliases, { AUTOTRACE: 'TRACEIMAGE', IMAGETRACE: 'TRACEIMAGE', TRACEPICTURE: 'TRACEIMAGE' }); }
-  return { open, trace, density, objects, pagePicture };
+  return { open, trace, picture, reader, canvas, density, objects, pagePicture };
 })();
 if (typeof window !== 'undefined') window.TraceImage = TraceImage;

@@ -134,12 +134,14 @@ const AIProviders = (() => {
     `No API key saved for ${labelFor(provider)}. Open the AI settings (⚙), paste a key from ${PROVIDERS[provider].hint} and press Save.`;
 
   /* ---------- request builders (pure, testable) ---------- */
+  /* models that refuse a request which sets the temperature */
+  const fixedTemperature = (model) => /(^|\/)(claude|gpt-5|o\d)/i.test(String(model || ''));
   function build(provider, model, url, { system, messages, json, maxTokens = 16000, temperature = 0, cache = true }) {
     const P = PROVIDERS[provider];
     if (P.shape === 'anthropic') {
       const sysText = json ? system + '\n\nReply with a single JSON object only, no other text.' : system;
       const body = {
-        model, max_tokens: maxTokens, temperature,
+        model, max_tokens: maxTokens,
         /* Anthropic prompt caching: cache_control marks the stable system prefix as reusable.
            Short prompts are simply not cached by the provider; long ones are. */
         system: cache ? [{ type: 'text', text: sysText, cache_control: { type: 'ephemeral' } }] : sysText,
@@ -162,7 +164,7 @@ const AIProviders = (() => {
     }
     // OpenAI-compatible chat completions
     const body = {
-      model, temperature,
+      model, ...(fixedTemperature(model) ? {} : { temperature }),
       messages: [{ role: 'system', content: system + (json ? '\n\nReply with a single JSON object only.' : '') }, ...messages.map((m) => ({
         role: m.role,
         content: m.images && m.images.length ? [{ type: 'text', text: m.text }, ...m.images.map((d) => ({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + d } }))] : m.text,
@@ -231,7 +233,7 @@ const AIProviders = (() => {
   }
 
   /* ---------- transport ---------- */
-  async function transport(provider, url, body) {
+  async function transport(provider, url, body, timeout = TIMEOUT_MS) {
     if (companyBlocked(provider)) throw new Error(`Company mode is on: hosted provider "${labelFor(provider)}" is blocked. Only Ollama / LM Studio are allowed — switch provider in AI settings (⚙) or turn Company mode off.`);
     if (window.WebCADAI && window.WebCADAI.transport) return window.WebCADAI.transport(body, provider, url);
     if (isDesktop()) {
@@ -253,12 +255,12 @@ const AIProviders = (() => {
     else if (key) headers.authorization = 'Bearer ' + key;
     /* a stalled connection must not leave the panel spinning forever */
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+    const timer = setTimeout(() => ctrl.abort(), timeout);
     let r;
     try {
       r = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
     } catch (e) {
-      if (e && e.name === 'AbortError') throw new Error(`The AI service did not answer within ${Math.round(TIMEOUT_MS / 1000)} s. Check your connection and try again.`);
+      if (e && e.name === 'AbortError') throw new Error(`The AI service did not answer within ${Math.round(timeout / 1000)} s. Check your connection and try again.`);
       const host = hostOf(url);
       const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
       if (local) throw new Error(`Could not reach the local AI server at ${url} (${(e && e.message) || e}). Is Ollama / LM Studio running? A page served from a web server may also be blocked by the server's CORS setting; the desktop app has no such limit.`);
@@ -278,6 +280,7 @@ const AIProviders = (() => {
     }
     return j;
   }
+  const cutOff = (r) => r.stop_reason === 'max_tokens' || [r.candidates, r.choices].some((l) => l && l[0] && /^(MAX_TOKENS|length)$/.test(l[0].finishReason || l[0].finish_reason || ''));
   async function complete(opts) {
     const c = config();
     const P = PROVIDERS[c.provider];
@@ -285,8 +288,10 @@ const AIProviders = (() => {
     if (!c.url) throw new Error(`Enter the server address for ${labelFor(c.provider)} in AI settings (⚙).`);
     if (P.key && !(await hasKey(c.provider))) throw new Error(noKeyMessage(c.provider));
     const { url, body } = build(c.provider, c.model, c.url, opts);
-    const res = await transport(c.provider, url, body);
+    const res = await transport(c.provider, url, body, opts.timeout);
     logUsage(c.provider, usageOf(c.provider, res));
+    /* whole: half an answer is of no use */
+    if (opts.whole && cutOff(res)) throw new Error('The answer was longer than allowed and was cut off. Try again, or choose another model.');
     return parse(c.provider, res);
   }
   /* pull the first JSON object out of a reply (models sometimes add fences or prose) */
@@ -396,6 +401,6 @@ const AIProviders = (() => {
   }
   const label = () => { const c = config(); return `${PROVIDERS[c.provider].label} · ${c.model}`; };
 
-  return { PROVIDERS, config, saveConfig, build, parse, complete, extractJSON, settingsHTML, bindSettings, label, transport, hasKey, noKeyMessage, modelSupportsImages, usageOf, isDev, setCompanyMode, companyBlocked, COMPANY_LOCAL, sessionUsage: () => ({ ...sessionUsage }) };
+  return { PROVIDERS, config, saveConfig, build, parse, complete, extractJSON, settingsHTML, bindSettings, label, hostOf, transport, hasKey, noKeyMessage, modelSupportsImages, usageOf, isDev, setCompanyMode, companyBlocked, COMPANY_LOCAL, sessionUsage: () => ({ ...sessionUsage }) };
 })();
 if (typeof window !== 'undefined') window.AIProviders = AIProviders;   // the assistant panel reads it from window

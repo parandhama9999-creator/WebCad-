@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.156
+- **From a scan to 3D, inside Cadora.** After TRACEIMAGE has settled the real size, it offers to make the 3D part from the traced views. This works without internet, for turned parts and for parts with a front view and views level with it. The command line says how many of the traced lines the solid shows. When the views or numbers are not clear enough, it says why and leaves the 2D.
+- The clean-up before the 3D part closes corners and roundings, joins broken dashed lines, sorts out centre lines and hatching, and leaves out scraps of letters.
+- **New command AIDRAWING (AI Reads Drawing on the *Insert* tab), optional.** An AI service of your choice looks at a scan, a photo or a picture page of a PDF and describes the part; Cadora checks that description, builds the solid from it, and can make a dimensioned 2D sheet of it.
+  - You need an API key of your own from a provider; the provider bills you for each use. A model on your own computer that can look at pictures works too.
+  - Cadora asks **every time** before the picture is sent, and Enter means No. In company mode nothing is sent to a hosted service.
+  - The result is compared with the lines and numbers that Cadora traced and read itself, and differences are listed. It is a proposal that you keep or refuse. **An AI can misread a drawing: check every size.**
+- AI assistant: requests no longer contain a setting (temperature) that newer models refuse. Before, those models answered with an error.
+- PDFTO3D and TRACEIMAGE put a new drawing beside what the drawing already holds. Before, it was put on top of it.
+- Pressing Esc while a command waits for something slow, and starting another one: the late result no longer disturbs the new command.
+
 ## v1.2.155
 - TRACEIMAGE reads the numbers at the dimension lines of a scan or a photo. This happens inside Cadora: no internet, the drawing does not leave the computer.
 - **The real size comes from the numbers.** When several numbers agree with the lengths of their dimension lines, the command line says how many and pressing Enter takes that size. Before, one size always had to be given by hand. That is still possible.

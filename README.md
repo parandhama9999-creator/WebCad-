@@ -48,7 +48,8 @@ The AutoCAD 2027-aligned ribbon and command line expose 460+ command definitions
 
 - Mesh & OpenCascade/replicad 3D modeling: primitives, extrude, revolve, sweep, loft, helix, booleans (Rust BSP CSG on desktop), slice, shell, fillet/chamfer edges, NURBS/mesh surfaces, 3D move/rotate/scale/mirror/array, visual styles, ViewCube, orbit, `VIEWBASE`/`VIEWSECTION`/`VIEWDETAIL`, one-click dimensioned drawings (`3DTO2D`), `FLATSHOT`, mass properties, STEP/IGES/STL/OBJ output.
 - `PDFTO3D`: a PDF drawing becomes editable 2D in real size on layers and, for turned parts, parts with several views and flat parts, a 3D solid, in one click
-- `TRACEIMAGE`: a scanned or photographed drawing becomes lines, arcs and circles on layers, with dimensions that are measured and compared with the numbers in the picture; doubtful places are marked in red
+- `TRACEIMAGE`: a scanned or photographed drawing becomes lines, arcs and circles on layers, with dimensions that are measured and compared with the numbers in the picture; doubtful places are marked in red; where the views are clear, a 3D solid is made from them, offline
+- `AIDRAWING` (optional, with your own API key or a local model): an AI service reads a scanned drawing and proposes the solid and a dimensioned sheet; Cadora asks before every picture is sent and compares the result with its own trace
 - Fastener and tool library with 2D and 3D parts (ISO/DIN families excluded by default pending provenance verification).
   To re-enable them, set `window.WEBCAD_BUILD_CONFIG = { excludeIsoDin: false }` before `js/fastlib.js` loads, or change `excludeIsoDin: true` to `false` in `webcad/js/fastlib.js`.
 - AI Assistant (`AI`, local zero-token routing + BYOK), Text to Drawing (`TEXT2DWG` with Rust T2D DSL engine) and Markup Assist (`MARKUPIMPORT`).

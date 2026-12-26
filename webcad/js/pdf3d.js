@@ -852,33 +852,38 @@ const Pdf3D = (() => {
     if (page.paths.length < 3) { yield* scanned(api, { pdf, page: n, name }); return; }
     const r = understand(page); let k = r.k;
     if (!k) { const v = yield ask('number', 'No sizes could be read. Enter the scale: real units for 1 mm of paper <1>', { default: 1 }); k = typeof v === 'number' && v > 0 ? v : 1; if (r.model) r.model = null; }
-    let solids = [], made3 = null;
-    const able = r.model || r.ball || triple(r.V) || r.S.texts.some((t) => /thk|thick/i.test(t.s));      // is there anything to make a solid from?
-    if (able && !Kernel.ok()) { api.log('Loading the 3D kernel…', 'muted'); yield* wait(Kernel.load()); }
-    if (!able) { /* the 2D is all there is */ } else if (!Kernel.ok()) api.log('3D kernel could not be loaded: only the 2D drawing was made.', 'err');
-    else {
-      api.log('Building the 3D part…', 'muted'); yield* wait(new Promise((f) => setTimeout(f, 20)));
-      try { const g = model3d(r, api.S.projAngle === 'third' ? 'third' : 'first'); let last = Date.now(); for (;;) { const q = g.next(); if (q.done) { made3 = q.value; break; } if (Date.now() - last > 150) { yield* wait(new Promise((f) => setTimeout(f, 0))); last = Date.now(); } } if (made3) solids = made3.solids; } catch (e) { api.log(`The 3D part could not be built: ${e.message || e}`, 'err'); }
-    }
+    const made3 = able(r) ? yield* build(api, r) : null, solids = made3 ? made3.solids : [];
     for (const [nm, c, lt] of Object.values(LAYERS)) if (!api.layerExists(nm)) api.allLayers().push({ ...W().newLayer(nm, c), ...(lt ? { lt } : {}) });
     /* From here on nothing waits any more, so that all of it is one step of undo. It is put beside what the drawing already holds */
-    const old = W().doc.entities.length ? api.extents && api.extents() : null, dx = old && Number.isFinite(old.x2) ? old.x2 + page.w * k * 0.1 : 0, ents = drawing(r.S, k), move = G.mTranslate(dx, 0); for (const e of ents) api.add(dx ? Ent.transform(e, move) : e);
+    const old = W().doc.entities.length ? W().extents() : null, dx = old && Number.isFinite(old.x2) ? old.x2 + page.w * k * 0.1 : 0, ents = drawing(r.S, k), move = G.mTranslate(dx, 0); for (const e of ents) api.add(dx ? Ent.transform(e, move) : e);
     api.log(`${name || 'PDF'}: ${ents.length} objects, ${k === 1 ? 'full size' : `in real size (1 mm on the paper is ${+k.toFixed(4)})`}, sorted into layers.`);
     if (solids.length) {
-      if (!api.layerExists('3D')) api.allLayers().push(W().newLayer('3D', 9));
-      const b = solids.map((s) => s.boundingBox.bounds), lo = [0, 1, 2].map((i) => Math.min(...b.map((q) => q[0][i]))), hi = [0, 1, 2].map((i) => Math.max(...b.map((q) => q[1][i]))), gap = Math.max(...hi.map((v, i) => v - lo[i])) * 0.3, to = [dx + page.w * k + gap - lo[0], page.h * k / 2 - (lo[1] + hi[1]) / 2, -lo[2]];
-      const made = solids.map((s, i) => api.add({ ...Kernel.toEnt(Kernel.placed(s, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...to, 1]), solids.length > 1 ? `Part ${i + 1}` : made3.kind), layer: '3D', color: COLORS[i % COLORS.length] })), vol = solids.reduce((v, s) => v + Kernel.massProps(s).volume, 0), f = (v) => String(+v.toFixed(3));
-      api.log(`3D: ${made.length} solid(s), ${hi.map((v, i) => f(v - lo[i])).join(' x ')}, volume ${f(vol)}.`); report(api, r, made3);
-      W()._int.setWorkspace('3d', false); View3D.setStyle('Shaded with edges'); View3D.setView('SE Isometric', { instant: true }); if (W().zoomExtents) W().zoomExtents();
+      place(api, solids, made3.kind, P(dx + page.w * k, page.h * k / 2)); report(api, r, made3); show3d();
     } else {
       api.log('The 3D of this drawing could not be read by itself: only the 2D was made. It works for turned parts, for parts with a front view and a top or side view level with it, and for flat parts with their thickness in words. For others use REBUILD: click inside each view.', 'hint');
       W().zoomExtents && W().zoomExtents();
     }
     api.markDirty();
   }
-  /* a page that holds only a picture: its lines can be traced, but no sizes are read from it and no solid is made */
+  /* is there anything to make a solid from? */
+  const able = (r) => !!(r.model || r.ball || triple(r.V) || r.S.texts.some((t) => /thk|thick/i.test(t.s)));
+  function* kernel(api) { if (Kernel.ok()) return true; api.log('Loading the 3D kernel…', 'muted'); yield* window.DrawingViews.waitFor(Kernel.load()); return Kernel.ok(); }
+  function* build(api, r) {
+    const wait = window.DrawingViews.waitFor; if (!(yield* kernel(api))) { api.log('3D kernel could not be loaded: only the 2D drawing was made.', 'err'); return null; }
+    api.log('Building the 3D part…', 'muted'); yield* wait(new Promise((f) => setTimeout(f, 20)));
+    try { const g = model3d(r, api.S.projAngle === 'third' ? 'third' : 'first'); let last = Date.now(); for (;;) { const q = g.next(); if (q.done) return q.value; if (Date.now() - last > 150) { yield* wait(new Promise((f) => setTimeout(f, 0))); last = Date.now(); } } } catch (e) { api.log(`The 3D part could not be built: ${e.message || e}`, 'err'); return null; }
+  }
+  /* the solids stand on the ground, to the right of a point */
+  function place(api, solids, name, at) {
+    if (!api.layerExists('3D')) api.allLayers().push(W().newLayer('3D', 9));
+    const b = solids.map((s) => s.boundingBox.bounds), lo = [0, 1, 2].map((i) => Math.min(...b.map((q) => q[0][i]))), hi = [0, 1, 2].map((i) => Math.max(...b.map((q) => q[1][i]))), gap = Math.max(...hi.map((v, i) => v - lo[i])) * 0.3, to = [at.x + gap - lo[0], at.y - (lo[1] + hi[1]) / 2, -lo[2]];
+    const made = solids.map((s, i) => api.add({ ...Kernel.toEnt(Kernel.placed(s, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...to, 1]), solids.length > 1 ? `Part ${i + 1}` : name), layer: '3D', color: COLORS[i % COLORS.length] })), vol = solids.reduce((v, s) => v + Kernel.massProps(s).volume, 0), f = (v) => String(+v.toFixed(3));
+    api.log(`3D: ${made.length} solid(s), ${hi.map((v, i) => f(v - lo[i])).join(' x ')}, volume ${f(vol)}.`); return made;
+  }
+  function show3d() { W()._int.setWorkspace('3d', false); View3D.setStyle('Shaded with edges'); View3D.setView('SE Isometric', { instant: true }); if (W().zoomExtents) W().zoomExtents(); }
+  /* a page that holds only a picture: its lines can be traced, but the tracing of pictures does the rest, up to the solid */
   function* scanned(api, src) {
-    api.log('There are no lines on this page: it is a scan or a photo. The best way is the PDF, DWG or DXF from the CAD program itself. Without it the picture can be traced: that gives the 2D drawing.', 'hint');
+    api.log('There are no lines on this page: it is a scan or a photo. The best way is the PDF, DWG or DXF from the CAD program itself. Without it the picture can be traced: that gives the 2D drawing, and the 3D part where the views and numbers are clear enough.', 'hint');
     const r = yield { type: 'keyword', prompt: 'Trace the picture of this page? [Yes/No] <Yes>', options: ['Yes', 'No'], default: { option: 'Yes' } }; if (r && r.option === 'Yes') yield* window.TraceImage.trace(api, src);
   }
   function report(api, r, m) {
@@ -889,7 +894,7 @@ const Pdf3D = (() => {
   }
   function open(bytes, name) { waiting = { bytes, name }; W().startCommand('PDFTO3D'); }
   if (typeof Commands !== 'undefined') { Commands.defs.PDFTO3D = [PDFTO3D, 'Makes an editable 2D drawing and a 3D solid from the drawing in a PDF in one step']; Object.assign(Commands.aliases, { PDF3D: 'PDFTO3D', PDF2CAD: 'PDFTO3D', PDFTOCAD: 'PDFTO3D' }); }
-  return { scanned, areas, angleOf, triple, aligned, candidates, solve, open, understand, model3d, drawing, sort, views, axisOf, fromEnd, turned, buildTurned, agree, bodyOf, section, sized, twoEnded, lookAt, holeNotes, area, sizeOf, scaleOf, away, whole, flat, upright, angle, boxOf, median };
+  return { scanned, able, kernel, build, place, show3d, report, areas, angleOf, triple, aligned, candidates, solve, open, understand, model3d, drawing, sort, views, axisOf, fromEnd, turned, buildTurned, agree, bodyOf, section, sized, twoEnded, lookAt, holeNotes, area, sizeOf, scaleOf, away, whole, flat, upright, angle, boxOf, median };
 })();
 if (typeof window !== 'undefined') window.Pdf3D = Pdf3D;
 if (typeof module !== 'undefined') module.exports = Pdf3D;
