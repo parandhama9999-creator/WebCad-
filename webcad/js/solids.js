@@ -552,26 +552,33 @@ const Solid3D = (() => {
       return;
     }
   }
-  /* what EXTRUDE works on: closed drawn objects, and flat faces of solids taken with Ctrl + click */
-  function* profilesOrFaces(api) {
-    const faces = facePicker(api), picked = [];
+  /* what EXTRUDE and REVOLVE work on: closed drawn objects, and flat faces of solids taken with Ctrl + click.
+     o.open: open curves are returned too (REVOLVE); o.surf: every curve counts as open, for surfaces */
+  function* profilesOrFaces(api, o = { verb: 'extrude', done: 'extruded' }) {
+    const faces = o.surf ? null : facePicker(api), picked = [];
     if (faces) {
       api.log('Ctrl + click takes a flat face of a solid (again: leaves it out).', 'muted');
       api.preview = () => { const out = picked.flatMap((a) => faces.lit(a, PressPull.CHOSEN)), a = View3D.ctrlHeld() ? faces.under() : null; if (a && a.pl && !picked.some((x) => x.id === a.id)) out.push(...faces.lit(a)); return out; };
     }
     const ctrlPick = faces && (() => {
       const a = faces.under(); if (!a) { api.log('No face there. Point at a face of a solid.'); return; }
-      if (!a.pl) { api.log('Only flat faces can be extruded.'); return; }
+      if (!a.pl) { api.log(`Only flat faces can be ${o.done}.`); return; }
       const i = picked.findIndex((x) => x.id === a.id); if (i >= 0) picked.splice(i, 1); else picked.push(a);
       api.log(`${picked.length} face(s) selected`);
     });
-    const ids = (yield req('select', 'Select objects to extrude', { ctrlPick })) || []; api.preview = null;
+    const ids = (yield req('select', o.surf ? 'Select curves to revolve as surfaces' : `Select objects to ${o.verb}`, { ctrlPick })) || []; api.preview = null;
     const ok = ids.filter((id) => api.editable(id)); if (ok.length < ids.length) api.log(`${ids.length - ok.length} object(s) on locked layers were ignored.`);
     if (!ok.length && !picked.length) { api.log('Nothing selected.'); return []; }
     const isOpen = (e) => e.type === 'line' || e.type === 'arc' || (e.type === 'pline' && !e.closed && G.dist(e.pts[0], e.pts[e.pts.length - 1]) > 1e-9) || (e.type === 'spline' && !e.closed);
+    if (o.open) {
+      const curve = (id) => { const e = api.get(id); if (!(o.surf ? ['line', 'arc', 'circle', 'ellipse', 'pline', 'spline'].includes(e.type) : isOpen(e) && window.Kernel && Kernel.ok())) return null; const p = pathOf({ ...e, plane: undefined }); return p && { id, e, curve: true, loop: p.closed ? [...p.pts, p.pts[0]] : p.pts }; };
+      const curves = ok.map(curve).filter(Boolean), rest = ok.filter((id) => !curves.some((c) => c.id === id));
+      return [...curves, ...(rest.length ? profilesFrom(api, rest) : []), ...picked.map(faceProfile)];
+    }
     if (!picked.length && Commands.extrudeOpen && ok.every((id) => isOpen(api.get(id)))) { yield* Commands.extrudeOpen(api, ok); return []; }      // open curves make surfaces
-    return [...(ok.length ? profilesFrom(api, ok) : []), ...picked.map((a) => ({ id: null, face: a, e: { type: 'region', loops: a.loops, plane: a.pl }, loop: a.loops[0].map((q) => [q.x, q.y]) }))];
+    return [...(ok.length ? profilesFrom(api, ok) : []), ...picked.map(faceProfile)];
   }
+  const faceProfile = (a) => ({ id: null, face: a, e: { type: 'region', loops: a.loops, plane: a.pl }, loop: a.loops[0].map((q) => [q.x, q.y]) });
   /* closed shapes of one sketch that lie inside another become holes of it (the nearest outer one) */
   function nestProfiles(profs) {
     const sk = profs.every((p) => p.e.sk != null && p.e.sk === profs[0].e.sk && (!Ent.hasPlane || !Ent.hasPlane(p.e) === !Ent.hasPlane(profs[0].e)));
@@ -596,53 +603,212 @@ const Solid3D = (() => {
   }
   function profileFace(e) { const f = Kernel.faceOf(e); if (!f) throw new Error('the profile cannot be made into a face'); return f; }
   function removeProfiles(api, profs) { if ((W().S.delobj ?? 1) !== 0) for (const p of profs) if (p.id != null) api.remove(p.id); }
-  function* REVOLVE(api) {
-    const ids = yield* Commands.selectObjects(api, 'Select objects to revolve');
-    if (!ids) return;
-    const profs = profilesFrom(api, ids); if (!profs.length) return;
-    let a = yield req('point', 'Specify axis start point or define axis by [Object/X/Y]', { options: ['Object', 'X', 'Y'] });
-    let A, U, ax3 = null, u3 = null;
-    if (opt(a) === 'X') { A = [0, 0]; U = [1, 0]; }
-    else if (opt(a) === 'Y') { A = [0, 0]; U = [0, 1]; }
-    else if (opt(a) === 'Object') {
-      const r = yield req('entity', 'Select an object (line) to use as the axis'); if (!r || !r.id) return;
-      const e = api.get(r.id); if (!e || e.type !== 'line') { api.log('Select a line.'); return; }
-      if (Ent.hasPlane && Ent.hasPlane(e)) {
-        const w1 = Ent.planeTo3D(e.plane, P(e.x1, e.y1)), w2 = Ent.planeTo3D(e.plane, P(e.x2, e.y2));
-        ax3 = [w1.x, w1.y, w1.z || 0]; u3 = [w2.x - w1.x, w2.y - w1.y, (w2.z || 0) - (w1.z || 0)];
-      }
-      A = [e.x1, e.y1]; U = [e.x2 - e.x1, e.y2 - e.y1];
-    } else {
-      if (!isPt(a)) return;
-      api.preview = (c) => [{ type: 'line', x1: a.x, y1: a.y, x2: c.x, y2: c.y }];
-      const b = yield req('point', 'Specify axis endpoint', { base: a }); if (!isPt(b)) return;
-      A = [a.x, a.y]; U = [b.x - a.x, b.y - a.y];
-      ax3 = [a.x, a.y, a.z || 0]; u3 = [b.x - a.x, b.y - a.y, (b.z || 0) - (a.z || 0)];
+  /* ---------------- axes and planes in space, as REVOLVE, MIRROR3D and SLICE ask for them ---------------- */
+  const vv = CSG3.vec, arr3 = (p) => [p.x, p.y, p.z || 0], obj3 = (a) => ({ x: a[0], y: a[1], z: a[2] }), GUIDE = 0x9fd0ff, PLANE = 0x34d1ff, PICKED = 0xff8c1a;
+  /* polylines in space; the 2D view shows them from above */
+  const lines3 = (polys, color = GUIDE, wide = 0) => (in3D() ? [{ type: 'hl3d', polys, color, dots: false, ...(wide ? { wide } : {}) }] : polys.map((l) => ({ type: 'pline', pts: l.map((q) => P(q[0], q[1])) })));
+  /* the axes of the user coordinate system (the world when none is set) */
+  function ucsAxes() {
+    const u = W().doc.ucs; if (!u) return { o: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+    if (u.pl) return { o: arr3(u.pl.o), x: arr3(u.pl.x), y: arr3(u.pl.y), z: planeNormal3(u.pl) };
+    const c = Math.cos(u.ang || 0), s = Math.sin(u.ang || 0); return { o: [u.ox, u.oy, 0], x: [c, s, 0], y: [-s, c, 0], z: [0, 0, 1] };
+  }
+  /* middle and half diagonal of some objects */
+  function boxOf(es) {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], add = (x, y, z) => { const q = [x, y, z]; for (let k = 0; k < 3; k++) { if (q[k] < lo[k]) lo[k] = q[k]; if (q[k] > hi[k]) hi[k] = q[k]; } };
+    for (const e of es) {
+      if (e.type === 'solid') { const v = world(e).v; for (let i = 0; i + 2 < v.length; i += 3) add(v[i], v[i + 1], v[i + 2]); continue; }
+      const p = pathOf(e); if (p) p.pts.forEach((q) => add(q[0], q[1], q[2] || 0)); else { const b = Ent.bbox(e), z = Ent.hasPlane(e) ? e.plane.o.z || 0 : e.z || 0; add(b.x1, b.y1, z); add(b.x2, b.y2, z); }
     }
-    if (Math.hypot(...(u3 || U)) < 1e-9) return;
-    api.preview = null;
-    const ang = yield req('number', 'Specify angle of revolution <360>', { default: 360 });
-    const deg = typeof ang === 'number' ? ang : 360;
-    if (Math.abs(deg) < 1e-6) return;
-    for (const p of profs) {
-      const pl = Ent.hasPlane && Ent.hasPlane(p.e) ? p.e.plane : null;
-      let Al = A, Ul = U;
-      if (pl && ax3 && u3) {
-        const p1 = Ent.planeFrom3D(pl, { x: ax3[0], y: ax3[1], z: ax3[2] });
-        const p2 = Ent.planeFrom3D(pl, { x: ax3[0] + u3[0], y: ax3[1] + u3[1], z: ax3[2] + u3[2] });
-        Al = [p1.x, p1.y]; Ul = [p2.x - p1.x, p2.y - p1.y];
-      }
-      if (Math.hypot(...Ul) < 1e-9) { api.log('Axis cannot be perpendicular to the sketch plane; a profile was skipped.'); continue; }
-      // profiles must lie on one side of the axis
-      const n = [-Ul[1], Ul[0]];
-      const side = p.loop.map(([x, y]) => (x - Al[0]) * n[0] + (y - Al[1]) * n[1]);
-      if (side.some((v) => v < -1e-6) && side.some((v) => v > 1e-6)) { api.log('A profile crosses the axis of revolution; it was skipped.'); continue; }
-      const dcl = Math.max(-360, Math.min(360, deg));
-      let ex = feat(exact('Revolve', () => Kernel.revolve(profileFace(p.e), Al, Ul, dcl)), { op: 'revolve', prof: Features.profileCopy(p.e), ...sketchLink(p.e), A: [...Al], U: [...Ul], deg: dcl });
-      if (ex && pl) ex = { ...ex, m: planeMat(pl) };
-      api.add({ ...(ex || solidEnt(meshOnPlane(CSG3.revolve(p.loop, Al, Ul, dcl * Math.PI / 180, Math.max(24, SEG())), pl), 'Revolve')), ...keepProps(p.e) });
+    return lo[0] > hi[0] ? { c: [0, 0, 0], r: 50 } : { c: lo.map((v, k) => (v + hi[k]) / 2), r: Math.max(1e-3, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2) };
+  }
+  /* a plane, drawn as a sheet across the objects (from above: as a line) */
+  function planeShow(p, n, box) {
+    const c = vv.sub(box.c, vv.mul(n, vv.dot(vv.sub(box.c, p), n))), r = box.r * 1.15, u = Math.abs(n[2]) < 0.99 ? vv.norm(vv.cross([0, 0, 1], n)) : [1, 0, 0], v = vv.cross(n, u), at = (a, b) => vv.add(c, vv.add(vv.mul(u, a * r), vv.mul(v, b * r)));
+    if (!in3D()) return Math.abs(n[2]) < 0.999 ? lines3([[at(-1, 0), at(1, 0)]]) : [];
+    const q = [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)];
+    return [{ type: 'tint3d', v: q.flat(), t: [0, 1, 2, 0, 2, 3], color: PLANE, opacity: 0.12 }, ...lines3([[...q, q[0]]], PLANE)];
+  }
+  /* where a plane cuts the surface of a solid */
+  function cutLines(e, p, n) {
+    const m = world(e), v = m.v, t = m.t, k = vv.dot(n, p), d = new Float64Array(v.length / 3), out = []; let far = 0;
+    for (let i = 0; i < d.length; i++) { d[i] = v[3 * i] * n[0] + v[3 * i + 1] * n[1] + v[3 * i + 2] * n[2] - k; far = Math.max(far, Math.abs(d[i])); }
+    const eps = far * 1e-9 + 1e-9, at = (i) => [v[3 * i], v[3 * i + 1], v[3 * i + 2]];
+    for (let i = 0; i + 2 < t.length; i += 3) {
+      const q = [t[i], t[i + 1], t[i + 2]], hit = [];
+      for (let j = 0; j < 3; j++) { const a = q[j], b = q[(j + 1) % 3]; if (Math.abs(d[a]) <= eps) hit.push(at(a)); else if (Math.abs(d[b]) > eps && d[a] > 0 !== d[b] > 0) hit.push(vv.lerp(at(a), at(b), d[a] / (d[a] - d[b]))); }
+      if (hit.length === 2) out.push(hit);
     }
-    removeProfiles(api, profs);
+    return out;
+  }
+  let lastPlane = null;      // MIRROR3D Last
+  /* Asks for a plane. Returns { p, n } (a point and the unit normal), { tool } for a cutting surface, or null.
+     o.show(p, n): what to display while the plane is being given; o.slice: the options and the short way (two points) of SLICE */
+  function* askPlane(api, o) {
+    const U = ucsAxes(), wp = activeWorkPlane(), up = W().doc.ucs ? U.z : wp ? planeNormal3(wp) : U.z;
+    const words = [...(o.slice ? ['planar Object', 'Surface'] : ['Object', 'Last']), 'Zaxis', 'View', 'XY', 'YZ', 'ZX', '3points'], list = `[${words.join('/')}] <3points>`;
+    const small = (n, ...by) => vv.len(n) < 1e-9 * by.reduce((k, v) => k * vv.len(v), 1) || vv.len(n) < 1e-12, show = (p, n) => (vv.len(n) < 1e-9 ? [] : o.show(p, vv.norm(n)));
+    function* ask(prompt, see, more) { api.preview = see ? (c) => see(arr3(c)) : null; const r = yield req('point', prompt, more); api.preview = null; return isPt(r) ? arr3(r) : r; }
+    for (;;) {
+      const r = yield* ask(o.slice ? `Specify start point of the slicing plane or ${list}` : `Specify first point of the mirror plane (3 points) or ${list}`, null, { options: words, default: { option: '3points' } }), k = opt(r);
+      if (r == null) return null;
+      if (k === 'Object' || k === 'planar Object') { const a = yield* planeObject(api); if (a) return a; continue; }
+      if (k === 'Surface') {
+        const s = yield req('entity', 'Select the surface to cut with'), e = s && s.id ? api.get(s.id) : null;
+        if (e && e.type === 'solid' && e.surface && window.Kernel && Kernel.ok() && Kernel.hasBrep(e)) return { tool: Kernel.shapeOf(e), id: s.id };
+        if (e) api.log('That is not a surface.'); continue;
+      }
+      if (k === 'Last') { if (lastPlane) return lastPlane; api.log('No mirror plane has been used yet.'); continue; }
+      if (k === 'Zaxis') {
+        const a = yield* ask('Specify a point on the plane'); if (!Array.isArray(a)) return null;
+        const b = yield* ask('Specify a point on the Z axis of the plane (straight out of it)', (c) => [...lines3([[a, c]]), ...show(a, vv.sub(c, a))], { base: obj3(a) }); if (!Array.isArray(b)) return null;
+        if (vv.len(vv.sub(b, a)) < 1e-9) { api.log('The two points are the same.'); continue; }
+        return { p: a, n: vv.norm(vv.sub(b, a)) };
+      }
+      if (k && k !== '3points') {
+        const n = k === 'View' ? (in3D() ? View3D.zoomer.state().dir : [0, 0, 1]) : { XY: U.z, YZ: U.x, ZX: U.y }[k];
+        const q = yield* ask(`Specify a point on the ${k === 'View' ? 'view' : k} plane <0,0,0>`, (c) => show(c, n), { default: obj3(U.o) }); if (!Array.isArray(q)) return null;
+        return { p: q, n: vv.norm(n) };
+      }
+      const a = k ? yield* ask('Specify first point on plane') : r; if (!Array.isArray(a)) return null;
+      const quick = o.slice && !k, b = yield* ask('Specify second point on plane', (c) => [...lines3([[a, c]]), ...(quick ? show(a, vv.cross(vv.sub(c, a), up)) : [])], { base: obj3(a) }); if (!Array.isArray(b)) return null;
+      const ab = vv.sub(b, a); if (vv.len(ab) < 1e-9) { api.log('The two points are the same.'); continue; }
+      const across = vv.cross(ab, up); if (quick && !small(across, ab)) return { p: a, n: vv.norm(across) };      // square to the drawing plane
+      const c = yield* ask('Specify third point on plane <square to the drawing plane>', (q) => [...lines3([[a, b, q, a]]), ...show(a, vv.cross(ab, vv.sub(q, a)))], { base: obj3(b), default: null });
+      const n = Array.isArray(c) ? vv.cross(ab, vv.sub(c, a)) : across;
+      if (small(n, ab)) { api.log('The three points lie on one line, so they do not fix a plane.'); continue; }
+      return { p: a, n: vv.norm(n) };
+    }
+  }
+  /* the plane of a drawn object, or of a flat face of a solid */
+  function* planeObject(api) {
+    const faces = facePicker(api);
+    api.preview = () => { const a = faces && faces.under(); return a && a.pl ? faces.lit(a) : []; };
+    const r = yield req('entity', 'Select a circle, arc, ellipse, flat polyline or a flat face of a solid'); api.preview = null;
+    const e = r && r.id ? api.get(r.id) : null; if (!e) return null;
+    if (e.type === 'solid') { const a = faces && faces.under(); if (a && a.pl) return { p: arr3(a.pl.o), n: a.n }; api.log(faces ? 'That face is curved: it has no plane.' : 'Faces of solids are picked in the 3D view.'); return null; }
+    if (!['circle', 'arc', 'ellipse', 'pline', 'spline', 'region', 'hatch'].includes(e.type)) { api.log('That object does not lie in one plane of its own.'); return null; }
+    const pl = Ent.hasPlane(e) ? e.plane : null; return { p: pl ? arr3(pl.o) : [0, 0, 0], n: planeNormal3(pl) };
+  }
+  /* straight pieces of an object that can be an axis, as [a, b] in space */
+  function straightParts(e) {
+    if (e.type === 'solid') return window.Kernel && Kernel.ok() && Kernel.hasBrep(e) ? Kernel.edgeList(Kernel.shapeOf(e)).filter((x) => x.pts.length === 2).map((x) => x.pts) : [];
+    if (e.type === 'poly3d') return e.pts.slice(1).map((q, i) => [arr3(e.pts[i]), arr3(q)]);
+    if (e.type !== 'line' && e.type !== 'pline') return [];
+    const up = (q) => (Ent.hasPlane(e) ? arr3(Ent.planeTo3D(e.plane, q)) : [q.x, q.y, 0]);
+    return Ent.geomPrims({ ...e, plane: undefined }).filter((q) => q.k === 'seg').map((q) => [up(q.a), up(q.b)]);
+  }
+  /* an axis from a line, a straight part of a polyline or a straight edge of a solid; it starts at the end nearest to the click */
+  function* axisObject(api, lit) {
+    const known = new Map(), parts = (id) => { if (!known.has(id)) { const e = api.get(id); known.set(id, e ? straightParts(e) : []); } return known.get(id); };
+    const under = (id) => { const l = parts(id), h = l.length ? View3D.nearestPoly(l, 14) : null; return h ? l[h.i] : null; };
+    for (;;) {
+      api.preview = () => { const id = in3D() ? View3D.hoverId() : null, s = id != null ? under(id) : null; return [...lit(), ...(s ? lines3([s], PLANE, 3) : [])]; };
+      const r = yield req('entity', 'Select a line, a straight part of a polyline or a straight edge of a solid'); api.preview = lit; if (!r || !r.id) return null;
+      const e = api.get(r.id), q = arr3(Ent.hasPlane(e) ? Ent.planeTo3D(e.plane, r.pt) : r.pt), l = parts(r.id);
+      let s = in3D() ? under(r.id) : null;
+      if (!s) { let best = Infinity; for (const x of l) { if (!in3D() && Math.hypot(x[1][0] - x[0][0], x[1][1] - x[0][1]) < 1e-9) continue; const d = G.distPtSeg(P(q[0], q[1]), P(x[0][0], x[0][1]), P(x[1][0], x[1][1])); if (d < best) { best = d; s = x; } } }
+      if (!s || vv.len(vv.sub(s[1], s[0])) < 1e-9) { api.log('Nothing straight there. Select a line or a straight edge.'); continue; }
+      const flat = in3D() ? 1 : 0, far = (x) => Math.hypot(x[0] - q[0], x[1] - q[1], (x[2] - q[2]) * flat), [a, b] = far(s[0]) <= far(s[1]) ? s : [s[1], s[0]];
+      return { p: a, u: vv.norm(vv.sub(b, a)) };
+    }
+  }
+  /* the value being typed at the prompt; the preview follows every key */
+  function typedValue() {
+    const box = document.getElementById('cmd'); let timer = 0; const redraw = () => { clearTimeout(timer); timer = setTimeout(() => W()._int.render(), 60); };
+    if (box) box.addEventListener('input', redraw);
+    return { get: () => { const s = box ? box.value.trim() : ''; return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(s) ? +s : null; }, stop: () => { clearTimeout(timer); if (box) box.removeEventListener('input', redraw); } };
+  }
+
+  /* closed objects and flat faces become solids, open curves become surfaces (surf: closed ones too, for SURFREVOLVE) */
+  function* REVOLVE(api, preset) {
+    const surf = preset === 'SURFACE', profs = yield* profilesOrFaces(api, { verb: 'revolve', done: 'revolved', open: true, surf }); if (!profs.length) return;
+    const ids = profs.map((p) => p.id).filter((x) => x != null), box = boxOf(profs.map((p) => p.e)), U0 = ucsAxes(), turned = (l, M) => (M ? l.map((q) => arr3(xformPt3(M, obj3(q)))) : l);
+    const outline = (p) => (p.face ? p.face.lines : [(p.curve ? p.loop : [...p.loop, p.loop[0]]).map(([x, y]) => arr3(Ent.hasPlane(p.e) ? Ent.planeTo3D(p.e.plane, { x, y }) : { x, y }))]);
+    const lines = profs.flatMap(outline), lit = (M) => { api.highlight = ids; return in3D() ? lines3(lines.map((l) => turned(l, M)), PICKED, 2) : M ? lines3(lines.map((l) => turned(l, M))) : []; };
+    const axisLine = (a, u) => lines3([[vv.sub(a, vv.mul(u, box.r * 3)), vv.add(a, vv.mul(u, box.r * 3))]], PLANE);
+    let set = null, ax = null;
+    while (!set) {
+      api.preview = () => lit();
+      const a = yield req('point', 'Specify axis start point or define axis by [Object/X/Y/Z] <Object>', { options: ['Object', 'X', 'Y', 'Z'], default: { option: 'Object' } }), k = opt(a);
+      if (k === 'Object') { ax = yield* axisObject(api, () => lit()); if (!ax) return; }
+      else if (k) ax = { p: U0.o, u: U0[k.toLowerCase()], key: k };
+      else {
+        if (!isPt(a)) return; const A = arr3(a);
+        api.preview = (c) => { const d = vv.sub(arr3(c), A); return [...lit(), ...(vv.len(d) > 1e-9 ? axisLine(A, vv.norm(d)) : [])]; };
+        const b = yield req('point', 'Specify axis endpoint', { base: a }); if (!isPt(b)) return;
+        const d = vv.sub(arr3(b), A); if (vv.len(d) < 1e-9) { api.log('The two points are the same.'); continue; }
+        ax = { p: A, u: vv.norm(d) };
+      }
+      set = revolveSet(api, profs, ax);
+    }
+    // the angle: typed, or with the pointer moving round the axis
+    let start = 0; const typed = typedValue(), memo = new Map(), rot = (s, deg) => (deg ? rotateAxis(s.p3, s.u3, G.rad(deg)) : null);
+    const shown = (deg) => { const key = `${deg}|${start}|${set[0].U}`; if (!memo.has(key)) { if (memo.size > 40) memo.clear(); memo.set(key, set.flatMap((s) => revolveMesh(s, deg, rot(s, start)))); } return memo.get(key); };
+    const turnOf = (s, from) => ({ p: s.p3, u: s.u3, ref: from ? arr3(xformVec3(rot(s, from), obj3(s.ref))) : s.ref, r: s.r, now: null });
+    const ask = (prompt, turn, more) => req(in3D() ? 'angle' : 'number', prompt, { ...more, ...(in3D() ? { turn } : {}) });
+    try {
+      for (;;) {
+        const turn = turnOf(set[0], start), first = set[0];
+        api.preview = () => { let deg = typed.get(); if (deg == null || !deg) deg = turn.now || 360; return [...shown(Math.max(-360, Math.min(360, deg))), ...lit(rot(first, start)), ...axisLine(first.p3, first.u3)]; };
+        const v = yield ask('Specify angle of revolution or [STart angle/Reverse] <360>', turn, { options: ['STart angle', 'Reverse'], default: 360 });
+        if (opt(v) === 'Reverse') { for (const s of set) { s.U = s.U.map((x) => -x); s.u3 = s.u3.map((x) => -x); } continue; }
+        if (opt(v)) {
+          const t2 = { ...turnOf(first, 0), zero: true }; api.preview = () => { const d = typed.get() ?? t2.now ?? start; return [...lit(rot(first, d)), ...axisLine(first.p3, first.u3)]; };
+          const s = yield ask(`Specify start angle <${Ent.fmt(start)}>`, t2, { default: start }); if (typeof s === 'number') start = s % 360; continue;
+        }
+        if (typeof v !== 'number') return;
+        if (Math.abs(v) < 1e-6) { api.log('The angle must not be zero.'); continue; }
+        api.preview = null; const deg = Math.max(-360, Math.min(360, v)), done = []; let solids = 0;
+        for (const s of set) { const e = revolveEnt(s, deg, rot(s, start)); if (!e) continue; api.add(e); done.push(s.prof); if (!e.surface) solids++; }
+        removeProfiles(api, done); if (done.length) api.log([solids && `${solids} solid(s)`, done.length - solids && `${done.length - solids} surface(s)`].filter(Boolean).join(' and ') + ' revolved.');
+        return;
+      }
+    } finally { typed.stop(); api.preview = null; api.highlight = []; }
+  }
+  /* the axis brought into the plane of each profile; null (with the reason) when none of them can go round it */
+  function revolveSet(api, profs, ax) {
+    const out = [], why = new Set(); let moved = false;
+    for (const prof of profs) {
+      const pl = Ent.hasPlane(prof.e) ? prof.e.plane : null, loc = (q) => (pl ? Ent.planeFrom3D(pl, obj3(q)) : P(q[0], q[1])), up = (x, y) => arr3(pl ? Ent.planeTo3D(pl, { x, y }) : { x, y, z: 0 }), n = planeNormal3(pl);
+      const a = loc(ax.p), b = loc(vv.add(ax.p, ax.u)); let A = [a.x, a.y], U = [b.x - a.x, b.y - a.y];
+      if (Math.hypot(...U) < 1e-6) {      // square to the profile: X and Y then stand for the axes of the sketch
+        if (!pl || !['X', 'Y'].includes(ax.key)) { why.add('The axis is square to the profile.'); continue; }
+        A = [0, 0]; U = ax.key === 'X' ? [1, 0] : [0, 1];
+      } else if (Math.abs(vv.dot(ax.u, n)) > 1e-6 || Math.abs(vv.dot(vv.sub(ax.p, up(0, 0)), n)) > 1e-6) moved = true;
+      const L = Math.hypot(...U); U = U.map((x) => x / L);
+      const pts = prof.loop, side = pts.map(([x, y]) => (x - A[0]) * -U[1] + (y - A[1]) * U[0]), lo = Math.min(...side), hi = Math.max(...side), tol = (hi - lo) * 1e-6 + 1e-9;
+      if (lo < -tol && hi > tol) { why.add('A profile crosses the axis.'); continue; }
+      if (hi - lo < 1e-9 && Math.abs(hi) < 1e-9) { why.add('The profile lies on the axis.'); continue; }
+      const sg = hi > tol ? 1 : -1, p3 = up(...A), q3 = up(A[0] + U[0], A[1] + U[1]), r3 = up(A[0] - U[1] * sg, A[1] + U[0] * sg);
+      out.push({ prof, pl, A, U, p3, u3: vv.norm(vv.sub(q3, p3)), ref: vv.norm(vv.sub(r3, p3)), r: Math.max(Math.abs(lo), Math.abs(hi)) });
+    }
+    for (const w of why) api.log(out.length ? `${w} It was left out.` : w);
+    if (out.length && moved) api.log('The axis was projected onto the plane of the profile.', 'muted');
+    return out.length ? out : null;
+  }
+  const placed3 = (s, ent, M, local) => { const m0 = local && s.pl ? planeMat(s.pl) : null, m = M ? mmul(M, m0 || I4) : m0; return m ? { ...ent, m } : ent; };
+  /* quick mesh for the preview */
+  function revolveMesh(s, deg, M) {
+    const { prof } = s, rad = deg * Math.PI / 180, loops = prof.face ? prof.face.loops.map((l) => l.map((q) => [q.x, q.y])) : prof.e.type === 'region' ? prof.e.loops.map((l) => l.map((q) => [q.x, q.y])) : [prof.loop];
+    return loops.map((l) => ({ ...placed3(s, solidEnt(prof.curve ? lathe(l, s.A, s.U, rad) : CSG3.revolve(l, s.A, s.U, rad, 48), 'Revolve'), M, true), _pvResult: true }));
+  }
+  /* an open line of points turned about an axis: a mesh without caps */
+  function lathe(pts, A, U, rad) {
+    const k = Math.max(3, Math.ceil(48 * Math.abs(rad) / (2 * Math.PI))), n = pts.length, v = [], t = [];
+    for (let i = 0; i <= k; i++) { const M = rotateAxis([A[0], A[1], 0], [U[0], U[1], 0], rad * i / k); for (const [x, y] of pts) { const q = xformPt3(M, { x, y }); v.push(q.x, q.y, q.z); } }
+    for (let i = 0; i < k; i++) for (let j = 0; j + 1 < n; j++) { const a = i * n + j; t.push(a, a + 1, a + n, a + 1, a + n + 1, a + n); }
+    return { v, t };
+  }
+  function revolveEnt(s, deg, M) {
+    const { prof, A, U } = s, e = prof.e, flat = { ...e, plane: undefined };
+    if (prof.curve) { const ex = exact('Revolved surface', () => Kernel.revolveSurface(flat, A, U, deg), { surface: true }); return ex && { ...placed3(s, ex, M, true), surface: true, ...keepProps(e) }; }
+    if (prof.face) { const ex = exact('Revolve', () => Kernel.revolveAt(prof.face.face, s.p3, s.u3, deg)); if (ex) return placed3(s, ex, M, false); }
+    else {
+      const ex = e.type === 'region' ? exact('Revolve', () => Kernel.revolveRegion(e.loops, A, U, deg)) : feat(exact('Revolve', () => Kernel.revolve(profileFace(e), A, U, deg)), { op: 'revolve', prof: Features.profileCopy(e), ...sketchLink(e), A: [...A], U: [...U], deg });
+      if (ex) return { ...placed3(s, ex, M, true), ...keepProps(e) };
+    }
+    return { ...placed3(s, solidEnt(CSG3.revolve(prof.loop, A, U, deg * Math.PI / 180, Math.max(24, SEG())), 'Revolve'), M, true), ...(prof.face ? {} : keepProps(e)) };
   }
   function* sweepWith(api, profs) {
     const r = yield req('entity', 'Select sweep path (line, arc, circle, polyline, spline or helix)'); if (!r || !r.id) return;
@@ -732,50 +898,48 @@ const Solid3D = (() => {
   }
   function* SLICE(api) {
     const ids = yield* Commands.selectObjects(api, 'Select solids to slice'); if (!ids) return;
-    const ss = ids.filter((id) => isSolidEnt(api.get(id))); if (!ss.length) { api.log('No solids selected.'); return; }
-    let k = yield req('point', 'Specify start point of slicing plane or [XY/YZ/ZX/3points] <3points>', { options: ['XY', 'YZ', 'ZX', '3points'], default: { option: '3points' } });
-    let p0, n;
-    const o = opt(k);
-    if (o === 'XY' || o === 'YZ' || o === 'ZX') {
-      const q = yield req('point', `Specify a point on the ${o}-plane <0,0,0>`, { default: P(0, 0) }); const qq = isPt(q) ? q : P(0, 0);
-      p0 = [qq.x, qq.y, qq.z || 0]; n = o === 'XY' ? [0, 0, 1] : o === 'YZ' ? [1, 0, 0] : [0, 1, 0];
-    } else {
-      const a = o === '3points' || !isPt(k) ? yield req('point', 'Specify first point on plane') : k; if (!isPt(a)) return;
-      api.preview = (c) => [{ type: 'line', x1: a.x, y1: a.y, x2: c.x, y2: c.y }];
-      const b = yield req('point', 'Specify second point on plane', { base: a }); if (!isPt(b)) return;
-      const c = yield req('point', 'Specify third point on plane <vertical plane through the first two points>', { base: b, default: null });
-      const A = [a.x, a.y, a.z || 0], B = [b.x, b.y, b.z || 0], C = isPt(c) ? [c.x, c.y, c.z || 0] : [a.x, a.y, (a.z || 0) + 1];
-      n = CSG3.vec.cross(CSG3.vec.sub(B, A), CSG3.vec.sub(C, A)); if (CSG3.vec.len(n) < 1e-9) { api.log('The points do not define a plane.'); return; }
-      p0 = A;
-    }
-    // Live 3D slicing plane preview
-    const planePrev = (p0, n, size = 40) => {
-      const N = CSG3.vec.norm(n);
-      const ref = Math.abs(N[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
-      const u = CSG3.vec.norm(CSG3.vec.cross(ref, N)), v = CSG3.vec.cross(N, u);
-      const c = (su, sv) => [p0[0] + u[0] * su + v[0] * sv, p0[1] + u[1] * su + v[1] * sv, p0[2] + u[2] * su + v[2] * sv];
-      const q = [c(-size, -size), c(size, -size), c(size, size), c(-size, size), c(-size, -size)];
-      return [{ type: 'hl3d', polys: [q], color: 0x34d1ff, dots: false }];
-    };
-    const es0 = ss.map((id) => api.get(id)).filter(Boolean);
-    const sz = (() => { let s = 20; for (const e of es0) { try { const b = CSG3.massProps(world(e)).bbox; s = Math.max(s, b.x2 - b.x1, b.y2 - b.y1, b.z2 - b.z1); } catch (_) {} } return s * 0.75; })();
-    api.preview = (c) => planePrev([c.x, c.y, c.z || 0], n, sz);
-    const s = yield req('point', 'Specify a point on desired side or [Both sides] <Both>', { options: ['Both'], default: { option: 'Both' } });
-    api.preview = null;
-    let sides = [1, -1];
-    if (isPt(s)) { const d = (s.x - p0[0]) * n[0] + (s.y - p0[1]) * n[1] + ((s.z || 0) - p0[2]) * n[2]; sides = [d >= 0 ? 1 : -1]; }
-    const es = ss.map((id) => api.get(id));
-    runAsync('SLICE', async () => {
-      const out = [];
-      for (const e of es) {
-        const ex = exactAll([e]) && Kernel.attempt('slice', () => sides.map((sg) => Kernel.halfSpaceCut(Kernel.shapeOf(e), p0, n.map((x) => x * sg))).filter((s) => !Kernel.isEmpty(s)).map((s) => Kernel.toEnt(s, 'Solid')));
-        if (ex) { ex.forEach((r) => out.push({ ...r, ...keepProps(e) })); continue; }
-        const m = world(e), mp = CSG3.massProps(m), bb = mp.bbox, L = 4 * Math.max(1, bb.x2 - bb.x1, bb.y2 - bb.y1, bb.z2 - bb.z1) + Math.hypot(p0[0] - bb.x1, p0[1] - bb.y1, p0[2] - bb.z1);
-        for (const sg of sides) { const r = await boolean('intersect', m, halfSpace(p0, n.map((x) => x * sg), L)); if (r.t.length) out.push({ ...solidEnt(r, 'Solid'), ...keepProps(e) }); }
+    const es = ids.map((id) => api.get(id)).filter(isSolidEnt); if (!es.length) { api.log('No solids selected.'); return; }
+    const box = boxOf(es), show = (p, n) => [...planeShow(p, n, box), ...(in3D() ? [{ type: 'hl3d', polys: es.flatMap((e) => cutLines(e, p, n)), color: PICKED, wide: 2 }] : [])];
+    try {
+      const pl = yield* askPlane(api, { slice: true, show }); if (!pl) return;
+      // the pieces of every solid, worked out once: they are shown before the side is chosen
+      const t0 = performance.now(), pieces = es.map((e) => (performance.now() - t0 > 1500 ? null : cutExact(e, pl) || (pl.tool || e.mesh.t.length > 12000 ? null : [1, -1].map((sg) => ({ sg, ent: solidEnt(CSG3.boolean('intersect', world(e), halfOf(e, pl, sg)), 'Solid') })).filter((x) => x.ent.mesh.t.length))));
+      if (pl.tool && pieces.some((x) => !x)) { api.log('Only solids with exact geometry can be cut with a surface.'); return; }
+      if (pieces.every((x) => x && x.length < 2)) { api.log(`The ${pl.tool ? 'surface' : 'plane'} does not cut through the selected solids.`); return; }
+      const side = (q) => vv.dot(vv.sub(q, pl.p), pl.n), keep = (list, q) => { if (!pl.tool) return list.filter((x) => x.sg * side(q) > 0); let best = null; for (const x of list) { const d = Kernel.distTo(x.shape, q); if (!best || d < best.d) best = { d, x }; } return [best.x]; };
+      const cut = new Set(es.filter((e, i) => pieces[i] && pieces[i].length > 1).map((e) => e.id));
+      api.preview = (c) => {      // the side of the pointer as it will be, the other one faint and red
+        api.previewHide = cut; const q = arr3(c), out = pl.tool ? [] : show(pl.p, pl.n).slice(0, 2);
+        pieces.forEach((list) => { if (!list || list.length < 2) return; const stay = keep(list, q); for (const x of list) if (stay.includes(x) || !stay.length) out.push({ ...x.ent, _pvResult: true }); else if (in3D()) { const m = world(x.ent); out.push({ type: 'tint3d', v: m.v, t: m.t, color: 0xff5a5a, opacity: 0.16 }); } });
+        return out;
+      };
+      let at = null;
+      for (;;) {
+        const s = yield req('point', 'Specify a point on the side to keep or [Both sides] <Both>', { options: ['Both sides'], default: { option: 'Both sides' }, hiddenToo: true });
+        at = isPt(s) ? arr3(s) : null; if (at && !pl.tool && Math.abs(side(at)) < 1e-9 * box.r) { api.log('That point lies on the plane. Point at one side of it.'); continue; } break;
       }
-      return (ap) => { ss.forEach((id) => ap.remove(id)); out.forEach((e) => ap.add(e)); ap.log(`${out.length} solid(s) after slicing.`); };
+      api.preview = null; api.previewHide = null;
+      const put = (ap, all) => {
+        let n = 0, miss = 0;
+        all.forEach((list, i) => { if (!list || list.length < 2) { miss++; return; } ap.remove(es[i].id); for (const x of at ? keep(list, at) : list) { ap.add({ ...x.ent, ...keepProps(es[i]) }); n++; } });
+        if (n) ap.log(`${n} solid(s) after slicing.`); if (miss) ap.log(`${miss} solid(s) not cut: the ${pl.tool ? 'surface' : 'plane'} does not go through them.`);
+      };
+      if (pieces.every(Boolean)) { put(api, pieces); return; }
+      runAsync('SLICE', async () => {
+        const all = [];
+        for (let i = 0; i < es.length; i++) { let list = pieces[i] || cutExact(es[i], pl); if (!list) { list = []; for (const sg of [1, -1]) { const r = await boolean('intersect', world(es[i]), halfOf(es[i], pl, sg)); if (r.t.length) list.push({ sg, ent: solidEnt(r, 'Solid') }); } } all.push(list); }
+        return (ap) => put(ap, all);
+      });
+    } finally { api.preview = null; api.previewHide = null; }
+  }
+  /* the pieces of an exact solid as [{ sg, ent, shape }], or null for a mesh solid */
+  function cutExact(e, pl) {
+    return exactAll([e]) && Kernel.attempt('slice', () => {
+      const s = Kernel.shapeOf(e); if (pl.tool) return Kernel.splitBy(s, pl.tool).map((shape) => ({ sg: 0, shape, ent: Kernel.toEnt(shape, 'Solid') }));
+      return [1, -1].map((sg) => ({ sg, shape: Kernel.halfSpaceCut(s, pl.p, pl.n.map((x) => x * sg)) })).filter((x) => !Kernel.isEmpty(x.shape)).map((x) => ({ ...x, ent: Kernel.toEnt(x.shape, 'Solid') }));
     });
   }
+  const halfOf = (e, pl, sg) => { const b = boxOf([e]); return halfSpace(pl.p, pl.n.map((x) => x * sg), 8 * b.r + vv.len(vv.sub(b.c, pl.p))); };
   /* 3D transforms: solids, 3D polylines, helixes, and sketch-plane entities get the full 3D matrix M; flat XY objects use planarOk */
   const xformPt3 = (M, p) => {
     const x = p.x || 0, y = p.y || 0, z = p.z || 0;
@@ -841,22 +1005,19 @@ const Solid3D = (() => {
   }
   function* MIRROR3D(api) {
     const ids = yield* Commands.selectObjects(api); if (!ids) return;
-    const k = yield req('keyword', 'Specify mirror plane [XY/YZ/ZX] <ZX>', { options: ['XY', 'YZ', 'ZX'], default: { option: 'ZX' } });
-    const pl = opt(k) || 'ZX';
-    const q = yield req('point', `Specify point on ${pl} plane <0,0,0>`, { default: P(0, 0) }); const p = isPt(q) ? q : P(0, 0);
-    const n = pl === 'XY' ? [0, 0, 1] : pl === 'YZ' ? [1, 0, 0] : [0, 1, 0];
-    const M = mirrorPlane([p.x, p.y, p.z || 0], n);
-    const m2 = pl === 'XY' ? null : pl === 'YZ' ? G.mMirror(P(p.x, p.y), P(p.x, p.y + 1)) : G.mMirror(P(p.x, p.y), P(p.x + 1, p.y));
-    api.preview = () => ids.map((id) => api.get(id)).filter(Boolean).map((e) => transformEnt3D(e, M, m2)).filter(Boolean);
-    const d = yield req('keyword', 'Delete source objects? [Yes/No] <No>', { options: ['Yes', 'No'], default: { option: 'No' } });
-    api.preview = null;
-    const del = opt(d) === 'Yes';
-    for (const id of ids) {
-      const e = api.get(id); if (!e) continue;
-      const t = transformEnt3D(e, M, m2);
-      if (!t) continue;
-      if (del) api.replace(id, t); else { delete t.id; api.add(t); }
-    }
+    const es = ids.map((id) => api.get(id)).filter(Boolean), box = boxOf(es);
+    const mirrored = (p, n) => {
+      const M = mirrorPlane(p, n), z = Math.abs(n[2]), level = z > 1 - 1e-12, m2 = z < 1e-9 ? G.mMirror(P(p[0], p[1]), P(p[0] - n[1], p[1] + n[0])) : level && Math.abs(p[2]) < 1e-9 ? [1, 0, 0, 1, 0, 0] : null;
+      return es.map((e) => (level && e.type === 'insert' && !Ent.hasPlane(e) ? { ...e, z: 2 * p[2] - (e.z || 0) } : transformEnt3D(e, M, m2)));
+    };
+    const show = (p, n) => [...planeShow(p, n, box), ...(es.length > 400 ? [] : mirrored(p, n).filter(Boolean))];
+    const pl = yield* askPlane(api, { show }); if (!pl) return;
+    lastPlane = pl; const out = mirrored(pl.p, pl.n), seen = show(pl.p, pl.n); api.preview = () => seen;
+    const d = yield req('keyword', 'Delete source objects? [Yes/No] <No>', { options: ['Yes', 'No'], default: { option: 'No' } }); api.preview = null;
+    const del = opt(d) === 'Yes'; let n = 0;
+    es.forEach((e, i) => { if (!out[i]) return; n++; if (del) api.replace(e.id, out[i]); else { const c = { ...out[i] }; delete c.id; api.add(c); } });
+    if (n) api.log(`${n} object(s) mirrored.`);
+    if (n < es.length) api.log(`${es.length - n} flat object(s) (texts, blocks, dimensions ...) cannot be turned out of the drawing plane; they were left as they are.`);
   }
 
   /* ---------------- inquiry & output ---------------- */
@@ -1268,6 +1429,7 @@ const Solid3D = (() => {
     removeProfiles(api, profs);
     api.log(distinctPlanes ? `Loft through ${profs.length} 3D profiles created.` : `Loft through ${profs.length} profiles created (sections ${Ent.fmt(d)} apart).`);
   }
+  Commands.revolveSurfaces = (api) => REVOLVE(api, 'SURFACE');
   function* SHELLCMD(api) {
     const ids = yield* Commands.selectObjects(api, 'Select solids to shell');
     if (!ids) return;
@@ -1341,13 +1503,13 @@ const Solid3D = (() => {
     BOX: [BOX, 'Creates a 3D solid box'], WEDGE: [WEDGE, 'Creates a 3D solid wedge'], CYLINDER: [CYLINDER, 'Creates a 3D solid cylinder'], CONE: [CONE, 'Creates a 3D solid cone or frustum'],
     SPHERE: [SPHERE, 'Creates a 3D solid sphere'], TORUS: [TORUS, 'Creates a donut-shaped 3D solid'], PYRAMID: [PYRAMID, 'Creates a 3D solid pyramid'],
     EXTRUDE: [EXTRUDE, 'Extrudes closed 2D objects, and flat faces of solids taken with Ctrl + click, into 3D solids (height, direction, path, taper)'],
-REVOLVE: [REVOLVE, 'Revolves closed 2D objects about an axis into 3D solids'],
+REVOLVE: [REVOLVE, 'Revolves closed 2D objects and flat faces about an axis into solids, open curves into surfaces'],
     SWEEP: [SWEEP, 'Sweeps closed 2D profiles along a path (line, arc, polyline, spline, helix)'], HELIX: [HELIX, 'Creates a 2D or 3D spiral (path for springs and threads)'],
     UNION: [(api) => booleanCmd(api, 'union'), 'Combines solids into one'], SUBTRACT: [(api) => booleanCmd(api, 'subtract'), 'Subtracts solids from other solids'],
-    INTERSECT: [(api) => booleanCmd(api, 'intersect'), 'Keeps only the common volume of solids'], SLICE: [SLICE, 'Cuts solids with a plane'],
+    INTERSECT: [(api) => booleanCmd(api, 'intersect'), 'Keeps only the common volume of solids'], SLICE: [SLICE, 'Cuts solids with a plane or a surface'],
     FILLETEDGE: [FILLETEDGE, 'Rounds (fillets) the edges of a solid you pick'], CHAMFEREDGE: [CHAMFEREDGE, 'Bevels (chamfers) the edges of a solid you pick'],
     LOFT: [LOFTCMD, 'Creates a 3D solid by lofting through 2 or more cross-section profiles'], SHELL: [SHELLCMD, 'Hollows a 3D solid to a wall thickness; click the faces to leave open'],
-    '3DMOVE': [MOVE3D, 'Moves objects in 3D (x,y,z)'], '3DROTATE': [ROTATE3D, 'Rotates objects about the X, Y or Z axis'], MIRROR3D: [MIRROR3D, 'Mirrors objects about the XY, YZ or ZX plane'],
+    '3DMOVE': [MOVE3D, 'Moves objects in 3D (x,y,z)'], '3DROTATE': [ROTATE3D, 'Rotates objects about the X, Y or Z axis'], MIRROR3D: [MIRROR3D, 'Mirrors objects about any plane'],
     IMPRINT: [function* (api) {
       const r = yield req('entity', 'Select a 3D solid'); if (!r || !r.id) return;
       const sol = api.get(r.id);

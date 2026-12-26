@@ -1935,16 +1935,57 @@ const Commands = (() => {
     api.log(`Area = ${Ent.fmt(Math.abs(G.polyArea(pts)))},  Perimeter = ${Ent.fmt(Ent.length({ type: 'pline', pts, closed: true }))}`);
   }
 
+  const ZOOM_OPTS = ['All', 'Center', 'Dynamic', 'Extents', 'Previous', 'Scale', 'Window', 'Object'];
   function* ZOOM(api, preset) {
-    const r = preset === 'W' ? { option: 'Window' } : yield req('point', 'Specify corner of window or [Extents/Window] or scale factor', { options: ['Extents', 'Window'], acceptNumber: true });
+    const z = api.zoom, screen = { screen: true, noSnap: true, noOrtho: true };
+    let r = preset ? { option: ZOOM_OPTS.find((o) => o.toUpperCase().startsWith(preset)) || 'Real time' }
+      : yield req('point', `Specify corner of window, enter a scale factor (nX or nXP), or [${ZOOM_OPTS.join('/')}] <real time>`, { ...screen, options: ZOOM_OPTS, acceptNumber: true, acceptScale: true, default: { option: 'Real time' } });
     if (r == null) return;
-    if (typeof r === 'number') { api.zoomFactor(r); return; }
-    if (opt(r) === 'Extents') { api.zoomExtents(); return; }
+    let o = opt(r);
+    if (o === 'Scale') { r = yield req('number', 'Enter a scale factor (n, nX or nXP)', { acceptScale: true }); if (r == null) return; o = null; }
+    if (typeof r === 'number') { z.scale(r, ''); return; }
+    if (r.scale) { z.scale(r.scale, r.unit); return; }
+    if (o === 'All') { z.all(); return; }
+    if (o === 'Extents') { z.extents(); return; }
+    if (o === 'Previous') { z.previous(); return; }
+    if (o === 'Real time') { z.mark(); yield req('pan', 'Drag up to zoom in, down to zoom out.  Press Esc or Enter to exit.', { zoom: true }); return; }
+    if (o === 'Object') {
+      const ids = yield req('select', 'Select objects'); if (!ids || !ids.length) { api.log('Nothing selected.'); return; }
+      z.objects(ids); return;
+    }
+    if (o === 'Center') {
+      const c = yield req('point', 'Specify center point <middle of the view>', { default: z.middle() }); if (!isPt(c)) return;
+      const h0 = z.height(), h = yield req('distance', `Enter magnification (nX) or height <${Ent.fmt(h0)}>`, { acceptScale: true, default: h0 });
+      if (h && h.scale) z.center(c, h0 / h.scale); else if (typeof h === 'number' && h > 0) z.center(c, h);
+      return;
+    }
+    if (o === 'Dynamic') { if (!z.in3D()) { yield* zoomDynamic(api, z, screen); return; } api.log('The view box works in the 2D view. Drag a window here instead.', 'muted'); o = 'Window'; }
     let a = r;
-    if (opt(r) === 'Window') { a = yield req('point', 'Specify first corner'); if (!isPt(a)) return; }
-    api.preview = (c) => [{ type: 'pline', closed: true, pts: [a, P(c.x, a.y), c, P(a.x, c.y)] }];
-    const b = yield req('point', 'Specify opposite corner', { base: a, noOrtho: true });
-    if (isPt(b)) api.zoomWindow(a, b);
+    if (o === 'Window') { a = yield req('point', 'Specify first corner', screen); if (!isPt(a)) return; }
+    api.preview = (c) => (z.in3D() ? [{ type: 'hl3d', polys: [View3D.screenRect(a, c)], color: 0xe6e9ee, dots: false }] : [{ type: 'pline', closed: true, pts: [a, P(c.x, a.y), c, P(a.x, c.y)] }]);
+    const b = yield req('point', 'Specify opposite corner', { ...screen, base: a }); api.preview = null;
+    if (isPt(b)) z.window(a, b);
+  }
+  /* the whole drawing with a box of the shape of the view: a click switches between placing the box and changing its size, Enter goes there */
+  function* zoomDynamic(api, z, screen) {
+    z.mark(); const home = z.rect(), all = z.wholeArea(), k = home.w / home.h;
+    const x1 = Math.min(all.x1, home.x - home.w / 2), x2 = Math.max(all.x2, home.x + home.w / 2), y1 = Math.min(all.y1, home.y - home.h / 2), y2 = Math.max(all.y2, home.y + home.h / 2), H = Math.max(y2 - y1, (x2 - x1) / k) * 1.1;
+    const line = (r) => ({ type: 'pline', closed: true, pts: [P(r.x - r.w / 2, r.y - r.h / 2), P(r.x + r.w / 2, r.y - r.h / 2), P(r.x + r.w / 2, r.y + r.h / 2), P(r.x - r.w / 2, r.y + r.h / 2)] });
+    let box = { ...home }, size = false, done = false;
+    const follow = (c) => { if (!isPt(c)) return; if (size) { const left = box.left, w = Math.max(H * 1e-4, c.x - left); box = { left, x: left + w / 2, y: box.y, w, h: w / k }; } else box = { ...box, x: c.x, y: c.y }; };
+    try {
+      z.show({ x: (x1 + x2) / 2, y: (y1 + y2) / 2, h: H });
+      for (;;) {
+        api.preview = (c) => {
+          follow(c); const s = Math.min(box.w, box.h) * 0.12, r = box.x + box.w / 2;
+          return [line(home), line(box), ...(size ? [{ type: 'pline', pts: [P(r - 2 * s, box.y + s), P(r, box.y), P(r - 2 * s, box.y - s)] }] : [{ type: 'line', x1: box.x - s, y1: box.y - s, x2: box.x + s, y2: box.y + s }, { type: 'line', x1: box.x - s, y1: box.y + s, x2: box.x + s, y2: box.y - s }])];
+        };
+        const p = yield req('point', size ? 'Set the size of the view box; click to place it, Enter to zoom' : 'Place the view box; click to change its size, Enter to zoom', { ...screen, default: null });
+        if (!isPt(p)) break;
+        follow(p); size = !size; if (size) box = { ...box, left: box.x - box.w / 2 };
+      }
+      done = true; api.preview = null; z.show(box);
+    } finally { if (!done) { api.preview = null; z.show(home); } }
   }
 
   function* PAN(api) {
@@ -3806,7 +3847,7 @@ const Commands = (() => {
     EXPLODE: [EXPLODE, 'Break polylines/dimensions/ellipses into parts'],
     DIST: [DIST, 'Measure distance and angle'],
     AREA: [AREA, 'Measure area and perimeter'],
-    ZOOM: [ZOOM, 'Zoom extents / window / factor'],
+    ZOOM: [ZOOM, 'Zooms the view: all, center, dynamic, extents, previous, scale, window, object or real time. \'Z works inside other commands'],
     PAN: [PAN, 'Pan the view'],
     '-LAYER': [CLI_LAYER, 'Manage layers and layer properties from the command line'],
     '-DIMSTYLE': [CLI_DIMSTYLE, 'Create and modify dimension styles from the command line'],

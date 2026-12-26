@@ -55,7 +55,7 @@ const near = (a, b, t = 1e-4) => Math.abs(a - b) < t;
   const menu = () => page.evaluate(() => { const m = document.getElementById('ctxMenu'); return getComputedStyle(m).display === 'none' ? '' : m.innerText; });
   const right = async (x, y, shift) => { await page.mouse.move(x, y); if (shift) await page.keyboard.down('Shift'); await page.mouse.click(x, y, { button: 'right' }); if (shift) await page.keyboard.up('Shift'); await page.waitForTimeout(150); return menu(); };
   await stop(); check('right-click with no command opens the menu', /Zoom Extents/.test(await right(900, 720)));
-  await page.mouse.click(1000, 740); await page.waitForTimeout(100); check('a click elsewhere closes it', (await menu()) === ''); await stop(); await page.keyboard.press('Escape');
+  await page.mouse.click(860, 740); await page.waitForTimeout(100); check('a click elsewhere closes it', (await menu()) === ''); await stop(); await page.keyboard.press('Escape');
   await page.evaluate(() => { WebCAD.selection.add(WebCAD.doc.entities[0].id); }); check('right-click with a selection offers Erase, Move ...', /Erase/.test(await right(900, 720))); await page.keyboard.press('Escape'); await page.evaluate(() => WebCAD._int.hideMenus()); await stop();
   await S('LINE', '0,-90'); check('right-click in a command offers Enter and Cancel', /Enter[\s\S]*Cancel/.test(await right(900, 720)));
   await page.click('#ctxMenu .mitem:has-text("Cancel")'); await page.waitForTimeout(100); check('its Cancel ends the command', !(await page.evaluate(() => WebCAD.busy)));

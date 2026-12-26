@@ -209,6 +209,12 @@ const Kernel = (() => {
   const extrude = (face, h) => R.basicFaceExtrusion(face.translate([0, 0, Math.min(0, h)]), new R.Vector([0, 0, Math.abs(h)]));
   const extrudeDir = (face, d) => R.basicFaceExtrusion(face, new R.Vector(d));
   const revolve = (face, A, U, deg) => R.revolution(face, [A[0], A[1], 0], [U[0], U[1], 0], deg);
+  const revolveAt = (face, p, u, deg) => R.revolution(face.clone(), p, u, deg);      // about any axis in space
+  /* a region with holes: loops of { x, y }, the outer one first */
+  function revolveRegion(loops, A, U, deg) {
+    const turn = (l) => revolve(R.makePolygon(l.map((p) => [p.x, p.y, 0])), A, U, deg);
+    return loops.slice(1).reduce((s, l) => s.cut(turn(l)), turn(loops[0]));
+  }
   /* profile face placed perpendicular to the start of the path, then swept */
   function sweep(e, pathEnt) {
     const face = faceOf(e), spine = wireOf(pathEnt);
@@ -809,6 +815,13 @@ const Kernel = (() => {
     const box = transformed(R.makeBox([-L, -L, 0], [L, L, L]), [t1[0], t1[1], t1[2], 0, t2[0], t2[1], t2[2], 0, N[0], N[1], N[2], 0, p[0], p[1], p[2], 1]);
     return shape.intersect(box);
   }
+  /* the pieces of a solid cut by a surface */
+  function splitBy(shape, tool) {
+    const List = oc.TopTools_ListOfShape_1 || oc.NCollection_List_TopoDS_Shape, args = new List(), tools = new List(); args.Append(shape.wrapped); tools.Append(tool.wrapped);
+    const spl = new oc.BRepAlgoAPI_Splitter(); spl.SetArguments(args); spl.SetTools(tools); spl.Build(new oc.Message_ProgressRange());
+    const bad = spl.HasErrors(), res = bad ? null : R.cast(spl.Shape()); spl.delete(); args.delete(); tools.delete();
+    if (bad) throw new Error('the solid could not be cut'); return [...iterSolids(res)];
+  }
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const norm = (a) => { const l = Math.hypot(...a) || 1; return a.map((x) => x / l); };
 
@@ -964,7 +977,7 @@ const Kernel = (() => {
 
   window.addEventListener('load', () => setTimeout(() => load().then((r) => { if (r && window.WebCAD) window.WebCAD.log('3D kernel (OpenCascade) ready: solids are exact.', 'muted'); }), 300));
 
-  return { ok, load, attempt, shapeOf, hasBrep, toEnt, transformed, prim, faceOf, extrudeRegion, regionBoolean, sectionLoops, wireOf, extrude, extrudeDir, revolve, sweep, loftFaces, boolean, fillet, chamfer, shell, halfSpaceCut, massProps, isEmpty, toSTEP, fromSTEP, projectView, VIEWS,
+  return { ok, load, attempt, shapeOf, hasBrep, toEnt, transformed, prim, faceOf, extrudeRegion, regionBoolean, sectionLoops, wireOf, extrude, extrudeDir, revolve, revolveAt, revolveRegion, splitBy, sweep, loftFaces, boolean, fillet, chamfer, shell, halfSpaceCut, massProps, isEmpty, toSTEP, fromSTEP, projectView, VIEWS,
     edgeList, filletEdges, chamferEdges, faceOutline, faceAt, planarFaceAt, faceExtrude, faceLoops, join, placed, distTo2, faceTable, faceAreas, facePrism, roundWall, wallBody, slopedOutline, slopedBody, meshOf, distTo, planeMat3, isValid: (sh) => check(sh), faceTaper, separate, clean, check, interfere, planarSurface, rectSurface, extrudeSurface, revolveSurface, loftSurface, offsetSurface, sewnShape, sculptSurfaces, filledSurface, networkSurface, sweepSurface, thicken, meshToSolid,
     splitShape, trimSurface, untrimSurface, extendSurface, filletSurface };
 })();

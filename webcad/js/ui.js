@@ -107,6 +107,9 @@ const UI = (() => {
     selectall: '<rect x="2.5" y="2.5" width="15" height="15" stroke-dasharray="2 1.6"/><path class="a" d="M7 7l7.5 3-3 1.5-1.5 3z"/>',
     zoomext: '<path d="M2 7V2h5M13 2h5v5M18 13v5h-5M7 18H2v-5"/><rect class="a" x="6" y="6" width="8" height="8"/>',
     zoomwin: '<circle cx="8" cy="8" r="5.5"/><path d="M12 12l6 6"/><rect class="a" x="5.5" y="5.5" width="5" height="5" stroke-dasharray="1.5 1"/>',
+    zoomall: '<rect x="2" y="3" width="16" height="14"/><circle class="a" cx="9" cy="9" r="3.5"/><path class="a" d="M11.6 11.6l3 3"/>',
+    zoomprev: '<circle cx="8" cy="8" r="5.5"/><path d="M12 12l6 6"/><path class="a" d="M10.5 8h-5M7.5 5.8L5.3 8l2.2 2.2"/>',
+    zoomobj: '<circle cx="8" cy="8" r="5.5"/><path d="M12 12l6 6"/><path class="a" d="M8 5.2l2.5 1.4v2.8L8 10.8 5.5 9.4V6.6z"/>',
     zoomin: '<circle cx="8" cy="8" r="5.5"/><path d="M12 12l6 6"/><path class="a" d="M5.5 8h5M8 5.5v5"/>',
     zoomout: '<circle cx="8" cy="8" r="5.5"/><path d="M12 12l6 6"/><path class="a" d="M5.5 8h5"/>',
     pan: '<path d="M7 10V4.5a1.3 1.3 0 012.6 0V9M9.6 9V3.3a1.3 1.3 0 012.6 0V9M12.2 9V4.5a1.3 1.3 0 012.6 0V12a6 6 0 01-6 6h-.5a5 5 0 01-4-2L2 12.5a1.3 1.3 0 012-1.6L7 13"/>',
@@ -577,6 +580,7 @@ const UI = (() => {
         L('PAN', 'Pan', 'pan', 'Moves the view by dragging.'),
         L('ZE', 'Extents', 'zoomext', 'Zooms to display the maximum extents of all objects.'),
         { t: 'col', items: [S('ZOOM:W', 'Window', 'zoomwin', 'Zooms to an area specified by a rectangular window.'), S('ZI', 'Zoom In', 'zoomin', 'Zooms in.'), S('ZO', 'Zoom Out', 'zoomout', 'Zooms out.')] },
+        { t: 'col', items: [S('ZOOM:A', 'All', 'zoomall', 'Zooms to show everything drawn and the drawing limits.'), S('ZOOM:P', 'Previous', 'zoomprev', 'Goes back to the previous view.'), S('ZOOM:O', 'Object', 'zoomobj', 'Zooms to show the selected objects as large as possible.')] },
       ] },
       { name: 'Named Views', launch: X('VIEW', 'View Manager', 'v3top', 'Saves, restores or deletes named views (VIEW).'), items: [
         { t: 'custom', html: '<div class="rb-stack"><select id="rbNamedView" class="dd" title="Named Views"><option value="">Unnamed</option><option value="TOP">Top</option><option value="BOTTOM">Bottom</option><option value="LEFT">Left</option><option value="RIGHT">Right</option><option value="FRONT">Front</option><option value="BACK">Back</option></select></div>' },
@@ -635,7 +639,7 @@ const UI = (() => {
         { t: 'L', label: 'Box', split: [X('BOX', 'Box', 'm3box', 'Creates a 3D solid box.'), X('CYLINDER', 'Cylinder', 'm3cyl', 'Creates a 3D solid cylinder.'), X('CONE', 'Cone', 'm3cone', 'Creates a 3D solid cone or frustum.'), X('SPHERE', 'Sphere', 'm3sphere', 'Creates a 3D solid sphere.'), X('PYRAMID', 'Pyramid', 'm3pyr', 'Creates a 3D solid pyramid.'), X('WEDGE', 'Wedge', 'm3wedge', 'Creates a 3D solid wedge.'), X('TORUS', 'Torus', 'm3torus', 'Creates a donut-shaped 3D solid.')] },
         L('EXTRUDE', 'Extrude', 'm3ext', 'Extrudes closed 2D objects into 3D solids (height, direction, path, taper).'),
         L('PRESSPULL', 'Presspull', 'm3ext', 'Click a closed area, a face of a solid (or a part of it), the wall of a round hole or an open curve, and press or pull it. Ctrl + click keeps the slope of the neighbouring faces.'),
-        { t: 'col', items: [S('REVOLVE', 'Revolve', 'm3rev', 'Revolves closed 2D objects about an axis.'), S('SWEEP', 'Sweep', 'm3sweep', 'Sweeps closed profiles along a path or helix.'), S('HELIX', 'Helix', 'm3helix', 'Creates a 3D spiral, e.g. as a path for springs and threads.')] },
+        { t: 'col', items: [S('REVOLVE', 'Revolve', 'm3rev', 'Revolves closed 2D objects and flat faces about an axis; open curves become surfaces.'), S('SWEEP', 'Sweep', 'm3sweep', 'Sweeps closed profiles along a path or helix.'), S('HELIX', 'Helix', 'm3helix', 'Creates a 3D spiral, e.g. as a path for springs and threads.')] },
       ], drawer: [
         X('BOX', 'Box', 'm3box', 'Creates a 3D solid box.'),
         X('CYLINDER', 'Cylinder', 'm3cyl', 'Creates a 3D solid cylinder.'),
@@ -646,7 +650,7 @@ const UI = (() => {
         X('TORUS', 'Torus', 'm3torus', 'Creates a 3D solid torus.'),
         X('EXTRUDE', 'Extrude', 'm3ext', 'Extrudes closed profiles into solids.'),
         X('PRESSPULL', 'Presspull', 'm3ext', 'Pulls enclosed boundaries into solids.'),
-        X('REVOLVE', 'Revolve', 'm3rev', 'Revolves closed profiles around an axis.'),
+        X('REVOLVE', 'Revolve', 'm3rev', 'Revolves closed profiles and flat faces around an axis.'),
         X('SWEEP', 'Sweep', 'm3sweep', 'Sweeps profiles along a path.'),
         X('LOFT', 'Loft', 'm3ext', 'Lofts across cross-section profiles.'),
         X('HELIX', 'Helix', 'm3helix', 'Creates a 3D spiral path.'),
@@ -661,7 +665,7 @@ const UI = (() => {
       { name: 'Solid Editing', items: [
         L('UNION', 'Union', 'm3uni', 'Combines solids into one.'),
         { t: 'col', items: [S('SOLIDEDIT', 'Solid Edit', 'm3ext', 'Edits faces (extrude, move, offset, taper) and bodies (separate, clean, check) of solids. Click faces in a 3D view.'), S('INTERFERE', 'Interfere', 'm3int', 'Finds where solids overlap, reports the volume and creates red interference solids.')] },
-        { t: 'col', items: [S('SUBTRACT', 'Subtract', 'm3sub', 'Subtracts solids from other solids.'), S('INTERSECT', 'Intersect', 'm3int', 'Keeps the common volume of solids.'), S('SLICE', 'Slice', 'm3slice', 'Cuts solids with a plane.')] },
+        { t: 'col', items: [S('SUBTRACT', 'Subtract', 'm3sub', 'Subtracts solids from other solids.'), S('INTERSECT', 'Intersect', 'm3int', 'Keeps the common volume of solids.'), S('SLICE', 'Slice', 'm3slice', 'Cuts solids with a plane or a surface; two points are enough for a straight cut.')] },
         { t: 'col', items: [S('FILLETEDGE', 'Fillet Edge', 'm3uni', 'Rounds the edges you pick on a solid (the edge under the cursor lights up; the result is previewed before you accept).'), S('CHAMFEREDGE', 'Chamfer Edge', 'm3uni', 'Bevels the edges you pick on a solid, with a live preview.'), S('SHELL', 'Shell', 'm3sub', 'Hollows a solid to a specified wall thickness.')] },
         L('FEATURES', 'History', 'm3ext', 'Feature history of a solid: change the sizes, fillet radius or chamfer distance of the features it was built from, switch features off, and rebuild.'),
         { t: 'col', items: [S('LOFT', 'Loft', 'm3ext', 'Creates a solid by lofting through cross-section profiles.'), S('SECTIONPLANE', 'Section', 'section', 'Cuts the solids with a plane and creates a hatched 2D section block.'), S('VIEWBASE', 'Views', 'section', 'Creates 2D drawing views (front, top, side, iso) of the solids with hidden lines removed.')] },
@@ -669,7 +673,7 @@ const UI = (() => {
         X('UNION', 'Union', 'm3uni', 'Combines solids into one.'),
         X('SUBTRACT', 'Subtract', 'm3sub', 'Subtracts solids from other solids.'),
         X('INTERSECT', 'Intersect', 'm3int', 'Keeps the common volume.'),
-        X('SLICE', 'Slice', 'm3slice', 'Cuts solids with a plane.'),
+        X('SLICE', 'Slice', 'm3slice', 'Cuts solids with a plane or a surface; two points are enough for a straight cut.'),
         X('FILLETEDGE', 'Fillet Edge', 'm3uni', 'Rounds edges of a solid.'),
         X('CHAMFEREDGE', 'Chamfer Edge', 'm3uni', 'Bevels edges of a solid.'),
         X('SHELL', 'Shell', 'm3sub', 'Hollows out a solid; click the faces to leave open.'),
@@ -681,7 +685,7 @@ const UI = (() => {
       ] },
       { name: 'Modify', items: [
         { t: 'col', items: [S('3DMOVE', '3D Move', 'move', 'Moves objects in X, Y and Z.'), S('3DROTATE', '3D Rotate', 'rotate', 'Rotates objects about the X, Y or Z axis.'), S('SCALE3D', '3D Scale', 'scale', 'Scales objects uniformly or along Z in 3D.')] },
-        { t: 'col', items: [S('MIRROR3D', '3D Mirror', 'mirror', 'Mirrors objects about the XY, YZ or ZX plane.'), S('3DARRAY', '3D Array', 'array', 'Rectangular or polar array of objects in 3D.'), S('3DALIGN', '3D Align', 'align', 'Aligns objects with up to three point pairs.')] },
+        { t: 'col', items: [S('MIRROR3D', '3D Mirror', 'mirror', 'Mirrors objects about any plane: three points, a face, or the XY, YZ or ZX plane.'), S('3DARRAY', '3D Array', 'array', 'Rectangular or polar array of objects in 3D.'), S('3DALIGN', '3D Align', 'align', 'Aligns objects with up to three point pairs.')] },
       ] },
       { name: 'View', items: [
         { t: 'L', label: 'Views', split: [X('VIEWSEISO', 'SE Isometric', 'v3iso', 'South-east isometric view (default 3D view).'), X('VIEWSWISO', 'SW Isometric', 'v3iso', 'South-west isometric view.'), X('VIEWNEISO', 'NE Isometric', 'v3iso', 'North-east isometric view.'), X('VIEWNWISO', 'NW Isometric', 'v3iso', 'North-west isometric view.'), X('VIEWTOP', 'Top', 'v3top', 'Plan view from above.'), X('VIEWBOTTOM', 'Bottom', 'v3top', 'View from below.'), X('VIEWLEFT', 'Left', 'v3side', 'View from the left.'), X('VIEWRIGHT', 'Right', 'v3side', 'View from the right.'), X('VIEWFRONT', 'Front', 'v3side', 'View from the front.'), X('VIEWBACK', 'Back', 'v3side', 'View from the back.')] },

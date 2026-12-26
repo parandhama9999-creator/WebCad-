@@ -2010,7 +2010,7 @@
     "aliases": [
       "3DMIRROR"
     ],
-    "description": "Mirrors objects about the XY, YZ or ZX plane",
+    "description": "Mirrors objects about any plane",
     "options": []
   },
   {
@@ -2506,7 +2506,7 @@
     "aliases": [
       "REV"
     ],
-    "description": "Revolves closed 2D objects about an axis into 3D solids",
+    "description": "Revolves closed 2D objects and flat faces about an axis into solids, open curves into surfaces",
     "options": []
   },
   {
@@ -2681,7 +2681,7 @@
     "aliases": [
       "SL"
     ],
-    "description": "Cuts solids with a plane",
+    "description": "Cuts solids with a plane or a surface",
     "options": []
   },
   {
@@ -3413,7 +3413,7 @@
     "aliases": [
       "Z"
     ],
-    "description": "Zoom extents / window / factor",
+    "description": "Zooms the view: all, center, dynamic, extents, previous, scale, window, object or real time. 'Z works inside other commands",
     "options": []
   }
 ]

@@ -271,24 +271,7 @@
     if ((api.S.delobj ?? 1) !== 0 && n) es.forEach((e) => api.remove(e.id));
     api.log(`${n} extruded surface(s) created.`);
   }
-  function* SURFREVOLVE(api) {
-    if (!(yield* kernelReady(api))) return;
-    const ids = yield* sel(api, 'Select curves to revolve as surfaces'); if (!ids) return;
-    const es = ids.map((id) => api.get(id)).filter((e) => e && OPEN_CURVES.has(e.type));
-    if (!es.length) { api.log('Select lines, arcs, polylines or splines.'); return; }
-    const a = yield req('point', 'Specify axis start point or [X/Y]', { options: ['X', 'Y'] });
-    let A, U;
-    if (opt(a) === 'X') { A = [0, 0, 0]; U = [1, 0, 0]; } else if (opt(a) === 'Y') { A = [0, 0, 0]; U = [0, 1, 0]; } else {
-      if (!isPt(a)) return;
-      const b = yield req('point', 'Specify axis endpoint', { base: a }); if (!isPt(b) || G.dist(a, b) < 1e-9) return;
-      A = P3(a); U = [b.x - a.x, b.y - a.y, (b.z || 0) - (a.z || 0)];
-    }
-    const ang = yield req('number', 'Specify angle of revolution <360>', { default: 360 }); if (typeof ang !== 'number' || Math.abs(ang) < 1e-9) return;
-    let n = 0;
-    for (const e of es) { const s = K(api, 'Revolved surface', () => Kernel.revolveSurface(e, A, U, ang)); if (s) { api.add(surfEnt(s, 'Revolved surface', e)); n++; } }
-    if ((api.S.delobj ?? 1) !== 0 && n) es.forEach((e) => api.remove(e.id));
-    api.log(`${n} revolved surface(s) created.`);
-  }
+  function* SURFREVOLVE(api) { if (yield* kernelReady(api)) yield* Commands.revolveSurfaces(api); }
   function* SURFLOFT(api) {
     if (!(yield* kernelReady(api))) return;
     api.log('Select 2 or more cross-section curves (open or closed) in order.', 'muted');

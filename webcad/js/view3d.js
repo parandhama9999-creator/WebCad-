@@ -273,19 +273,18 @@ const View3D = (() => {
     const api = W().api;
     const oz = api.zoomExtents, of = api.zoomFactor, ozw = api.zoomWindow;
     api.zoomExtents = (...a) => (active() ? zoomExtents() : oz(...a));
-    api.zoomFactor = (k) => (active() ? (st.halfH = Math.max(1e-6, st.halfH / k), I().render()) : of(k));
+    api.zoomFactor = (k) => (active() ? zoomer.factor(k) : of(k));
     api.zoomWindow = (a, b) => {
       if (!active()) return ozw(a, b);
       const cobj = I().cmd ? I().cmd() : null;
       const wp = (cobj && cobj.plane !== undefined) ? cobj.plane : workingPlane();
       const pa = a && a.z != null ? a : (wp ? Ent.planeTo3D(wp, a) : { x: a.x, y: a.y, z: 0 });
       const pb = b && b.z != null ? b : (wp ? Ent.planeTo3D(wp, b) : { x: b.x, y: b.y, z: 0 });
-      const r = rects().cv, asp = Math.max(1, r.width) / Math.max(1, r.height);
-      const dx = Math.abs(pb.x - pa.x), dy = Math.abs(pb.y - pa.y), dz = Math.abs((pb.z || 0) - (pa.z || 0));
-      const span = Math.max(1e-6, Math.hypot(dx, dy, dz) / 2);
-      st.target.set((pa.x + pb.x) / 2, (pa.y + pb.y) / 2, ((pa.z || 0) + (pb.z || 0)) / 2);
-      st.halfH = Math.max(1e-6, Math.max(span / asp, span * 0.7));
-      I().render();
+      // the corners of the rectangle on that plane; two points at different heights: the box between them
+      const flat = Math.abs((pa.z || 0) - (pb.z || 0)) < 1e-9 || wp, la = wp ? Ent.planeFrom3D(wp, pa) : pa, lb = wp ? Ent.planeFrom3D(wp, pb) : pb, up3 = (x, y) => (wp ? Ent.planeTo3D(wp, { x, y }) : { x, y, z: pa.z || 0 });
+      const pts = flat ? [up3(la.x, la.y), up3(lb.x, la.y), up3(lb.x, lb.y), up3(la.x, lb.y)].map(V3of) : cornersOf(new THREE.Box3().setFromPoints([V3of(pa), V3of(pb)]));
+      const c = pts.reduce((m, p) => m.add(p), new THREE.Vector3()).multiplyScalar(1 / pts.length);
+      moveTo(c, Math.max(1e-6, fitH(pts, c, 1.12)), false, true);
     };
   }
 
@@ -360,12 +359,16 @@ const View3D = (() => {
     if (camAnim) camAnim();
     anim = (dirAnim || camAnim) ? stepAnims : null;
   }
+  /* where a turn or zoom that is still moving will end: fits, Zoom Previous and saved views use the end, not a view halfway */
+  let dirGoal = null, camGoal = null;
+  const goalDir = () => (dirAnim && dirGoal ? dirGoal.d : st.dir), goalUp = () => (dirAnim && dirGoal ? dirGoal.up : st.up), goalTarget = () => (camAnim && camGoal ? camGoal.t : st.target), goalH = () => (camAnim && camGoal ? camGoal.h : st.halfH);
   function animateTo(d, instant, customUp) {
     const from = st.dir.clone(), up0 = st.up.clone(), finalUp = customUp ? customUp.clone().normalize() : upFor(d);
     /* top <-> bottom reverses the up vector: lerping it would flip through zero, so keep the roll and snap at the end */
     const up1 = up0.dot(finalUp) < -0.999 ? up0.clone() : finalUp;
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (instant || reduced || from.distanceTo(d) < 1e-6) { st.dir.copy(d); st.up.copy(finalUp); dirAnim = null; anim = camAnim ? stepAnims : null; return; }
+    dirGoal = { d: d.clone(), up: finalUp.clone() };
     const t0 = performance.now();
     dirAnim = () => {
       const t = Math.min(1, (performance.now() - t0) / 350), k = t * t * (3 - 2 * t);
@@ -396,10 +399,10 @@ const View3D = (() => {
   }
   let sceneR = 100;
   function sceneRadius() { return sceneR; }
-  function bounds() {
+  function bounds(ids) {      // of everything shown, or of the objects with these ids
     const b = new THREE.Box3();
-    for (const o of gSolids.children) if (o.userData.box) b.union(o.userData.box);
-    for (const e of lastEnts) if (e.type !== 'solid') {
+    for (const o of gSolids.children) if (o.userData.box && (!ids || ids.has(o.userData.id))) b.union(o.userData.box);
+    for (const e of lastEnts) if (e.type !== 'solid' && (!ids || ids.has(e.id))) {
       if (e.type === 'helix') { for (const q of Solid3D.helixPath(e)) b.expandByPoint(new THREE.Vector3(q[0], q[1], q[2] || 0)); continue; }
       if (e.type === 'poly3d') { for (const q of (e.pts || [])) b.expandByPoint(new THREE.Vector3(q.x, q.y, q.z || 0)); continue; }
       if (Ent.hasPlane(e) || (e.type === 'insert' && (e.z || (e.arr && (e.arr.levels | 0) > 1)))) {
@@ -426,38 +429,72 @@ const View3D = (() => {
     }
     return b;
   }
-  function zoomExtents(quiet, instant) {
-    syncScene();
-    const b = bounds();
-    if (b.isEmpty()) { if (!quiet) I().render(); return; }
-    const c = b.getCenter(new THREE.Vector3()), r = Math.max(1e-6, b.getSize(new THREE.Vector3()).length() / 2);
-    // fit the projected box
-    const pts = [];
-    for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) pts.push(new THREE.Vector3(x, y, z));
-    const right = new THREE.Vector3().crossVectors(st.up, st.dir).normalize(), up = new THREE.Vector3().crossVectors(st.dir, right).normalize();
-    let mx = 0, my = 0; for (const p of pts) { const d = p.clone().sub(c); mx = Math.max(mx, Math.abs(d.dot(right))); my = Math.max(my, Math.abs(d.dot(up))); }
-    const rr = $('#viewport').getBoundingClientRect(), asp = rr.width / Math.max(1, rr.height);
-    const targetHalfH = Math.max(my, mx / asp, r * 0.05) * 1.12;
+  /* half the height of a view at the point c that shows all of pts, with a margin; in perspective a nearer point needs more room */
+  function fitH(pts, c, margin) {
+    const dir = goalDir(), right = new THREE.Vector3().crossVectors(goalUp(), dir).normalize(), up = new THREE.Vector3().crossVectors(dir, right).normalize();
+    const rr = $('#viewport').getBoundingClientRect(), asp = rr.width / Math.max(1, rr.height), k = st.persp ? Math.tan(THREE.MathUtils.degToRad(20)) : 0;
+    let h = 0; for (const p of pts) { const d = p.clone().sub(c); h = Math.max(h, d.dot(dir) * k + Math.max(Math.abs(d.dot(up)), Math.abs(d.dot(right)) / asp) * margin); }
+    return h;
+  }
+  /* go to a view of half height h with c in the middle: gliding in the Enhanced quality, else at once */
+  function moveTo(c, h, quiet, instant) {
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (quiet || instant || reduced || st.quality !== 'enhanced' || !active()) {
-      st.target.copy(c);
-      st.halfH = targetHalfH;
-      camAnim = null;
-      anim = dirAnim ? stepAnims : null;
+      st.target.copy(c); st.halfH = h; camAnim = null; anim = dirAnim ? stepAnims : null;
       if (!quiet) I().render();
       return;
     }
     const fromT = st.target.clone(), fromH = st.halfH, t0 = performance.now();
+    camGoal = { t: c.clone(), h };
     camAnim = () => {
       const t = Math.min(1, (performance.now() - t0) / 240), k = t * t * (3 - 2 * t);
       st.target.copy(fromT).lerp(c, k);
-      st.halfH = fromH + (targetHalfH - fromH) * k;
-      if (t >= 1) { st.target.copy(c); st.halfH = targetHalfH; camAnim = null; }
+      st.halfH = fromH + (h - fromH) * k;
+      if (t >= 1) { st.target.copy(c); st.halfH = h; camAnim = null; }
       I().render();
     };
     anim = stepAnims;
     I().render();
   }
+  const cornersOf = (b) => { const o = []; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) o.push(new THREE.Vector3(x, y, z)); return o; };
+  /* the middle and half height that show a box; without a box the drawing area (LIMITS, or an A3 sheet) */
+  function fitBox(b) {
+    if (b.isEmpty()) { const l = (W().doc && W().doc.limits) || { x1: 0, y1: 0, x2: 420, y2: 297 }; b = new THREE.Box3(new THREE.Vector3(l.x1, l.y1, 0), new THREE.Vector3(l.x2, l.y2, 0)); }
+    const c = b.getCenter(new THREE.Vector3()), r = Math.max(1e-6, b.getSize(new THREE.Vector3()).length() / 2);
+    return { c, h: Math.max(fitH(cornersOf(b), c, 1.12), r * 0.05 * 1.12) };
+  }
+  function zoomExtents(quiet, instant) { syncScene(); const b = bounds(); if (quiet && b.isEmpty()) return; const f = fitBox(b); moveTo(f.c, f.h, quiet, instant); }      // quiet: on the way into the 3D view, where an empty drawing keeps the origin in the middle
+  /* ---- ZOOM in the 3D view ---- */
+  const settleCam = () => { if (camAnim) { st.target.copy(goalTarget()); st.halfH = goalH(); camAnim = null; anim = dirAnim ? stepAnims : null; } };
+  const V3of = (p) => new THREE.Vector3(p.x, p.y, p.z || 0);
+  /* a rectangle on the screen with its corners at two points: its corners in space, in the plane through the middle of the view */
+  function screenRect(a, b) {
+    const s = [a, b].map((p) => toScreen([p.x, p.y, p.z || 0])), r = rects().cv, at = (x, y) => { const q = planeAtTarget(r.left + x, r.top + y); return [q.x, q.y, q.z]; };
+    const [p, q] = s; return [at(p[0], p[1]), at(q[0], p[1]), at(q[0], q[1]), at(p[0], q[1]), at(p[0], p[1])];
+  }
+  const zoomer = {
+    objects(ids) { syncScene(); const b = bounds(new Set(ids)); if (b.isEmpty()) return false; const f = fitBox(b); moveTo(f.c, f.h); return true; },
+    window(a, b) {      // two points; the screen rectangle between them fills the view
+      settleCam();
+      const p = toScreen([a.x, a.y, a.z || 0]), q = toScreen([b.x, b.y, b.z || 0]), r = rects().cv, w = Math.abs(p[0] - q[0]), h = Math.abs(p[1] - q[1]);
+      if (w < 2 && h < 2) return false;
+      moveTo(planeAtTarget(r.left + (p[0] + q[0]) / 2, r.top + (p[1] + q[1]) / 2), Math.max(1e-6, st.halfH * Math.max(h / r.height, w / r.width))); return true;
+    },
+    factor(k) { settleCam(); st.halfH = Math.max(1e-6, st.halfH / k); I().render(); },
+    height: () => 2 * goalH(),
+    center(p, h) { settleCam(); moveTo(p ? V3of(p) : st.target.clone(), Math.max(1e-6, h / 2)); },
+    middle: () => { const t = goalTarget(); return { x: t.x, y: t.y, z: t.z }; },
+    full() { syncScene(); return 2 * fitBox(bounds()).h; },
+    /* the view as Zoom Previous keeps it */
+    state: () => ({ dir: goalDir().toArray(), up: goalUp().toArray(), target: goalTarget().toArray(), halfH: goalH(), view: st.view, persp: st.persp, style: st.style }),
+    apply(s) {
+      const was = active(); dirAnim = camAnim = anim = null;
+      st.dir.fromArray(s.dir); st.up.fromArray(s.up); st.target.fromArray(s.target); st.halfH = s.halfH; st.view = s.view; st.persp = s.persp;
+      if (!was || !active()) st.style = s.style;      // the visual style itself is not part of the view, only whether it is a 3D one
+      finish();
+    },
+    leave() { dirAnim = camAnim = anim = null; st.view = 'Top'; st.dir.set(0, 0, 1); st.up.set(0, 1, 0); st.style = '2D Wireframe'; finish(); },
+  };
   function updateLabel() {
     const el = $('#vpLabel'); if (!el) return;
     const sp = el.querySelectorAll('span');
@@ -1196,8 +1233,25 @@ const View3D = (() => {
   function clearGrid() {
     while (gGrid.children.length) { const c = gGrid.children.pop(); if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); }
   }
+  /* What the last preview was drawn with is thrown away one preview later: a shader is only kept while a material uses it, and
+     building it anew on every pointer move took most of the time. */
+  let pvOld = [];
+  const pvGeo = new Map();      // mesh of a solid -> { g, lines, used }: a copy that only moves is not worked out again
+  function pvSolid(e, mat, group) {
+    let c = pvGeo.get(e.mesh);
+    if (!c) {
+      const m = e.mesh, fe = CSG3.edges(m, 25, null), pos = new Float32Array(fe.length * 3); fe.forEach((i, k) => { pos[3 * k] = m.v[3 * i]; pos[3 * k + 1] = m.v[3 * i + 1]; pos[3 * k + 2] = m.v[3 * i + 2]; });
+      const lines = new THREE.BufferGeometry(); lines.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); pvGeo.set(m, c = { g: creaseGeometry(m, 30), lines });
+    }
+    c.used = true;
+    for (const o of [new THREE.Mesh(c.g, mat), ...(c.lines.attributes.position.count ? [new THREE.LineSegments(c.lines, new THREE.LineBasicMaterial({ toneMapped: false, color: 0x9fd0ff }))] : [])]) { if (e.m) { o.matrixAutoUpdate = false; o.matrix.fromArray(e.m); } o.userData.kept = true; group.add(o); }
+  }
   function syncPreview() {
-    while (gPrev.children.length) { const c = gPrev.children.pop(); if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); }
+    for (const c of pvOld) { if (c.geometry && !c.userData.kept) c.geometry.dispose(); if (c.material) c.material.dispose(); }
+    pvOld = gPrev.children.slice(); gPrev.clear(); for (const c of pvGeo.values()) c.used = false;
+    try { fillPreview(); } finally { for (const [m, c] of pvGeo) if (!c.used) { c.g.dispose(); c.lines.dispose(); pvGeo.delete(m); } }
+  }
+  function fillPreview() {
     const api = W().api;
     const hide = api.previewHide;   // solids replaced by a result preview are hidden meanwhile
     for (const o of gSolids.children) o.visible = !(hide && hide.has(o.userData.id));
@@ -1236,16 +1290,11 @@ const View3D = (() => {
         continue;
       }
       if (e.type === 'solid' && e._pvResult) {   // result preview: drawn like a real solid while the original is hidden
-        const m = Solid3D.world(e);
-        gPrev.add(new THREE.Mesh(creaseGeometry(m, 30), new THREE.MeshPhongMaterial({ color: 0x8fb8e8, transparent: true, opacity: 0.85, side: THREE.DoubleSide })));
-        const fe = CSG3.edges(m, 25, null); for (const i of fe) pos.push(m.v[3 * i], m.v[3 * i + 1], m.v[3 * i + 2]);
+        pvSolid(e, new THREE.MeshPhongMaterial({ color: 0x8fb8e8, transparent: true, opacity: 0.85, side: THREE.DoubleSide }), gPrev);
         continue;
       }
       if (e.type === 'solid') {
-        const m = Solid3D.world(e);
-        const g = creaseGeometry(m, 30);
-        gPrev.add(new THREE.Mesh(g, new THREE.MeshPhongMaterial({ color: 0x4da3ff, transparent: true, opacity: 0.35, depthWrite: false })));
-        const fe = CSG3.edges(m, 25, null); for (const i of fe) pos.push(m.v[3 * i], m.v[3 * i + 1], m.v[3 * i + 2]);
+        pvSolid(e, new THREE.MeshPhongMaterial({ color: 0x4da3ff, transparent: true, opacity: 0.35, depthWrite: false }), gPrev);
         continue;
       }
       const mp = e.plane || (keepSrc ? null : pl);
@@ -1548,7 +1597,7 @@ const View3D = (() => {
   }
 
   /* ---------------- input ---------------- */
-  let cursor3 = null, snapHit = null, mouse = { x: 0, y: 0, in: false }, panDrag = null, orbitDrag = null, win = null;
+  let cursor3 = null, snapHit = null, mouse = { x: 0, y: 0, in: false }, panDrag = null, orbitDrag = null, zoomDrag = null, win = null;
   const ndcOf = (x, y) => { const r = rects().cv; return new THREE.Vector2((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1); };
   function toScreen(p) { const v = new THREE.Vector3(p[0], p[1], p[2]).project(cam()), r = rects().cv; return [(v.x + 1) / 2 * r.width, (1 - v.y) / 2 * r.height, v.z]; }
   /* an object as screen polylines, each point keeping its own (plane) coordinates, so a window,
@@ -1624,7 +1673,8 @@ const View3D = (() => {
   }
   function pickSolid(cx, cy) {
     raycaster.setFromCamera(ndcOf(cx, cy), cam());
-    const meshes = gSolids.children.filter((o) => o.visible).map((o) => o.children[0]).filter((m) => m && (m.visible || st.style.includes('Wireframe')));
+    const rq = req(), hid = rq && rq.hiddenToo && W().api.previewHide;      // SLICE: the solid is replaced by its pieces on screen, but is still what the pointer is on
+    const meshes = gSolids.children.filter((o) => o.visible || (hid && hid.has(o.userData.id))).map((o) => o.children[0]).filter((m) => m && (m.visible || st.style.includes('Wireframe')));
     for (const m of meshes) m.material.visible = true;
     const hit = raycaster.intersectObjects(meshes, false)[0];
     if (st.style.includes('Wireframe')) for (const m of meshes) m.material.visible = false;
@@ -1640,7 +1690,7 @@ const View3D = (() => {
     'CONVTOSOLID', 'CONVTOSURFACE', 'SURFEXTRUDE', 'SURFREVOLVE', 'SURFLOFT', 'SURFOFFSET', 'PLANESURF', 'THICKEN', 'SURFSWEEP', 'SURFPATCH', 'SURFBLEND', 'SURFNETWORK', 'SURFSCULPT', 'SURFTRIM', 'SURFUNTRIM', 'SURFEXTEND', 'SURFFILLET',
     'NURBSSURF', 'CONVTONURBS', 'CVEDIT', 'CVREBUILD', 'CVSHOW', 'CVHIDE',
     'MESH', 'MESHEXTRUDE', 'MESHMERGE', 'MESHCOLLAPSE', 'MESHCREASE', 'MESHUNCREASE', 'MESHSMOOTH', 'MESHSMOOTHMORE', 'MESHSMOOTHLESS', 'MESHREFINE', 'MESHSPLIT',
-    'CAMERA', '3DORBIT', 'POINT', 'ID', 'DIST', 'AREA',
+    'CAMERA', '3DORBIT', 'POINT', 'ID', 'DIST', 'AREA', 'ZOOM',
   ]);
   /* index of the polyline (array of [x,y,z]) nearest the mouse on screen, within tol pixels: { i, d } or null */
   function nearestPoly(polys, tol = 10) {
@@ -2148,7 +2198,7 @@ const View3D = (() => {
     snapHit = null; trackHit = null; polarHit = null;
     {
       const rq0 = req(), cm = I().cmd ? I().cmd() : null;
-      if (wantsPoint(rq0)) {
+      if (wantsPoint(rq0) && !rq0.screen) {
         snapHit = findSnap3D(cx, cy, rq0, cm);
         if (snapHit) return new THREE.Vector3(snapHit[0], snapHit[1], snapHit[2]);
         const solid = !cm || SOLID_CMDS.has(cm.name);
@@ -2158,6 +2208,7 @@ const View3D = (() => {
     }
     const cobj = I().cmd ? I().cmd() : null;
     const rq = req();
+    if (rq && rq.screen) return planeAtTarget(cx, cy);      // ZOOM: a place on the screen, no snapping
     const wpAct = cobj && cobj.plane !== undefined ? cobj.plane : VIEW_PLANES[st.view];
     const applyGridOrthoPolar = (out, wp) => {
       if (!rq || !['point', 'distance', 'angle'].includes(rq.type)) return out;
@@ -2253,6 +2304,22 @@ const View3D = (() => {
     { key: 'YZ', u: [0, 1, 0], w: [0, 0, 1], n: [1, 0, 0], col: '#ff4d4d' },
     { key: 'ZX', u: [0, 0, 1], w: [1, 0, 0], n: [0, 1, 0], col: '#4dff6a' },
   ];
+  /* REVOLVE: how far the pointer has gone round an axis, in degrees. t: a point p and the direction u of the axis, ref: where 0 is, r: the radius of the profile */
+  function turnAngle(cx, cy, t) {
+    const p = new THREE.Vector3(...t.p), u = new THREE.Vector3(...t.u), ref = new THREE.Vector3(...t.ref), side = new THREE.Vector3().crossVectors(u, ref), of = (d) => Math.atan2(d.dot(side), d.dot(ref)), full = (a) => ((G.deg(a) % 360) + 360) % 360;
+    const ray = rayAt(cx, cy).ray; let a = null;
+    if (snapHit) { const d = new THREE.Vector3(snapHit[0], snapHit[1], snapHit[2]).sub(p); d.addScaledVector(u, -d.dot(u)); if (d.length() > 1e-6 * t.r) a = full(of(d)); }
+    if (a == null) {
+      if (Math.abs(ray.direction.dot(u)) > 0.2) { const q = ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(u, p), new THREE.Vector3()); if (!q || q.distanceTo(p) < 1e-9) return t.now; a = full(of(q.sub(p))); } else {
+        // the axis lies across the view: the pointer carries the profile over it
+        const e = new THREE.Vector3().crossVectors(u, st.dir).normalize(), q = planeAtTarget(cx, cy).sub(p), k = Math.acos(Math.max(-1, Math.min(1, q.dot(e) / t.r))), at = (w) => full(of(e.clone().multiplyScalar(Math.cos(w)).addScaledVector(new THREE.Vector3().crossVectors(u, e), Math.sin(w))));
+        a = Math.min(at(k), at(-k));
+      }
+      a = Math.round(a); const q = Math.round(a / 90) * 90; if (Math.abs(a - q) <= 3) a = q;
+    }
+    if (a > 360 - 1e-6 || a < 1e-6) a = t.zero ? 0 : 360;
+    return a;
+  }
   function activeGizmo() {
     const cobj = I().cmd ? I().cmd() : null;
     const r = req();
@@ -2428,7 +2495,9 @@ const View3D = (() => {
       if (I().closeTextEditor && I().closeTextEditor(true)) return;
       if (ev.button === 1 || (ev.button === 0 && (st.orbit || (r && r.type === 'pan')))) {
         ev.preventDefault();
-        if (ev.shiftKey || st.orbit) orbitDrag = { x: ev.clientX, y: ev.clientY };
+        settleCam();
+        if (ev.button === 0 && r && r.zoom) zoomDrag = { y: ev.clientY };
+        else if (ev.shiftKey || st.orbit) orbitDrag = { x: ev.clientX, y: ev.clientY };
         else panDrag = { x: ev.clientX, y: ev.clientY, t: st.target.clone() };
         canvas.setPointerCapture(ev.pointerId);
         return;
@@ -2472,6 +2541,7 @@ const View3D = (() => {
         return;
       }
       const p = compute3DPoint(ev.clientX, ev.clientY);
+      if (r && r.turn && !(I().ptModType && I().ptModType())) { const a = turnAngle(ev.clientX, ev.clientY, r.turn); if (I().clearOneShot) I().clearOneShot(); if (a != null) I().step(a); return; }
       if (wantsPoint(r) && I().ptModType && I().ptModType() === 'tt') { I().trackPoint({ x: p.x, y: p.y, z: p.z }); if (I().clearOneShot) I().clearOneShot(); drawCursor(); return; }
       if (r && (r.type === 'point' || r.type === 'distance' || r.type === 'angle')) {
         const cobj = I().cmd ? I().cmd() : null;
@@ -2536,6 +2606,7 @@ const View3D = (() => {
     let moveRaf3d = 0, lastMoveEv = null;
     canvas.addEventListener('pointermove', (ev) => {
       mouse = { x: ev.clientX, y: ev.clientY, in: true, ctrl: ev.ctrlKey || ev.metaKey };
+      if (zoomDrag) { beginInteract(); zoomer.factor(2 ** ((zoomDrag.y - ev.clientY) / (rects().cv.height / 2))); zoomDrag.y = ev.clientY; return; }      // half the height of the view: twice the size
       if (orbitDrag) { beginInteract(); orbitBy(ev.clientX - orbitDrag.x, ev.clientY - orbitDrag.y); orbitDrag.x = ev.clientX; orbitDrag.y = ev.clientY; return; }
       if (panDrag) {
         beginInteract();
@@ -2582,6 +2653,7 @@ const View3D = (() => {
             cursor3.h = h;
             { const s0 = toScreen([r.base.x, r.base.y, r.base.z || 0]), s1 = toScreen([cursor3.x, cursor3.y, cursor3.z]); r.h = Math.hypot(s1[0] - s0[0], s1[1] - s0[1]) > 4 ? h : 0; }
           } else setCursor(p);
+          if (r && r.turn) r.turn.now = turnAngle(clientX, clientY, r.turn);
           const wantPick = !r || (r.type === 'select' && !(r.ctrlPick && mouse.ctrl)) || r.type === 'entity';
           const hv = wantPick && !win ? pickEntity(clientX, clientY) : null;
           const prevHover = hoverId;
@@ -2626,7 +2698,7 @@ const View3D = (() => {
         }
         I().render(); return;
       }
-      if (orbitDrag || panDrag) { orbitDrag = panDrag = null; endInteractSoon(); return; }
+      if (orbitDrag || panDrag || zoomDrag) { orbitDrag = panDrag = zoomDrag = null; endInteractSoon(); return; }
       if (win && !win.click) {
         const dx = ev.clientX - win.x, dy = ev.clientY - win.y, moved = Math.abs(dx) > 5 || Math.abs(dy) > 5;
         const r = req();
@@ -2649,7 +2721,7 @@ const View3D = (() => {
     window.addEventListener('blur', onWinBlur);
     canvas.addEventListener('wheel', (ev) => {
       ev.preventDefault();
-      beginInteract();
+      beginInteract(); settleCam();
       const k = Math.exp(ev.deltaY * (ev.deltaMode === 1 ? 0.05 : 0.0015));
       const before = planeAtTarget(ev.clientX, ev.clientY);
       st.halfH = Math.max(1e-6, st.halfH * k);
@@ -2842,7 +2914,7 @@ const View3D = (() => {
       { label: 'Orbit', on: !!st.orbit, fn: () => setOrbit(!st.orbit) },
       { label: 'Constrained Orbit', fn: cmd('CONSTRAINEDORBIT') },
       { label: 'Continuous Orbit', fn: cmd('CONTINUOUSORBIT') },
-      { label: 'Zoom Extents', fn: () => W().api.zoomExtents() },
+      { label: 'Zoom Extents', fn: () => W().api.zoomExtents() }, { label: 'Zoom Previous', fn: () => W().api.zoom.previous() },
     ]);
     sp[1].onclick = () => {
       const named = Object.keys((W().doc && W().doc.views) || {});
@@ -2898,7 +2970,7 @@ const View3D = (() => {
     syncVisibility();
   }
   /* dropAnim: another drawing is coming in; otherwise a view change that is still turning goes on (stopping it left the view tilted) */
-  function clearTransient(dropAnim) { hoverId = null; hoverEdge = dimTarget = null; win = null; snapHit = trackHit = polarHit = null; acqKey = ''; clearTimeout(acqTimer); orbitDrag = panDrag = null; cursor3 = null; if (dropAnim) { dirAnim = camAnim = null; anim = null; } lastDynPlane = null; }
+  function clearTransient(dropAnim) { hoverId = null; hoverEdge = dimTarget = null; win = null; snapHit = trackHit = polarHit = null; acqKey = ''; clearTimeout(acqTimer); orbitDrag = panDrag = zoomDrag = null; cursor3 = null; if (dropAnim) { dirAnim = camAnim = null; anim = null; } lastDynPlane = null; }
   function setState(s) {
     if (!s) return;
     if (s.target && typeof s.target.x === 'number') st.target.set(s.target.x, s.target.y, s.target.z || 0);
@@ -2956,7 +3028,7 @@ const View3D = (() => {
     get state() { return { view: st.view, style: st.style, quality: st.quality, persp: st.persp, dir: st.dir ? st.dir.toArray() : [0, 0, 1], up: st.up ? st.up.toArray() : [0, 1, 0], target: st.target ? st.target.toArray() : [0, 0, 0], halfH: st.halfH }; },
     VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, WS_VIEW, navPan, navOrbit, navZoom, navCenter, navWalk, navLook, navUpDown, snapshot, restore, openCubeSettings, applyCubeSettings, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
     toggleCube, syncVisibility, clearTransient, setState,
-    SOLID_CMDS,
+    SOLID_CMDS, zoomer, screenRect,
     workingPlane, planeForPoint,
     dimTarget: () => dimTarget, ctrlHeld: () => !!mouse.ctrl,
     trackHit: () => trackHit && { p: [trackHit.p.x, trackHit.p.y, trackHit.p.z], lines: trackHit.lines.length }, polarHit: () => polarHit, hoverId: () => hoverId,

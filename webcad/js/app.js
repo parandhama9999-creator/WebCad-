@@ -625,7 +625,7 @@
     setClipboard: (ents) => { clipboard = ents.map((e) => Ent.clone(e)); },
     getClipboard: () => clipboard.map((e) => Ent.clone(e)),
     log,
-    zoomExtents, zoomWindow, zoomFactor: (f) => zoomAt(W / 2, H / 2, f),
+    zoomExtents, zoomWindow, zoomFactor: (f) => zoomAt(W / 2, H / 2, f), get zoom() { return zoomCmd; },
     blocks: () => doc.blocks,
     defineBlock: (name, def) => { doc.blocks = { ...doc.blocks, [name]: def }; markDirty(); },
     pxToWorld: (px) => px / MAP.s,
@@ -712,8 +712,24 @@
     pushUndo(cmd.snapshot); autosave();
     cmd.snapshot = serialize(); cmd.dirty = false; cmd.steps = (cmd.steps || 0) + 1;
   }
+  /* 'ZOOM or 'PAN while another command waits for an answer: that command is held and goes on afterwards */
+  const VIEW_CMDS = new Set(['ZOOM', 'PAN']), VIEW_NOW = new Set(['ZE', 'ZI', 'ZO', 'REDRAW', 'REDRAWALL', 'REGEN', 'REGENALL']);
+  const canHold = () => !!(cmd && !cmd.held && cmd.req && !['mtext', 'string', 'pan'].includes(cmd.req.type) && cmd.name !== 'GRIP');
+  function runInside(name, gen) {
+    const held = { cmd, preview: api.preview, highlight: api.highlight, previewHide: api.previewHide, gripIds: api.gripIds, ptMod, oneShot, tracked, lastPoint, sel: [...selection] };
+    selection.clear(); win = null; api.preview = null; ptMod = null; oneShot = null; tracked = []; trackHit = null;
+    cmd = { name, gen, req: null, snapshot: held.cmd.snapshot, dirty: false, steps: 0, held, plane: undefined };
+    log(`>> ${name}`, 'echo'); step(undefined);
+  }
+  function resume(held) {
+    cmd = held.cmd; ({ ptMod, oneShot, tracked, lastPoint } = held);
+    Object.assign(api, { preview: held.preview, highlight: held.highlight, previewHide: held.previewHide, gripIds: held.gripIds });
+    selection.clear(); held.sel.forEach((id) => selection.add(id));
+    log(`Resuming ${cmd.name}.`, 'muted'); updatePrompt(); updateCursor(); refreshSelectionUI(); updateTooltip(); render();
+  }
   function finishCommand() {
     if (!cmd) return;
+    if (cmd.held) { const h = cmd.held; cmd = null; api.preview = null; resume(h); return; }
     if (cmd.dirty && window.Cons && !Cons.afterEdit(doc, cmd.snapshot)) { restore(cmd.snapshot); cmd.dirty = false; }
     if (cmd.dirty) { pushUndo(cmd.snapshot); autosave(); cmd.steps = (cmd.steps || 0) + 1; }
     if (cmd.steps && window.CadoraUX && cmd.name !== 'GRIP') CadoraUX.logActivity(cmd.name, 'Executed drawing command');
@@ -723,12 +739,14 @@
     for (const id of [...selection]) if (!byId(id)) selection.delete(id);
     updatePrompt(); refreshAll(); updateTooltip();
   }
-  function cancelCommand() {
+  /* one: Esc, which leaves a 'ZOOM or 'PAN and goes on with the command it was called from */
+  function cancelCommand(one) {
     if (!cmd) return;
     closeTextEditor(false, true);
     try { cmd.gen.return(); } catch (e) { /* ignore */ }
     log('*Cancel*', 'muted');
     finishCommand();
+    if (one !== 'one' && cmd) cancelCommand();
   }
 
   const IMMEDIATE = {
@@ -760,7 +778,7 @@
     UNITS: [() => openSettingsTab(4), 'Units and precision'], UN: [() => openSettingsTab(4), 'Units'],
     GRID: [() => toggle('grid'), 'Toggles grid'], SNAP: [() => toggle('snap'), 'Toggles snap'], ORTHO: [() => toggle('ortho'), 'Toggles ortho'],
     OSNAP: [() => toggle('osnap'), 'Toggles object snap'], POLAR: [() => toggle('polar'), 'Toggles polar tracking'],
-    ZE: [zoomExtents, 'Zoom extents'], ZI: [() => zoomAt(W / 2, H / 2, 1.5), 'Zoom in'], ZO: [() => zoomAt(W / 2, H / 2, 1 / 1.5), 'Zoom out'],
+    ZE: [() => zoomCmd.extents(), 'Zoom extents'], ZI: [() => zoomAt(W / 2, H / 2, 1.5), 'Zoom in'], ZO: [() => zoomAt(W / 2, H / 2, 1 / 1.5), 'Zoom out'],
     SELECTALL: [selectAll, 'Selects all objects'], AI_SELALL: [selectAll, 'Selects all objects'],
     UCSICON: [() => toggle('ucsIcon'), 'Shows/hides the UCS icon'],
     DYNAMICUCS: [() => { S.dynamicUcs = S.dynamicUcs === false; log(`<Dynamic UCS ${S.dynamicUcs ? 'on' : 'off'}>`, 'muted'); autosave(); }, 'Turns dynamic UCS on or off (face-aligned UCS when available)'],
@@ -804,7 +822,15 @@
     JPGOUT: [() => exportJPG(), 'Saves the current view as a JPEG image'],
     COPYHIST: [() => { const txt = [...$$('#cmdHistory div')].map((d) => d.textContent).join('\n'); if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt); log('Command history copied to clipboard.'); }, 'Copies the command history text to the clipboard'],
   };
+  /* a command that only changes the view, called while another one is running: true when it was run inside it */
+  function viewCommand(text) {
+    const [n, preset] = text.trim().toUpperCase().split(':'), full = Commands.aliases[n] || n;
+    if (cmd && VIEW_NOW.has(n) && IMMEDIATE[n]) { IMMEDIATE[n][0](); return true; }
+    if (!canHold() || !VIEW_CMDS.has(full)) return false;
+    runInside(full, Commands.defs[full][0](api, preset)); return true;
+  }
   function startCommand(text) {
+    if (cmd && viewCommand(text)) return;
     if (typeof text === 'string' && text.toUpperCase().startsWith('VIEW:')) {
       const v = text.split(':')[1].toUpperCase();
       const map = { TOP:'Top', BOTTOM:'Bottom', FRONT:'Front', BACK:'Back', LEFT:'Left', RIGHT:'Right' };
@@ -986,6 +1012,12 @@
         step(inp); return;
       }
     }
+    if (/^'\s*[A-Za-z]/.test(text) && !(cmd && cmd.req && ['mtext', 'string'].includes(cmd.req.type))) {      // 'Z, 'PAN: also inside another command
+      const n = text.slice(1).trim();
+      if (!cmd) { startCommand(n); return; }
+      if (!viewCommand(n)) log(`"${n}" cannot be used while ${cmd.name} is running.`, 'err');
+      return;
+    }
     if (!cmd) {
       if (!text) { if (lastCmd) startCommand(lastCmd); return; }
       startCommand(text);
@@ -1006,6 +1038,8 @@
     const o = special ? null : matchOption(r.options, text);
     if (o) { step({ option: o }); return; }
     if (UP === 'TT' && ['distance', 'angle'].includes(r.type)) { ptMod = { type: 'tt' }; log('Specify temporary OTRACK point:', 'muted'); return; }
+    const sf = r.acceptScale && text.match(/^(\d+\.?\d*|\.\d+)\s*(xp?)$/i);      // ZOOM: 2x, 0.5xp
+    if (sf) { step({ scale: +sf[1], unit: sf[2].toLowerCase() }); return; }
     switch (r.type) {
       case 'point': {
         const U = text.toUpperCase();
@@ -1087,7 +1121,8 @@
     if (!vp) viewMoving();
     syncMap(); render();
   }
-  function zoomWindow(a, b) {
+  /* fill: how much of the view the window takes (1 = all of it, as ZOOM Window does) */
+  function zoomWindow(a, b, fill) {
     if (window.View3D && View3D.active && View3D.active()) { api.zoomWindow(a, b); return; }
     const w = Math.abs(b.x - a.x), h = Math.abs(b.y - a.y);
     if (w < 1e-12 && h < 1e-12) return;
@@ -1095,11 +1130,11 @@
     if (vp) {
       if (vp.locked) { log('The viewport display is locked.', 'muted'); return; }
       vp.cx = (a.x + b.x) / 2; vp.cy = (a.y + b.y) / 2;
-      vp.k = Math.min((vp.x2 - vp.x1) / Math.max(w, 1e-12), (vp.y2 - vp.y1) / Math.max(h, 1e-12)) * 0.95;
+      vp.k = Math.min((vp.x2 - vp.x1) / Math.max(w, 1e-12), (vp.y2 - vp.y1) / Math.max(h, 1e-12)) * (fill || 0.95);
     } else {
       const v = viewObj();
       v.cx = (a.x + b.x) / 2; v.cy = (a.y + b.y) / 2;
-      v.scale = Math.min(W / Math.max(w, 1e-12), H / Math.max(h, 1e-12)) * 0.85;
+      v.scale = Math.min(W / Math.max(w, 1e-12), H / Math.max(h, 1e-12)) * (fill || 0.85);
     }
     syncMap(); render();
   }
@@ -1123,6 +1158,81 @@
     if (e.x2 - e.x1 < 1e-9 && e.y2 - e.y1 < 1e-9) { e.x1 -= 10; e.x2 += 10; e.y1 -= 10; e.y2 += 10; }
     zoomWindow(P(e.x1, e.y1), P(e.x2, e.y2));
   }
+
+  /* ---------------- ZOOM: what its options do, in the 2D and the 3D view, in layouts and in layout viewports ---------------- */
+  const in3D = () => !!(window.View3D && View3D.active && View3D.active());
+  /* the view now, with what it belongs to (the model, a sheet or a viewport): Zoom Previous goes back only within the same one */
+  function viewNow() {
+    if (in3D()) return { key: 'model', three: View3D.zoomer.state() };
+    const vp = curVport(), L = curLayout();
+    if (vp) return { key: `vp${L.name}|${vp.id}`, vp: { cx: vp.cx, cy: vp.cy, k: vp.k } };
+    const v = viewObj(); return v ? { key: space.mode === 'model' ? 'model' : `sheet${L.name}`, two: { cx: v.cx, cy: v.cy, scale: v.scale } } : null;
+  }
+  const viewSig = (v) => JSON.stringify(v, (k, x) => (k === 'style' ? undefined : typeof x === 'number' ? +x.toPrecision(9) : x));
+  const viewHists = new WeakMap();
+  const viewHist = (key) => { const t = tabs[activeTab]; if (!t) return { back: [] }; let m = viewHists.get(t); if (!m) viewHists.set(t, m = {}); return (m[key] = m[key] || { back: [], cur: null, next: null, timer: null }); };
+  /* called after every redraw: a view that has stood still for a moment is one step, however many wheel clicks led to it */
+  function noteView() {
+    const v = viewNow(); if (!v) return; const h = viewHist(v.key), sig = viewSig(v);
+    if (!h.cur) { h.cur = { v, sig }; return; }
+    if (sig === (h.next || h.cur).sig) return;
+    h.next = { v, sig }; clearTimeout(h.timer); h.timer = setTimeout(() => keepView(h), 600);
+  }
+  function keepView(h) {
+    clearTimeout(h.timer); if (!h.next) return;
+    if (h.next.sig !== h.cur.sig) { h.back.push(h.cur); if (h.back.length > 10) h.back.shift(); h.cur = h.next; }
+    h.next = null;
+  }
+  /* before a zoom command: the view it starts from is a step of its own */
+  function markView() { const v = viewNow(); if (!v) return; const h = viewHist(v.key); noteView(); keepView(h); }
+  function zoomPrevious() {
+    markView(); const v0 = viewNow(); if (!v0) return; const h = viewHist(v0.key), e = h.back.pop();
+    if (!e) { log('No previous view saved.'); return; }
+    const v = e.v;
+    if (v.three) View3D.zoomer.apply(v.three);
+    else if (v.vp) { const vp = curVport(); if (vp.locked) { log('The viewport display is locked.', 'muted'); h.back.push(e); return; } Object.assign(vp, v.vp); } else { if (in3D()) View3D.zoomer.leave(); Object.assign(viewObj(), v.two); }
+    syncMap(); render(); const now = viewNow(); h.cur = { v: now, sig: viewSig(now) }; h.next = null;
+  }
+  const viewSize = () => { const vp = curVport(); return vp ? [vp.x2 - vp.x1, vp.y2 - vp.y1] : [W, H]; };
+  const scaleNow = () => { const vp = curVport(); return vp ? vp.k : viewObj().scale; };
+  function setView2(cx, cy, k) {
+    const vp = curVport(); if (vp && vp.locked) { log('The viewport display is locked.', 'muted'); return; }
+    if (vp) { vp.cx = cx; vp.cy = cy; vp.k = Math.min(1e6, Math.max(1e-9, k)); } else Object.assign(viewObj(), { cx, cy, scale: Math.min(1e6, Math.max(1e-6, k)) });
+    syncMap(); render();
+  }
+  /* what All shows: everything drawn together with the limits of the drawing (LIMITS), or the sheet in a layout */
+  function wholeArea() {
+    if (space.mode === 'paper') { const [pw, ph] = paperSize(curLayout()); return { x1: 0, y1: 0, x2: pw, y2: ph }; }
+    const px = proxyEnts(), e = extents([...px, ...doc.entities]), l = doc.limits; if (!e) return l || { x1: 0, y1: 0, x2: 420, y2: 297 };
+    return l ? { x1: Math.min(e.x1, l.x1), y1: Math.min(e.y1, l.y1), x2: Math.max(e.x2, l.x2), y2: Math.max(e.y2, l.y2) } : e;
+  }
+  const zoomCmd = {
+    mark: markView, previous: zoomPrevious, in3D,
+    extents() { markView(); zoomExtents(); },
+    all() { markView(); if (in3D() || space.mode === 'paper') { zoomExtents(); return; } const a = wholeArea(); if (a.x2 - a.x1 < 1e-9 && a.y2 - a.y1 < 1e-9) zoomExtents(); else zoomWindow(P(a.x1, a.y1), P(a.x2, a.y2)); },
+    window(a, b) { markView(); if (in3D()) { if (!View3D.zoomer.window(a, b)) log('The window is too small.'); } else zoomWindow(a, b, 1); },
+    objects(ids) {
+      markView(); if (in3D()) { View3D.zoomer.objects(ids); return; }
+      const e = extents(ids.map(byId).filter(Boolean)); if (!e) return;
+      if (e.x2 - e.x1 < 1e-9 && e.y2 - e.y1 < 1e-9) setView2(e.x1, e.y1, scaleNow()); else zoomWindow(P(e.x1, e.y1), P(e.x2, e.y2));
+    },
+    middle: () => { if (in3D()) return View3D.zoomer.middle(); const v = curVport() || viewObj(); return P(v.cx, v.cy); },
+    height: () => (in3D() ? View3D.zoomer.height() : viewSize()[1] / scaleNow()),
+    center(p, h) { markView(); if (in3D()) View3D.zoomer.center(p, h); else setView2(p.x, p.y, viewSize()[1] / h); },
+    /* unit '': against the whole drawing (All); 'x': against the view now; 'xp': against the paper, in a layout viewport */
+    scale(n, unit) {
+      if (!(n > 0)) { log('The scale factor must be greater than zero.', 'err'); return; }
+      markView(); const u = (unit || '').toLowerCase(), vp = curVport(), m = this.middle();
+      if (u === 'xp' && vp) { setView2(vp.cx, vp.cy, n); log(`Viewport scale ${fmtScale(vp.k)}`); return; }
+      if (u === 'xp') log('nXP works inside a layout viewport; here it was taken as nX.', 'muted');
+      if (u) { this.center(m, this.height() / n); return; }
+      if (in3D()) { View3D.zoomer.center(m, View3D.zoomer.full() / n); return; }
+      const a = wholeArea(), [w, h] = viewSize(); setView2(m.x, m.y, Math.min(w / Math.max(a.x2 - a.x1, 1e-9), h / Math.max(a.y2 - a.y1, 1e-9)) * (space.mode === 'paper' ? 1 / 1.12 : vp ? 0.95 : 0.85) * n);
+    },
+    rect() { const m = this.middle(), h = this.height(), [w, hh] = viewSize(); return { x: m.x, y: m.y, w: h * w / hh, h }; },
+    show(r) { setView2(r.x, r.y, viewSize()[1] / r.h); },
+    wholeArea,
+  };
 
   /* ---------------- paper space ---------------- */
   function initLayout(L) {
@@ -1459,7 +1569,6 @@
     return best;
   }
   const wantsPointReq = (r) => r && ['point', 'distance', 'angle', 'number'].includes(r.type);
-  const in3D = () => !!(window.View3D && View3D.active());
   function updateCursor() {
     if (in3D()) return;      // the 3D view keeps its own cursor, snaps and tracking
     const raw = s2w(mouse.sx, mouse.sy);
@@ -1467,7 +1576,7 @@
     const r = cmd && cmd.req;
     snapHit = null; polarHit = null; hoverGrip = null; hoverId = null;
     let p = raw;
-    if (wantsPointReq(r)) {
+    if (wantsPointReq(r) && !r.screen) {      // screen: ZOOM asks for a place on the screen, no snapping or tracking
       if ((S.osnap || oneShot) && oneShot !== 'none' && !r.noSnap) snapHit = findSnap(raw, r.base || (ptMod && ptMod.base) || null, r.ignoreId);
       if (S.otrack && snapHit && !(window.View3D && View3D.active())) {      // the 3D view acquires its own points
         const key = snapHit.x.toFixed(9) + ',' + snapHit.y.toFixed(9);
@@ -1565,6 +1674,7 @@
       }
       const light = !fullNeeded; fullNeeded = false;
       draw(light);
+      if (!light) noteView();
     });
   }
   /* bitmap of the model-space / paper-space drawing (without hover) for cached light redraws */
@@ -2235,7 +2345,8 @@
         const d = G.dist(r.base, cursor), a = G.deg(G.normAng(G.angle(r.base, cursor)));
         html += ` <span class="dynbox">${fmt(d)}</span> <span class="dynbox">${a.toFixed(0)}°</span>`;
       }
-    } else if (S.dynPointer !== false && wantsPointReq(r) && r.type === 'point') {
+    } else if (S.dynDim !== false && r.turn && r.turn.now != null) html += ` <span class="dynbox">${r.turn.now.toFixed(0)}°</span>`;
+    else if (S.dynPointer !== false && wantsPointReq(r) && r.type === 'point') {
       html += ` <span class="dynbox">${fmt(cursor.x)}</span> <span class="dynbox">${fmt(cursor.y)}</span>` +
         (window.View3D && View3D.active() ? ` <span class="dynbox">${fmt(cursor.z || 0)}</span>` : '');
     }
@@ -2321,9 +2432,9 @@
       syncMap();
       const tgt = curVport() || viewObj();
       if (curVport() && curVport().locked) { log('The viewport display is locked.', 'muted'); return; }
-      panDrag = { sx, sy, cx: tgt.cx, cy: tgt.cy, s: MAP.s, tgt };
+      panDrag = { sx, sy, cx: tgt.cx, cy: tgt.cy, s: MAP.s, tgt, zoom: ev.button === 0 && !!r && !!r.zoom };
       canvas.setPointerCapture(ev.pointerId);
-      canvas.style.cursor = 'grabbing';
+      canvas.style.cursor = panDrag.zoom ? 'ns-resize' : 'grabbing';
       return;
     }
     if (ev.button === 2) {
@@ -2419,7 +2530,9 @@
       if (!last || Math.hypot(sx - last[0], sy - last[1]) >= 3) win.path.push([sx, sy]);
       if (Math.hypot(sx - win.sx, sy - win.sy) > 8) win.drag = true;
     }
-    if (panDrag) {
+    if (panDrag && panDrag.zoom) {      // half the height of the view: twice the size
+      const f = 2 ** ((panDrag.sy - sy) / (H / 2)); panDrag.sy = sy; zoomAt(W / 2, H / 2, f);
+    } else if (panDrag) {
       panDrag.tgt.cx = panDrag.cx - (sx - panDrag.sx) / panDrag.s;
       panDrag.tgt.cy = panDrag.cy + (sy - panDrag.sy) / panDrag.s;
       if (space.mode === 'model') viewMoving();
@@ -2460,7 +2573,7 @@
     zoomAt(sx, sy, Math.exp(-ev.deltaY * k * (ev.ctrlKey ? 4 : 1)));
     mouse.sx = sx; mouse.sy = sy; updateCursor();
   }, { passive: false });
-  canvas.addEventListener('auxclick', (ev) => { if (ev.button === 1 && ev.detail === 2) zoomExtents(); });
+  canvas.addEventListener('auxclick', (ev) => { if (ev.button === 1 && ev.detail === 2) zoomCmd.extents(); });
 
   /* ================================ Context menu ================================ */
   const ctxEl = $('#ctxMenu');
@@ -2537,7 +2650,7 @@
       ['Edit', [c('Undo', 'UNDO', 'Ctrl+Z'), c('Redo', 'REDO', 'Ctrl+Y'), '-', c('Cut', 'CUTCLIP', 'Ctrl+X'), c('Copy', 'COPYCLIP', 'Ctrl+C'), c('Copy with Base Point', 'COPYBASE'), '-',
         c('Paste', 'PASTECLIP', 'Ctrl+V'), c('Paste as Block', 'PASTEBLOCK'), c('Paste to Original Coordinates', 'PASTEORIG'), '-',
         c('Erase', 'ERASE'), c('Select All', 'SELECTALL', 'Ctrl+A'), c('Quick Select...', 'QSELECT'), c('Select Similar', 'SELECTSIMILAR'), '-', c('Find and Replace...', 'FIND')]],
-      ['View', [c('Zoom', 'ZOOM'), c('Zoom Extents', 'ZE'), c('Pan', 'PAN'), c('Previous View', 'VIEWBACK'), '-', c('Orbit', '3DORBIT'), c('Named Views...', 'VIEW'),
+      ['View', [sub('Zoom', [c('Realtime', 'ZOOM:R'), c('Previous', 'ZOOM:P'), c('Window', 'ZOOM:W'), c('Dynamic', 'ZOOM:D'), c('Scale', 'ZOOM:S'), c('Center', 'ZOOM:C'), c('Object', 'ZOOM:O'), '-', c('In', 'ZI'), c('Out', 'ZO'), '-', c('All', 'ZOOM:A'), c('Extents', 'ZE')]), c('Pan', 'PAN'), c('Previous View', 'ZOOM:P'), '-', c('Orbit', '3DORBIT'), c('Named Views...', 'VIEW'),
         sub('3D Views', [c('Top', 'VIEWTOP'), c('Bottom', 'VIEWBOTTOM'), c('Left', 'VIEWLEFT'), c('Right', 'VIEWRIGHT'), c('Front', 'VIEWFRONT'), c('Back', 'VIEWBACK'), '-',
           c('SW Isometric', 'VIEWSWISO'), c('SE Isometric', 'VIEWSEISO'), c('NE Isometric', 'VIEWNEISO'), c('NW Isometric', 'VIEWNWISO'), '-', c('Plan View', 'PLAN')]),
         sub('Visual Styles', [c('2D Wireframe', 'VS_2D'), c('Wireframe', 'VS_WIREFRAME'), c('Hidden', 'VS_HIDDEN'), c('Realistic', 'VS_REALISTIC'), c('Conceptual', 'VS_CONCEPTUAL'),
@@ -2640,13 +2753,13 @@
     const run = (c) => () => startCommand(c);
     let items;
     if (cmd && cmd.req) {
-      items = [{ label: 'Enter', fn: () => submit('') }, { label: 'Cancel', key: 'Esc', fn: cancelCommand }];
+      items = [{ label: 'Enter', fn: () => submit('') }, { label: 'Cancel', key: 'Esc', fn: () => cancelCommand('one') }];
       if (cmd.req.options && cmd.req.options.length) {
         items.push('-');
         cmd.req.options.forEach((o) => items.push({ label: o, fn: () => { log(`${promptText()}: ${o}`, 'muted'); step({ option: o }); } }));
       }
       items.push('-', { label: 'Toggle Ortho', icon: 'ortho', key: 'F8', fn: () => toggle('ortho') },
-        { label: 'Toggle Object Snap', icon: 'osnap', key: 'F3', fn: () => toggle('osnap') }, { label: 'Zoom Extents', icon: 'zoomext', fn: zoomExtents });
+        { label: 'Toggle Object Snap', icon: 'osnap', key: 'F3', fn: () => toggle('osnap') }, { label: 'Zoom Extents', icon: 'zoomext', fn: run('ZE') });
     } else if (selection.size) {
       const one = selection.size === 1 ? byId([...selection][0]) : null;
       const def = one && one.type === 'insert' && !one.arr && doc.blocks[one.name];
@@ -2673,8 +2786,8 @@
         { label: 'Undo', icon: 'undo', key: 'Ctrl+Z', fn: undo, disabled: !undoStack.length },
         { label: 'Redo', icon: 'redo', key: 'Ctrl+Y', fn: redo, disabled: !redoStack.length }, '-',
         { label: 'Paste', icon: 'paste', key: 'Ctrl+V', fn: run('PASTECLIP'), disabled: !clipboard.length },
-        { label: 'Pan', icon: 'pan', fn: run('PAN') }, { label: 'Zoom Extents', icon: 'zoomext', fn: zoomExtents },
-        { label: 'Zoom Window', icon: 'zoomwin', fn: run('ZOOM:W') }, '-',
+        { label: 'Pan', icon: 'pan', fn: run('PAN') }, { label: 'Zoom Extents', icon: 'zoomext', fn: run('ZE') },
+        { label: 'Zoom Window', icon: 'zoomwin', fn: run('ZOOM:W') }, { label: 'Zoom Previous', icon: 'zoomprev', fn: run('ZOOM:P') }, '-',
         { label: 'Select All', icon: 'selectall', key: 'Ctrl+A', fn: selectAll },
         { label: 'Drafting Settings…', icon: 'gear', fn: () => togglePalette('#dlgSettings', true) },
         { label: 'Properties', icon: 'props', key: 'Ctrl+1', fn: () => togglePalette('#palProps', true) },
@@ -2813,7 +2926,7 @@
       if (editHatchId != null && !$('#palHatch').hidden) { finishHatchEditor(false); return; }
       if (inField) { t.blur(); return; }
       cmdInput.value = '';
-      if (cmd) cancelCommand();
+      if (cmd) cancelCommand('one');
       else if (win) { win = null; render(); }
       else if (selection.size) { selection.clear(); refreshSelectionUI(); render(); }
       else if (autoDimIds.size) { autoDimIds.clear(); render(); }
@@ -5313,7 +5426,8 @@
     hideMenus();
     rec(c);
     const n = c.split(':')[0];
-    if (IMMEDIATE[n] && !c.includes(':')) { if (cmd) cancelCommand(); IMMEDIATE[n][0](); }
+    if (cmd && viewCommand(c)) { /* the running command goes on */ }
+    else if (IMMEDIATE[n] && !c.includes(':')) { if (cmd) cancelCommand(); IMMEDIATE[n][0](); }
     else startCommand(c);
     if (!document.activeElement || document.activeElement === document.body || document.activeElement.tagName === 'BUTTON') cmdInput.focus({ preventScroll: true });
   }

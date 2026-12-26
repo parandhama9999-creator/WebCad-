@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.147
+- ZOOM has all its options: All, Center, Dynamic, Extents, Previous, Scale, Window and Object. Z, Enter, A, Enter shows the whole drawing together with its limits; Z, Enter, Enter starts real-time zoom (drag up to zoom in, down to zoom out, Esc to end). Scale factors can be typed as n, nx or nxp.
+- ZOOM works the same way in the 3D view, on a layout sheet and inside a layout viewport. A window in a turned 3D view zooms to exactly what the rectangle shows, and Extents shows everything in perspective too.
+- Zoom Previous goes back up to ten views, also to the direction of a 3D view. It is in the ribbon, the View menu and the right-click menu.
+- 'Z and 'PAN work while another command is waiting; that command goes on afterwards. The zoom and pan buttons no longer stop a running command.
+- REVOLVE: the axis can be a line, a straight part of a polyline or a straight edge of a solid (Object), the X, Y or Z axis, or two points. The solid is shown while the angle is given, and the angle follows the pointer round the axis. New options: Start angle and Reverse.
+- REVOLVE: Ctrl + click takes a flat face of a solid. Regions keep their holes, and open curves become surfaces.
+- MIRROR3D: any plane, by three points, Object (a flat face or a drawn object), Last, Z axis, View, XY, YZ or ZX. The plane and the mirrored objects are shown before the click.
+- SLICE: two points are enough for a straight cut. A plane can also be given by a drawn object, a flat face, a surface, the Z axis, View, XY, YZ, ZX or three points. The cut line, the half that stays and the half that goes are shown before the click. Solids that the plane does not meet stay as they are.
+- The live previews of 3D commands follow the pointer several times faster.
+
 ## v1.2.146
 - SHELL: the faces to leave open are clicked, on any side of the solid and as many as needed. The face under the pointer lights up with its boundary, and chosen faces stay lit. A second click or Undo leaves a face out; Enter without a face makes a solid that is hollow and closed all round.
 - SHELL: the hollowed solid is shown while the wall thickness is typed. A negative thickness puts the walls outside the solid. A wall that is too thick is refused and asked again. Inner corners are now sharp.

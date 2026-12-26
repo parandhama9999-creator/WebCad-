@@ -80,7 +80,7 @@ const near = (a, b, t = 1e-6) => Math.abs(a - b) < t;
 
   /* ---- highlight ---- */
   await load({ layers: [{ name: '0', color: 7 }, { name: 'O', color: 30 }], entities: [line(1, 0, 0, 60, 0, { layer: 'O' }), { id: 2, type: 'text', layer: '0', x: 5, y: 20, h: 6, rot: 0, text: 'LABEL' }, line(3, 0, 40, 60, 40)] });
-  const layer = (x, y) => page.evaluate(([x, y]) => { const c = document.getElementById('cv3dov'), q = View3D.toScreen([x, y, 0]), k = c.width / c.clientWidth; return [...c.getContext('2d').getImageData(Math.round(q[0] * k), Math.round(q[1] * k), 1, 1).data]; }, [x, y]);
+  const layer = (x, y) => page.evaluate(([x, y]) => { const c = document.getElementById('cv3dov'), q = View3D.toScreen([x, y, 0]), k = c.width / c.clientWidth; const d = c.getContext('2d').getImageData(Math.round(q[0] * k) - 1, Math.round(q[1] * k) - 1, 3, 3).data; let m = 0; for (let i = 4; i < d.length; i += 4) if (d[i + 3] > d[m + 3]) m = i; return [...d.slice(m, m + 4)]; }, [x, y]);      // the strongest of the pixels round it: a line may run between two rows
   await page.evaluate(() => { window.__n = 0; const f = View3D.draw; View3D.draw = function (...a) { window.__n++; return f.apply(this, a); }; });
   await go(10, 0); await page.evaluate(() => { window.__n = 0; });
   await go(12, 0); let px = await layer(45, 0);
