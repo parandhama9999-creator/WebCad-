@@ -193,9 +193,11 @@ fn fast_group<'a>(b: &'a [u8], toks: &[(i32, u32, u32)], p0: usize, p1: usize, t
     for x in rec_n.iter_mut() { *x = f64::NAN; }
     rec_u[3] = NONE; rec_u[4] = NONE; rec_u[5] = 0; rec_u[6] = 0; rec_u[7] = NONE; rec_u[8] = sg0 as u32; rec_u[9] = 0;
     let mut ok = true;
+    let mut elevation = 0f64; // code 38 of a polyline
     for k in p0..p1 {
         let code = toks[k].0;
         let v = val(k);
+        if code == 38 && t == T_LWPOLY { match strict_f64(v) { Some(x) => { elevation = x; continue; } None => { ok = false; break; } } }
         if sp.ignore.contains(&code) { continue; }
         match code {
             5 => { if !have5 { if v.contains(&b'^') { ok = false; break; } have5 = true; rec_u[5] = toks[k].1; rec_u[6] = toks[k].2; } }
@@ -231,8 +233,9 @@ fn fast_group<'a>(b: &'a [u8], toks: &[(i32, u32, u32)], p0: usize, p1: usize, t
     let g = |c: usize| -> f64 { let i = c - 10; if have[i] { first[i] } else { 0.0 } };
     let gi = |c: usize, d: i64| -> i64 { let i = c - 60; if ihave[i] { ifirst[i] } else { d } };
     let fail = |vx: &mut Vec<f64>, vy: &mut Vec<f64>, vb: &mut Vec<f64>, so: &mut Vec<u32>, sl: &mut Vec<u32>| { vx.truncate(nv0); vy.truncate(nv0); vb.truncate(nv0); so.truncate(sg0); sl.truncate(sg0); false };
+    rec_n[14] = if t == T_LWPOLY { elevation } else { g(30) }; // how high the object lies (its first point); [15]: the second point of a line, the z scale of a reference
     match t {
-        T_LINE => { rec_n[4] = g(10); rec_n[5] = g(20); rec_n[6] = g(11); rec_n[7] = g(21); }
+        T_LINE => { rec_n[4] = g(10); rec_n[5] = g(20); rec_n[6] = g(11); rec_n[7] = g(21); rec_n[15] = g(31); }
         T_CIRCLE => { rec_n[4] = g(10); rec_n[5] = g(20); rec_n[6] = g(40); }
         T_ARC => { rec_n[4] = g(10); rec_n[5] = g(20); rec_n[6] = g(40); rec_n[7] = g(50); rec_n[8] = g(51); }
         T_POINT => { rec_n[4] = g(10); rec_n[5] = g(20); }
@@ -267,6 +270,7 @@ fn fast_group<'a>(b: &'a [u8], toks: &[(i32, u32, u32)], p0: usize, p1: usize, t
             rec_n[7] = if have[31] { first[31] } else { 1.0 }; // 41
             rec_n[8] = if have[32] { first[32] } else { 1.0 }; // 42
             rec_n[9] = g(50);
+            rec_n[15] = if have[33] { first[33] } else { f64::NAN }; // 43
         }
         _ => return fail(vx, vy, vb, seg_o, seg_l),
     }
@@ -369,6 +373,15 @@ mod tests {
         assert_eq!(&num[4..8], &[1.0, 2.0, 3.0, 4.0]);
         assert_eq!(u[2], T_LINE); assert_eq!(u[USTRIDE + 2], T_CIRCLE);
         assert_eq!(&num[NSTRIDE + 4..NSTRIDE + 7], &[5.0, 6.0, 7.0]);
+    }
+    #[test]
+    fn heights() {
+        let (n, num, _) = run("0\nLINE\n10\n1\n20\n2\n30\n7\n11\n3\n21\n4\n31\n9\n0\nCIRCLE\n10\n5\n20\n6\n30\n-3\n40\n7\n0\nLWPOLYLINE\n38\n12.5\n10\n0\n20\n0\n10\n5\n20\n5\n0\nINSERT\n2\nB\n10\n1\n20\n1\n30\n4\n43\n2\n");
+        assert_eq!(n, 4);
+        assert_eq!(&num[14..16], &[7.0, 9.0]);
+        assert_eq!(num[NSTRIDE + 14], -3.0);
+        assert_eq!(num[2 * NSTRIDE + 14], 12.5);
+        assert_eq!((num[3 * NSTRIDE + 6], num[3 * NSTRIDE + 15]), (4.0, 2.0));
     }
     #[test]
     fn lwpolyline_needs_two_vertices() {

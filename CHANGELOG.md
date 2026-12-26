@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.2.152
+- DXF and DWG: heights and directions are read and written for every kind of object. Drawings from other programs with raised objects, objects on the front or a side, slanting ones, rising lines, and blocks with heights inside now stand in the 3D view where they belong. Before, most of them lay flat at height 0.
+- DXF, DXF R12 and DWG: what you draw in the Front or Side view, on the face of a solid or at a height lies in the same place for other programs too, dimensions, texts, hatches, wipeouts and tables included.
+- An object that another program moved, raised or turned lies where that program put it when the file comes back.
+- A 2D drawing that was made completely on an upright plane opens flat, as such DWG files already did.
+- 2D view: TRIM, EXTEND, FILLET, CHAMFER, OFFSET, BREAK, JOIN, STRETCH, LENGTHEN, HATCH, tangent circles, dimensions, snaps and grips work on objects at different heights and on rising lines as in a flat drawing. What they make keeps the height.
+- PLINE, SPLINE, MLINE, REVCLOUD, WIPEOUT, SOLID, TRACE2D, LEADER and INSERT keep the height typed for their first point.
+- RECTANG and POLYGON follow the axes of a turned UCS in every way of drawing them (corners, @x,y, Dimensions, Area).
+- ROTATE, MIRROR and SCALE on raised texts and dimensions give the same result as on flat ones.
+- The height scale of a block reference is read, shown and written.
+- 3DTO2D: the depth of a hole or counterbore with a chamfer counts from the face. Before, the chamfer was missing from the depth.
+
 ## v1.2.151
 - CIRCLE and POLYGON: a centre with a height (x,y,z) is drawn at that height, in the 2D and the 3D view and with a UCS, and a typed radius gives the right size. Before, the height was dropped and a polygon came out too small or not at all. The preview is shown at that height too.
 - RECTANG, ARC, ELLIPSE, LINE, DONUT, TEXT and POINT keep the height typed for their first point as well. These objects are flat: a later point at another height is put level with the first one, and the command line says so. For lines that rise or fall use 3DPOLY.

@@ -1032,6 +1032,61 @@ const Ent = (() => {
     const { o, x, y } = e.plane, small = (v) => Math.abs(v || 0) < 1e-9; if (!small(x.z) || !small(y.z) || x.x * y.y - x.y * y.x <= 0) return null;
     return { z: o.z || 0, m: small(o.x) && small(o.y) && small(x.x - 1) && small(x.y) && small(y.x) && small(y.y - 1) ? null : [x.x, x.y, y.x, y.y, o.x, o.y] };
   };
+  /* a flat object that only lies at a height: its coordinates are those of the drawing, so in plan nothing about it is different */
+  const isRaised = (e) => { const l = hasPlane(e) ? levelOf(e) : null; return !!l && !l.m; };
+  const levelPlane = (z) => ({ o: { x: 0, y: 0, z }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 } });
+  /* a point given in the coordinates of plane pl with a height z above it, in space */
+  const spaceOf = (pl, p) => {
+    if (!pl) return { x: p.x, y: p.y, z: p.z || 0 };
+    const q = planeTo3D(pl, p); if (!p.z) return q;
+    const n = planeNorm3(pl); return { x: q.x + n.x * p.z, y: q.y + n.y * p.z, z: q.z + n.z * p.z };
+  };
+  /* plane q, given in the coordinates of plane pl, in space */
+  const planeOnPlane = (pl, q) => {
+    if (!pl) return q;
+    const o0 = spaceOf(pl, { x: 0, y: 0, z: 0 }), dir = (v) => { const w = spaceOf(pl, { x: v.x, y: v.y, z: v.z || 0 }); return { x: w.x - o0.x, y: w.y - o0.y, z: w.z - o0.z }; };
+    return { o: spaceOf(pl, { x: q.o.x, y: q.o.y, z: q.o.z || 0 }), x: dir(q.x), y: dir(q.y) };
+  };
+  /* the plane on which an object of a block lies in space, when the reference (or the block it is in) lies on plane pl */
+  const planeIn = (pl, k) => (k.type === 'poly3d' || !(hasPlane(k) || k.z) ? pl || null : planeOnPlane(pl, hasPlane(k) ? k.plane : levelPlane(k.z)));
+  /* does the block of this reference have heights in it? */
+  const tallDefs = new WeakMap();
+  function isTall(e, blocks = blockSource()) {
+    const look = (def, n) => {
+      if (!def || n > 8) return false; const c = tallDefs.get(def); if (c && c.ents === def.ents && c.blocks === blocks) return c.v;
+      const v = (def.ents || []).some((k) => k.z || k.type === 'poly3d' || hasPlane(k) || (k.type === 'insert' && look(blocks[k.name], n + 1))); tallDefs.set(def, { ents: def.ents, blocks, v }); return v;
+    };
+    return e.type === 'insert' && !!blocks && look(blocks[e.name], 0);
+  }
+  /* the axes that DXF gives an object facing n (unit vector) */
+  const axesFor = (n) => {
+    const c3 = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+    const v = Math.abs(n.x) < 1 / 64 && Math.abs(n.y) < 1 / 64 ? c3({ x: 0, y: 1, z: 0 }, n) : c3({ x: 0, y: 0, z: 1 }, n), l = Math.hypot(v.x, v.y, v.z) || 1, x = { x: v.x / l, y: v.y / l, z: v.z / l };
+    return { x, y: c3(n, x) };
+  };
+  /* an object on a plane as DXF tells it: n the direction it faces, x and y the axes that belong to it, z its height along n, and m the
+     way from the coordinates of the plane to those axes (null when they are the same), turned by the angle turn */
+  const dxfSpace = (e) => {
+    if (!hasPlane(e)) return null;
+    const l = levelOf(e); if (l) return { n: { x: 0, y: 0, z: 1 }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 }, z: l.z, m: l.m, turn: l.m ? Math.atan2(l.m[1], l.m[0]) : 0, up: true };
+    const pl = e.plane, d = (a, b) => a.x * b.x + a.y * b.y + (a.z || 0) * (b.z || 0), n = planeNorm3(pl), a = axesFor(n), m = [d(pl.x, a.x), d(pl.x, a.y), d(pl.y, a.x), d(pl.y, a.y), d(pl.o, a.x), d(pl.o, a.y)];
+    return { n, x: a.x, y: a.y, z: d(pl.o, n), m, turn: Math.atan2(m[1], m[0]), up: false };
+  };
+  /* a straight line between two points of space, as a line on a plane through both: level ones at their height, others on the
+     plane that rises with the line and is level across it */
+  const lineInSpace = (a, b, rest = {}) => {
+    const dz = (b.z || 0) - (a.z || 0), h = Math.hypot(b.x - a.x, b.y - a.y), L = Math.hypot(h, dz), z = a.z || 0;
+    if (Math.abs(dz) <= 1e-9 * Math.max(1, L)) return { ...rest, type: 'line', x1: a.x, y1: a.y, x2: b.x, y2: b.y, ...(Math.abs(z) > 1e-9 ? { plane: levelPlane(z) } : {}) };
+    const x = { x: (b.x - a.x) / L, y: (b.y - a.y) / L, z: dz / L }, y = h > 1e-9 * L ? { x: -(b.y - a.y) / h, y: (b.x - a.x) / h, z: 0 } : { x: 1, y: 0, z: 0 };
+    return { ...rest, type: 'line', x1: 0, y1: 0, x2: L, y2: 0, plane: { o: { x: a.x, y: a.y, z }, x, y } };
+  };
+  /* where a point of the plan (it has no height) lies on plane pl: straight above or below it. A plane seen from the side has no
+     such point: there the nearest one */
+  const planeFromPlan = (pl, p) => {
+    if (!pl || p.z) return planeFrom3D(pl, p);
+    const det = pl.x.x * pl.y.y - pl.y.x * pl.x.y; if (Math.abs(det) < 1e-9) return planeFrom3D(pl, p);
+    const dx = p.x - pl.o.x, dy = p.y - pl.o.y; return P((dx * pl.y.y - dy * pl.y.x) / det, (dy * pl.x.x - dx * pl.x.y) / det);
+  };
   const planeFrom3D = (pl, p) => {
     if (!pl) return P(p.x, p.y);
     const dx = p.x - pl.o.x, dy = p.y - pl.o.y, dz = (p.z || 0) - (pl.o.z || 0);
@@ -1040,8 +1095,9 @@ const Ent = (() => {
   /* 2D prims of an entity projected onto the world XY plane (what the 2D canvas shows).
      Arc prims become segments because an affine image of an arc is an ellipse. */
   function displayPrims(e) {
+    if (e.type === 'insert' && hasPlane(e) && !isRaised(e)) { const all = []; for (const k of placedKids(e)) for (const q of viewPrims(k)) all.push(q); return all; }
     const pr = prims(e);
-    if (!hasPlane(e)) return pr;
+    if (!hasPlane(e) || isRaised(e)) return pr;
     const pl = e.plane, map = (p) => { const q = planeTo3D(pl, p); return P(q.x, q.y); };
     const out = [];
     for (const q of pr) {
@@ -1513,6 +1569,32 @@ const Ent = (() => {
     if (a.wf != null) t.wf = a.wf;
     return t;
   }
+  /* an object of a block that lies at a height or on a plane of its own, placed with the reference (m) whose heights are scaled by zs */
+  function kidInSpace(k, m, zs) {
+    if (k.type === 'solid' || k.type === 'helix') return transform(k, m);
+    if (k.type === 'poly3d') { const t = transform(k, m); if (zs !== 1) t.pts = t.pts.map((p) => ({ ...p, z: (p.z || 0) * zs })); return t; }
+    if (!hasPlane(k)) { const t = transform(k, m); if (k.z) t.z = k.z * zs; return t; }
+    const l = levelOf(k), flat = { ...k, plane: undefined };
+    if (l) { const t = transform(l.m ? transform(flat, l.m) : flat, m); t.plane = levelPlane(l.z * zs); return t; }
+    /* on a slanting or upright plane: where its axes go, and how the object is stretched on the plane they span then */
+    const go = (v, at) => ({ x: m[0] * v.x + m[2] * v.y + (at ? m[4] : 0), y: m[1] * v.x + m[3] * v.y + (at ? m[5] : 0), z: (v.z || 0) * zs }), dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+    const X = go(k.plane.x), Y = go(k.plane.y), lx = Math.sqrt(dot(X, X)), x = { x: X.x / lx, y: X.y / lx, z: X.z / lx }, yx = dot(Y, x), v = { x: Y.x - x.x * yx, y: Y.y - x.y * yx, z: Y.z - x.z * yx }, ly = Math.sqrt(dot(v, v));
+    if (!(lx > 1e-12) || !(ly > 1e-12)) return transformInPlane(k, m);
+    const same = Math.abs(lx - 1) < 1e-12 && Math.abs(ly - 1) < 1e-12 && Math.abs(yx) < 1e-12, t = same ? { ...flat } : transform(flat, [lx, 0, yx, ly, 0, 0]);
+    t.plane = { o: go(k.plane.o, true), x, y: { x: v.x / ly, y: v.y / ly, z: v.z / ly } }; return t;
+  }
+  /* the contents of a block reference in space: on a slanting or upright reference every object gets the plane it then lies on */
+  const placedCache = new WeakMap();
+  function placedKids(e) {
+    const kids = children(e); if (!hasPlane(e) || isRaised(e)) return kids;
+    const c = placedCache.get(kids); if (c && c.plane === e.plane) return c.list;
+    const list = kids.map((k) => {
+      if (k.type === 'solid' || k.type === 'helix') return k;
+      if (k.type === 'poly3d') return { ...k, pts: k.pts.map((p) => spaceOf(e.plane, p)) };
+      const t = { ...k, plane: planeIn(e.plane, k) }; delete t.z; return t;
+    });
+    placedCache.set(kids, { plane: e.plane, list }); return list;
+  }
   function children(e) {
     const blocks = blockSource();
     const def = blocks[e.name];
@@ -1521,7 +1603,7 @@ const Ent = (() => {
     const c = kidCache.get(e);
     if (c && c.blocks === blocks && c.attDisp === attDisp) return c.kids;
     depth++;
-    const m0 = insertMatrix(e, def.base || P(0, 0));
+    const m0 = insertMatrix(e, def.base || P(0, 0)), zs = e.sz != null ? e.sz : Math.abs(e.sy == null ? 1 : e.sy);
     const kids = [];
     const showAtt = (a) => attDisp !== 'OFF' && (attDisp === 'ON' || !a.inv) && !!a.value;
     try {
@@ -1529,7 +1611,7 @@ const Ent = (() => {
       for (const Mi of (e.arr ? arrMatrices(e.arr) : [null])) {
       const m = Mi ? mmul(m0, Mi) : m0;
       const put = (k) => {
-        const t = transform(k, m);
+        const t = hasPlane(k) || k.z || k.type === 'poly3d' ? kidInSpace(k, m, zs) : transform(k, m);
         if (!t.layer || t.layer === '0') t.layer = e.layer;
         if (t.color === 0) {
           if (e.trueColor != null) t.trueColor = e.trueColor;
@@ -1894,7 +1976,7 @@ const Ent = (() => {
       case 'hatch': if (e.grad) return [{ k: 'fill', loops: e.loops, grad: e.grad }]; return (e.pattern === 'SOLID' && !e.pat) ? [{ k: 'fill', loops: e.loops }] : hatchSegs(e);
       case 'insert': {
         const out = [];
-        for (const k of children(e)) for (const pr of prims(k)) out.push(pr);
+        for (const k of children(e)) for (const pr of viewPrims(k)) out.push(pr);
         return out;
       }
     }
@@ -2002,7 +2084,7 @@ const Ent = (() => {
       };
       const scanChildren = (initD) => {
         let bestD = initD, bestFill = false, geomD = initD;
-        for (const k of children(e)) {
+        for (const k of placedKids(e)) {
           const lim = tol > 0 ? (geomD < tol ? geomD : tol) : 0;
           if (!childMayHit(k, lim)) continue;
           const inf = hitDistInfo(k, p, tol, true);
@@ -2055,8 +2137,9 @@ const Ent = (() => {
   function crossesRect(e, r) {
     if (insideRect(e, r)) return true;
     if (e.type === 'hatch') {
-      for (const l of e.loops) for (let i = 0; i < l.length; i++) if (G.segHitsRect(l[i], l[(i + 1) % l.length], r)) return true;
-      return pointInLoops(P((r.x1 + r.x2) / 2, (r.y1 + r.y2) / 2), e.loops);
+      const loops = hasPlane(e) && !isRaised(e) ? e.loops.map((l) => l.map((q) => planeTo3D(e.plane, q))) : e.loops;
+      for (const l of loops) for (let i = 0; i < l.length; i++) if (G.segHitsRect(l[i], l[(i + 1) % l.length], r)) return true;
+      return pointInLoops(P((r.x1 + r.x2) / 2, (r.y1 + r.y2) / 2), loops);
     }
     for (const pr of viewPrims(e)) for (const pts of tessAll(pr)) {
       for (let i = 0; i < pts.length - 1; i++) if (G.segHitsRect(pts[i], pts[i + 1], r)) return true;
@@ -2069,7 +2152,7 @@ const Ent = (() => {
     const out = snapsLocal(e);
     if (!hasPlane(e)) return out;
     /* projected onto the world XY plane, with z kept for the 3D viewport */
-    return out.map((p) => { const q = planeTo3D(e.plane, p); return { x: q.x, y: q.y, z: q.z, k: p.k }; });
+    return out.map((p) => { const q = spaceOf(e.plane, p); return { x: q.x, y: q.y, z: q.z, k: p.k }; });
   }
   function snapsLocal(e) {
     const out = [];
@@ -2177,6 +2260,22 @@ const Ent = (() => {
     if (p.k === 'arc') return circleVsPrim(p.c, p.r, q).filter((x) => G.angInArc(G.angle(p.c, x), p.a1, p.a2));
     return [];
   }
+  /* the lines of e as they cross plane tp when seen from above (tp: null, the XY plane), in the coordinates of that plane. In plan
+     objects at different heights meet where they look as if they do, so TRIM, EXTEND and HATCH work with these. */
+  const axesMatch = (a, b) => ['x', 'y'].every((k) => Math.abs(a[k].x - b[k].x) < 1e-9 && Math.abs(a[k].y - b[k].y) < 1e-9 && Math.abs((a[k].z || 0) - (b[k].z || 0)) < 1e-9);
+  function planPrims(e, tp = null) {
+    const flat = !tp || isRaised({ plane: tp }), ep = hasPlane(e) ? e.plane : null;
+    if (flat && (!ep || isRaised(e))) return geomPrims(e);
+    const xy = levelPlane(0), a = ep || xy, b = flat ? xy : tp, na = planeNorm3(a), nb = planeNorm3(b), off = (a.o.x - b.o.x) * nb.x + (a.o.y - b.o.y) * nb.y + ((a.o.z || 0) - (b.o.z || 0)) * nb.z;
+    if (na.x * nb.x + na.y * nb.y + na.z * nb.z > 1 - 1e-9 && Math.abs(off) < 1e-4) {      // the same plane, perhaps told in other axes
+      if (axesMatch(a, b) && Math.abs(a.o.x - b.o.x) < 1e-9 && Math.abs(a.o.y - b.o.y) < 1e-9 && Math.abs((a.o.z || 0) - (b.o.z || 0)) < 1e-9) return geomPrims(e);
+      const at = (x, y) => planeFrom3D(b, planeTo3D(a, P(x, y))), o = at(0, 0), i = at(1, 0), j = at(0, 1); return geomPrims(transform({ ...e, plane: undefined }, [i.x - o.x, i.y - o.y, j.x - o.x, j.y - o.y, o.x, o.y]));
+    }
+    if (!flat && Math.abs(nb.z) < 1e-6) return [];      // seen from the side nothing crosses it
+    const put = (p) => { const w = ep ? planeTo3D(ep, p) : p; return flat ? P(w.x, w.y) : planeFromPlan(tp, P(w.x, w.y)); }, out = [];
+    for (const pr of geomPrims(e)) for (const l of tessAll(pr)) for (let k = 0; k < l.length - 1; k++) out.push({ k: 'seg', a: put(l[k]), b: put(l[k + 1]) });
+    return out;
+  }
   const geomPrims = (e) => (['hatch', 'text', 'mtext', 'dim', 'attdef', 'leader'].includes(e.type)) ? [] : prims(e).filter((p) => p.k === 'seg' || p.k === 'circ' || p.k === 'arc');
 
   /* nearest point on an entity (for the Nearest / Perpendicular / Tangent snaps) */
@@ -2242,6 +2341,16 @@ const Ent = (() => {
     const maxOut = e.r + Math.max(2 * ds.asz, 2.5 * ds.txt);
     if (!e._free && G.dist(o, c) > maxOut) o = G.add(c, G.mul(dir, maxOut));
     return { c, o, dir };
+  }
+  /* the grips as they lie in plan: an object on a slanting or moved plane is pulled there where it is seen */
+  function planGrips(e) {
+    if (!hasPlane(e) || isRaised(e)) return grips(e);
+    const at = (x, y) => planeTo3D(e.plane, P(x, y)), a = e.type === 'line' ? at(e.x1, e.y1) : null, b = a && at(e.x2, e.y2);
+    if (a && Math.hypot(b.x - a.x, b.y - a.y) > 1e-9) {
+      const put = (t, p, q) => { const { plane, x1, y1, x2, y2, ...rest } = t, n = lineInSpace(p, q, rest); for (const k of Object.keys(t)) delete t[k]; Object.assign(t, n); }, up = (p, z) => ({ x: p.x, y: p.y, z });
+      return [{ x: a.x, y: a.y, move: (t, p) => put(t, up(p, a.z), b) }, { x: b.x, y: b.y, move: (t, p) => put(t, a, up(p, b.z)) }, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, move: (t, p) => { const dx = p.x - (a.x + b.x) / 2, dy = p.y - (a.y + b.y) / 2; put(t, { x: a.x + dx, y: a.y + dy, z: a.z }, { x: b.x + dx, y: b.y + dy, z: b.z }); } }];
+    }
+    return grips(e).map((g) => { const w = at(g.x, g.y); return { ...g, x: w.x, y: w.y, move: (t, p) => g.move(t, planeFromPlan(e.plane, p)) }; });
   }
   function grips(e) {
     const g = [];
@@ -2445,6 +2554,7 @@ const Ent = (() => {
         const det = c1.x * c2.y - c1.y * c2.x;
         Object.assign(t, { x: p.x, y: p.y, rot: Math.atan2(-c2.x, c2.y), sy: G.len(c2), sx: det < 0 ? -G.len(c1) : G.len(c1) });
         if (e.clip && e.clip.pts) t.clip = { ...e.clip, pts: e.clip.pts.map((q) => mp(q.x, q.y)) };
+        if (e.sz != null) t.sz = e.sz * s;
         break;
       }
       case 'gdtol': case 'datum': {
@@ -2503,6 +2613,9 @@ const Ent = (() => {
     if (!wp && !hasPlane(e)) return transform(e, m);
     if (wp && hasPlane(e) && samePlane(e.plane, wp)) return transform(e, m);
     const s = Math.sqrt(Math.abs(G.mDet(m))) || 1;
+    /* a flat object at a height, changed in plan, stays one: the same as if it lay on the ground (its texts stay readable too) */
+    const l = !wp || isRaised({ plane: wp }) ? levelOf(e) : null;
+    if (l) { const f = { ...e, plane: undefined }, z0 = wp ? wp.o.z || 0 : 0, t = transform(l.m ? transform(f, l.m) : f, m); t.plane = levelPlane(z0 + (l.z - z0) * (Math.abs(s - 1) > 1e-9 ? s : 1)); return t; }
     const basis = wp || { o: { x: 0, y: 0, z: 0 }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 } };
     const bn = planeNorm3(basis);
     const mapVec = (v) => {
@@ -2551,6 +2664,8 @@ const Ent = (() => {
 
   /* ================= Stretch ================= */
   function stretch(e, r, dx, dy) {
+    const lv = hasPlane(e) ? levelOf(e) : null;      // at a height: as if it lay on the ground
+    if (lv) { const f = { ...e, plane: undefined }, q = stretch(lv.m ? transform(f, lv.m) : f, r, dx, dy); q.plane = levelPlane(lv.z); return q; }
     const t = clone(e);
     if (e.type === 'solid') {
       const b = bbox(e), cx = (b.x1 + b.x2) / 2, cy = (b.y1 + b.y2) / 2;
@@ -2561,7 +2676,9 @@ const Ent = (() => {
     if (hasPlane(e)) {
       const dl = planeFrom3D({ o: { x: 0, y: 0, z: 0 }, x: e.plane.x, y: e.plane.y }, { x: dx, y: dy, z: 0 });
       const mvW = (q) => { const w = planeTo3D(e.plane, q); return G.inRect(P(w.x, w.y), r) ? P(q.x + dl.x, q.y + dl.y) : P(q.x, q.y); };
-      if (e.type === 'line') { const a = mvW(P(e.x1, e.y1)), b = mvW(P(e.x2, e.y2)); Object.assign(t, { x1: a.x, y1: a.y, x2: b.x, y2: b.y }); return t; }
+      if (e.type === 'line') {
+        const n = planeNorm3(e.plane); if (Math.abs(n.x * dx + n.y * dy) > 1e-9 * (Math.abs(dx) + Math.abs(dy))) { const go = (x, y) => { const w = planeTo3D(e.plane, P(x, y)); return G.inRect(P(w.x, w.y), r) ? { x: w.x + dx, y: w.y + dy, z: w.z } : w; }, { plane, ...rest } = t; return lineInSpace(go(e.x1, e.y1), go(e.x2, e.y2), rest); }      // it leaves its plane
+        const a = mvW(P(e.x1, e.y1)), b = mvW(P(e.x2, e.y2)); Object.assign(t, { x1: a.x, y1: a.y, x2: b.x, y2: b.y }); return t; }
       if (['pline', 'leader', 'spline', 'trace2d', 'solid2d', 'mline', 'wipeout'].includes(e.type)) { t.pts = e.pts.map(mvW); return t; }
       const c0 = planeTo3D(e.plane, P(e.cx != null ? e.cx : (e.x || 0), e.cy != null ? e.cy : (e.y || 0)));
       if (G.inRect(P(c0.x, c0.y), r)) return transformInPlane(e, G.mTranslate(dx, dy));
@@ -2645,7 +2762,15 @@ const Ent = (() => {
     const base = { layer: e.layer };
     for (const k of ['color', 'lt', 'lw', 'trueColor']) if (e[k] != null) base[k] = e[k];
     if (hasPlane(e)) base.plane = clone(e.plane);
-    if (e.type === 'insert') return children(e).map((k) => { const t = clone(k); delete t.id; if (hasPlane(e) && !hasPlane(t)) t.plane = clone(e.plane); if (e.z && !hasPlane(t)) t.z = (t.z || 0) + e.z; return t; });
+    if (e.type === 'insert') {
+      const pl = hasPlane(e) ? e.plane : e.z ? levelPlane(e.z) : null, solid = (k) => k.type === 'solid' || k.type === 'helix';
+      return children(e).map((k) => {
+        const t = clone(k); delete t.id; if (!pl || solid(k)) return t;
+        if (k.type === 'poly3d') { t.pts = k.pts.map((p) => spaceOf(pl, p)); return t; }
+        if (k.type === 'insert' && !hasPlane(k) && !hasPlane(e)) { t.z = (k.z || 0) + e.z; return t; }
+        t.plane = clone(hasPlane(k) || k.z ? planeOnPlane(pl, hasPlane(k) ? k.plane : levelPlane(k.z)) : pl); delete t.z; return t;
+      });
+    }
     if (e.type === 'trace2d' || e.type === 'solid2d') return [{ ...base, type: 'hatch', pattern: 'SOLID', loops: [e.pts.map((q) => P(q.x, q.y))] }];
     if (e.type === 'poly3d') return [{ ...base, type: 'pline', closed: !!e.closed, pts: e.pts.map((q) => P(q.x, q.y)) }];
     if (e.type === 'ellipse') return [{ ...base, type: 'pline', closed: true, pts: ellipsePts(e, 96) }];
@@ -2707,7 +2832,7 @@ const Ent = (() => {
     transform, transformInPlane, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
     keepDimText, leaves, geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, arrLevelPlanes, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
     bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, shxOf: resolveShx, dimStyleOf, addFonts, fontNames, dimExtra, dimNum, dimAngText: fmtAng, dimLabel, dimTolerance, arrowShape, insertMatrix, invAff, attribItems, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
-    hasPlane, levelOf, planeTo3D, planeFrom3D, planeNormal3: planeNorm3, displayPrims, viewPrims, dimPicture, dimPicSig, sealDimPictures,
+    planGrips, hasPlane, planPrims, levelOf, isRaised, levelPlane, spaceOf, planeOnPlane, planeIn, isTall, planeFromPlan, axesFor, dxfSpace, lineInSpace, placedKids, planeTo3D, planeFrom3D, planeNormal3: planeNorm3, displayPrims, viewPrims, dimPicture, dimPicSig, sealDimPictures,
     setStyleSource(fn) { styleSource = fn; },
     get precision() { return precision; }, set precision(v) { precision = v; },
     setBlockSource(fn) { blockSource = fn; },

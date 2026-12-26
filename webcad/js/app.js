@@ -529,7 +529,7 @@
     const t = { ...e };
     if (cmd && cmd.plane && !cmd.keepSrcPlane && !t.plane && t.type !== 'solid' && t.type !== 'helix') t.plane = JSON.parse(JSON.stringify(cmd.plane));
     // a dimension on a plane of its own follows an object only when that object lies on the same plane
-    if (t.type === 'dim' && t.assoc) { const same = (id) => { const o = byId(id); return !!o && JSON.stringify(o.plane || null) === JSON.stringify(t.plane || null); }; if (Object.values(t.assoc).some((q) => q && q.id != null && !same(q.id))) delete t.assoc; }
+    if (t.type === 'dim' && t.assoc) { const same = (id) => { const o = byId(id), flat = (x) => !Ent.hasPlane(x) || Ent.isRaised(x) || Commands.rises(x); return !!o && ((JSON.stringify(o.plane || null) === JSON.stringify(t.plane || null) && !Commands.rises(o)) || (flat(o) && flat(t) && !(window.View3D && View3D.active()))); }; if (Object.values(t.assoc).some((q) => q && q.id != null && !same(q.id))) delete t.assoc; }
     if (S.annoNew && !(cmd && cmd.keepSrcPlane) && ANNO_NEW.has(t.type) && t.anno == null && !(t.type === 'hatch' && t.grad)) t.anno = true;
     t.id = doc.nextId++;
     if (!t.layer) t.layer = doc.currentLayer;
@@ -634,6 +634,7 @@
     layerExists: (n) => doc.layers.some((l) => l.name === n),
     addLayer: (n, color = 7) => { const l = newLayer(n, color); doc.layers.push(l); markDirty(); return l; },
     currentLayer: () => doc.currentLayer,
+    ucsTurn: () => (cmd && cmd.ground ? 0 : ucsAng()),      // a sketch or a tilted plane has its own axes
     setCurrentLayer: (n) => { doc.currentLayer = n; },
     removeLayers: (names) => { doc.layers = doc.layers.filter((l) => !names.includes(l.name)); },
     markDirty,
@@ -1453,7 +1454,7 @@
     for (const id of selection) {
       const e = byId(id);
       if (!e || !isEditable(e)) continue;
-      const gs = Ent.grips(e);
+      const gs = Ent.planGrips(e);
       for (let i = 0; i < gs.length; i++) {
         const s = w2s(gs[i]);
         if (Math.abs(s.x - sx) <= 6 && Math.abs(s.y - sy) <= 6) return { id, index: i, x: gs[i].x, y: gs[i].y };
@@ -1465,7 +1466,7 @@
   const SNAP_WORDS = { GCE: 'gcen', GCEN: 'gcen', END: 'end', ENDP: 'end', MID: 'mid', CEN: 'cen', INT: 'int', APP: 'appint', APPINT: 'appint', EXT: 'ext', PER: 'per', PAR: 'par', TAN: 'tan', NEA: 'nea', QUA: 'quad', QUAD: 'quad', INS: 'ins', NOD: 'node', NODE: 'node' };
   /* A flat object (circle, polygon, rectangle ...) lies as high as the first point typed for it: x,y,z puts the plane of the
      command at that height above the plane it draws on. From then on only x and y of the points count. */
-  const FLAT_CMDS = new Set(['LINE', 'RECTANG', 'CIRCLE', 'ARC', 'POLYGON', 'ELLIPSE', 'DONUT', 'POINT', 'TEXT', 'MTEXT', 'SLOT', 'XLINE', 'RAY']);
+  const FLAT_CMDS = new Set(['LINE', 'PLINE', 'SPLINE', 'RECTANG', 'CIRCLE', 'ARC', 'POLYGON', 'ELLIPSE', 'DONUT', 'POINT', 'TEXT', 'MTEXT', 'SLOT', 'XLINE', 'RAY', 'MLINE', 'REVCLOUD', 'WIPEOUT', 'SOLID', 'TRACE2D', 'LEADER', 'INSERT', '-INSERT', 'TABLE']);
   function toHeight(p) {
     if (!cmd || !FLAT_CMDS.has(cmd.name) || (window.FeatureMgr && FeatureMgr.isActive && FeatureMgr.isActive())) return p;      // a sketch stays on its own plane
     const z = p.z || 0, r = cmd.req || {};
@@ -1474,7 +1475,7 @@
         const g = cmd.ground || { o: { x: 0, y: 0, z: 0 }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 } }, n = Ent.planeNormal3(g), N = Array.isArray(n) ? n : [n.x, n.y, n.z];
         cmd.plane = z ? { o: { x: g.o.x + N[0] * z, y: g.o.y + N[1] * z, z: (g.o.z || 0) + N[2] * z }, x: { ...g.x }, y: { ...g.y } } : cmd.ground; cmd.height = z;
       }
-    } else if (z && Math.abs(z - (cmd.height || 0)) > 1e-9) log(`The object is flat: this point was put level with the first one${cmd.name === 'LINE' ? '. For lines that rise or fall use 3DPOLY.' : '.'}`, 'muted');
+    } else if (z && Math.abs(z - (cmd.height || 0)) > 1e-9) log(`The object is flat: this point was put level with the first one${/^P?LINE$/.test(cmd.name) ? '. For lines that rise or fall use 3DPOLY.' : '.'}`, 'muted');
     if (p.z == null) return p;
     const q = P(p.x, p.y); return p.typed ? Object.defineProperty(q, 'typed', { value: true }) : q;      // a typed distance stays marked as one
   }
@@ -1806,11 +1807,11 @@
       if (clipped) {
         ctx.save();
         ctx.beginPath();
-        e.clip.pts.forEach((q, i) => { const s = w2s(q); i ? ctx.lineTo(s.x, s.y) : ctx.moveTo(s.x, s.y); });
+        e.clip.pts.forEach((q, i) => { const s = w2s(e.plane ? Ent.planeTo3D(e.plane, q) : q); i ? ctx.lineTo(s.x, s.y) : ctx.moveTo(s.x, s.y); });
         ctx.closePath();
         ctx.clip();
       }
-      for (const k of Ent.children(e)) {
+      for (const k of Ent.placedKids(e)) {
         if (layerOf(k.layer).visible === false) continue;
         let c = colorOf(k);
         if (exportMode || opt.forceDark) { if (c === '#ffffff') c = '#000000'; else if (c === '#ffff00') c = '#a89200'; }
@@ -1823,7 +1824,7 @@
           ctx.strokeStyle = color; ctx.lineWidth = opt.width || 1;
           ctx.setLineDash(opt.dash || []);
           ctx.beginPath();
-          e.clip.pts.forEach((q, i) => { const s = w2s(q); i ? ctx.lineTo(s.x, s.y) : ctx.moveTo(s.x, s.y); });
+          e.clip.pts.forEach((q, i) => { const s = w2s(e.plane ? Ent.planeTo3D(e.plane, q) : q); i ? ctx.lineTo(s.x, s.y) : ctx.moveTo(s.x, s.y); });
           ctx.closePath(); ctx.stroke();
           ctx.restore();
         }
@@ -2052,7 +2053,7 @@
       for (const g of batches.values()) {
         ctx.strokeStyle = g.col; ctx.lineWidth = g.lw; ctx.setLineDash(g.dash);
         ctx.beginPath();
-        for (const e of g.ents) for (const pr of primsOf(e)) pathPrim(pr);
+        for (const e of g.ents) for (const pr of e.plane ? viewPrimsOf(e) : primsOf(e)) pathPrim(pr);
         ctx.stroke();
       }
       batches.clear();
@@ -2297,7 +2298,7 @@
       const gripIds = cmd && cmd.name !== 'GRIP' && api.gripIds ? api.gripIds : selection;   // a command may show the grips of what it edits (ARRAY)
       if (gripIds.size <= 200) for (const id of gripIds) {
         const e = byId(id); if (!e) continue;
-        for (const g of Ent.grips(e)) {
+        for (const g of Ent.planGrips(e)) {
           const s = w2s(g);
           const hot = hoverGrip && G.dist(hoverGrip, g) < 1e-9;
           ctx.fillStyle = hot ? '#ff3b3b' : '#1f6fff';
@@ -2526,7 +2527,7 @@
       // TRIM / EXTEND: the second click of a crossing window started on empty space
       if (r.fence && win && win.fence) { const w = win; win = null; render(); step({ rect: [s2w(w.sx, w.sy), s2w(sx, sy)] }); return; }
       const id = pickAt(mouse.raw, false);
-      if (id) { rec(`${f6(mouse.raw.x)},${f6(mouse.raw.y)}`); step({ id, pt: P(mouse.raw.x, mouse.raw.y) }); }
+      if (id) { rec(`${f6(mouse.raw.x)},${f6(mouse.raw.y)}`); const e = byId(id), q = P(mouse.raw.x, mouse.raw.y); const def = cmd && Commands.defs[cmd.name], own = e && Ent.hasPlane(e) && !Ent.isRaised(e) && !(def && def[0].inPlan && Commands.rises(e)); step({ id, pt: own ? Ent.planeFromPlan(e.plane, q) : q }); }      // on a slanting object: the point of it that is seen there
       // press and drag on empty space draws a fence path; click, move, click draws a crossing window
       else if (r.fence) { win = { sx, sy, shift: false, path: [[sx, sy]], drag: false, fence: true }; canvas.setPointerCapture(ev.pointerId); render(); }
       else log('No object found there.', 'muted');

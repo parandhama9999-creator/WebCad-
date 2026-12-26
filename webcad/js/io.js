@@ -31,7 +31,9 @@ const IO = (() => {
       if (e.ltScale != null && e.ltScale !== 1) w(48, num(e.ltScale));
       if (e.color != null) w(62, e.color);
     };
-    let Z = 0;      // the height of the object that is being written
+    let Z = 0, face = null;      // the height of the object that is being written, and the direction it faces when that is not up
+    const facing = () => { if (face) { w(210, num(face.n.x)); w(220, num(face.n.y)); w(230, num(face.n.z)); } };
+    const inSpace = (p) => (face ? { x: face.x.x * p.x + face.y.x * p.y + face.n.x * face.z, y: face.x.y * p.x + face.y.y * p.y + face.n.y * face.z, z: face.x.z * p.x + face.y.z * p.y + face.n.z * face.z } : { x: p.x, y: p.y, z: +Z });
     /* trapezoid decomposition of an even-odd polygon set -> SOLID entities */
     const emitFill = (e, loops) => {
       const ys = [...new Set(loops.flat().map((p) => p.y))].sort((a, b) => a - b);
@@ -52,31 +54,31 @@ const IO = (() => {
           const L = xs[k], R = xs[k + 1];
           common(e, 'SOLID');
           w(10, num(L.lo)); w(20, num(y0)); w(30, Z); w(11, num(R.lo)); w(21, num(y0)); w(31, Z);
-          w(12, num(L.hi)); w(22, num(y1)); w(32, Z); w(13, num(R.hi)); w(23, num(y1)); w(33, Z);
+          w(12, num(L.hi)); w(22, num(y1)); w(32, Z); w(13, num(R.hi)); w(23, num(y1)); w(33, Z); facing();
         }
       }
     };
     const emitPrim = (e, pr) => {
       switch (pr.k) {
-        case 'seg': common(e, 'LINE'); w(10, num(pr.a.x)); w(20, num(pr.a.y)); w(30, Z); w(11, num(pr.b.x)); w(21, num(pr.b.y)); w(31, Z); break;
-        case 'circ': common(e, 'CIRCLE'); w(10, num(pr.c.x)); w(20, num(pr.c.y)); w(30, Z); w(40, num(pr.r)); break;
-        case 'arc': common(e, 'ARC'); w(10, num(pr.c.x)); w(20, num(pr.c.y)); w(30, Z); w(40, num(pr.r)); w(50, deg(pr.a1)); w(51, deg(pr.a2)); break;
+        case 'seg': { const a = inSpace(pr.a), b = inSpace(pr.b); common(e, 'LINE'); w(10, num(a.x)); w(20, num(a.y)); w(30, num(a.z)); w(11, num(b.x)); w(21, num(b.y)); w(31, num(b.z)); break; }
+        case 'circ': common(e, 'CIRCLE'); w(10, num(pr.c.x)); w(20, num(pr.c.y)); w(30, Z); w(40, num(pr.r)); facing(); break;
+        case 'arc': common(e, 'ARC'); w(10, num(pr.c.x)); w(20, num(pr.c.y)); w(30, Z); w(40, num(pr.r)); w(50, deg(pr.a1)); w(51, deg(pr.a2)); facing(); break;
         case 'text':
           common(e, 'TEXT'); w(10, num(pr.p.x)); w(20, num(pr.p.y)); w(30, Z); w(40, num(pr.h)); w(1, safeTxt(pr.s)); w(50, deg(pr.rot));
           if (pr.align === 'center' || pr.align === 'right') { w(72, pr.align === 'center' ? 1 : 2); w(11, num(pr.p.x)); w(21, num(pr.p.y)); w(31, Z); }
-          break;
+          facing(); break;
         case 'tri': {
           common(e, 'SOLID');
           const [a, b, c] = pr.pts;
           w(10, num(a.x)); w(20, num(a.y)); w(30, Z); w(11, num(b.x)); w(21, num(b.y)); w(31, Z);
-          w(12, num(c.x)); w(22, num(c.y)); w(32, Z); w(13, num(c.x)); w(23, num(c.y)); w(33, Z);
+          w(12, num(c.x)); w(22, num(c.y)); w(32, Z); w(13, num(c.x)); w(23, num(c.y)); w(33, Z); facing();
           break;
         }
         case 'fill': emitFill(e, pr.loops); break;
       }
     };
     const emitPolyline = (e, pts, closed, bulges) => {
-      common(e, 'POLYLINE'); w(66, 1); w(10, 0); w(20, 0); w(30, Z); w(70, closed ? 1 : 0);
+      common(e, 'POLYLINE'); w(66, 1); w(10, 0); w(20, 0); w(30, Z); w(70, closed ? 1 : 0); facing();
       pts.forEach((p, i) => { w(0, 'VERTEX'); w(8, e.layer || '0'); w(10, num(p.x)); w(20, num(p.y)); w(30, Z); if (bulges && bulges[i]) w(42, num(bulges[i])); });
       w(0, 'SEQEND'); w(8, e.layer || '0');
     };
@@ -89,17 +91,16 @@ const IO = (() => {
       if (type === 'ATTDEF') w(3, safeTxt(a.prompt || a.tag));
       w(2, a.tag); w(70, a.invisible ? 1 : 0); if (Math.abs(rot) > 1e-12) w(50, deg(rot));
       if (al) { w(72, al); w(11, num(p.x)); w(21, num(p.y)); w(31, Z); }
+      facing();
     };
     const emitEntity = (e) => {
-      const lv = Ent.levelOf && !['insert', 'solid', 'helix'].includes(e.type) ? Ent.levelOf(e) : null; Z = 0;
-      if (lv) { e = lv.m ? Ent.transform({ ...e, plane: undefined }, lv.m) : { ...e }; delete e.plane; Z = num(lv.z); }
-      const m3 = (q) => (Ent.hasPlane && Ent.hasPlane(e) ? Ent.planeTo3D(e.plane, q) : q);
+      const sp = Ent.dxfSpace && !['solid', 'helix', 'poly3d'].includes(e.type) ? Ent.dxfSpace(e) : null; Z = 0; face = null;
+      const e0 = e, onto = (p) => G.ap(sp.m, p), turned = (pr) => ({ ...pr, ...(pr.a ? { a: onto(pr.a) } : {}), ...(pr.b ? { b: onto(pr.b) } : {}), ...(pr.c ? { c: onto(pr.c) } : {}), ...(pr.p ? { p: onto(pr.p), rot: (pr.rot || 0) + sp.turn } : {}), ...(pr.a1 != null ? { a1: pr.a1 + sp.turn, a2: pr.a2 + sp.turn } : {}), ...(pr.pts ? { pts: pr.pts.map(onto) } : {}), ...(pr.loops ? { loops: pr.loops.map((l) => l.map(onto)) } : {}) });
+      const drawn = () => (sp && sp.m ? Ent.prims({ ...e0, plane: undefined }).map(turned) : Ent.prims(e));      // as it looks on its plane
+      if (sp) { e = sp.m ? Ent.transform({ ...e, plane: undefined }, sp.m) : { ...e }; delete e.plane; Z = num(sp.z); if (!sp.up) face = sp; } else if (e.type === 'insert') Z = num(e.z || 0);
       switch (e.type) {
         case 'line': case 'text': case 'circle': case 'arc':
-          if (e.type === 'line' && Ent.hasPlane && Ent.hasPlane(e)) {
-            const a = m3({ x: e.x1, y: e.y1 }), b = m3({ x: e.x2, y: e.y2 });
-            common(e, 'LINE'); w(10, num(a.x)); w(20, num(a.y)); w(30, num(a.z || 0)); w(11, num(b.x)); w(21, num(b.y)); w(31, num(b.z || 0));
-          } else for (const pr of Ent.prims(e)) emitPrim(e, pr);
+          for (const pr of drawn()) emitPrim(e, pr);
           break;
         case 'poly3d':
           common(e, 'POLYLINE'); w(66, 1); w(10, 0); w(20, 0); w(30, 0); w(70, (e.closed ? 1 : 0) | 8);
@@ -121,15 +122,15 @@ const IO = (() => {
           const p = Solid3D.helixPath(e);
           for (let i = 0; i < p.length - 1; i++) { common(e, 'LINE'); w(10, num(p[i][0])); w(20, num(p[i][1])); w(30, num(p[i][2])); w(11, num(p[i + 1][0])); w(21, num(p[i + 1][1])); w(31, num(p[i + 1][2])); }
         } break;
-        case 'point': { const p = m3({ x: e.x, y: e.y }); w(0, 'POINT'); w(8, e.layer || '0'); w(10, num(p.x)); w(20, num(p.y)); w(30, num(p.z || Z)); break; }
+        case 'point': { const p = inSpace({ x: e.x, y: e.y }); w(0, 'POINT'); w(8, e.layer || '0'); w(10, num(p.x)); w(20, num(p.y)); w(30, num(p.z)); break; }
         case 'pline': emitPolyline(e, e.pts, e.closed, e.bulges); break;
         case 'spline': emitPolyline(e, Ent.splinePts(e), e.closed); break;
         case 'attdef': emitAttr('ATTDEF', null, e, e.def || '', null); break;
         case 'image': break;
         case 'ellipse': emitPolyline(e, Ent.ellipsePts(e, 96), true); break;
         case 'insert':
-          common(e, 'INSERT'); w(2, e.name); w(10, num(e.x)); w(20, num(e.y)); w(30, num(e.z || 0));
-          w(41, num(e.sx == null ? 1 : e.sx)); w(42, num(e.sy == null ? 1 : e.sy)); w(43, 1); w(50, deg(e.rot || 0));
+          common(e, 'INSERT'); w(2, e.name); w(10, num(e.x)); w(20, num(e.y)); w(30, Z);
+          w(41, num(e.sx == null ? 1 : e.sx)); w(42, num(e.sy == null ? 1 : e.sy)); w(43, num(!(Ent.isTall && Ent.isTall(e, doc.blocks || {})) ? 1 : e.sz != null ? e.sz : Math.abs(e.sy == null ? 1 : e.sy))); w(50, deg(e.rot || 0)); facing();
           {
             const def = (doc.blocks || {})[e.name];
             const atts = def ? Ent.attribItems(e, def) : [];
@@ -144,7 +145,7 @@ const IO = (() => {
             }
           }
           break;
-        default: for (const pr of Ent.prims(e)) emitPrim(e, pr); /* dim, mtext, leader, hatch */
+        default: for (const pr of drawn()) emitPrim(e, pr); /* dim, mtext, leader, hatch */
       }
     };
 
@@ -343,6 +344,10 @@ const IO = (() => {
     /* entity record r of the Rust fast lane -> the same object parseEntity would have built from its group */
     const NONE32 = 0xFFFFFFFF;
     const buildFast = (r) => {
+      const e = fastEnt(r), N = fastRecs.num, o = r * 16;
+      return e.type === 'insert' ? scaleZ(e, N[o + 15]) : e.type === 'line' ? liftLine(e, N[o + 14], N[o + 15]) : lift(e, N[o + 14]);
+    };
+    const fastEnt = (r) => {
       const f = fastRecs, N = f.num, U = f.u, o = r * 16, u = r * 12;
       const b = { layer: U[u + 3] === NONE32 ? '0' : f.strs[U[u + 3]] };
       const c = N[o]; if (c >= 0 && c < 256) b.color = c;
@@ -413,6 +418,153 @@ const IO = (() => {
         }
       }
     };
+    /* ---- heights and directions ----
+       DXF gives an object its height (code 30, 38 for a polyline) and, when it does not face up, its direction (210, 220, 230). The
+       points of circles, arcs, polylines, texts, block references, hatches and filled quads are then told in the axes that belong to
+       that direction; those of lines, points, splines, ellipses and dimensions always lie in space. */
+    const Z_MIN = 1e-9;      // smaller heights are rounding of the program that wrote the file
+    const lift = (e, z) => { if (e && Math.abs(z) > Z_MIN) { if (e.type === 'insert') e.z = z; else e.plane = Ent.levelPlane(z); } return e; };
+    const liftLine = (e, z1, z2) => (Math.abs(z1) > Z_MIN || Math.abs(z2) > Z_MIN ? Ent.lineInSpace({ x: e.x1, y: e.y1, z: z1 }, { x: e.x2, y: e.y2, z: z2 }, e) : e);
+    const insertZ = new Map(), fromCadora = /\bWEBCAD\b/.test(text);
+    /* (Cadora itself wrote 1 for every reference until 1.2.151: that says nothing about the heights; told: a file since then) */
+    const scaleZ = (e, sz, told) => { if (e && sz && !insertZ.has(e) && isFinite(sz) && (sz !== 1 || told || !fromCadora) && Math.abs(Math.abs(sz) - Math.abs(e.sy)) > 1e-9) insertZ.set(e, sz); return e; };      // kept when the block has heights in it
+    const facing = (g) => {      // the direction of an object that does not face up, with its axes
+      if (get(g, 230) == null && get(g, 210) == null) return null;
+      const x = getN(g, 210), y = getN(g, 220), z = getN(g, 230, 1), l = Math.hypot(x, y, z); if (!(l > 1e-9) || (z > 0 && Math.hypot(x, y) < 1e-6 * l)) return null;
+      const down = z < 0 && Math.hypot(x, y) < 1e-6 * l, n = down ? { x: 0, y: 0, z: -1 } : { x: x / l, y: y / l, z: z / l }; return { n, down, ...Ent.axesFor(n) };
+    };
+    const OWN_AXES = new Set(['CIRCLE', 'ARC', 'LWPOLYLINE', 'POLYLINE', 'TEXT', 'INSERT', 'HATCH', 'SOLID', 'TRACE', 'ATTRIB']), OF_SPACE = { ELLIPSE: [[10], [11]], MTEXT: [[10], [11]], DIMENSION: [[10, 13, 14, 15], []] };
+    const MIRROR = [-1, 0, 0, 1, 0, 0], d3 = (a, b) => a.x * b.x + a.y * b.y + (a.z || 0) * (b.z || 0);
+    const heightOf = (type, g) => (type === 'LWPOLYLINE' ? getN(g, 38) : getN(g, 30));
+    /* the points and directions given in space, told in the axes of F */
+    const inAxes = (g, F, [pts, vecs]) => {
+      const to = new Map(); for (const c of [...pts, ...vecs]) { if (get(g, c) == null) continue; const v = { x: getN(g, c), y: getN(g, c + 10), z: getN(g, c + 20) }, on = (a) => v.x * a.x + v.y * a.y + v.z * a.z; to.set(c, on(F.x)); to.set(c + 10, on(F.y)); to.set(c + 20, on(F.n)); }
+      return g.map((p) => (to.has(p[0]) ? [p[0], String(to.get(p[0]))] : p));
+    };
+    /* the points of a curve told in the coordinates of plane pl, or null when they do not lie on it */
+    const curveOnPlane = (g, pl, last = 11) => {
+      const n = Ent.planeNormal3(pl), out = g.map((p) => p.slice());
+      for (let i = 0; i + 2 < g.length; i++) {
+        const c = g[i][0]; if (c < 10 || c > last || g[i + 1][0] !== c + 10 || g[i + 2][0] !== c + 20) continue;
+        const w = { x: parseFloat(g[i][1]), y: parseFloat(g[i + 1][1]), z: parseFloat(g[i + 2][1]) }, v = { x: w.x - pl.o.x, y: w.y - pl.o.y, z: w.z - (pl.o.z || 0) };
+        if (Math.abs(v.x * n.x + v.y * n.y + v.z * n.z) > 1e-6 * (1 + Math.abs(w.x) + Math.abs(w.y) + Math.abs(w.z))) return null;
+        const q = Ent.planeFrom3D(pl, w); out[i][1] = String(q.x); out[i + 1][1] = String(q.y); out[i + 2][1] = '0';
+      }
+      return out;
+    };
+    /* the plane through all of these points, or null */
+    const planeThrough = (Q) => {
+      const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }), cr = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }), len = (a) => Math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z), most = (f) => Q.reduce((m, q) => (f(q) > f(m) ? q : m), Q[0]);
+      const u = sub(most((q) => len(sub(q, Q[0]))), Q[0]), L = len(u); if (!(L > 1e-9)) return null; const N = cr(u, sub(most((q) => len(cr(u, sub(q, Q[0])))), Q[0])), l = len(N); if (!(l > 1e-6 * L * L)) return null;
+      const s = (N.z || N.y || N.x) < 0 ? -1 / l : 1 / l, n = { x: N.x * s, y: N.y * s, z: N.z * s }, h = n.x * Q[0].x + n.y * Q[0].y + n.z * Q[0].z; if (Q.some((q) => Math.abs(n.x * q.x + n.y * q.y + n.z * q.z - h) > 1e-6 * L)) return null;
+      return { o: { x: n.x * h, y: n.y * h, z: n.z * h }, ...Ent.axesFor(n) };
+    };
+    /* a curve that does not stay at one height: on the plane it lies on, or drawn through points of space */
+    const curveInSpace = (g, e) => {
+      const P3 = (c) => { const L = []; let last = 0; for (const [k, v] of g) { if (k === c) L.push({ x: parseFloat(v), y: 0, z: 0 }); else if (L.length && k === c + 10 && last === c) L[L.length - 1].y = parseFloat(v); else if (L.length && k === c + 20) L[L.length - 1].z = parseFloat(v); last = k; } return L; };
+      const ctrl = P3(10), fit = P3(11), all = ctrl.length ? ctrl : fit; if (!all.length) return e;
+      const z0 = all[0].z, tol = 1e-9 * Math.max(1, Math.abs(z0)); if ([...ctrl, ...fit].every((p) => Math.abs(p.z - z0) <= tol)) return lift(e, z0);
+      const on = planeThrough([...ctrl, ...fit]), q = on && curveOnPlane(g, on), flatE = q && parseEntity('SPLINE', q); if (flatE) return Object.assign(flatE, { plane: on });
+      const knots = g.filter((p) => p[0] === 40).map((p) => parseFloat(p[1])), deg = parseInt(get(g, 71, '3'), 10); let pts = fit.length >= 2 ? fit : ctrl;
+      if (ctrl.length > deg && knots.length === ctrl.length + deg + 1) {
+        const t0 = knots[deg], t1 = knots[ctrl.length], n = Math.max(16, ctrl.length * 12), up = ctrl.map((p) => ({ x: p.z, y: 0 })); pts = [];
+        for (let k = 0; k <= n; k++) { const t = Math.min(t0 + (t1 - t0) * k / n, t1 - 1e-12), q = deBoor(deg, ctrl, knots, t); pts.push({ x: q.x, y: q.y, z: deBoor(deg, up, knots, t).x }); }
+      }
+      const { type, pts: flat, ctrl: c0, ...rest } = e; return { ...rest, type: 'poly3d', pts, closed: !!e.closed };
+    };
+    /* an object that faces down, seen from above: mirrored; a text stays readable and fills the same place */
+    const upFacing = (e) => {
+      const t = Ent.transform(e, MIRROR); if (t.type !== 'text' && t.type !== 'mtext') return t;
+      if (t.align === 'right') t.align = 'left'; else if (t.align !== 'center') t.align = 'right';
+      try { const mid = (x) => { let n = 0, sx = 0, sy = 0; for (const pr of Ent.prims(x)) if (pr.k === 'text') for (const q of Ent.textRect(pr)) { sx += q.x; sy += q.y; n++; } return n ? { x: sx / n, y: sy / n } : null; }, a = mid(e), b = mid(t); if (a && b && Math.hypot(-a.x - b.x, a.y - b.y) > 1e-9 * (1 + Math.abs(a.x))) { t.x += -a.x - b.x; t.y += a.y - b.y; } } catch (er) { /* where the mirror puts it */ }
+      return t;
+    };
+    /* does the object still lie on the plane pl it had when Cadora saved it? Another program can have moved or turned it since then */
+    const SPACE_PTS = { LINE: [[10, 11], []], POINT: [[10], []], XLINE: [[10], [11]], RAY: [[10], [11]], ELLIPSE: [[10], [11]], MTEXT: [[10], [11]] };
+    const stillOn = (type, g, pl, F) => {
+      const pn = Ent.planeNormal3(pl), at = d3(pl.o, pn), near = (v, s) => Math.abs(v) <= 1e-5 * (1 + s);
+      if (OWN_AXES.has(type) || type === 'ELLIPSE' || type === 'MTEXT') { const n = F ? F.n : { x: 0, y: 0, z: 1 }; if (d3(n, pn) < 1 - 1e-6) return false; if (OWN_AXES.has(type)) return near(heightOf(type, g) - at, Math.abs(at)); }
+      const s = SPACE_PTS[type]; if (!s) return true;
+      const v3 = (c) => ({ x: getN(g, c), y: getN(g, c + 10), z: getN(g, c + 20) });
+      return s[0].every((c) => { const p = v3(c); return near(d3(p, pn) - at, Math.abs(p.x) + Math.abs(p.y) + Math.abs(p.z)); }) && s[1].every((c) => get(g, c) == null || near(d3(v3(c), pn), 0));
+    };
+    /* reads an object and puts it where it lies; own: the plane it had when Cadora saved it */
+    const readPlaced = (type, g, { own = null, axes = false } = {}, parse = parseEntity) => {
+      const F = OWN_AXES.has(type) || OF_SPACE[type] ? facing(g) : null;
+      if (own && axes && !stillOn(type, g, own, F)) own = null;
+      if (own && (type === 'SPLINE' || (!axes && (type === 'SOLID' || type === 'TRACE')))) { const q = curveOnPlane(g, own, type === 'SPLINE' ? 11 : 13), e = q && parse(type, q); if (e) { savedPlanes = true; e.plane = own; return e; } if (axes) own = null; }
+      if (type === 'DIMENSION' && own && axes) { const q = dimOnPlane(g, own, F), e = q && parse(type, q); if (e && e.type === 'dim') { savedPlanes = true; e.plane = own; return e; } own = null; }
+      if (type === 'DIMENSION' && F && F.down) {      // seen from above: only its text point and angles are told in turned axes
+        const e = parse(type, g.map((p) => (p[0] === 11 || p[0] === 16 || p[0] === 50 ? [p[0], String(-parseFloat(p[1]))] : p))); return own ? e : liftDim(e, g);
+      }
+      const gg = F && OF_SPACE[type] ? inAxes(type === 'DIMENSION' ? g.filter((p) => p[0] !== 42) : g, F, OF_SPACE[type]) : g, e = parse(type, gg); if (!e || (type === 'DIMENSION' && e.type !== 'dim')) return e;      // (a dimension shown by its block: that lies in space already)
+      if (own) { savedPlanes = true; return ownPlane(e, g, own, F, heightOf(type, gg), axes && (OWN_AXES.has(type) || !!OF_SPACE[type]), axes); }
+      if (F) {
+        const h = heightOf(type, gg); delete e.z;
+        if (F.down) { const t = upFacing(e); if (type === 'INSERT') insertZ.set(t, -(getN(g, 43, 0) || Math.abs(e.sy == null ? 1 : e.sy))); if (e._rawRec) Object.defineProperty(t, '_rawRec', { value: e._rawRec, enumerable: false, configurable: true, writable: true }); return lift(t, -h); }
+        delete e._pic; e.plane = { o: { x: F.n.x * h, y: F.n.y * h, z: F.n.z * h }, x: F.x, y: F.y }; return e;
+      }
+      switch (type) {
+        case 'LINE': return liftLine(e, getN(g, 30), getN(g, 31));
+        case 'SPLINE': return curveInSpace(g, e);
+        case 'DIMENSION': return liftDim(e, g);
+        case 'LEADER': { const zs = g.filter((p) => p[0] === 30).map((p) => parseFloat(p[1])), z = zs[0] || 0; return zs.every((v) => Math.abs(v - z) <= Z_MIN) ? liftSrc(e, z) : e; }
+        case 'TOLERANCE': return liftSrc(e, getN(g, 30));
+        case 'XLINE': case 'RAY': return Math.abs(getN(g, 31)) > 1e-9 ? riseAlong(e, g) : lift(e, getN(g, 30));
+        case 'INSERT': return e;
+        default: return OWN_AXES.has(type) || OF_SPACE[type] || type === 'POINT' ? lift(e, heightOf(type, g)) : e;
+      }
+    };
+    /* (42, the size that was measured, is only told right by every program for dimensions in plan: it is measured again) */
+    /* a dimension that Cadora saved: its points told in the coordinates of its plane, or null when it no longer lies there */
+    const dimOnPlane = (g, pl, F) => {
+      const pn = Ent.planeNormal3(pl), n = F ? F.n : { x: 0, y: 0, z: 1 }, d = (a, b) => a.x * b.x + a.y * b.y + (a.z || 0) * (b.z || 0), to = new Map(); if (d(pn, n) < 1 - 1e-6) return null;
+      const ax = F || { x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 } }, turn = Ent.dxfSpace({ plane: pl }).turn, h = d(pl.o, n);
+      for (const c of [10, 13, 14, 15, 11, 16]) {
+        if (get(g, c) == null) continue; let v = { x: getN(g, c), y: getN(g, c + 10), z: getN(g, c + 20) };
+        if (c === 11 || c === 16) v = { x: ax.x.x * v.x + ax.y.x * v.y + n.x * h, y: ax.x.y * v.x + ax.y.y * v.y + n.y * h, z: ax.x.z * v.x + ax.y.z * v.y + n.z * h };
+        const w = { x: v.x - pl.o.x, y: v.y - pl.o.y, z: v.z - (pl.o.z || 0) }, off = d(w, pn); if (c !== 11 && c !== 16 && c !== 15 && Math.abs(off) > 1e-5 * (1 + Math.abs(v.x) + Math.abs(v.y) + Math.abs(v.z))) return null;
+        to.set(c, d(w, pl.x)); to.set(c + 10, d(w, pl.y)); to.set(c + 20, 0);
+      }
+      return g.filter((p) => p[0] !== 42).map((p) => (to.has(p[0]) ? [p[0], String(to.get(p[0]))] : p[0] === 50 ? [50, String(parseFloat(p[1]) - turn * 180 / Math.PI)] : p));
+    };
+    const liftDim = (e, g) => { const zs = [10, 13, 14, 15].filter((c) => get(g, c) != null).map((c) => getN(g, c + 20)), z = zs[zs.length - 1] || 0; return e && e.type === 'dim' && zs.every((v) => Math.abs(v - z) <= 1e-6) ? lift(e, z) : e; };
+    const liftSrc = (e, z) => { lift(e, z); if (e.plane && e._src) e._srcPl = JSON.stringify(e.plane); return e; };
+    const riseAlong = (e, g) => { const l = Ent.lineInSpace({ x: e.x, y: e.y, z: getN(g, 30) }, { x: e.x + getN(g, 11), y: e.y + getN(g, 21), z: getN(g, 30) + getN(g, 31) }); return { ...e, x: 0, y: 0, dx: 1, dy: 0, plane: l.plane }; };
+    /* A 2D drawing can be made on a plane that stands upright: its coordinate system or its saved view looks at the front or at a side,
+       and most objects face that way. From above only edges would be seen, so it is laid flat (as when such a DWG is opened). */
+    const laidFlat = (list) => {
+      const vec = (gs, c) => { const o = {}; for (const [k, v] of gs || []) o[k] = parseFloat(v); return o[c] == null ? null : { x: o[c], y: o[c + 10] || 0, z: o[c + 20] || 0 }; };
+      const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }), dot = (a, b) => a.x * b.x + a.y * b.y + (a.z || 0) * (b.z || 0), looks = [];
+      const facesOf = list.filter((e) => e.type !== 'line' && e.type !== 'poly3d' && Ent.hasPlane(e) && !Ent.levelOf(e)).map((e) => Ent.planeNormal3(e.plane)); if (!facesOf.length) return list;
+      const ux = vec(headerCodes.$UCSXDIR, 10), uy = vec(headerCodes.$UCSYDIR, 10);
+      if (ux && uy && Math.abs(dot(ux, ux) - 1) < 1e-6 && Math.abs(dot(uy, uy) - 1) < 1e-6 && Math.abs(dot(ux, uy)) < 1e-6) looks.push({ x: ux, y: uy, n: cross(ux, uy) });
+      for (let q = 0; q < pairs.length; q++) if (pairs[q][0] === 0 && pairs[q][1] === 'VPORT') {
+        const gs = []; for (let r = q + 1; r < pairs.length && pairs[r][0] !== 0; r++) gs.push(pairs[r]); if (!/^\*active$/i.test(String(get(gs, 2, '')).trim())) continue;
+        const d = vec(gs, 16), l = d && Math.sqrt(dot(d, d)); if (l > 1e-9) { const n = { x: d.x / l, y: d.y / l, z: d.z / l }; looks.push({ n, ...Ent.axesFor(n) }); } break;
+      }
+      const L = looks.find((k) => Math.abs(k.n.z) < 1 - 1e-6 && facesOf.filter((n) => dot(n, k.n) > 1 - 1e-6).length * 2 >= list.filter((e) => e.type !== 'line' && e.type !== 'poly3d' && e.type !== 'point').length); if (!L) return list;
+      const to = (p) => ({ x: dot(p, L.x), y: dot(p, L.y), z: dot(p, L.n) }), XY = Ent.levelPlane(0);
+      return list.map((e) => {
+        if (e.type === 'poly3d') return { ...e, pts: e.pts.map(to) };
+        const pl = Ent.hasPlane(e) ? e.plane : e.z ? Ent.levelPlane(e.z) : XY;
+        if (e.type === 'line') return Ent.lineInSpace(to(Ent.planeTo3D(pl, { x: e.x1, y: e.y1 })), to(Ent.planeTo3D(pl, { x: e.x2, y: e.y2 })), { ...e, plane: undefined });
+        const q = { o: to(pl.o), x: to(pl.x), y: to(pl.y) }, s = Ent.dxfSpace({ plane: q }), t = { ...e, plane: undefined }; delete t.plane; delete t.z;
+        if (s.up) return lift(s.m ? Ent.transform(t, s.m) : t, s.z);
+        if (s.n.z < -1 + 1e-9) return lift(Ent.transform(Ent.transform(t, s.m), MIRROR), -s.z);
+        t.plane = q; return t;
+      });
+    };
+    /* a file saved by Cadora: the object goes back onto the plane it had, from where its points lie now */
+    let savedPlanes = false;
+    const ownPlane = (e, g, pl, F, h, turned, axes) => {
+      delete e.z; e.plane = pl; const n = F ? F.n : { x: 0, y: 0, z: 1 }, ax = F ? F.x : { x: 1, y: 0, z: 0 }, ay = F ? F.y : { x: 0, y: 1, z: 0 }, pn = Ent.planeNormal3(pl);
+      const d = (a, b) => a.x * b.x + a.y * b.y + (a.z || 0) * (b.z || 0), size = 1e-5 * (1 + Math.abs(h) + Math.abs(d(pl.o, n)));
+      if (!turned || d(n, pn) < 1 - 1e-6 || Math.abs(d(pl.o, n) - h) > size) { if (e.type !== 'dim' && e.type !== 'insert') ontoPlane(e, g, axes); return e; }
+      const o = { x: n.x * h - pl.o.x, y: n.y * h - pl.o.y, z: n.z * h - (pl.o.z || 0) }, m = [d(ax, pl.x), d(ax, pl.y), d(ay, pl.x), d(ay, pl.y), d(o, pl.x), d(o, pl.y)];
+      if (Math.abs(m[0] - 1) < 1e-12 && Math.abs(m[1]) < 1e-12 && Math.abs(m[4]) < 1e-12 && Math.abs(m[5]) < 1e-12) return e;
+      return Object.assign(Ent.transform({ ...e, plane: undefined }, m), { plane: pl });
+    };
     const sidecar = (g) => {
       const i0 = g.findIndex((p) => p[0] === 1001 && p[1] === 'WEBCAD');
       if (i0 < 0) return null;
@@ -444,12 +596,12 @@ const IO = (() => {
         if (o.lt == null && get(g, 6) != null && LINETYPES[String(get(g, 6)).toUpperCase()]) o.lt = String(get(g, 6)).toUpperCase();
         return o;
       }
-      if (s.x && e) { Object.assign(e, s.x); if (s.x.plane) ontoPlane(e, g); }
+      if (s.x && e) { const { plane, ...x } = s.x; if (plane && !Ent.hasPlane(e) && e.type === 'dim') { delete x.ox; delete x.oy; } Object.assign(e, x); }      // (its plane is already taken into account, see readPlaced)
       return e;
     };
     /* An object on a plane of its own is written with the points where they lie in space, but it is kept in the coordinates of its
        plane: these are found again here. Points that do not lie on the plane were written in its coordinates and stay as they are. */
-    const ontoPlane = (e, g) => {
+    const ontoPlane = (e, g, axes) => {
       if (!Ent.hasPlane || !Ent.hasPlane(e) || e.type === 'dim' || e.type === 'insert') return;
       const pl = e.plane, all = (c) => g.filter((p) => p[0] === c).map((p) => parseFloat(p[1])), read = (c) => { const X = all(c), Y = all(c + 10), Z = all(c + 20); return X.map((x, i) => ({ x, y: Y[i] || 0, z: Z[i] || 0 })); };
       const local = (w) => { const q = Ent.planeFrom3D(pl, w), b = Ent.planeTo3D(pl, q); return Math.hypot(b.x - w.x, b.y - w.y, (b.z || 0) - w.z) < 1e-5 * (1 + Math.abs(w.x) + Math.abs(w.y) + Math.abs(w.z)) ? q : null; };
@@ -459,7 +611,7 @@ const IO = (() => {
       const A = read(10), B = read(11), a = A[0] && local(A[0]); if (!a) return; const dx = a.x - A[0].x, dy = a.y - A[0].y, b = B[0] && local(B[0]);
       if (e.type === 'circle' || e.type === 'arc' || e.type === 'ellipse') { e.cx += dx; e.cy += dy; }
       else if (e.type === 'line') { if (b) Object.assign(e, { x1: a.x, y1: a.y, x2: b.x, y2: b.y }); }
-      else if (e.type === 'xline' || e.type === 'ray') { e.x = a.x; e.y = a.y; if (b) { const n = Math.hypot(b.x, b.y) || 1; e.dx = b.x / n; e.dy = b.y / n; } }
+      else if (e.type === 'xline' || e.type === 'ray') { e.x = a.x; e.y = a.y; if (axes) { const v = B[0], on = (q) => v.x * q.x + v.y * q.y + v.z * (q.z || 0); e.dx = on(pl.x); e.dy = on(pl.y); } else if (b) { const n = Math.hypot(b.x, b.y) || 1; e.dx = b.x / n; e.dy = b.y / n; } }
       else if (e.type === 'spline') { const L = B.map(local); if (e.pts && L.length === e.pts.length && L.every(Boolean)) e.pts = L.map((q) => ({ x: q.x, y: q.y })); }
       else if (e.x != null && e.y != null) { e.x += dx; e.y += dy; }
     };
@@ -975,7 +1127,7 @@ const IO = (() => {
         }
       }
       const { type, g } = readEntity();
-      const side = sidecar(g);
+      const side = sidecar(g), own = { own: side && side.x && side.x.plane && Ent.hasPlane(side.x) ? side.x.plane : null, axes: !!(side && side.a) };      // (axes: written in the axes of DXF, since 1.2.152)
       let e = null;
       const owner = String(get(g, 330, '')).toUpperCase();
       const inPaper = section === 'ENTITIES' && ((get(g, 67) != null && String(get(g, 67)).trim() === '1') || paperRecHandles.has(owner));
@@ -1007,21 +1159,24 @@ const IO = (() => {
         const closed = (flags & 1) === 1;
         if (flags & 8) {
           if (verts.length >= 2) e = { ...base(g), type: 'poly3d', pts: verts.map((v) => ({ x: v.x, y: v.y, z: v.z || 0 })), closed };
-        } else if (verts.length >= 2) e = plineFrom(base(g), verts, closed);
+        } else if (verts.length >= 2) {
+          const z = getN(g, 30) || (verts.every((v) => Math.abs(v.z - verts[0].z) <= Z_MIN) ? verts[0].z : 0), g1 = z === getN(g, 30) ? g : [...g.filter((p) => p[0] !== 30), [30, String(z)]];
+          e = readPlaced('POLYLINE', g1, own, () => plineFrom(base(g), verts, closed));
+        }
       } else if (type === 'INSERT' && parseInt(get(g, 66, '0'), 10) === 1) {
-        try { e = parseEntity(type, g); } catch (err) { e = null; }
-        const attribs = {}, world = {};
+        try { e = scaleZ(readPlaced(type, g, own), getN(g, 43, 0), own.axes); } catch (err) { e = null; }
+        const attribs = {}, world = {}, turned = facing(g);
         while (i < pairs.length && pairs[i][0] === 0 && pairs[i][1] === 'ATTRIB') {
           const a = readEntity(), tag = get(a.g, 2, '');
           attribs[tag] = decodeEsc(cleanText(get(a.g, 1, '')));
           // where AutoCAD shows this attribute (it can differ from the ATTDEF: moved, rotated, resized, hidden)
-          let t = null; try { t = parseEntity('TEXT', a.g); } catch (err) { t = null; }
+          let t = null; try { t = parseEntity('TEXT', a.g); if (t && turned && turned.down) t = Ent.transform(t, MIRROR); } catch (err) { t = null; }
           if (t && tag) world[tag] = { x: t.x, y: t.y, h: t.h, rot: t.rot || 0, align: t.align, style: t.style, ...(t.wf != null ? { wf: t.wf } : {}), layer: t.layer, ...(t.color != null ? { color: t.color } : {}), ...((parseInt(get(a.g, 70, '0'), 10) & 1) ? { inv: true } : {}) };
         }
         if (i < pairs.length && pairs[i][1] === 'SEQEND') readEntity();
         if (e) { e.attribs = attribs; if (Object.keys(world).length) Object.defineProperty(e, '_attWorld', { value: world, enumerable: false, configurable: true, writable: true }); }
       } else {
-        try { e = parseEntity(type, g); } catch (err) { e = null; }
+        try { e = readPlaced(type, g, own); if (type === 'INSERT') scaleZ(e, getN(g, 43, 0), own.axes); } catch (err) { e = null; }
       }
       if (side && side.skip) continue;
       if (side) { e = applySidecar(e, g); if (side.ps) onPaper = true; }
@@ -1079,6 +1234,20 @@ const IO = (() => {
       }
       if (Object.keys(geo).length) e.attribGeo = geo;
     }
+    const drawn = [...paperEnts, ...[...paperBy.values()].flat()];
+    for (const e of drawn) {      // a sheet is flat
+      if (!Ent.hasPlane(e)) continue;
+      if (Ent.isRaised(e)) delete e.plane; else if (e.type === 'line' && !savedPlanes) { const a = Ent.planeTo3D(e.plane, { x: e.x1, y: e.y1 }), b = Ent.planeTo3D(e.plane, { x: e.x2, y: e.y2 }); Object.assign(e, { x1: a.x, y1: a.y, x2: b.x, y2: b.y }); delete e.plane; }
+    }
+    /* the picture of a dimension lies where the dimension does: it is kept in its coordinates */
+    for (const e of [...allEnts, ...drawn, ...Object.values(blocks).flatMap((b) => b.ents)]) if (e.type === 'dim' && e._pic && blocks[e._pic.name]) {
+      const own = e.plane && JSON.stringify(e.plane);
+      for (const k of blocks[e._pic.name].ents) { if (k.type === 'insert') delete k.z; if (Ent.hasPlane(k) && (Ent.isRaised(k) || JSON.stringify(k.plane) === own)) delete k.plane; }
+    }
+    if (insertZ.size) {      // the height scale of a reference only matters when its block has heights in it
+      for (const [e, sz] of insertZ) if (Ent.isTall(e, blocks)) e.sz = sz;
+    }
+    if (!savedPlanes) allEnts = laidFlat(allEnts);
     for (const e of [...allEnts, ...paperEnts, ...Object.values(blocks).flatMap((b) => b.ents)]) {
       if (e.layer && !layers.has(e.layer)) layers.set(e.layer, { name: e.layer, color: 7, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 });
     }

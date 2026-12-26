@@ -72,7 +72,8 @@ Cadora follows standard AutoCAD 2027 drafting ergonomics so existing CAD users f
 ### Coordinate Input
 - **Absolute Cartesian:** `100,50` (2D) or `100,50,25` (3D)
 - **Relative Cartesian:** `@200,0` or `@50,25,10`
-- **Height of flat objects:** the first point decides. `CIRCLE`, then `0,0,100`, then `10` draws a circle 100 above the plane you draw on; the same goes for `POLYGON`, `RECTANG`, `ARC`, `ELLIPSE`, `LINE`, `DONUT`, `TEXT` and `POINT`. Later points are put level with the first one. Lines that rise or fall are drawn with `3DPOLY`.
+- **Height of flat objects:** the first point decides. `CIRCLE`, then `0,0,100`, then `10` draws a circle 100 above the plane you draw on; the same goes for `POLYGON`, `RECTANG`, `ARC`, `ELLIPSE`, `LINE`, `PLINE`, `SPLINE`, `MLINE`, `DONUT`, `REVCLOUD`, `WIPEOUT`, `SOLID`, `TEXT`, `LEADER`, `POINT` and `INSERT`. Later points are put level with the first one. Lines that rise or fall are drawn with `3DPOLY`.
+- **Drawings with heights:** DXF and DWG files keep the height and the direction of every object, both ways. The 3D view shows them where they lie; in the 2D view you see and edit them from above, exactly like a flat drawing: `TRIM`, `FILLET`, `OFFSET`, `STRETCH`, snaps, grips and dimensions work as if everything lay at one height. A new dimension on raised objects lies at height 0.
 - **Polar Relative:** `@50<45`
 - **Direct Distance Entry:** Move cursor in target direction (ideal with `ORTHO` or `POLAR`) and type `25` + `Enter`.
 

@@ -48,7 +48,7 @@
     let n = 0;
     planes.forEach((pl) => parts.forEach((c) => {   // one copy per level, lifted onto its level plane
       const t = Ent.clone(c); delete t.id;
-      if (pl && !t.plane && t.type !== 'solid') t.plane = JSON.parse(JSON.stringify(pl));
+      if (pl && t.type === 'poly3d') t.pts = t.pts.map((p) => Ent.spaceOf(pl, p)); else if (pl && t.type !== 'solid') { t.plane = JSON.parse(JSON.stringify(Ent.planeIn(pl, t))); if (t.type !== 'helix') delete t.z; }
       api.add(t); n++;
     }));
     api.remove(id);

@@ -75,8 +75,9 @@
       if (halo && el.tagName === 'text') { el.style.paintOrder = 'stroke'; el.style.stroke = '#212830'; el.style.strokeWidth = Math.max(0.8, Math.min(5, parseFloat(el.getAttribute('font-size')) * 0.22)) + 'px'; el.style.strokeLinejoin = 'round'; }
       else if (halo && el.tagName === 'path') { const u = el.cloneNode(false); u.setAttribute('stroke', '#212830'); u.setAttribute('stroke-width', (parseFloat(el.getAttribute('stroke-width')) + Math.min(3.5, (el.__h || 14) * 0.22)).toFixed(2)); svg.appendChild(u); }
       if (id != null) { let a = byId.get(id); if (!a) byId.set(id, a = []); a.push(el); } svg.appendChild(el); };
-    const emitTextEnt = (e, toW, depth, topId) => {
+    const emitTextEnt = (e, pl, depth, topId) => {      // pl: the plane it lies on in space, or null
       if (!e || depth > 8) return;
+      const toW = (q) => (pl ? Ent.planeTo3D(pl, q) : { x: q.x, y: q.y, z: q.z || 0 });
       const pic = e.type === 'dim' && e._pic ? Ent.dimPicture(e) : null;
       const src = pic || (e.type === 'insert' ? e : null);
       if (src) {
@@ -84,7 +85,7 @@
         try { kids = Ent.children(src) || []; } catch (_) { return; }
         for (const k of kids) {
           if (!k || !visLayer(k.layer)) continue;
-          emitTextEnt(k, toW, depth + 1, topId);
+          emitTextEnt(k, k.plane || k.z ? Ent.planeIn(pl, k) : pl, depth + 1, topId);
         }
         return;
       }
@@ -161,8 +162,7 @@
       const lvl = isIns && (e.z || (e.arr && (e.arr.levels | 0) > 1)) && Ent.arrLevelPlanes ? Ent.arrLevelPlanes(e) : null;
       const planes = lvl && lvl.length ? lvl : [e.plane || null];
       for (const pl of planes) {
-        const toW = (q) => (pl ? Ent.planeTo3D(pl, q) : { x: q.x, y: q.y, z: q.z || 0 });
-        emitTextEnt(e, toW, 0, topId);
+        emitTextEnt(e, pl, 0, topId);
       }
     }
     labels = byId; marked = new Map(); mark(lastSel, lastHover);

@@ -54,8 +54,9 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   { const z = await ev(() => { FeatureMgr.startSketch('Face', 0, null, { o: { x: 0, y: 0, z: 40 }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 } }); const r = make('CIRCLE', '0,0,100', '5'); FeatureMgr.finishSketch(); return r; }); check('inside a sketch the circle stays on the plane of the sketch', z.length === 1 && at(z[0].c, [0, 0, 40]), J(z)); }
 
   /* preview and pointer in the 3D view */
-  await ev(() => { clear(); WebCAD.S.osnap = false; }); await view('SE Isometric'); await ev(() => { make('RECTANG', '-60,-60', '60,60'); make('RECTANG', '-60,-60,100', '60,60,100'); WebCAD.zoomExtents(); }); await page.waitForTimeout(400);
+  await ev(() => { clear(); WebCAD.S.osnap = false; }); await view('SE Isometric'); await ev(() => { make('RECTANG', '-60,-60', '60,60'); make('RECTANG', '-60,-60,100', '60,60,100'); WebCAD.zoomExtents(); });
   const scr = (p) => ev((p) => { const r = document.getElementById('cv3d').getBoundingClientRect(), q = View3D.toScreen(p); return [r.left + q[0], r.top + q[1]]; }, p);
+  for (let was = '', i = 0; i < 100; i++) { await page.waitForTimeout(100); const now = J(await scr([30, 0, 100])); if (now === was) break; was = now; }      // the view glides to its place, slowly on a busy machine
   for (const [n, c] of [['CIRCLE', ['CIRCLE', '0,0,100']], ['POLYGON', ['POLYGON', '6', '0,0,100', 'I']]]) {
     const id = await ev((c) => { WebCAD.cancelCommand(); const n = WebCAD.doc.nextId; for (const t of c) WebCAD.submit(t); return n; }, c), to = await scr([30, 0, 100]); await page.mouse.move(to[0] - 8, to[1]); await page.mouse.move(...to); await page.waitForTimeout(150);
     const pre = await ev(() => { const cm = WebCAD._int.cmd(), p = WebCAD.api.preview({ x: 30, y: 0 })[0]; return { z: cm && cm.plane && cm.plane.o.z, r: p.r || Math.hypot(p.pts[0].x, p.pts[0].y) }; });

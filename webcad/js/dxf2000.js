@@ -117,6 +117,8 @@
     let inactiveLayout = false;   // set while the objects of a layout other than the first are written
     const COMPLEX = new Set(['leader', 'table', 'gdtol', 'datum', 'wipeout', 'region', 'solid', 'helix', 'image']);
 
+    /* the scale of the heights of a reference: only told when its block has heights in it */
+    const zScale = (e) => (!(Ent.isTall && Ent.isTall(e, doc.blocks || {})) ? 1 : e.sz != null ? e.sz : Math.abs(e.sy == null ? 1 : e.sy));
     function emit(buf, e, owner, ps) {
       // a picture that came from an OLE2FRAME goes back as that record, with the corners of the picture as it is now
       if (e.type === 'image' && e._oleKey && typeof Ole !== 'undefined' && raw && raw.ole && raw.ole[e._oleKey]) {
@@ -131,7 +133,7 @@
       const srcKind = e._src && (e.type === 'leader' || (e.type === 'gdtol' && Array.isArray(e.rows))) ? e.type : '';
       const srcH = srcKind ? String(((e._src.groups || []).find((p) => +p[0] === 5) || [])[1] || '').toUpperCase() : '';
       const sigOf = (x) => (srcKind === 'leader' ? DxfProxy.leaderSig(x) : DxfProxy.tolSig(x));
-      if (srcH && !used.has(srcH) && e._srcSig && typeof DxfProxy !== 'undefined' && sigOf(e) === e._srcSig) {
+      if (srcH && !used.has(srcH) && e._srcSig && typeof DxfProxy !== 'undefined' && sigOf(e) === e._srcSig && (e.plane ? JSON.stringify(e.plane) : null) === (e._srcPl || null)) {
         used.add(srcH);   // its handle is taken: an exact copy of it is written as a new object with a new handle
         emitRaw(buf, e._src, owner, ownerMap, !!ps);
         return;
@@ -140,6 +142,7 @@
       let xdDone = false;
       const xd = (payload) => {
         if (!payload) return false;
+        if (payload.x && payload.x.plane) payload = { ...payload, a: 1 };      // written in the axes of DXF, see O3
         let s;
         try { s = JSON.stringify(payload).replace(/\\\\U\+/g, '\\u005cU+'); } catch (err) { return false; }
         if (s.length > 15000) return false;   // stay under AutoCAD's per-entity XDATA limit
@@ -172,25 +175,31 @@
         if (sub) W(100, sub);
       };
       const P3 = (c, p) => {
-        const q = e.type !== 'dim' && e.type !== 'insert' && Ent.hasPlane && Ent.hasPlane(e) ? Ent.planeTo3D(e.plane, p) : p;
+        const q = Ent.hasPlane && Ent.hasPlane(e) && e.type !== 'insert' ? Ent.planeTo3D(e.plane, p) : p;
         W(c, num(q.x)); W(c + 10, num(q.y)); W(c + 20, num(q.z || 0));
       };
+      /* Circles, arcs, polylines, texts, references, hatches and filled areas are told in the axes that belong to the direction they
+         face, with that direction (210) and the height along it; the rest lies in space (P3). */
+      const SP = e.type !== 'solid' && Ent.dxfSpace ? Ent.dxfSpace(e) : null, flat = (p) => (SP && SP.m ? G.ap(SP.m, p) : p), TURN = SP ? SP.turn : 0;
+      const O3 = (c, p) => { const q = flat(p); W(c, num(q.x)); W(c + 10, num(q.y)); W(c + 20, num(SP ? SP.z : 0)); };
+      const facing = () => { if (SP && !SP.up) { W(210, num(SP.n.x)); W(220, num(SP.n.y)); W(230, num(SP.n.z)); } };
+      const along = (c, v) => { const q = Ent.hasPlane(e) ? { x: e.plane.x.x * v.x + e.plane.y.x * v.y, y: e.plane.x.y * v.x + e.plane.y.y * v.y, z: (e.plane.x.z || 0) * v.x + (e.plane.y.z || 0) * v.y } : v; W(c, num(q.x)); W(c + 10, num(q.y)); W(c + 20, num(q.z || 0)); };      // a direction in space
       const textEnt = (pr, layerEnt, style) => {
         if (!pr || !pr.p) return;
         W(0, 'TEXT'); W(5, H()); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, layerEnt.layer || '0');
         if (layerEnt.color != null) W(62, layerEnt.color);
         if (layerEnt.trueColor != null) W(420, layerEnt.trueColor);
-        W(100, 'AcDbText'); P3(10, pr.p); W(40, num(pr.h)); W(1, txt(pr.s)); W(50, deg(pr.rot || 0));
+        W(100, 'AcDbText'); O3(10, pr.p); W(40, num(pr.h)); W(1, txt(pr.s)); W(50, deg((pr.rot || 0) + TURN));
         if (pr.wf && pr.wf !== 1) W(41, num(pr.wf));
         W(7, style && styles[style] ? style : 'Standard');
-        if (pr.align === 'center' || pr.align === 'right') { W(72, pr.align === 'center' ? 1 : 2); P3(11, pr.p); }
-        W(100, 'AcDbText');
+        if (pr.align === 'center' || pr.align === 'right') { W(72, pr.align === 'center' ? 1 : 2); O3(11, pr.p); }
+        facing(); W(100, 'AcDbText');
       };
       const primToEnts = (pr, base) => {          // geometry primitives -> simple entities
         if (pr.k === 'seg') { const E = { ...base }; head2(E, 'LINE', 'AcDbLine'); P3(10, pr.a); P3(11, pr.b); }
-        else if (pr.k === 'arc') { head2(base, 'ARC', 'AcDbCircle'); P3(10, pr.c); W(40, num(pr.r)); W(100, 'AcDbArc'); W(50, deg(pr.a1)); W(51, deg(pr.a2)); }
-        else if (pr.k === 'circ') { head2(base, 'CIRCLE', 'AcDbCircle'); P3(10, pr.c); W(40, num(pr.r)); }
-        else if (pr.k === 'tri') { head2(base, 'SOLID', 'AcDbTrace'); P3(10, pr.pts[0]); P3(11, pr.pts[1]); P3(12, pr.pts[2]); P3(13, pr.pts[2]); }
+        else if (pr.k === 'arc') { head2(base, 'ARC', 'AcDbCircle'); O3(10, pr.c); W(40, num(pr.r)); facing(); W(100, 'AcDbArc'); W(50, deg(pr.a1 + TURN)); W(51, deg(pr.a2 + TURN)); }
+        else if (pr.k === 'circ') { head2(base, 'CIRCLE', 'AcDbCircle'); O3(10, pr.c); W(40, num(pr.r)); facing(); }
+        else if (pr.k === 'tri') { head2(base, 'SOLID', 'AcDbTrace'); O3(10, pr.pts[0]); O3(11, pr.pts[1]); O3(12, pr.pts[2]); O3(13, pr.pts[2]); facing(); }
         else if (pr.k === 'fill') hatchEnt({ ...base, pattern: 'SOLID', loops: pr.loops });
         else if (pr.k === 'text') textEnt(pr, base, base.style);
       };
@@ -204,8 +213,9 @@
         W(100, sub);
       }
       function hatchEnt(E) {
+        const at = SP && SP.m && !E.pat ? SP.m : [1, 0, 0, 1, 0, 0]; if (SP && SP.m) E = Ent.transform({ ...E, type: 'hatch', plane: undefined }, SP.m);      // at: the lines of the pattern go through the origin of its plane
         head2(E, 'HATCH', 'AcDbHatch');
-        W(10, 0); W(20, 0); W(30, 0); W(210, 0); W(220, 0); W(230, 1);
+        W(10, 0); W(20, 0); W(30, num(SP ? SP.z : 0)); if (SP && !SP.up) facing(); else { W(210, 0); W(220, 0); W(230, 1); }
         const solid = E.pattern === 'SOLID' && !E.pat;
         const named = E.pattern && E.pattern !== '_USER' && E.pattern !== 'SOLID';
         const pname = solid ? 'SOLID' : (E.pat && !named ? '_USER' : (E.pattern || 'ANSI31'));
@@ -221,7 +231,7 @@
         if (!solid) {
           const fams = E.pat || (HATCH_PATTERNS[E.pattern] || []).map((f) => {
             const s = E.scale || 1, ang = E.angle || 0, co = Math.cos(ang), si = Math.sin(ang);
-            return { a: f.a + G.deg(ang), ox: (f.ox * co - f.oy * si) * s, oy: (f.ox * si + f.oy * co) * s, dx: f.dx * s, dy: f.dy * s, dash: f.dash ? f.dash.map((d) => d * s) : null };
+            return { a: f.a + G.deg(ang), ox: (f.ox * co - f.oy * si) * s + at[4], oy: (f.ox * si + f.oy * co) * s + at[5], dx: f.dx * s, dy: f.dy * s, dash: f.dash ? f.dash.map((d) => d * s) : null };
           });
           W(52, deg(E.angle || 0)); W(41, num(E.scale || 1)); W(77, 0);
           W(78, fams.length);
@@ -253,8 +263,8 @@
         if (e.color != null) W(62, e.color);
         if (e.trueColor != null) W(420, e.trueColor);
         if (e.lw != null) W(370, lwRaw(e));
-        W(100, 'AcDbBlockReference'); W(2, name); P3(10, { x: 0, y: 0 });
-        W(41, 1); W(42, 1); W(43, 1); W(50, 0);
+        W(100, 'AcDbBlockReference'); W(2, name); O3(10, { x: 0, y: 0 });
+        W(41, 1); W(42, 1); W(43, 1); W(50, deg(TURN)); facing();
         if (payloadFits) xd(payload);
         return;
       }
@@ -265,7 +275,7 @@
           const dsName = e.dimstyle && dsNames.includes(e.dimstyle) ? e.dimstyle : 'Standard';
           const ds = dimStyles[dsName] || {};
           head('TOLERANCE', 'AcDbFcf'); W(3, dsName); P3(10, { x: e.x, y: e.y });
-          W(1, DxfProxy.tolString(e.rows)); P3(11, { x: Math.cos(e.rot || 0), y: Math.sin(e.rot || 0) });
+          W(1, DxfProxy.tolString(e.rows)); facing(); along(11, { x: Math.cos(e.rot || 0), y: Math.sin(e.rot || 0) });
           const txtH = (e.h || 5) / 2, styleH = (+ds.txt || 2.5) * (+ds.scale || 1);
           if (Math.abs(txtH - styleH) > 1e-9) {   // a changed frame height: DIMTXT override on this object
             W(1001, 'ACAD'); W(1000, 'DSTYLE'); W(1002, '{'); W(1070, 140); W(1040, num(txtH)); W(1070, 40); W(1040, 1); W(1002, '}');
@@ -273,17 +283,16 @@
           break;
         }
         case 'line': head('LINE', 'AcDbLine'); P3(10, { x: e.x1, y: e.y1 }); P3(11, { x: e.x2, y: e.y2 }); break;
-        case 'circle': head('CIRCLE', 'AcDbCircle'); P3(10, { x: e.cx, y: e.cy }); W(40, num(e.r)); break;
+        case 'circle': head('CIRCLE', 'AcDbCircle'); O3(10, { x: e.cx, y: e.cy }); W(40, num(e.r)); facing(); break;
         case 'point': head('POINT', 'AcDbPoint'); P3(10, { x: e.x, y: e.y }); break;
-        case 'xline': case 'ray': { const u = G.norm({ x: e.dx, y: e.dy }); head(e.type === 'ray' ? 'RAY' : 'XLINE', e.type === 'ray' ? 'AcDbRay' : 'AcDbXline'); P3(10, { x: e.x, y: e.y }); P3(11, u); break; }
-        case 'wipeout': head('LWPOLYLINE', 'AcDbPolyline'); W(90, e.pts.length); W(70, 1); W(43, 0); e.pts.forEach((p) => { W(10, num(p.x)); W(20, num(p.y)); }); break;
-        case 'region': e.loops.forEach((l, i) => { if (i) { /* each loop its own polyline */ } head('LWPOLYLINE', 'AcDbPolyline'); W(90, l.length); W(70, 1); W(43, 0); l.forEach((p) => { W(10, num(p.x)); W(20, num(p.y)); }); }); break;
-        case 'arc': head('ARC', 'AcDbCircle'); P3(10, { x: e.cx, y: e.cy }); W(40, num(e.r)); W(100, 'AcDbArc'); W(50, deg(e.a1)); W(51, deg(e.a2)); break;
+        case 'xline': case 'ray': { const u = G.norm({ x: e.dx, y: e.dy }); head(e.type === 'ray' ? 'RAY' : 'XLINE', e.type === 'ray' ? 'AcDbRay' : 'AcDbXline'); P3(10, { x: e.x, y: e.y }); along(11, u); break; }
+        case 'wipeout': head('LWPOLYLINE', 'AcDbPolyline'); W(90, e.pts.length); W(70, 1); W(43, 0); if (SP) W(38, num(SP.z)); e.pts.map(flat).forEach((p) => { W(10, num(p.x)); W(20, num(p.y)); }); facing(); break;
+        case 'region': e.loops.forEach((l, i) => { if (i) { /* each loop its own polyline */ } head('LWPOLYLINE', 'AcDbPolyline'); W(90, l.length); W(70, 1); W(43, 0); if (SP) W(38, num(SP.z)); l.map(flat).forEach((p) => { W(10, num(p.x)); W(20, num(p.y)); }); facing(); }); break;
+        case 'arc': head('ARC', 'AcDbCircle'); O3(10, { x: e.cx, y: e.cy }); W(40, num(e.r)); facing(); W(100, 'AcDbArc'); W(50, deg(e.a1 + TURN)); W(51, deg(e.a2 + TURN)); break;
         case 'pline': {
-          const lv = Ent.levelOf ? Ent.levelOf(e) : null;      // at a height: in the coordinates of the drawing, with the height as elevation (38)
-          head('LWPOLYLINE', 'AcDbPolyline'); W(90, e.pts.length); W(70, e.closed ? 1 : 0); W(43, 0); if (lv) W(38, num(lv.z));
-          e.pts.forEach((p0, i) => { const p = lv && lv.m ? G.ap(lv.m, p0) : p0; W(10, num(p.x)); W(20, num(p.y)); const b = e.bulges ? e.bulges[i] : 0; if (b) W(42, num(b)); });
-          break;
+          head('LWPOLYLINE', 'AcDbPolyline'); W(90, e.pts.length); W(70, e.closed ? 1 : 0); W(43, 0); if (SP) W(38, num(SP.z));
+          e.pts.forEach((p0, i) => { const p = flat(p0); W(10, num(p.x)); W(20, num(p.y)); const b = e.bulges ? e.bulges[i] : 0; if (b) W(42, num(b)); });
+          facing(); break;
         }
         case 'spline': {   // the exact curve as a cubic B-spline of Bezier spans, plus the fit points
           const bz = Ent.splineBeziers(e);
@@ -291,7 +300,7 @@
           const ctrl = [bz[0][0]], knots = [0, 0, 0, 0];
           bz.forEach((s, i) => { ctrl.push(s[1], s[2], s[3]); knots.push(i + 1, i + 1, i + 1); });
           knots.push(bz.length);
-          head('SPLINE', 'AcDbSpline'); W(210, 0); W(220, 0); W(230, 1);
+          head('SPLINE', 'AcDbSpline'); if (SP && !SP.up) facing(); else { W(210, 0); W(220, 0); W(230, 1); }
           W(70, 8 | (e.closed ? 1 : 0)); W(71, 3); W(72, knots.length); W(73, ctrl.length); W(74, e.pts.length);
           W(42, '0.0000000001'); W(43, '0.0000000001'); W(44, '0.0000000001');
           knots.forEach((k) => W(40, num(k)));
@@ -301,8 +310,8 @@
         }
         case 'ellipse': {
           head('ELLIPSE', 'AcDbEllipse'); P3(10, { x: e.cx, y: e.cy });
-          W(11, num(e.ra * Math.cos(e.rot || 0))); W(21, num(e.ra * Math.sin(e.rot || 0))); W(31, 0);
-          W(210, 0); W(220, 0); W(230, 1); W(40, num(Math.min(1, e.rb / e.ra))); W(41, 0); W(42, num(G.TAU));
+          along(11, { x: e.ra * Math.cos(e.rot || 0), y: e.ra * Math.sin(e.rot || 0) });
+          if (SP && !SP.up) facing(); else { W(210, 0); W(220, 0); W(230, 1); } W(40, num(Math.min(1, e.rb / e.ra))); W(41, 0); W(42, num(G.TAU));
           break;
         }
         case 'text': {
@@ -314,16 +323,15 @@
             W(71, e.align === 'center' ? 8 : e.align === 'right' ? 9 : 7); W(72, 1);
             let rest = body;
             while (rest.length > 250) { W(3, rest.slice(0, 250)); rest = rest.slice(250); }
-            W(1, rest); W(7, st);
-            W(11, num(Math.cos(e.rot || 0))); W(21, num(Math.sin(e.rot || 0))); W(31, 0);
+            W(1, rest); W(7, st); facing(); along(11, { x: Math.cos(e.rot || 0), y: Math.sin(e.rot || 0) });
             xd({ full: true, v: cleanPayload(e), ps: ps || undefined });
             break;
           }
-          head('TEXT', 'AcDbText'); P3(10, { x: e.x, y: e.y }); W(40, num(e.h)); W(1, body); W(50, deg(e.rot || 0));
+          head('TEXT', 'AcDbText'); O3(10, { x: e.x, y: e.y }); W(40, num(e.h)); W(1, body); W(50, deg((e.rot || 0) + TURN));
           if (e.wf != null) W(41, num(e.wf));
           W(7, st);
-          if (al) { W(72, al); P3(11, { x: e.x, y: e.y }); }
-          W(100, 'AcDbText');
+          if (al) { W(72, al); O3(11, { x: e.x, y: e.y }); }
+          facing(); W(100, 'AcDbText');
           xdOverlay(e, ['anno', 'font', 'bold', 'italic', ...(rawText(e.text) ? ['text'] : [])]);
           break;
         }
@@ -334,8 +342,7 @@
           W(71, e.align === 'center' ? 2 : e.align === 'right' ? 3 : 1); W(72, 1);
           let s = mtxt(e.text);
           while (s.length > 250) { W(3, s.slice(0, 250)); s = s.slice(250); }
-          W(1, s); W(7, e.style && styles[e.style] ? e.style : 'Standard');
-          W(11, num(Math.cos(e.rot || 0))); W(21, num(Math.sin(e.rot || 0))); W(31, 0);
+          W(1, s); W(7, e.style && styles[e.style] ? e.style : 'Standard'); facing(); along(11, { x: Math.cos(e.rot || 0), y: Math.sin(e.rot || 0) });
           xdOverlay(e, ['anno', 'wf', ...(rawText(e.text) ? ['text'] : [])]);
           break;
         }
@@ -348,10 +355,10 @@
         case 'attdef': {
           const st = e.style && styles[e.style] ? e.style : 'Standard';
           const al = e.align === 'center' ? 1 : e.align === 'right' ? 2 : 0;
-          head('ATTDEF', 'AcDbText'); P3(10, { x: e.x, y: e.y }); W(40, num(e.h)); W(1, txt(e.def || '')); W(50, deg(e.rot || 0)); W(7, st);
+          head('ATTDEF', 'AcDbText'); O3(10, { x: e.x, y: e.y }); W(40, num(e.h)); W(1, txt(e.def || '')); W(50, deg((e.rot || 0) + TURN)); W(7, st);
           if (e.wf != null) W(41, num(e.wf));
-          if (al) { W(72, al); P3(11, { x: e.x, y: e.y }); }
-          W(100, 'AcDbAttributeDefinition'); W(3, txt(e.prompt || e.tag)); W(2, e.tag); W(70, e.invisible ? 1 : 0);
+          if (al) { W(72, al); O3(11, { x: e.x, y: e.y }); }
+          facing(); W(100, 'AcDbAttributeDefinition'); W(3, txt(e.prompt || e.tag)); W(2, e.tag); W(70, e.invisible ? 1 : 0);
           xdOverlay(e, ['anno', ...(rawText(e.def) ? ['def'] : []), ...(rawText(e.prompt) ? ['prompt'] : [])]);
           break;
         }
@@ -365,8 +372,8 @@
           if (e.lt) W(6, e.lt);
           if (e.lw != null) W(370, lwRaw(e));
           W(100, 'AcDbBlockReference'); if (atts.length) W(66, 1);
-          W(2, e.name); W(10, num(e.x)); W(20, num(e.y)); W(30, num(e.z || 0)); W(41, num(e.sx == null ? 1 : e.sx)); W(42, num(e.sy == null ? 1 : e.sy)); W(43, 1); W(50, deg(e.rot || 0));
-          xdOverlay(e, ['anno']);
+          W(2, e.name); if (SP) O3(10, { x: e.x, y: e.y }); else { W(10, num(e.x)); W(20, num(e.y)); W(30, num(e.z || 0)); } W(41, num(e.sx == null ? 1 : e.sx)); W(42, num(e.sy == null ? 1 : e.sy)); W(43, num(zScale(e))); W(50, deg((e.rot || 0) + TURN)); facing();
+          xdOverlay(e, ['anno'], Ent.isTall && Ent.isTall(e, doc.blocks || {}) ? { a: 1 } : null);
           if (atts.length) {
             const co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0), sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy;
             const base = def.base || { x: 0, y: 0 };
@@ -378,9 +385,9 @@
               const al = a.align === 'center' ? 1 : a.align === 'right' ? 2 : 0;
               W(0, 'ATTRIB'); W(5, H()); W(330, insH); W(100, 'AcDbEntity'); W(8, a.layer === '0' || !a.layer ? (e.layer || '0') : a.layer);
               if (a.color != null) W(62, a.color);
-              W(100, 'AcDbText'); P3(10, p); W(40, num(a.h * Math.abs(sy))); W(1, txt(a.value)); W(50, deg(rot)); if (a.wf != null) W(41, num(a.wf)); W(7, a.style && styles[a.style] ? a.style : 'Standard');
-              if (al) { W(72, al); P3(11, p); }
-              W(100, 'AcDbAttribute'); W(2, a.tag); W(70, a.inv ? 1 : 0);
+              W(100, 'AcDbText'); if (SP) O3(10, p); else { W(10, num(p.x)); W(20, num(p.y)); W(30, num(e.z || 0)); } W(40, num(a.h * Math.abs(sy))); W(1, txt(a.value)); W(50, deg(rot + TURN)); if (a.wf != null) W(41, num(a.wf)); W(7, a.style && styles[a.style] ? a.style : 'Standard');
+              if (al) { W(72, al); if (SP) O3(11, p); else { W(11, num(p.x)); W(21, num(p.y)); W(31, num(e.z || 0)); } }
+              facing(); W(100, 'AcDbAttribute'); W(2, a.tag); W(70, a.inv ? 1 : 0);
             }
             W(0, 'SEQEND'); W(5, H()); W(330, insH); W(100, 'AcDbEntity'); W(8, e.layer || '0');
           }
@@ -396,7 +403,7 @@
           if (pic) name = pic.name;
           else {
             do { name = `*D${++dimCount}`; } while (userBlocks[name] || (doc.blocks || {})[name]);   // never reuse an imported *D name
-            blocks.push({ name, rec: H(), blk: H(), end: H(), base: { x: 0, y: 0 }, flags: 1, ents: null, prims: Ent.prims(e), src: e });
+            blocks.push({ name, rec: H(), blk: H(), end: H(), base: { x: 0, y: 0 }, flags: 1, ents: null, prims: Ent.prims(e), src: e, on: e.plane });
           }
           const ds = dsH[e.dimstyle] ? e.dimstyle : 'Standard';
           const tp = pic && Array.isArray(pic.tm) ? { x: pic.tm[0], y: pic.tm[1] } : (Ent.prims(e).find((p) => p.k === 'text') || { p: { x: e.ox, y: e.oy } }).p;
@@ -406,20 +413,20 @@
             const c = { x: e.x1, y: e.y1 }, o = { x: e.ox, y: e.oy };
             const d = G.norm(G.sub(o, c)), pa = G.add(c, G.mul(d.x || d.y ? d : { x: 1, y: 0 }, e.r)), pb = G.sub(c, G.mul(d.x || d.y ? d : { x: 1, y: 0 }, e.r));
             type = e.kind === 'rad' ? 4 : 3; def10 = e.kind === 'rad' ? c : pb;
-            P3(10, def10); P3(11, tp); W(70, type | 32); W(1, e.text || ''); W(3, ds);
+            P3(10, def10); O3(11, tp); W(70, type | 32); W(1, e.text || ''); W(3, ds); facing();
             W(100, e.kind === 'rad' ? 'AcDbRadialDimension' : 'AcDbDiametricDimension'); P3(15, pa); W(40, 0);
           } else if (e.kind === 'ang') {
-            P3(10, { x: e.x2, y: e.y2 }); P3(11, e.tpx != null ? { x: e.tpx, y: e.tpy } : tp); W(70, 2 | 32 | (e.tpx != null ? 128 : 0)); W(1, e.text || ''); W(3, ds);
-            W(100, 'AcDb2LineAngularDimension'); P3(13, { x: e.vx, y: e.vy }); P3(14, { x: e.x1, y: e.y1 }); P3(15, { x: e.vx, y: e.vy }); P3(16, { x: e.ox, y: e.oy });
+            P3(10, { x: e.x2, y: e.y2 }); O3(11, e.tpx != null ? { x: e.tpx, y: e.tpy } : tp); W(70, 2 | 32 | (e.tpx != null ? 128 : 0)); W(1, e.text || ''); W(3, ds); facing();
+            W(100, 'AcDb2LineAngularDimension'); P3(13, { x: e.vx, y: e.vy }); P3(14, { x: e.x1, y: e.y1 }); P3(15, { x: e.vx, y: e.vy }); O3(16, { x: e.ox, y: e.oy });
           } else if (e.kind === 'ord') {
-            P3(10, { x: e.bx || 0, y: e.by || 0 }); P3(11, tp); W(70, 6 | 32 | (e.axis === 'y' ? 0 : 64)); W(1, e.text || ''); W(3, ds);
+            P3(10, { x: e.bx || 0, y: e.by || 0 }); O3(11, tp); W(70, 6 | 32 | (e.axis === 'y' ? 0 : 64)); W(1, e.text || ''); W(3, ds); facing();
             W(100, 'AcDbOrdinateDimension'); P3(13, { x: e.x1, y: e.y1 }); P3(14, { x: e.ox, y: e.oy });
           } else {
             const g = Ent.dimGeom(e);
             const aligned = e.rot == null;
-            P3(10, g.d2); P3(11, e.tpx != null ? { x: e.tpx, y: e.tpy } : tp); W(70, (aligned ? 1 : 0) | 32 | (e.tpx != null ? 128 : 0)); W(1, e.text || ''); W(3, ds);
+            P3(10, g.d2); O3(11, e.tpx != null ? { x: e.tpx, y: e.tpy } : tp); W(70, (aligned ? 1 : 0) | 32 | (e.tpx != null ? 128 : 0)); W(1, e.text || ''); W(3, ds); facing();
             W(100, 'AcDbAlignedDimension'); P3(13, g.p1); P3(14, g.p2);
-            if (!aligned) { W(50, deg(e.rot)); W(100, 'AcDbRotatedDimension'); }
+            if (!aligned) { W(50, deg(e.rot + TURN)); W(100, 'AcDbRotatedDimension'); }
           }
           // tolerance / precision set on this dimension only: AutoCAD's per-object DSTYLE overrides
           // (the same codes as the DIMSTYLE table), so AutoCAD and Cadora both show them after a save
@@ -556,6 +563,8 @@
       const x = own && extraLayouts.find((t) => t.L.dxfRec && String(t.L.dxfRec).toUpperCase() === own);
       if (x) emitRaw(x.body, rec, x.rec, ownerMap, true); else emitRaw(psBody, rec, h.psRec, ownerMap, true);
     }
+    const picOn = new Map();      // the kept pictures of dimensions that lie at a height or on a plane: they lie there too
+    for (const list of [doc.entities, ...(doc.layouts || []).map((L) => L && L.ents), ...Object.values(doc.blocks || {}).map((b) => b && b.ents)]) for (const e of list || []) if (e.type === 'dim' && e._pic && e._pic.name && Ent.hasPlane && Ent.hasPlane(e)) picOn.set(e._pic.name, e.plane);
     const buildBody = (b) => {
       if (b.body) return;
       b.body = [];
@@ -570,8 +579,9 @@
           else if (pr.k === 'fill') tmp.push({ ...base, type: 'hatch', pattern: 'SOLID', loops: pr.loops });
           else if (pr.k === 'text') tmp.push({ ...base, type: 'text', x: pr.p.x, y: pr.p.y, h: pr.h, rot: pr.rot, text: pr.s, align: pr.align });
         }
+        if (b.on) for (const t of tmp) t.plane = b.on;
         tmp.forEach((t) => emit(b.body, t, b.rec));
-      } else (b.ents || []).forEach((t) => emit(b.body, t, b.rec));
+      } else (b.ents || []).forEach((t) => emit(b.body, picOn.has(b.name) && !t.plane && !t.z && t.type !== 'poly3d' ? { ...t, plane: picOn.get(b.name) } : t, b.rec));
       for (const rec of b.raw || []) emitRaw(b.body, rec, b.rec, ownerMap);
     };
     for (let k = 0; k < blocks.length; k++) buildBody(blocks[k]);   // emit() may append anonymous blocks

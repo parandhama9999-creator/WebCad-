@@ -405,10 +405,12 @@ const View3D = (() => {
     for (const e of lastEnts) if (e.type !== 'solid' && (!ids || ids.has(e.id))) {
       if (e.type === 'helix') { for (const q of Solid3D.helixPath(e)) b.expandByPoint(new THREE.Vector3(q[0], q[1], q[2] || 0)); continue; }
       if (e.type === 'poly3d') { for (const q of (e.pts || [])) b.expandByPoint(new THREE.Vector3(q.x, q.y, q.z || 0)); continue; }
-      if (Ent.hasPlane(e) || (e.type === 'insert' && (e.z || (e.arr && (e.arr.levels | 0) > 1)))) {
+      const tall = Ent.isTall(e);
+      if (tall || Ent.hasPlane(e) || (e.type === 'insert' && (e.z || (e.arr && (e.arr.levels | 0) > 1)))) {
         let had = false;
       const lvl = e.type === 'insert' && (e.z || (e.arr && (e.arr.levels | 0) > 1)) && Ent.arrLevelPlanes ? Ent.arrLevelPlanes(e) : [undefined];
         try {
+          if (tall) { const put = (k, pl, n) => { if (k.type === 'insert') { if (n < 8) for (const q of Ent.children(k)) put(q, Ent.planeIn(pl, q), n + 1); } else if (k.type === 'poly3d') (k.pts || []).forEach((q) => { const w = Ent.spaceOf(pl, q); b.expandByPoint(new THREE.Vector3(w.x, w.y, w.z)); had = true; }); else if (k.type !== 'solid' && k.type !== 'helix') for (const pr of Ent.prims(k)) for (const l of Ent.tessAll(pr)) for (const q of l) { const w = Ent.spaceOf(pl, q); b.expandByPoint(new THREE.Vector3(w.x, w.y, w.z)); had = true; } }; for (const lp of Ent.arrLevelPlanes(e)) put(e, lp, 0); if (had) continue; }
           const prs = Ent.prims(e);
           for (const lp of lvl) {
             const E = lp === undefined ? e : { plane: lp };
@@ -949,7 +951,7 @@ const View3D = (() => {
         return d1;
       };
       if (ent.type === 'helix') {
-        const p = Solid3D.helixPath(ent);
+        let p = Solid3D.helixPath(ent); if (E && E !== ent && Ent.hasPlane(E)) p = p.map((q) => A3(Ent.spaceOf(E.plane, { x: q[0], y: q[1], z: q[2] })));
         if (p.length) {
           snapPts.push([p[0][0], p[0][1], p[0][2], 'end'], [p[p.length - 1][0], p[p.length - 1][1], p[p.length - 1][2], 'end'], [ent.cx, ent.cy, ent.z || 0, 'cen']);
           if (p.length > 2) { const pm = p[Math.floor(p.length / 2)]; snapPts.push([pm[0], pm[1], pm[2], 'mid']); }
@@ -958,7 +960,7 @@ const View3D = (() => {
         return;
       }
       if (ent.type === 'poly3d' && Array.isArray(ent.pts)) {
-        const ps = ent.pts; let pd = 0;
+        const ps = E && E !== ent && Ent.hasPlane(E) ? ent.pts.map((q) => Ent.spaceOf(E.plane, q)) : ent.pts; let pd = 0;
         for (let i = 0; i < ps.length - (ent.closed ? 0 : 1); i++) {
           const a = ps[i], b = ps[(i + 1) % ps.length];
           if (!a || !b) continue;
@@ -982,7 +984,7 @@ const View3D = (() => {
         try { kids = Ent.children(src) || []; } catch (er) { return; }
         for (const k of kids) {
           if (!k || !visLayer(k.layer)) continue;
-          emitEnt(k, E, rootId, depth + 1);
+          emitEnt(k, k.plane || k.z ? { plane: Ent.planeIn(E && Ent.hasPlane(E) ? E.plane : null, k) } : E === ent ? { plane: E.plane } : E, rootId, depth + 1);
         }
         return;
       }
@@ -1030,7 +1032,7 @@ const View3D = (() => {
         note.on = false;
         if (e.type !== 'helix' && e.type !== 'poly3d' && snapPts.length < 40000) try { for (const s of Ent.snaps(e)) {
           // snaps of an entity with a plane are already 3D: shift them to the level; others go onto the level plane
-          const w = !lp ? s : Ent.hasPlane(e) ? { x: s.x + lp.o.x - e.plane.o.x, y: s.y + lp.o.y - e.plane.o.y, z: (s.z || 0) + (lp.o.z || 0) - (e.plane.o.z || 0) } : Ent.planeTo3D(lp, s);
+          const w = !lp ? s : Ent.hasPlane(e) ? { x: s.x + lp.o.x - e.plane.o.x, y: s.y + lp.o.y - e.plane.o.y, z: (s.z || 0) + (lp.o.z || 0) - (e.plane.o.z || 0) } : Ent.spaceOf(lp, s);
           snapPts.push([w.x, w.y, w.z || 0, s.k]);
         } } catch (er) { /* ignore */ }
       }
@@ -1896,7 +1898,7 @@ const View3D = (() => {
     spaceFor = snapPts; spaceScr = null;
     const list = gSolids.children.map((o) => ({ id: o.userData.id, m: solidEdges(o.userData.e), flat: false }));
     const skip = new Set(['solid', 'dim', 'hatch', 'text', 'mtext', 'table', 'gdtol', 'datum', 'attdef', 'image', 'leader']);
-    const raised = (e) => Ent.hasPlane(e) || !!e.z || e.type === 'poly3d' || e.type === 'helix';
+    const raised = (e) => Ent.hasPlane(e) || !!e.z || e.type === 'poly3d' || e.type === 'helix' || Ent.isTall(e);
     const ents = lastEnts.filter((e) => e.id != null && !skip.has(e.type));
     let left = 60000;
     if (list.length || ents.some(raised)) for (const e of ents) {
@@ -2827,7 +2829,8 @@ const View3D = (() => {
           if (hit) { for (const g of I().groupMembers(e.id)) { if (remove) sel.delete(g); else sel.add(g); } n++; }
           continue;
         }
-        const b = Ent.bbox(e); pts = [{ x: b.x1, y: b.y1 }, { x: b.x2, y: b.y1 }, { x: b.x1, y: b.y2 }, { x: b.x2, y: b.y2 }].map((q) => { const w = Ent.hasPlane(e) ? pt3(e, q) : { x: q.x, y: q.y, z: e.z || 0 }; return [w.x, w.y, w.z || 0]; });
+        const b = Ent.bbox(e), own = Ent.isTall(e) && segsOf(e.id); if (own) for (const k of own) pts.push([seg2d[6 * k], seg2d[6 * k + 1], seg2d[6 * k + 2]], [seg2d[6 * k + 3], seg2d[6 * k + 4], seg2d[6 * k + 5]]);
+        else pts = [{ x: b.x1, y: b.y1 }, { x: b.x2, y: b.y1 }, { x: b.x1, y: b.y2 }, { x: b.x2, y: b.y2 }].map((q) => { const w = Ent.hasPlane(e) ? pt3(e, q) : { x: q.x, y: q.y, z: e.z || 0 }; return [w.x, w.y, w.z || 0]; });
       }
       const s = pts.map(toScreen), inFrust = (z) => z >= -1 && z <= 1;
       const inside = s.length > 0 && s.every(([x, y, z]) => inFrust(z) && x >= L && x <= R0 && y >= Tt && y <= B);

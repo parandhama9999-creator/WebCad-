@@ -21,6 +21,7 @@ function removeAll(api, ids) { if (api.removeMany) api.removeMany(ids); else ids
 const Commands = (() => {
   const P = (x, y) => ({ x, y });
   const isPt = (r) => r && typeof r.x === 'number';
+  const axisTurn = (api) => (api.ucsTurn ? api.ucsTurn() : 0);      // how far the X axis of the user's coordinate system is turned
   const opt = (r) => (r && r.option) || null;
   const req = (type, prompt, o = {}) => ({ type, prompt, ...o });
 
@@ -159,17 +160,19 @@ const Commands = (() => {
     }
     if (!isPt(a)) return;
     let rotDeg = S.rectRot || 0;
+    /* the sides run along the X and Y axes of the user's coordinate system: worked out along the axes, then turned with them */
+    const turn = axisTurn(api), un = (q) => (turn ? G.add(a, G.rot(G.sub(q, a), -turn)) : q), at = (dx, dy) => G.add(a, turn ? G.rot(P(dx, dy), turn) : P(dx, dy));
     const makeRect = (bPt) => {
-      const m = modeOf();
-      let ent = rectPline(a, bPt, m);
-      if (!ent) ent = rectPline(a, bPt, null);
+      const m = modeOf(), b0 = un(bPt);
+      let ent = rectPline(a, b0, m);
+      if (!ent) ent = rectPline(a, b0, null);
       if (S.rectWidth > 0) ent.constWidth = S.rectWidth;
-      if (rotDeg) ent = Ent.transform(ent, G.mRotate(a, G.rad(rotDeg)));
+      if (rotDeg || turn) ent = Ent.transform(ent, G.mRotate(a, G.rad(rotDeg) + turn));
       return ent;
     };
     let b = null;
     for (;;) {
-      api.preview = (c) => (Math.abs(c.x - a.x) > 1e-9 && Math.abs(c.y - a.y) > 1e-9 ? [makeRect(c)] : []);
+      api.preview = (c) => { const q = un(c); return Math.abs(q.x - a.x) > 1e-9 && Math.abs(q.y - a.y) > 1e-9 ? [makeRect(c)] : []; };
       b = yield req('point', 'Specify other corner point or [Area/Dimensions/Rotation]', { base: a, options: ['Area', 'Dimensions', 'Rotation'] });
       if (opt(b) === 'Rotation') {
         const ang = yield req('angle', `Specify rotation angle <${f(rotDeg)}>`, { base: a, default: rotDeg });
@@ -185,7 +188,7 @@ const Commands = (() => {
         if (typeof sideLen !== 'number' || sideLen <= 0) return;
         const w = useW ? areaVal / sideLen : sideLen;
         const h = useW ? sideLen : areaVal / sideLen;
-        b = P(a.x + w, a.y + h);
+        b = at(w, h);
         break;
       }
       if (opt(b) === 'Dimensions') {
@@ -193,21 +196,19 @@ const Commands = (() => {
         if (typeof w !== 'number') return;
         const h = yield req('distance', 'Specify width for rectangles', { base: a });
         if (typeof h !== 'number') return;
-        api.preview = (c) => [makeRect(P(a.x + (c.x >= a.x ? w : -w), a.y + (c.y >= a.y ? h : -h)))];
+        const corner = (c) => { const q = un(c); return at(q.x >= a.x ? w : -w, q.y >= a.y ? h : -h); };
+        api.preview = (c) => [makeRect(corner(c))];
         const s2 = yield req('point', 'Specify other corner point (side)', { base: a });
         if (!isPt(s2)) return;
-        b = P(a.x + (s2.x >= a.x ? w : -w), a.y + (s2.y >= a.y ? h : -h));
+        b = corner(s2);
         break;
       }
       break;
     }
-    if (!isPt(b) || Math.abs(b.x - a.x) <= 1e-9 || Math.abs(b.y - a.y) <= 1e-9) return;
-    const m = modeOf(), e = rectPline(a, b, m);
-    if (m && !e) api.log(`The rectangle is too small for ${modeText()}: drawn with square corners.`);
-    let out = e || rectPline(a, b, null);
-    if (S.rectWidth > 0) out.constWidth = S.rectWidth;
-    if (rotDeg) out = Ent.transform(out, G.mRotate(a, G.rad(rotDeg)));
-    api.add(out);
+    if (!isPt(b)) return;
+    const bu = un(b), m = modeOf(); if (Math.abs(bu.x - a.x) <= 1e-9 || Math.abs(bu.y - a.y) <= 1e-9) return;
+    if (m && !rectPline(a, bu, m)) api.log(`The rectangle is too small for ${modeText()}: drawn with square corners.`);
+    api.add(makeRect(b));
   }
 
   /* ---- Circles tangent to objects (Tan Tan Radius, Tan Tan Tan). A tangent object is an infinite
@@ -647,7 +648,7 @@ const Commands = (() => {
     // a typed value (marked .typed) gives the size with the bottom side flat; a click gives the size and the turn
     const make = (q, scale) => {
       const rr = G.dist(c, q) * scale;
-      if (rr > 1e-9) done(polygonPts(c, sides, rr, mode, q.typed ? flatBottom : G.angle(c, q)));
+      if (rr > 1e-9) done(polygonPts(c, sides, rr, mode, q.typed ? flatBottom + axisTurn(api) : G.angle(c, q)));
     };
     show(1);
     const r = yield req('point', `Specify radius of circle or [${SIZE}]`, { base: c, options: [SIZE] });
@@ -1029,7 +1030,7 @@ const Commands = (() => {
       if (!['line', 'circle', 'arc', 'pline'].includes(e.type)) { api.log('Cannot offset that object.'); continue; }
       api.highlight = [e.id];
       const hasEPl = Ent.hasPlane && Ent.hasPlane(e);
-      const localC = (c) => (hasEPl && !activeCmdPlane() ? Ent.planeFrom3D(e.plane, c) : c);
+      const localC = (c) => (hasEPl && !activeCmdPlane() ? (in3DView() ? Ent.planeFrom3D(e.plane, c) : onObject(e, c)) : c);
       api.preview = (c) => { const lc = localC(c); const dd = through ? throughDist(e, lc) : d; const t = dd > 1e-9 ? Ent.offset(e, dd, lc) : null; return t ? [t] : []; };
       const side = yield req('point', through ? 'Specify through point' : 'Specify point on side to offset');
       api.highlight = [];
@@ -1047,6 +1048,9 @@ const Commands = (() => {
     }
   }
 
+  const in3DView = () => typeof window !== 'undefined' && !!(window.View3D && window.View3D.active && window.View3D.active());
+  /* a point clicked in the plan view, in the coordinates of the object it was clicked on (an object at a height has those of the drawing) */
+  const onObject = (e, p) => (p && e && !in3DView() && Ent.hasPlane && Ent.hasPlane(e) && !Ent.isRaised(e) ? Ent.planeFromPlan(e.plane, p) : p);
   /* Trim / Extend helpers */
   function cuttingPrims(api, ids, excludeId) {
     const src = ids && ids.length ? ids.map((id) => api.get(id)) : api.visibleEntities();
@@ -1064,8 +1068,8 @@ const Commands = (() => {
     for (const e of src) {
       if (!e || e.id === excludeId) continue;
       const ep = Ent.hasPlane && Ent.hasPlane(e) ? e.plane : null;
-      if (target && !samePl(ep, tp)) continue;
-      for (const pr of Ent.geomPrims(e)) out.push(pr);
+      if (target && !samePl(ep, tp) && in3DView()) continue;      // in plan, objects at other heights cut where they are seen to cross
+      for (const pr of target || !in3DView() ? Ent.planPrims(e, tp) : Ent.geomPrims(e)) out.push(pr);
     }
     return out;
   }
@@ -1175,11 +1179,11 @@ const Commands = (() => {
     if (!fence || fence.length < 2) return out;
     const xs = fence.map((q) => q.x), ys = fence.map((q) => q.y);
     for (const e of fenceCandidates(api, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys))) {
-      for (const pr of Ent.geomPrims(e)) for (let k = 1; k < fence.length; k++) {
+      for (const pr of in3DView() ? Ent.geomPrims(e) : Ent.planPrims(e)) for (let k = 1; k < fence.length; k++) {
         for (const t of Ent.lineVsPrim(fence[k - 1], fence[k], pr)) {
           if (t < -1e-9 || t > 1 + 1e-9) continue;
           const pt = G.lerp(fence[k - 1], fence[k], t);
-          if (!out.some((o) => o.id === e.id && G.dist(o.pt, pt) < 1e-9)) out.push({ id: e.id, pt, s: k - 1 + t });
+          if (!out.some((o) => o.id === e.id && G.dist(o.at, pt) < 1e-9)) out.push({ id: e.id, pt: onObject(e, pt), at: pt, s: k - 1 + t });
         }
       }
     }
@@ -1201,7 +1205,7 @@ const Commands = (() => {
     const mid = P((R.x1 + R.x2) / 2, (R.y1 + R.y2) / 2), out = [];
     for (const e of fenceCandidates(api, R.x1, R.y1, R.x2, R.y2)) {
       let best = null, bd = Infinity;
-      for (const pr of Ent.geomPrims(e)) for (const pl of Ent.tessAll(pr)) for (let i = 1; i < pl.length; i++) {
+      for (const pr of in3DView() ? Ent.geomPrims(e) : Ent.planPrims(e)) for (const pl of Ent.tessAll(pr)) for (let i = 1; i < pl.length; i++) {
         const c = clipSeg(pl[i - 1], pl[i], R);
         if (!c) continue;
         let m = G.lerp(c[0], c[1], 0.5);
@@ -1209,7 +1213,7 @@ const Commands = (() => {
         const d = G.dist(m, mid);
         if (d < bd) { bd = d; best = m; }
       }
-      if (best) out.push({ id: e.id, pt: best });
+      if (best) out.push({ id: e.id, pt: onObject(e, best) });
     }
     return out;
   }
@@ -1263,7 +1267,7 @@ const Commands = (() => {
         // explode polyline, trim the picked segment
         const parts = Ent.explode(e);
         let best = 0, bd = Infinity;
-        parts.forEach((q, i) => { const d = Ent.hitDist(q, pt); if (d < bd) { bd = d; best = i; } });
+        parts.forEach((q, i) => { const d = Ent.hitDist({ ...q, plane: undefined }, pt); if (d < bd) { bd = d; best = i; } });
         extra = parts.filter((_, i) => i !== best);
         e = { ...parts[best], id: e.id };
       }
@@ -1285,7 +1289,7 @@ const Commands = (() => {
       for (const { id, pt } of picks) {
         const cur = now.has(id) ? now.get(id) : [id];
         let best = null, bd = Infinity;
-        for (const c of cur) { const e = api.get(c); if (!e) continue; const d = Ent.hitDist(e, pt); if (d < bd) { bd = d; best = c; } }
+        for (const c of cur) { const e = api.get(c); if (!e) continue; const d = Ent.hitDist({ ...e, plane: undefined }, pt); if (d < bd) { bd = d; best = c; } }
         if (best == null || bd > 1e-6 * (1 + Math.abs(pt.x) + Math.abs(pt.y))) continue;   // that part is already gone
         const made = trimAt(best, pt, true);
         if (!made) continue;
@@ -1309,7 +1313,7 @@ const Commands = (() => {
       if (he.type === 'pline') {
         const parts = Ent.explode(he);
         let best = 0, bd = Infinity;
-        parts.forEach((q, i) => { const d = Ent.hitDist(q, c); if (d < bd) { bd = d; best = i; } });
+        parts.forEach((q, i) => { const d = Ent.hitDist({ ...q, plane: undefined }, c); if (d < bd) { bd = d; best = i; } });
         he = parts[best];
       }
       return he ? trimCutSegments(he, c, cuttingPrims(api, edgeIds, hid), allowWhole) : [];
@@ -1320,7 +1324,7 @@ const Commands = (() => {
           const dp = dragPicks(api);
           if (dp) return dp.flatMap(({ id, pt }) => piecesAt(api.get(id), pt, id));
           const hid = api.pickAt ? api.pickAt(c, true) : null;
-          return hid ? piecesAt(api.get(hid), c, hid) : [];
+          const he = hid ? api.get(hid) : null; return he ? piecesAt(he, onObject(he, c), hid) : [];
         };
         const r = yield req('entity', 'Select object to trim or drag across objects or [Fence/Crossing/eRase/Undo] <exit>', { options: ['Fence', 'Crossing', 'eRase', 'Undo'], fence: true });
         if (opt(r) === 'Undo') {
@@ -1428,7 +1432,7 @@ const Commands = (() => {
           const dp = dragPicks(api);
           if (dp) return dp.flatMap(({ id, pt }) => extPrev(api.get(id), pt));
           const hid = api.pickAt ? api.pickAt(c, true) : null;
-          return extPrev(hid ? api.get(hid) : null, c);
+          const he = hid ? api.get(hid) : null; return extPrev(he, onObject(he, c));
         };
         const r = yield req('entity', 'Select object to extend or drag across objects or [Fence/Crossing/Undo] <exit>', { options: ['Fence', 'Crossing', 'Undo'], fence: true });
         if (opt(r) === 'Undo') {
@@ -2032,7 +2036,7 @@ const Commands = (() => {
     const segs = [];
     for (const e of ents) {
       if (!onScreen(e)) continue;
-      for (const pr of Ent.geomPrims(e)) {
+      for (const pr of opts.wp === undefined && !opts.ents && !in3DView() ? Ent.planPrims(e) : Ent.geomPrims(e)) {
         if (pr.k === 'seg') { if (G.dist(pr.a, pr.b) > 1e-12) segs.push([pr.a, pr.b]); continue; }
         const span = pr.k === 'circ' ? G.TAU : G.arcSpan(pr.a1, pr.a2), a1 = pr.k === 'circ' ? 0 : pr.a1;
         const n = Math.max(6, Math.ceil(span / G.TAU * 72));
@@ -3141,7 +3145,7 @@ const Commands = (() => {
   /* grip editing (started by clicking a grip) */
   function* GRIP(api, id, gi) {
     const orig = Ent.clone(api.get(id));
-    const g = Ent.grips(orig)[gi];
+    const g = (Ent.planGrips && !in3DView() ? Ent.planGrips : Ent.grips)(orig)[gi];
     api.preview = (c) => { const t = Ent.clone(orig); g.move(t, c); return [t]; };
     const p = yield req('point', '** STRETCH **  Specify stretch point', { base: P(g.x, g.y), ignoreId: id });
     if (!isPt(p)) return;
@@ -3721,6 +3725,23 @@ const Commands = (() => {
     api.log('Array editing closed.');
   }
 
+  /* A line whose ends are at different heights (other programs make them, often by accident) is kept in the coordinates of the plane
+     that rises with it. In plan these commands get it as it is seen there, and what they make of it rises as before. */
+  const rises = (e) => !!e && e.type === 'line' && !!Ent.hasPlane && Ent.hasPlane(e) && Math.abs(e.y1) + Math.abs(e.y2) < 1e-9 && Math.abs(e.plane.y.z || 0) < 1e-9 && Math.abs(e.plane.x.z || 0) > 1e-9 && Math.hypot(e.plane.x.x, e.plane.x.y) > 1e-9;
+  const seenInPlan = (e) => {
+    if (!rises(e)) return e; const [a, b] = [Ent.planeTo3D(e.plane, P(e.x1, e.y1)), Ent.planeTo3D(e.plane, P(e.x2, e.y2))], t = { ...e, x1: a.x, y1: a.y, x2: b.x, y2: b.y, _rise: [a, b] }; delete t.plane; return t;
+  };
+  const risen = (e) => {
+    if (!e || !e._rise) return e; const { _rise: [a, b], ...t } = e, dx = b.x - a.x, dy = b.y - a.y, zAt = (p) => a.z + (b.z - a.z) * ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy);
+    if (t.type === 'line') return Ent.lineInSpace({ x: t.x1, y: t.y1, z: zAt(P(t.x1, t.y1)) }, { x: t.x2, y: t.y2, z: zAt(P(t.x2, t.y2)) }, t);
+    const c = t.pts ? t.pts[0] : t.cx != null ? P(t.cx, t.cy) : null, z = c ? zAt(c) : 0; return Ent.hasPlane(t) || Math.abs(z) < 1e-9 ? t : { ...t, plane: Ent.levelPlane(z) };
+  };
+  const inPlan = (f) => { const g = function* (api, ...a) {
+    if (in3DView()) { yield* f(api, ...a); return; }
+    const own = { get: (id) => seenInPlan(api.get(id)), replace: (id, e, ...r) => api.replace(id, risen(e), ...r), add: (e, ...r) => api.add(risen(e), ...r) };
+    yield* f(new Proxy(api, { get: (o, k) => (Object.prototype.hasOwnProperty.call(own, k) ? own[k] : o[k]), set: (o, k, v) => { o[k] = v; return true; } }), ...a);      // (what a command sets, its preview above all, is set on api itself)
+  }; g.inPlan = true; return g; };
+
   /* name -> [generator, description]; aliases map to names */
   const defs = {
     LINE: [LINE, 'Draw straight line segments'],
@@ -3849,6 +3870,7 @@ const Commands = (() => {
     DIMREASSOCIATE: 'DIMREASSOC', ACTIVITYINSIGHTSOPEN: 'ACTIVITYINSIGHTS',
     COUNTAREA: 'COUNT', BDETECT: 'BCONVERT',
   };
+  for (const n of ['FILLET', 'CHAMFER', 'BREAK', 'BREAKATPOINT', 'JOIN', 'PEDIT', 'LENGTHEN', 'DIMANGULAR', 'DIMLINEAR', 'DIMALIGNED', 'CIRCLE', 'CENTERLINE']) defs[n][0] = inPlan(defs[n][0]);
 
-  return { defs, aliases, GRIP, titleBlockDef, SHEETS, selectObjects, findBoundary, hoverBoundary };
+  return { defs, aliases, inPlan, rises, seenInPlan, GRIP, titleBlockDef, SHEETS, selectObjects, findBoundary, hoverBoundary };
 })();

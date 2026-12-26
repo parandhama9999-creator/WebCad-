@@ -522,12 +522,15 @@
 
   /* ================= DIMREASSOC ================= */
 
+  /* a line that rises is measured as it is seen in plan */
+  const inPlan = (e) => (e && e.type === 'line' && typeof Commands !== 'undefined' && Commands.seenInPlan ? Commands.seenInPlan(e) : e);
   /* Endpoint i of a line (0 = start, 1 = end) or polyline vertex (explicit ref.vi, or 0 = first, 1 = last). */
   function endpointOf(e, refOrIdx) {
     if (!e) return null;
     const isObj = typeof refOrIdx === 'object' && refOrIdx != null;
     const i = isObj ? refOrIdx.i : refOrIdx;
     const vi = isObj ? refOrIdx.vi : null;
+    e = inPlan(e);
     if (e.type === 'line') return i === 0 ? P(e.x1, e.y1) : P(e.x2, e.y2);
     if (e.type === 'pline' && e.pts && e.pts.length) {
       const idx = vi != null && e.pts[vi] ? vi : (i === 0 ? 0 : e.pts.length - 1);
@@ -571,8 +574,8 @@
   /* Builds an `assoc` object linking a linear/aligned dim's endpoints p1/p2 to `id` (or matching scene geometry). */
   function assocForEnds(list, id, a, b) {
     if (!Array.isArray(list) || !a || !b) return null;
-    const matchEnt = (e, pt) => {
-      if (!e || (e.type !== 'line' && e.type !== 'pline')) return null;
+    const matchEnt = (e0, pt) => {
+      const e = inPlan(e0); if (!e || (e.type !== 'line' && e.type !== 'pline')) return null;
       if (e.type === 'line') {
         if (Math.hypot(e.x1 - pt.x, e.y1 - pt.y) < 1e-4) return { id: e.id, i: 0, at: P(e.x1, e.y1) };
         if (Math.hypot(e.x2 - pt.x, e.y2 - pt.y) < 1e-4) return { id: e.id, i: 1, at: P(e.x2, e.y2) };

@@ -1078,7 +1078,7 @@ const CadoraUX = (() => {
       START: [function* () { openStartTab(); }, 'Open the Start tab (templates & recent files)'],
       SELECTIONCYCLING: [function* (api) { api.S.selCycling = !api.S.selCycling; W().refreshAll(); api.log(`Selection Cycling is ${api.S.selCycling ? 'ON — clicking overlapping objects lists them to choose from' : 'OFF'}.`, 'muted'); }, 'Toggle selection cycling for overlapping objects'],
       QUICKMEASURE: [QUICKMEASURE, 'Live Quick Measure hover dimensions and angles'],
-      DIM: [DIM, 'Smart Dimension: automatically creates linear, aligned, radius or diameter dimensions'],
+      DIM: [Commands.inPlan(DIM), 'Smart Dimension: automatically creates linear, aligned, radius or diameter dimensions'],
       // COUNT (smart.js) counts on the command line; COUNTLIST opens the Count palette, as in AutoCAD.
       COUNTLIST: [function* () { openCountPalette(); }, 'Open the Count palette to inspect and select block instances'],
       ACTIVITYINSIGHTS: [function* () { openActivityInsights(); }, 'Open Activity Insights timeline for the drawing'],
