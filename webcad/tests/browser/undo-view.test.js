@@ -16,7 +16,8 @@ const J = JSON.stringify, near = (a, b, t = 1e-6) => Math.abs(a - b) <= t * Math
   const sub = async (...v) => { await page.evaluate((v) => v.forEach((x) => WebCAD.submit(x)), v); await page.waitForTimeout(80); }, rest = () => page.waitForTimeout(750), wheel = async (n) => { await page.mouse.move(700, 480); for (let i = 0; i < Math.abs(n); i++) await page.mouse.wheel(0, n > 0 ? -120 : 120); await rest(); };
   const flat = (a, b) => a.three === b.three && near(a.cx, b.cx) && near(a.cy, b.cy) && near(a.k, b.k), turned = (a, b) => a.three && b.three && a.dir.every((x, i) => near(x, b.dir[i], 1e-4)) && near(a.halfH, b.halfH, 1e-4);
 
-  await sub('U'); const v0 = await now(); await sub('U'); check('a new drawing has nothing to undo, its view included', flat(await now(), v0) && /Nothing to undo/.test(await page.evaluate(() => document.querySelector('#cmdHistory').lastChild.textContent)));
+  const v0 = await now(), said = () => page.evaluate(() => document.querySelector('#cmdHistory').textContent);
+  await page.evaluate(() => { document.querySelector('#cmdHistory').textContent = ''; }); await sub('U'); check('a new drawing has nothing to undo, its view included', flat(await now(), v0) && /Nothing to undo/.test(await said()) && !/Undo:/.test(await said()), J([v0, await now(), await said()]));      // the whole text: other messages may come in between
   await sub('CIRCLE', '50,50', '20'); await wheel(3); await wheel(2); const v1 = await now(); check('zoomed with the wheel', v1.k > v0.k * 1.2, J([v0, v1]));
   await sub('LINE', '0,0', '80,10', ''); await wheel(-2); const v2 = await now();
   await sub('U'); let s = await now(); check('U after a zoom: the view before it, nothing taken away', flat(s, v1) && s.n === 2, J(s));
