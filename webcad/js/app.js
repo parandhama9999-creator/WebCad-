@@ -2709,7 +2709,7 @@
       ['File', [c('New', 'NEW', 'Ctrl+N'), c('Open...', 'OPEN', 'Ctrl+O'), { label: 'Close', key: 'Ctrl+W', fn: () => closeTab(activeTab) }, { label: 'Close All', fn: () => closeAllTabs() }, '-',
         c('Save', 'SAVE', 'Ctrl+S'), c('Save As...', 'SAVEAS', 'Ctrl+Shift+S'), c('Save as DWG...', 'SAVEDWG'),
         sub('Export', [c('DXF (2000)', 'DXFOUT'), c('DXF R12', 'DXFOUTR12'), c('PDF', 'EXPORTPDF'), c('STEP', 'STEPOUT'), c('IGES', 'IGESOUT'), c('STL', 'STLOUT'), c('OBJ', 'OBJOUT'), c('SVG', 'SVG'), c('PNG', 'PNG')]),
-        sub('Import', [c('Import File...', 'IMPORT'), c('PDF to 2D + 3D', 'PDFTO3D'), c('PDF Import', 'PDFIMPORT'), c('STEP', 'STEPIN')]), '-',
+        sub('Import', [c('Import File...', 'IMPORT'), c('PDF to 2D + 3D', 'PDFTO3D'), c('PDF Import', 'PDFIMPORT'), c('Picture to Drawing (Trace)...', 'TRACEIMAGE'), c('STEP', 'STEPIN')]), '-',
         c('Page Setup Manager...', 'PAGESETUP'), c('Plot...', 'PLOT', 'Ctrl+P'), c('Publish...', 'PUBLISH'), c('Sheet Set Manager', 'SHEETSET'), '-',
         sub('Drawing Utilities', [c('Audit', 'AUDIT'), c('Recover...', 'RECOVER'), c('Purge...', 'PURGE'), c('Overkill', 'OVERKILL'), c('Units / Limits', 'LIMITS')])]],
       ['Edit', [c('Undo', 'UNDO', 'Ctrl+Z'), c('Redo', 'REDO', 'Ctrl+Y'), '-', c('Cut', 'CUTCLIP', 'Ctrl+X'), c('Copy', 'COPYCLIP', 'Ctrl+C'), c('Copy with Base Point', 'COPYBASE'), '-',
@@ -2723,7 +2723,7 @@
         c('Perspective', 'PERSPECTIVE'), c('Render', 'RENDER'), '-',
         sub('Display', [c('UCS Icon', 'UCSICON'), c('Navigation Bar', 'NAVBAR'), c('Auto-minimise Command Line', 'CMDAUTOHIDE'), { label: 'Menu Bar', checked: true, fn: () => setMenuBar(false) }]),
         c('Clean Screen', 'CLEANSCREEN', 'Ctrl+0')]],
-      ['Insert', [c('Block...', 'INSERT'), c('Drawing as Block...', 'INSERTFILE'), c('External Reference...', 'XATTACH'), c('Raster Image...', 'IMAGEATTACH'), c('PDF Underlay...', 'PDFUNDERLAY'), '-',
+      ['Insert', [c('Block...', 'INSERT'), c('Drawing as Block...', 'INSERTFILE'), c('External Reference...', 'XATTACH'), c('Raster Image...', 'IMAGEATTACH'), c('Trace a Picture...', 'TRACEIMAGE'), c('PDF Underlay...', 'PDFUNDERLAY'), '-',
         c('Layout', 'LAYOUT'), c('Title Block', 'TITLEBLOCK'), c('Table...', 'TABLE'), c('Field...', 'FIELD'), '-', c('Fasteners Library', 'FASTLIB')]],
       ['Format', [c('Layer...', 'LAYER'), c('Layer States Manager...', 'LAYERSTATE'), sub('Layer Tools', [c('Make Object\'s Layer Current', 'LAYMCUR'), c('Layer Match', 'LAYMCH'), c('Layer Isolate', 'LAYISO'), c('Layer Unisolate', 'LAYUNISO'),
           c('Layer Off', 'LAYOFF'), c('Turn All Layers On', 'LAYON'), c('Layer Freeze', 'LAYFRZ'), c('Thaw All Layers', 'LAYTHW'), c('Layer Lock', 'LAYLCK'), c('Layer Unlock', 'LAYULK'), c('Layer Merge', 'LAYMRG'), c('Layer Delete', 'LAYDEL')]), '-',
@@ -5454,12 +5454,13 @@
   vp.addEventListener('drop', (ev) => {
     ev.preventDefault();
     vp.classList.remove('drop-hover');
-    const files = [...ev.dataTransfer.files].filter((f) => /\.(dxf|dwg|json|step|stp|pdf)$/i.test(f.name));
-    if (!files.length) { log('Drop a .dwg, .dxf, .step, .pdf or .json file to open it.', 'muted'); return; }
+    const files = [...ev.dataTransfer.files].filter((f) => /\.(dxf|dwg|json|step|stp|pdf|png|jpe?g|webp|bmp)$/i.test(f.name));
+    if (!files.length) { log('Drop a .dwg, .dxf, .step, .pdf or .json file to open it, or a picture of a drawing to trace it.', 'muted'); return; }
     for (const f of files) {
       if (/\.dwg$/i.test(f.name)) { loadDWG(f); continue; }
       if (/\.(step|stp)$/i.test(f.name) && window.importSTEPFile) { window.importSTEPFile(f); continue; }
       if (/\.pdf$/i.test(f.name) && window.CadoraPlus2) { f.arrayBuffer().then((b) => window.Pdf3D.open(new Uint8Array(b), f.name)); continue; }
+      if (/\.(png|jpe?g|webp|bmp)$/i.test(f.name)) { f.arrayBuffer().then((b) => window.TraceImage.open({ bytes: new Uint8Array(b), name: f.name })); continue; }
       const rd = new FileReader();
       rd.onload = () => loadText(f.name, String(rd.result));
       rd.readAsText(f);

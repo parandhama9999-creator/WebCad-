@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.154
+- New command TRACEIMAGE (AUTOTRACE): a scanned or photographed drawing becomes lines, arcs and circles that can be edited. It takes a picture file (PNG, JPG, WEBP, BMP), a picture that is already in the drawing, or a page of a PDF that is only a picture. Find it as **Trace Picture** on the *Insert* tab, or drop a picture on the window.
+- Outlines, thin lines, hidden lines, centre lines, hatching, dimensions with their arrows and letters are sorted into layers. The picture stays under the trace, faded, on a layer of its own.
+- A sheet that lay askew is turned straight, and a photo taken from the side is set straight first. Lines that are nearly level, upright or parallel are made exactly so, corners are closed, equal circles get the same size.
+- One known size brings the whole drawing to its real size. Where the picture is exact enough, sizes such as 12.98 become 13; a step of your own can be given, or none.
+- Once the real size is settled, the dimension lines in the picture become real dimensions that can be edited: horizontal, vertical, aligned, one behind the other, with arrows outside, and diameters at a leader. Their values are **measured between the traced lines, the numbers in the picture are not read**. Doubtful ones are red and have a ? in the list on the command line. Tolerances, threads, angles and notes are for you to add. If nobody knows the real size, no dimensions are made.
+- The trace is checked against the picture: the command line says how much of the ink has a line on it, places without a line are framed in red on the layer *Check*, and doubtful lines are red.
+- Other letters and numbers are drawn as lines, they are not read. No solid is made from a picture: correct the 2D and use EXTRUDE, REVOLVE or REBUILD.
+- PDFTO3D and PDFIMPORT offer the trace when a page is only a scan or a photo. Before, they stopped there.
+- PDFTO3D: a slow or busy computer now builds the same solid as a fast one, it only takes longer. Before, it could run out of time and leave something out.
+
 ## v1.2.153
 - PDFTO3D: parts that look different from each end now come out right. The views from both ends are used together with the section: a hexagon, oval, square or flattened collar on one side and a flange on the other, each with its own holes. Before, only one of the end views was used and the other end came out round or without its holes.
 - PDFTO3D reads what is written about holes: number, diameter, THRU or depth, thread and tapping drill, countersink, counterbore and bolt circle ("6x M3 x 6 DEEP, DRILL Ø2.5 x 8 DEEP ON Ø42 PCD"). Threads stay plain holes with the size of the drill.

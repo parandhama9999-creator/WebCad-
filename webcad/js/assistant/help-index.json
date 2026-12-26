@@ -3156,6 +3156,16 @@
     "options": []
   },
   {
+    "name": "TRACEIMAGE",
+    "aliases": [
+      "AUTOTRACE",
+      "IMAGETRACE",
+      "TRACEPICTURE"
+    ],
+    "description": "Turns a scanned or photographed drawing into lines, arcs, circles and measured dimensions in real size, and marks what is doubtful",
+    "options": []
+  },
+  {
     "name": "TRIM",
     "aliases": [
       "TR"

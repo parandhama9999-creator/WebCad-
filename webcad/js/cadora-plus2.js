@@ -529,7 +529,7 @@
     const scale = typeof sc === 'number' && sc > 0 ? sc : 1;
     let ents;
     try { const page = yield* waitFor(pdf.getPage(pageNo)); ents = yield* waitFor(pdfPageEnts(page, pdfLib, 25.4 / 72 * scale, { pdf })); } catch (e) { api.log(`PDF import failed: ${e.message || e}`, 'err'); return; }
-    if (!ents.length) { api.log('No vector geometry found on this page (it may be a scanned image).'); return; }
+    if (!ents.length) { yield* window.Pdf3D.scanned(api, { pdf, page: pageNo, name }); return; }
     const layer = ensureLayer(api, 'PDF_Geometry', 7);
     const m = G.mTranslate(ins.x, ins.y);
     const ids = ents.map((e) => api.add({ ...Ent.transform(e, m), layer }).id);

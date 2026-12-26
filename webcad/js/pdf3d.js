@@ -740,13 +740,17 @@ const Pdf3D = (() => {
     return { score: sum ? good / sum : 0, seen: total ? seen / total : 0, lost, shown };
   }
   /* The part from its views: the outlines pushed through each other, then step by step what makes it agree better with the lines. Yields now and then, so that the window stays alive */
+  /* the time allowed for a part must not depend on how fast the computer is, or a slow one gives another solid: one try counts for a quarter of a second
+   * at most, however long it takes. Three times the allowed time on the clock is the end in any case */
+  let spent = 0, seenAt = 0;
+  const clock = () => { const t = Date.now(); spent += Math.max(0, Math.min(250, t - seenAt)); seenAt = t; return spent; }, timer = () => { const w = clock(), t = Date.now(); return (ms) => clock() - w > ms || Date.now() - t > 3 * ms; };
   function* solve(M, limit = 12000, start) {
-    const K = Kernel, list = M.steps || candidates(M); if (!list) return null; const t0 = Date.now(), pad = 0.05 * Math.max(...M.size); let s = start || null;
+    const K = Kernel, list = M.steps || candidates(M); if (!list) return null; const over = timer(), pad = 0.05 * Math.max(...M.size); let s = start || null;
     if (!s) for (const w of M.views) { const b = bodyOf(w, w.outline, s || M.views.length < 2 ? -pad : -pad, M.size[w.d] + pad); s = s ? K.boolean('intersect', s, b) : b; }
     let now = agree(s, M);
     /* flats and steps that show in the outlines are cut from a turned body */
     if (start) for (const w of M.views) { try { const q = K.boolean('intersect', s, bodyOf(w, w.outline, -pad, M.size[w.d] + pad)), a = agree(q, M); if (a.score > now.score + 0.003 && a.seen > now.seen - 0.002) { s = q; now = a; } } catch (e) { /* the body stays as it is */ } yield now; }
-    const hull = s, base = start ? now.lost : 0, lumps = Math.max(1, K.separate(s).length), steps = [], vol = (q) => K.massProps(q).volume; let v0 = vol(s); M.first = now; const fine = () => now.seen > 0.998 && now.score > (start ? 0.9 : 0.97), late = () => Date.now() - t0 > limit;
+    const hull = s, base = start ? now.lost : 0, lumps = Math.max(1, K.separate(s).length), steps = [], vol = (q) => K.massProps(q).volume; let v0 = vol(s); M.first = now; const fine = () => now.seen > 0.998 && now.score > (start ? 0.9 : 0.97), late = () => over(limit);
     const attempt = (list) => { try { const q = K.boolean('subtract', s, together(list, M)), v = vol(q); if (!(v > 1e-9) || v > v0 - 1e-7 * v0 || v0 - v < 0.03 * list.reduce((n, c) => n + c.vol, 0) || K.separate(q).length > lumps) return null;      // nothing but a sliver, or the part falls to pieces
          const a = agree(q, M, base); return a.score > now.score + 0.0004 ? { q, a, v, list } : null; } catch (e) { return null; } }, take = (r) => { s = r.q; now = r.a; v0 = r.v; steps.push({ list: r.list, op: r.list[0].op }); };
     /* does the solid show this shape already? */
@@ -816,8 +820,8 @@ const Pdf3D = (() => {
       const m = r.model, o = m.axis.round, a = m.view.box, b = o && o.box, after = o && (m.axis.lying ? b.x1 > a.x1 : b.y1 > a.y1), side = (q, way) => (!o || after !== (way === 'first') ? 1 : -1), out = { solids: buildTurned(m, side(m, known || setting)), used: m.used.map((d) => d.t), bad: m.bad, notes: m.notes, kind: 'Turned part', k: m.view.k };
       /* Is there a view from the end? Then the lines of the views show whether holes and flats beside the axis were read well */
       const ended = o && m.axis.beside.filter((e) => e.o.hatch.length < 4), t2 = o && ended.length ? triple(r.V, m.view, ended) : null; if (!t2) return out;
-      let best = null; const ends2 = { ...m.axis, beside: ended }, ways = (known ? [known] : [setting, setting === 'first' ? 'third' : 'first']).map((way) => { const M = aligned(t2, r.S, way); M.steps = candidates(M); return { way, M }; }).filter((w) => w.M.steps), t0 = Date.now(), left = () => Date.now() - t0 < 12000;
-      const good = () => best && best.seen > 0.998 && best.score > 0.99, enough = () => good() || (best && best.seen > 0.975 && best.score > 0.95 && Date.now() - t0 > 5000), tried = function* (list) {
+      let best = null; const ends2 = { ...m.axis, beside: ended }, ways = (known ? [known] : [setting, setting === 'first' ? 'third' : 'first']).map((way) => { const M = aligned(t2, r.S, way); M.steps = candidates(M); return { way, M }; }).filter((w) => w.M.steps), over = timer(), left = () => !over(12000);
+      const good = () => best && best.seen > 0.998 && best.score > 0.99, enough = () => good() || (best && best.seen > 0.975 && best.score > 0.95 && over(5000)), tried = function* (list) {
         const starts = []; for (const [q, M] of list) for (const d of q && q.ops.length && !evenOps(q.ops) ? [1, -1] : [1]) { if (!q || !q.bodies.length) continue; try { const s0 = buildTurned(q, d), s1 = s0[0], lo = s1.boundingBox.bounds; if (s0.length !== 1 || [0, 1, 2].some((i) => M.size[i] && Math.abs(lo[1][i] - lo[0][i] - M.size[i]) > 0.02 * Math.max(...M.size))) continue; const s = Kernel.placed(s1, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -lo[0][0], -lo[0][1], -lo[0][2], 1]), g = agree(s, M), old = starts.find((e) => e.q === q && e.M === M); if (!old) starts.push({ s, q, M, i: starts.length, ...g }); else if (g.score > old.score + 0.0004) Object.assign(old, { s, ...g }); } catch (e) { /* the other ways remain */ } yield; }
         /* the start that agrees best is improved first; the others only while something is missing and there is time */
         const step = (e) => Math.round(e.score / 0.002); starts.sort((a, b) => step(b) - step(a) || a.i - b.i);
@@ -845,7 +849,7 @@ const Pdf3D = (() => {
     api.log(`Reading ${name || 'the PDF'}…`, 'muted'); let pdf, lib, page; try { lib = yield* wait(L.pdfjs()); pdf = yield* wait(L.readPDF(bytes)); } catch (e) { api.log(`This PDF cannot be read: ${e.message || e}`, 'err'); return; }
     let n = 1; if (pdf.numPages > 1) { const v = yield ask('number', `Enter page number (1-${pdf.numPages}) <1>`, { default: 1 }); if (typeof v !== 'number') return; n = Math.min(pdf.numPages, Math.max(1, Math.round(v))); }
     try { page = yield* wait(Read.read(yield* wait(pdf.getPage(n)), lib, { pdf })); } catch (e) { api.log(`PDF import failed: ${e.message || e}`, 'err'); return; }
-    if (page.paths.length < 3) { api.log('There are no lines on this page: it is a scan or a photo. Only a PDF that a CAD program made can be read. Attach the picture with IMAGEATTACH and draw over it, or ask for the drawing as PDF, DWG or DXF from the CAD program.', 'err'); return; }
+    if (page.paths.length < 3) { yield* scanned(api, { pdf, page: n, name }); return; }
     const r = understand(page); let k = r.k;
     if (!k) { const v = yield ask('number', 'No sizes could be read. Enter the scale: real units for 1 mm of paper <1>', { default: 1 }); k = typeof v === 'number' && v > 0 ? v : 1; if (r.model) r.model = null; }
     let solids = [], made3 = null;
@@ -872,6 +876,11 @@ const Pdf3D = (() => {
     }
     api.markDirty();
   }
+  /* a page that holds only a picture: its lines can be traced, but no sizes are read from it and no solid is made */
+  function* scanned(api, src) {
+    api.log('There are no lines on this page: it is a scan or a photo. The best way is the PDF, DWG or DXF from the CAD program itself. Without it the picture can be traced: that gives the 2D drawing.', 'hint');
+    const r = yield { type: 'keyword', prompt: 'Trace the picture of this page? [Yes/No] <Yes>', options: ['Yes', 'No'], default: { option: 'Yes' } }; if (r && r.option === 'Yes') yield* window.TraceImage.trace(api, src);
+  }
   function report(api, r, m) {
     const used = new Set(m.used), left = r.sizes.filter((t) => !used.has(t)).map((t) => t.s.trim()), n = r.sizes.length; api.log(`Sizes on the drawing: ${n}. Used for the 3D: ${n - left.length}.`);
     if (left.length) api.log(`Not used, check these yourself: ${left.join(', ')}.`, 'hint'); for (const d of m.bad || []) api.log(`The size ${d.text} contradicts the others and was left out.`, 'hint'); for (const t of new Set(m.notes)) api.log(`Note: ${t}.`, 'hint');
@@ -880,7 +889,7 @@ const Pdf3D = (() => {
   }
   function open(bytes, name) { waiting = { bytes, name }; W().startCommand('PDFTO3D'); }
   if (typeof Commands !== 'undefined') { Commands.defs.PDFTO3D = [PDFTO3D, 'Makes an editable 2D drawing and a 3D solid from the drawing in a PDF in one step']; Object.assign(Commands.aliases, { PDF3D: 'PDFTO3D', PDF2CAD: 'PDFTO3D', PDFTOCAD: 'PDFTO3D' }); }
-  return { areas, angleOf, triple, aligned, candidates, solve, open, understand, model3d, drawing, sort, views, axisOf, fromEnd, turned, buildTurned, agree, bodyOf, section, sized, twoEnded, lookAt, holeNotes, area, sizeOf, scaleOf, away, whole, flat, upright, angle, boxOf, median };
+  return { scanned, areas, angleOf, triple, aligned, candidates, solve, open, understand, model3d, drawing, sort, views, axisOf, fromEnd, turned, buildTurned, agree, bodyOf, section, sized, twoEnded, lookAt, holeNotes, area, sizeOf, scaleOf, away, whole, flat, upright, angle, boxOf, median };
 })();
 if (typeof window !== 'undefined') window.Pdf3D = Pdf3D;
 if (typeof module !== 'undefined') module.exports = Pdf3D;
