@@ -694,9 +694,13 @@
   function* DIMTEDIT(api) {
     const r = yield req('entity', 'Select dimension'); const d = r && r.id && api.get(r.id);
     if (!d || d.type !== 'dim') { api.log('Select a dimension.'); return; }
-    api.preview = (c) => [{ ...d, ox: c.x, oy: c.y }];
-    const p = yield req('point', 'Specify new location for dimension text', { noSnap: true }); if (!isPt(p)) return;
-    d.ox = p.x; d.oy = p.y; api.replace(d.id, d);
+    const own = !d.kind || d.kind === 'ang' || d.kind === 'arcl';      // these keep their line where it is and move only the text
+    const put = (c) => (own ? { ...d, tpx: c.x, tpy: c.y } : { ...d, ox: c.x, oy: c.y });
+    api.preview = (c) => [put(c)];
+    const p = yield req('point', 'Specify new location for dimension text', { noSnap: true, ...(own && d.tpx != null ? { options: ['Home'] } : {}) });
+    if (p && p.option === 'Home') { const t = { ...d }; delete t.tpx; delete t.tpy; api.replace(d.id, t); return; }
+    if (!isPt(p)) return;
+    api.replace(d.id, put(p));
   }
 
   /* ---------------- layers ---------------- */

@@ -686,7 +686,7 @@
         }
       }
       if (!followed && !edited) return;
-      if (followed) moved.push(d.id);
+      if (followed) { moved.push(d.id); if (typeof Ent !== 'undefined' && Ent.keepDimText) Ent.keepDimText(d, next); }
       if (assoc.p1 || assoc.p2 || assoc.obj) next.assoc = assoc; else delete next.assoc;
       list[j] = next;
     });
@@ -718,6 +718,7 @@
   function driveDimChange(list, dimEnt, val, opts = {}) {
     if (!Array.isArray(list) || !dimEnt || dimEnt.type !== 'dim' || !Number.isFinite(val) || val <= 1e-6) return false;
     const cloneEnt = (e) => (typeof Ent !== 'undefined' && Ent.clone ? Ent.clone(e) : JSON.parse(JSON.stringify(e)));
+    const dimWas = { ...dimEnt };
     const putEnt = (ent) => {
       if (!ent || ent.id == null) return;
       const idx = list.findIndex((x) => x.id === ent.id);
@@ -827,6 +828,7 @@
         dimEnt.assoc = { ...dimEnt.assoc, p2: { ...dimEnt.assoc.p2, at: P(dimEnt.x2, dimEnt.y2) } };
       }
     }
+    if (typeof Ent !== 'undefined' && Ent.keepDimText) Ent.keepDimText(dimWas, dimEnt);      // text placed by hand goes along
     putEnt(dimEnt);
     syncDimAssoc(list);
     const synced = list.find((x) => x.id === dimEnt.id);

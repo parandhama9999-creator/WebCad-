@@ -666,7 +666,7 @@
       w(0, 'DIMSTYLE'); w(105, dsH[name]); w(330, h.dimT); w(100, 'AcDbSymbolTableRecord'); w(100, 'AcDbDimStyleTableRecord'); w(2, name); w(70, 0);
       if (d.prefix || d.suffix) w(3, `${txt(d.prefix || '')}<>${txt(d.suffix || '')}`);
       w(40, num(sc)); w(41, num(d.asz)); w(42, num(d.exo)); w(44, num(d.exe)); w(140, num(d.txt)); w(144, num(d.lfac || 1));
-      w(77, d.tad === 'centered' ? 0 : d.tad === 'below' ? 4 : 1); w(271, d.dec == null ? 2 : d.dec);
+      w(77, d.tad === 'centered' ? 0 : d.tad === 'below' ? 4 : 1); w(271, d.dec == null ? 2 : d.dec); w(279, d.tmove === 'free' ? 2 : d.tmove0 ? 0 : 1);
       w(47, num(Math.abs(+d.tolUpper || 0))); w(48, num(Math.abs(+d.tolLower || 0))); w(146, num(d.tolFac == null ? 1 : +d.tolFac)); w(71, d.tolMode === 'symmetric' || d.tolMode === 'deviation' ? 1 : 0); w(72, d.tolMode === 'limits' ? 1 : 0); if (d.tolDec != null) w(272, Math.round(+d.tolDec));
       w(283, d.tolJust === 'bottom' ? 0 : d.tolJust === 'top' ? 2 : 1);
       if (d.arrow === 'oblique') w(141, 0);

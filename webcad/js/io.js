@@ -471,6 +471,7 @@ const IO = (() => {
       if (n(171) != null) o.altd = Math.max(0, Math.min(8, Math.round(n(171))));
       if (v[4]) { const [pre, suf] = String(v[4]).includes('<>') ? String(v[4]).split('<>') : ['', String(v[4])]; o.altPre = cleanText(pre || ''); o.altSuf = cleanText(suf || ''); }
       if (n(43) > 0) o.bsp = n(43);
+      if (n(279) === 2) o.tmove = 'free'; else if (n(279) === 0) o.tmove0 = true;      // 2: text moved by hand gets no leader; 0 is written back as it was
       // colours of the dimension line, extension lines and text (ACI; 0 = by block, 256 = by layer and 7 = white/black follow the object)
       const clr = (c) => { const a = n(c); return a != null && a > 0 && a < 256 && a !== 7 && typeof ACI !== 'undefined' && ACI[a] ? ACI[a] : ''; };
       if (clr(176)) o.clrD = clr(176);
@@ -837,11 +838,11 @@ const IO = (() => {
         const name = get(g, 2);
         if (name) {
           const v = dimDefaults();
-          for (const [c, x] of g) if ([3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272, 283, 4,43,45,73,74,75,76,78,141,143,147,170,171,176,177,178,179,275,277,278,281,282].includes(c)) v[c] = x;
+          for (const [c, x] of g) if ([3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272, 283, 4,43,45,73,74,75,76,78,141,143,147,170,171,176,177,178,179,275,277,278,279,281,282].includes(c)) v[c] = x;
           const tsh = get(g, 340); if (tsh) v._tstyleHandle = String(tsh).toUpperCase();
           const st = styleFrom(v);
           if (v._tstyleHandle) st._tstyleHandle = v._tstyleHandle;
-          st._codes = g.filter(([c]) => ![0, 2, 5, 70, 100, 105, 330, 340, 3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272, 283, 4,43,45,73,74,75,76,78,141,143,147,170,171,176,177,178,179,275,277,278,281,282].includes(c));
+          st._codes = g.filter(([c]) => ![0, 2, 5, 70, 100, 105, 330, 340, 3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272, 283, 4,43,45,73,74,75,76,78,141,143,147,170,171,176,177,178,179,275,277,278,279,281,282].includes(c));
           if (!st._codes.length) delete st._codes;
           dimStyles[name] = st;
           const h = get(g, 105) || get(g, 5); if (h) tableHandles.dimstyle[name] = h;

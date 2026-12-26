@@ -344,3 +344,6 @@ jobs:
 
       - name: Dimensions, right-click and temporary track points in 3D
         run: node webcad/tests/browser/dim-3d.test.js
+
+      - name: Dimension text placed by hand stays joined to its dimension
+        run: node webcad/tests/browser/dim-text-leader.test.js

@@ -289,7 +289,7 @@ const Ent = (() => {
       prefix: e.prefix != null ? e.prefix : (d.prefix || ''),
       suffix: e.suffix != null ? e.suffix : (d.suffix || ''),
       arrow: e.arrow || d.arrow || 'closed', tad: e.tad || d.tad || 'above',
-      lfac: e.lfac != null ? e.lfac : (d.lfac || 1), tolMode: e.tolMode != null ? e.tolMode : (d.tolMode || ''), tolUpper: e.tolUpper != null ? +e.tolUpper : (d.tolUpper || 0), tolLower: e.tolLower != null ? +e.tolLower : (d.tolLower || 0), tolFac: e.tolFac != null ? +e.tolFac : (d.tolFac == null ? 1 : +d.tolFac), tolDec: e.tolDec != null ? +e.tolDec : (d.tolDec == null ? null : +d.tolDec), tolJust: e.tolJust || d.tolJust || 'middle', font: ts.font, shx: resolveShx(null, ts), wf: ts.width || 1, ...dimExtra(d),
+      lfac: e.lfac != null ? e.lfac : (d.lfac || 1), tolMode: e.tolMode != null ? e.tolMode : (d.tolMode || ''), tolUpper: e.tolUpper != null ? +e.tolUpper : (d.tolUpper || 0), tolLower: e.tolLower != null ? +e.tolLower : (d.tolLower || 0), tolFac: e.tolFac != null ? +e.tolFac : (d.tolFac == null ? 1 : +d.tolFac), tolDec: e.tolDec != null ? +e.tolDec : (d.tolDec == null ? null : +d.tolDec), tolJust: e.tolJust || d.tolJust || 'middle', tmove: e.tmove != null ? e.tmove : (d.tmove || ''), font: ts.font, shx: resolveShx(null, ts), wf: ts.width || 1, ...dimExtra(d),
     };
   }
   function dimValue(e) {
@@ -424,6 +424,43 @@ const Ent = (() => {
       return c ? { ...pr, color: c } : pr;
     });
   }
+  /* ---------- dimension text placed by hand ----------
+     The text must still show which dimension it belongs to. Close to the dimension line it simply sits by it (the line is lengthened when
+     the text is beyond its end, and broken where the text lies on it); farther away a leader runs from the dimension line to the text. */
+  function textBox(prims, tc, tr) {      // extents of the drawn text about its centre point, along and across the text
+    const c = Math.cos(tr), s = Math.sin(tr), b = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+    const add = (q) => { const dx = q.x - tc.x, dy = q.y - tc.y, x = dx * c + dy * s, y = dy * c - dx * s; b.x0 = Math.min(b.x0, x); b.x1 = Math.max(b.x1, x); b.y0 = Math.min(b.y0, y); b.y1 = Math.max(b.y1, y); };
+    for (const pr of prims) { if (pr.k === 'text') textRect(pr).forEach(add); else if (pr.k === 'seg') { add(pr.a); add(pr.b); } }
+    if (!(b.x1 >= b.x0)) return { x0: 0, x1: 0, y0: 0, y1: 0, pts: [tc] };
+    b.pts = [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]].map(([x, y]) => P(tc.x + x * c - y * s, tc.y + x * s + y * c));
+    return b;
+  }
+  function textLeader(from, tc, tr, b, h, beside) {
+    const c = Math.cos(tr), s = Math.sin(tr), W = (x, y) => P(tc.x + x * c - y * s, tc.y + x * s + y * c), pad = h * 0.25;
+    const dx = from.x - tc.x, dy = from.y - tc.y, x = dx * c + dy * s, y = dy * c - dx * s, my = (b.y0 + b.y1) / 2;
+    if (beside && (x < b.x0 - pad || x > b.x1 + pad)) {      // style with the text in the line: the leader ends beside the text
+      const sg = x < b.x0 ? -1 : 1, e = sg < 0 ? b.x0 - pad : b.x1 + pad;
+      return [{ k: 'seg', a: from, b: W(e + sg * h * 0.6, my) }, { k: 'seg', a: W(e + sg * h * 0.6, my), b: W(e, my) }];
+    }
+    if (beside) return [{ k: 'seg', a: from, b: W(x, y > my ? b.y1 + pad : b.y0 - pad) }];
+    const ly = y > b.y1 ? b.y1 + pad : b.y0 - pad;           // the text rests on the leader's landing (on the side the leader comes from, so it never crosses the text)
+    const near = Math.abs(x - b.x0) <= Math.abs(x - b.x1) ? b.x0 : b.x1;
+    return [{ k: 'seg', a: from, b: W(near, ly) }, { k: 'seg', a: W(b.x0, ly), b: W(b.x1, ly) }];
+  }
+  /* where a dimension's text belongs: the middle of the dimension line or arc, and its direction */
+  function dimTextFrame(e) {
+    if (e.kind === 'ang') { const g = angGeom(e), m = g.s + G.arcSpan(g.s, g.en) / 2; return { o: G.polar(g.v, m, g.r), a: m }; }
+    if (e.kind === 'arcl') { const c = P(e.cx, e.cy), m = e.a1 + G.arcSpan(e.a1, e.a2) / 2; return { o: G.polar(c, m, Math.max(G.dist(c, P(e.ox, e.oy)), 1e-9)), a: m }; }
+    if (e.kind) return null;
+    const g = dimGeom(e); return { o: G.mid(g.d1, g.d2), a: g.rot };
+  }
+  /* A dimension was changed from 'from' to 'to' (moved line, moved points, followed object): text placed by hand goes with it. */
+  function keepDimText(from, to) {
+    if (!from || !to || from.type !== 'dim' || from.kind !== to.kind || from.tpx == null || to.tpx !== from.tpx || to.tpy !== from.tpy) return to;
+    const A = dimTextFrame(from), B = dimTextFrame(to); if (!A || !B) return to;
+    const v = G.rot(P(from.tpx - A.o.x, from.tpy - A.o.y), B.a - A.a); if (!isFinite(B.o.x + B.o.y + v.x + v.y)) return to;
+    to.tpx = B.o.x + v.x; to.tpy = B.o.y + v.y; return to;
+  }
   function dimPrims0(e) {
     const ds = dimStyleOf(e);
     const h = ds.txt;
@@ -500,7 +537,7 @@ const Ent = (() => {
       const centered = ds.tad === 'centered' && !handText;
       const gapA = centered ? (measure(plain, h, ds.font, ds.wf, false, false, ds.shx) / 2 + h * 0.4) / R : 0;
       if (centered && span / 2 > gapA) out.push({ k: 'arc', c: v, r: R, a1: s0, a2: m - gapA }, { k: 'arc', c: v, r: R, a1: m + gapA, a2: s1 });
-      else out.push({ k: 'arc', c: v, r: R, a1: s0, a2: s1 });
+      else if (!handText) out.push({ k: 'arc', c: v, r: R, a1: s0, a2: s1 });
       const ext = (ang) => {
         const d = P(Math.cos(ang), Math.sin(ang));
         let L = 0;
@@ -522,7 +559,17 @@ const Ent = (() => {
         const off = G.dot(up, P(Math.cos(m), Math.sin(m))) >= 0 ? 0 : h;
         tpos = G.add(tp, G.mul(up, -off));
       }
+      const i0 = out.length;
       txt(tpos, tr, label, 'center');
+      if (handText) {
+        const tc = P(e.tpx, e.tpy), b = textBox(out.slice(i0), tc, tr), rs = b.pts.map((q) => G.dist(q, v)), lo = Math.min(...rs), hi = Math.max(...rs), clear = lo > R ? lo - R : hi < R ? R - hi : 0;
+        let dA = G.normAng(G.angle(v, tc) - m); if (dA > Math.PI) dA -= 2 * Math.PI;
+        const wA = (b.x1 - b.x0) / 2 / R, pA = h * 0.3 / R, H = span / 2, arc = (p, q) => { if (q > p + 1e-9) out.push({ k: 'arc', c: v, r: R, a1: m + p, a2: m + q }); };
+        if (clear <= h * 1.2 && Math.abs(dA) - H < 0.6 && span < 2 * Math.PI - 0.7) {
+          if (clear > 0) arc(Math.min(-H, dA - wA), Math.max(H, dA + wA));
+          else { arc(-H, Math.min(H, dA - wA - pA)); arc(Math.max(-H, dA + wA + pA), H); if (dA - wA - pA > H) arc(H, dA - wA - pA); if (dA + wA + pA < -H) arc(dA + wA + pA, -H); }
+        } else { arc(-H, H); if (ds.tmove !== 'free') out.push(...textLeader(G.polar(v, m, R), tc, tr, b, h, ds.tad === 'centered')); }
+      }
       if (e.kind === 'arcl' && ds.arcSym !== 'none') {      // arc-length symbol above the text, or in front of it
         const pre = ds.arcSym === 'preceding';
         const top = pre ? G.add(tpos, G.add(G.mul(P(Math.cos(tr), Math.sin(tr)), -(measure(plain, h, ds.font, ds.wf, false, false, ds.shx) / 2 + h * 0.6)), G.mul(up, h * 0.5)))
@@ -574,8 +621,20 @@ const Ent = (() => {
       if (hi > lo + 1e-9) dimLine.push({ k: 'seg', a: G.lerp(g.d1, g.d2, lo), b: G.lerp(g.d1, g.d2, hi) });
     };
     if (e.tpx != null && isFinite(e.tpx) && isFinite(e.tpy)) {      // text placed by hand: the line runs whole, the text sits at its own place
-      addLine(g.d1, g.d2);
-      txt(G.add(P(e.tpx, e.tpy), G.mul(up, -h / 2)), tr, label, 'center');
+      const tc = P(e.tpx, e.tpy), i0 = out.length;
+      txt(G.add(tc, G.mul(up, -h / 2)), tr, label, 'center');
+      const b = textBox(out.slice(i0), tc, tr), nn = G.perp(u0), ts = b.pts.map((q) => G.dot(G.sub(q, mid), u0)), ns = b.pts.map((q) => G.dot(G.sub(q, mid), nn));
+      const t0 = Math.min(...ts), t1 = Math.max(...ts), n0 = Math.min(...ns), n1 = Math.max(...ns), clear = n0 > 0 ? n0 : n1 < 0 ? -n1 : 0, H = dl / 2, pd = h * 0.3, at = (t) => G.add(mid, G.mul(u0, t));
+      const more = (p, q) => out.push({ k: 'seg', a: at(p), b: at(q) });
+      if (clear === 0) {               // on the line: the line is broken around it, and reaches out to it beyond its ends
+        const a = t0 - pd, z = t1 + pd;
+        if (a > -H) addLine(g.d1, at(Math.min(H, a))); if (z < H) addLine(at(Math.max(-H, z)), g.d2);
+        if (a > H) more(H, a); if (z < -H) more(-H, z);
+      } else {
+        addLine(g.d1, g.d2);
+        if (clear <= h * 1.2) { if (t1 > H) more(H, t1); if (t0 < -H) more(-H, t0); }      // beside the line: lengthened to run past the whole text
+        else if (ds.tmove !== 'free') out.push(...textLeader(mid, tc, tr, b, h, ds.tad === 'centered'));
+      }
     } else if (ds.tad === 'centered' && dl > 1e-9 && !horiz) {
       const w = measure(plain, h, ds.font, ds.wf, false, false, ds.shx) / 2 + h * 0.4;
       if (dl / 2 > w) { addLine(g.d1, G.sub(mid, G.mul(u0, w))); addLine(G.add(mid, G.mul(u0, w)), g.d2); }
@@ -2291,6 +2350,7 @@ const Ent = (() => {
           tr(dg.d2.x, dg.d2.y, line);
           tr(tpt.x, tpt.y, (t, p) => { t.tpx = p.x; t.tpy = p.y; });   // the text: drag it anywhere
         }
+        if (e.tpx != null) for (const q of g) { const mv = q.move; q.move = (t, p) => { mv(t, p); keepDimText(e, t); }; }      // the other grips take hand-placed text along
         break;
     }
     return g;
@@ -2521,6 +2581,7 @@ const Ent = (() => {
         else if (e.kind === 'arcl') { mv(t, 'cx', 'cy'); mv(t, 'ox', 'oy'); if (t.tpx != null) mv(t, 'tpx', 'tpy'); }
         else if (e.kind === 'ang') { mv(t, 'vx', 'vy'); mv(t, 'x1', 'y1'); mv(t, 'x2', 'y2'); mv(t, 'ox', 'oy'); if (t.tpx != null) mv(t, 'tpx', 'tpy'); }
         else { mv(t, 'x1', 'y1'); mv(t, 'x2', 'y2'); mv(t, 'ox', 'oy'); if (t.tpx != null) mv(t, 'tpx', 'tpy'); }
+        keepDimText(e, t);
         break;
     }
     return t;
@@ -2637,7 +2698,7 @@ const Ent = (() => {
   return {
     clone, fmt, measure, prims, tess, tessAll, textRect, bbox, hitDist, hitDistInfo, insideRect, crossesRect, snaps, grips,
     transform, transformInPlane, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
-    leaves, geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, arrLevelPlanes, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
+    keepDimText, leaves, geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, arrLevelPlanes, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
     bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, shxOf: resolveShx, dimStyleOf, addFonts, fontNames, dimExtra, dimNum, dimAngText: fmtAng, dimLabel, dimTolerance, arrowShape, insertMatrix, invAff, attribItems, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
     hasPlane, planeTo3D, planeFrom3D, planeNormal3: planeNorm3, displayPrims, viewPrims, dimPicture, dimPicSig, sealDimPictures,
     setStyleSource(fn) { styleSource = fn; },

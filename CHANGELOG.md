@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.144
+- Dimension text moved by hand stays related to its dimension (linear, aligned, angular and arc length, in 2D and 3D). Text taken away from the dimension line is joined to it by a leader line. Text set down beside the end of the line lengthens the line to reach it, and text set down on the line breaks the line around it.
+- Text moved by hand now goes along when the dimension line or a measured point is dragged, or when the measured object is moved, stretched or edited through the dimension. It used to stay behind.
+- Dimension style, Fit tab: "Text moved away by hand" chooses with or without a leader line; it is read from and saved to DXF/DWG. DIMTEDIT moves only the text of a linear or angular dimension, and its Home option puts moved text back.
+
 ## v1.2.143
 - Dimensions in 3D: the dimension commands (linear, aligned, radius, diameter, angular, arc length, and the smart DIM) work on the edges of solids. The edge under the pointer lights up, and the dimension lies on that edge's plane. Between two points at different heights the dimension stands upright, so heights can be measured. For a radius or diameter a click on the wall of a cylinder or hole is enough.
 - Dimensions in 3D: lines and texts get a dark outline over shaded solids, so white dimensions can be read on light faces. Baseline and continued dimensions stay on the plane of the dimension they start from, and a dimension of an object drawn on another plane lies on that plane.
