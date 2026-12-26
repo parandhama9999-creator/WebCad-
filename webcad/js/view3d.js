@@ -2489,6 +2489,7 @@ const View3D = (() => {
           return;
         }
         const P2 = { x: p.x, y: p.y, z: p.z };
+        Object.defineProperty(P2, 'clicked', { value: true });
         if (ev.ctrlKey || ev.metaKey) Object.defineProperty(P2, 'ctrl', { value: true });      // not enumerable, so never copied into a drawing
         if (r.type === 'point') { I().feedPoint(P2); return; }
         if (!r.base) { r.base = P2; if (I().clearOneShot) I().clearOneShot(); I().render(); return; }
@@ -2505,6 +2506,7 @@ const View3D = (() => {
         return;
       }
       if (r && (r.type === 'keyword' || r.type === 'string' || r.type === 'number' || r.type === 'mtext' || r.type === 'pan')) return;
+      if (r && r.type === 'select' && r.ctrlPick && (ev.ctrlKey || ev.metaKey)) { mouse = { x: ev.clientX, y: ev.clientY, in: true, ctrl: true }; r.ctrlPick(); I().render(); return; }      // Ctrl + click: a face of a solid
       const id = pickEntity(ev.clientX, ev.clientY);
       if (r && r.type === 'entity') {
         const dc = dimCmd(), ed = dc ? dimPick(dc, id, ev.clientX, ev.clientY, p) : null;
@@ -2533,7 +2535,7 @@ const View3D = (() => {
     });
     let moveRaf3d = 0, lastMoveEv = null;
     canvas.addEventListener('pointermove', (ev) => {
-      mouse = { x: ev.clientX, y: ev.clientY, in: true };
+      mouse = { x: ev.clientX, y: ev.clientY, in: true, ctrl: ev.ctrlKey || ev.metaKey };
       if (orbitDrag) { beginInteract(); orbitBy(ev.clientX - orbitDrag.x, ev.clientY - orbitDrag.y); orbitDrag.x = ev.clientX; orbitDrag.y = ev.clientY; return; }
       if (panDrag) {
         beginInteract();
@@ -2580,7 +2582,7 @@ const View3D = (() => {
             cursor3.h = h;
             { const s0 = toScreen([r.base.x, r.base.y, r.base.z || 0]), s1 = toScreen([cursor3.x, cursor3.y, cursor3.z]); r.h = Math.hypot(s1[0] - s0[0], s1[1] - s0[1]) > 4 ? h : 0; }
           } else setCursor(p);
-          const wantPick = !r || r.type === 'select' || r.type === 'entity';
+          const wantPick = !r || (r.type === 'select' && !(r.ctrlPick && mouse.ctrl)) || r.type === 'entity';
           const hv = wantPick && !win ? pickEntity(clientX, clientY) : null;
           const prevHover = hoverId;
           if (hv !== hoverId) hoverId = hv;
@@ -2956,12 +2958,12 @@ const View3D = (() => {
     toggleCube, syncVisibility, clearTransient, setState,
     SOLID_CMDS,
     workingPlane, planeForPoint,
-    dimTarget: () => dimTarget,
+    dimTarget: () => dimTarget, ctrlHeld: () => !!mouse.ctrl,
     trackHit: () => trackHit && { p: [trackHit.p.x, trackHit.p.y, trackHit.p.z], lines: trackHit.lines.length }, polarHit: () => polarHit, hoverId: () => hoverId,
     snapHit: () => snapHit, snapCount: () => snapPts.length,
     /* the solid under the mouse: { id, point: [x,y,z], normal: [x,y,z] } in world coordinates, or null */
-    faceUnder: (cx, cy) => {
-      if (!ready) return null;
+    faceUnder: (cx = mouse.x, cy = mouse.y) => {
+      if (!ready || !mouse.in) return null;
       const h = pickSolid(cx, cy); if (!h || !h.face) return null;
       const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
       return { id: h.object.parent && h.object.parent.userData ? h.object.parent.userData.id : null, point: [h.point.x, h.point.y, h.point.z], normal: [n.x, n.y, n.z] };

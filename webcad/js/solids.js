@@ -266,6 +266,30 @@ const Solid3D = (() => {
     if (!ent || !wp) return ent;
     return { ...ent, m: mmul(planeMat(wp), ent.m || I4) };
   };
+  /* the whole face of a solid under the pointer in the 3D view, as PRESSPULL describes an area */
+  function facePicker(api) {
+    if (!in3D() || !window.PressPull || !window.Kernel || !Kernel.ok()) return null;
+    const find = PressPull.finder(api); let key = '', face = null;
+    const under = () => { const h = View3D.faceUnder(); if (!h) { key = ''; return (face = null); } const k = [h.id, ...h.point].join(); if (k !== key) { key = k; try { face = find.wholeFace(h); } catch (e) { face = null; } } return face; };
+    return { under, facesOf: (e) => find.facesOf(e), lit: (a, color = PressPull.HOVER) => PressPull.show(a, color) };
+  }
+  /* First point of a solid. Clicked on a flat face of another solid, that face becomes the working plane (Dynamic UCS; DYNAMICUCS turns it off):
+     the base lies on the face and the height goes straight out of it. The face lights up before the click. Returns { p, wp }. */
+  function* basePoint(api, prompt, o = {}) {
+    let wp = activeWorkPlane(); const faces = W().S.dynamicUcs === false ? null : facePicker(api), flat = () => { const a = faces && faces.under(); return a && a.pl ? a : null; };
+    if (faces) api.preview = () => { const a = flat(); return a ? faces.lit(a) : []; };
+    const p = yield req('point', prompt, o); api.preview = null;
+    const a = isPt(p) && p.clicked ? flat() : null;
+    if (a) {
+      const pl = JSON.parse(JSON.stringify(a.pl)), d = (p.x - pl.o.x) * a.n[0] + (p.y - pl.o.y) * a.n[1] + ((p.z || 0) - pl.o.z) * a.n[2];
+      if (Math.abs(d) < 1e-3) {
+        const up = a.n[2] > 1 - 1e-9, cmd = W()._int.cmd();      // on a face that looks straight up the usual axes stay
+        const plane = up ? { o: { x: 0, y: 0, z: p.z || 0 }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 } } : pl;
+        wp = up ? null : pl; if (cmd) { cmd.plane = plane; if (!up) cmd.facePlane = plane; }      // the pointer now moves on the face
+      }
+    }
+    return { p, wp };
+  }
   function* heightPrompt(api, base, mkPreview, label = 'Specify height', wp = null) {
     const zDir = wp ? planeNormal3(wp) : true;
     api.preview = (c) => { const h = c.h != null ? c.h : G.dist(base, c); return mkPreview(h || 1e-6); };
@@ -275,10 +299,9 @@ const Solid3D = (() => {
     return h;
   }
   function* BOX(api) {
-    const wp = activeWorkPlane();
-    let p1 = yield req('point', 'Specify first corner or [Center]', { options: ['Center'] });
+    let { p: p1, wp } = yield* basePoint(api, 'Specify first corner or [Center]', { options: ['Center'] });
     let center = null;
-    if (opt(p1) === 'Center') { center = yield req('point', 'Specify center'); if (!isPt(center)) return; p1 = center; }
+    if (opt(p1) === 'Center') { ({ p: center, wp } = yield* basePoint(api, 'Specify center')); if (!isPt(center)) return; p1 = center; }
     if (!isPt(p1)) return;
     const l1 = toLocalWP(p1, wp), lc = center ? l1 : null;
     const z0 = wpDepth(p1, wp);
@@ -310,8 +333,7 @@ const Solid3D = (() => {
     api.log(`Box ${Ent.fmt(Math.abs(b.x - a.x))} × ${Ent.fmt(Math.abs(b.y - a.y))} × ${Ent.fmt(Math.abs(h))} created.`);
   }
   function* WEDGE(api) {
-    const wp = activeWorkPlane();
-    const p1 = yield req('point', 'Specify first corner'); if (!isPt(p1)) return;
+    const { p: p1, wp } = yield* basePoint(api, 'Specify first corner'); if (!isPt(p1)) return;
     const l1 = toLocalWP(p1, wp), z0 = wpDepth(p1, wp);
     api.preview = (c) => { const lc = toLocalWP(c, wp); const poly = { type: 'pline', closed: true, pts: [l1, P(lc.x, l1.y), lc, P(l1.x, lc.y)] }; if (wp) poly.plane = wp; return [poly]; };
     const p2 = yield req('point', 'Specify other corner', { base: p1 }); if (!isPt(p2)) return;
@@ -346,8 +368,7 @@ const Solid3D = (() => {
     return typeof r === 'number' && r > 0 ? r : null;
   }
   function* CYLINDER(api) {
-    const wp = activeWorkPlane();
-    const c = yield req('point', 'Specify center point of base'); if (!isPt(c)) return;
+    const { p: c, wp } = yield* basePoint(api, 'Specify center point of base'); if (!isPt(c)) return;
     const lc = toLocalWP(c, wp), z0 = wpDepth(c, wp);
     const r = yield* radiusPrompt(api, c, 'Specify base radius or [Diameter]', W().S.lastRadius, wp); if (!r) return; W().S.lastRadius = r;
     const mk = (h) => { const z = Math.min(z0, z0 + h); return placeOnWP(solidEnt(CSG3.cylinder(lc.x, lc.y, z, r, Math.abs(h), SEG()), 'Cylinder', { cen: [[lc.x, lc.y, z0], [lc.x, lc.y, z0 + h]] }), wp); };
@@ -357,8 +378,7 @@ const Solid3D = (() => {
     api.log(`Cylinder Ø${Ent.fmt(2 * r)} × ${Ent.fmt(Math.abs(h))} created.`);
   }
   function* CONE(api) {
-    const wp = activeWorkPlane();
-    const c = yield req('point', 'Specify center point of base'); if (!isPt(c)) return;
+    const { p: c, wp } = yield* basePoint(api, 'Specify center point of base'); if (!isPt(c)) return;
     const lc = toLocalWP(c, wp), z0 = wpDepth(c, wp), zDir = wp ? planeNormal3(wp) : true;
     const r = yield* radiusPrompt(api, c, 'Specify base radius or [Diameter]', undefined, wp); if (!r) return;
     let rt = 0;
@@ -375,15 +395,13 @@ const Solid3D = (() => {
     }
   }
   function* SPHERE(api) {
-    const wp = activeWorkPlane();
-    const c = yield req('point', 'Specify center point'); if (!isPt(c)) return;
+    const { p: c, wp } = yield* basePoint(api, 'Specify center point'); if (!isPt(c)) return;
     const r = yield* radiusPrompt(api, c, 'Specify radius or [Diameter]', undefined, wp); if (!r) return;
     api.add(feat(exact('Sphere', () => Kernel.prim.sphere(c.x, c.y, c.z || 0, r), { cen: [[c.x, c.y, c.z || 0]] }), { op: 'sphere', cx: c.x, cy: c.y, cz: c.z || 0, r })
       || solidEnt(CSG3.sphere(c.x, c.y, c.z || 0, r, SEG(), Math.max(12, SEG() / 2)), 'Sphere', { cen: [[c.x, c.y, c.z || 0]] }));
   }
   function* TORUS(api) {
-    const wp = activeWorkPlane();
-    const c = yield req('point', 'Specify center point'); if (!isPt(c)) return;
+    const { p: c, wp } = yield* basePoint(api, 'Specify center point'); if (!isPt(c)) return;
     const lc = toLocalWP(c, wp), z0 = wpDepth(c, wp);
     const R = yield* radiusPrompt(api, c, 'Specify radius or [Diameter]', undefined, wp); if (!R) return;
     const rim3 = fromLocalWP(P(lc.x + R, lc.y), z0, wp);
@@ -400,11 +418,10 @@ const Solid3D = (() => {
       || placeOnWP(solidEnt(CSG3.torus(lc.x, lc.y, z0, R, r, SEG(), Math.max(12, SEG() / 3)), 'Torus', { cen: [[lc.x, lc.y, z0]] }), wp));
   }
   function* PYRAMID(api) {
-    const wp = activeWorkPlane();
-    let sides = W().S.pyrSides || 4, inscribed = false;
+    let wp = null, sides = W().S.pyrSides || 4, inscribed = false;
     let c;
     for (;;) {
-      c = yield req('point', `Specify center point of base or [Sides] (${sides} sides)`, { options: ['Sides'] });
+      ({ p: c, wp } = yield* basePoint(api, `Specify center point of base or [Sides] (${sides} sides)`, { options: ['Sides'] }));
       if (opt(c) === 'Sides') { const n = yield req('number', `Enter number of sides <${sides}>`, { default: sides }); if (typeof n === 'number' && n >= 3 && n <= 64) sides = W().S.pyrSides = Math.round(n); continue; }
       break;
     }
@@ -467,16 +484,14 @@ const Solid3D = (() => {
     return { v: nv, t: Array.from(m.t) };
   };
   function* EXTRUDE(api) {
-    const ids = yield* Commands.selectObjects(api, 'Select objects to extrude');
-    if (!ids) return;
-    const profs = profilesFrom(api, ids); if (!profs.length) return;
+    const profs = yield* profilesOrFaces(api); if (!profs.length) return;
     const e0 = profs[0].e, pl0 = Ent.hasPlane && Ent.hasPlane(e0) ? e0.plane : null;
     const b0 = Ent.bbox(e0), mid0 = P((b0.x1 + b0.x2) / 2, (b0.y1 + b0.y2) / 2);
-    const base = pl0 ? Ent.planeTo3D(pl0, mid0) : mid0;
+    const base = profs[0].face ? profs[0].face.base : pl0 ? Ent.planeTo3D(pl0, mid0) : mid0;
     const zDir = pl0 ? planeNormal3(pl0) : true;
     let taper = 0;
     for (;;) {
-      const mk = (h) => profs.map((p) => solidEnt(meshOnPlane(CSG3.extrude(p.loop, h >= 0 ? 0 : h, Math.abs(h), taper), Ent.hasPlane && Ent.hasPlane(p.e) ? p.e.plane : null), 'Extrusion'));
+      const mk = (h) => profs.flatMap((p) => (p.face && !taper ? PressPull.pullPreview([p.face], h) : solidEnt(meshOnPlane(CSG3.extrude(p.loop, h >= 0 ? 0 : h, Math.abs(h), taper), Ent.hasPlane && Ent.hasPlane(p.e) ? p.e.plane : null), 'Extrusion')));
       api.preview = (c) => mk((c.h != null ? c.h : G.dist(base, c)) || 1e-6);
       const h = yield req('distance', `Specify height of extrusion or [Direction/Path/Taper angle] <${Ent.fmt(lastH())}>`, { base, zDir, options: ['Direction', 'Path', 'Taper angle'], default: lastH() });
       if (opt(h) === 'Taper angle') { const a = yield req('number', `Specify angle of taper <${taper}>`, { default: taper }); if (typeof a === 'number' && Math.abs(a) < 89) taper = a; continue; }
@@ -488,6 +503,7 @@ const Solid3D = (() => {
         if (Math.hypot(...d) < 1e-9) return;
         for (const p of profs) {
           const pl = Ent.hasPlane && Ent.hasPlane(p.e) ? p.e.plane : null;
+          if (p.face) { const ex = exact('Extrusion', () => Kernel.extrudeDir(p.face.face.clone(), d)); if (ex) api.add(ex); continue; }
           if (pl) {
             const n = planeNormal3(pl);
             const dl = [d[0] * pl.x.x + d[1] * pl.x.y + d[2] * (pl.x.z || 0), d[0] * pl.y.x + d[1] * pl.y.y + d[2] * (pl.y.z || 0), d[0] * n[0] + d[1] * n[1] + d[2] * n[2]];
@@ -505,6 +521,15 @@ const Solid3D = (() => {
       for (const grp of nested) {
         const p = grp.outer;
         const pl = Ent.hasPlane && Ent.hasPlane(p.e) ? p.e.plane : null;
+        if (p.face) {      // a face of a solid: a new solid grows out of it, the first one stays as it is
+          let ent = taper ? null : exact('Extrusion', () => Kernel.facePrism(p.face.face, p.face.n, h));
+          if (!ent) {
+            let m = CSG3.extrude(p.loop, h >= 0 ? 0 : h, Math.abs(h), taper);
+            for (const l of p.face.loops.slice(1)) m = CSG3.boolean('subtract', m, CSG3.extrude(l.map((q) => [q.x, q.y]), (h >= 0 ? 0 : h) - Math.abs(h) * 0.01, Math.abs(h) * 1.02, 0));
+            ent = solidEnt(meshOnPlane(m, pl), 'Extrusion');
+          }
+          api.add(ent); continue;
+        }
         if (grp.holes.length) {   // a sketch with closed shapes inside another one: the inner shapes are holes
           const hs = grp.holes;
           let hx = taper ? null : feat(exact('Extrusion', () => Kernel.extrudeRegion({ ent: p.e }, hs.map((q) => ({ ent: q.e })), h)), { op: 'extrude', prof: Features.profileCopy(p.e), holes: hs.map((q) => Features.profileCopy(q.e)), h, ...sketchLink(p.e) });
@@ -526,6 +551,26 @@ const Solid3D = (() => {
       api.log(`${profs.length} solid(s) extruded.`);
       return;
     }
+  }
+  /* what EXTRUDE works on: closed drawn objects, and flat faces of solids taken with Ctrl + click */
+  function* profilesOrFaces(api) {
+    const faces = facePicker(api), picked = [];
+    if (faces) {
+      api.log('Ctrl + click takes a flat face of a solid (again: leaves it out).', 'muted');
+      api.preview = () => { const out = picked.flatMap((a) => faces.lit(a, PressPull.CHOSEN)), a = View3D.ctrlHeld() ? faces.under() : null; if (a && a.pl && !picked.some((x) => x.id === a.id)) out.push(...faces.lit(a)); return out; };
+    }
+    const ctrlPick = faces && (() => {
+      const a = faces.under(); if (!a) { api.log('No face there. Point at a face of a solid.'); return; }
+      if (!a.pl) { api.log('Only flat faces can be extruded.'); return; }
+      const i = picked.findIndex((x) => x.id === a.id); if (i >= 0) picked.splice(i, 1); else picked.push(a);
+      api.log(`${picked.length} face(s) selected`);
+    });
+    const ids = (yield req('select', 'Select objects to extrude', { ctrlPick })) || []; api.preview = null;
+    const ok = ids.filter((id) => api.editable(id)); if (ok.length < ids.length) api.log(`${ids.length - ok.length} object(s) on locked layers were ignored.`);
+    if (!ok.length && !picked.length) { api.log('Nothing selected.'); return []; }
+    const isOpen = (e) => e.type === 'line' || e.type === 'arc' || (e.type === 'pline' && !e.closed && G.dist(e.pts[0], e.pts[e.pts.length - 1]) > 1e-9) || (e.type === 'spline' && !e.closed);
+    if (!picked.length && Commands.extrudeOpen && ok.every((id) => isOpen(api.get(id)))) { yield* Commands.extrudeOpen(api, ok); return []; }      // open curves make surfaces
+    return [...(ok.length ? profilesFrom(api, ok) : []), ...picked.map((a) => ({ id: null, face: a, e: { type: 'region', loops: a.loops, plane: a.pl }, loop: a.loops[0].map((q) => [q.x, q.y]) }))];
   }
   /* closed shapes of one sketch that lie inside another become holes of it (the nearest outer one) */
   function nestProfiles(profs) {
@@ -550,7 +595,7 @@ const Solid3D = (() => {
     return CSG3.loft([r0, r1], loop, false, false);
   }
   function profileFace(e) { const f = Kernel.faceOf(e); if (!f) throw new Error('the profile cannot be made into a face'); return f; }
-  function removeProfiles(api, profs) { if ((W().S.delobj ?? 1) !== 0) for (const p of profs) api.remove(p.id); }
+  function removeProfiles(api, profs) { if ((W().S.delobj ?? 1) !== 0) for (const p of profs) if (p.id != null) api.remove(p.id); }
   function* REVOLVE(api) {
     const ids = yield* Commands.selectObjects(api, 'Select objects to revolve');
     if (!ids) return;
@@ -1228,20 +1273,63 @@ const Solid3D = (() => {
     if (!ids) return;
     const ss = ids.filter((id) => isSolidEnt(api.get(id)));
     if (!ss.length) { api.log('No solids selected.'); return; }
+    if (!exactAll(ss.map((id) => api.get(id)))) { yield* shellMesh(api, ss); return; }
+    // the faces to open: clicked one by one, lit under the pointer and once chosen
+    const faces = facePicker(api), find = PressPull.finder(api), picked = [], all = new Map(ss.map((id) => [id, find.facesOf(api.get(id)).list])), shapes = new Map(ss.map((id) => [id, Kernel.shapeOf(api.get(id))]));
+    const has = (a) => picked.findIndex((x) => x.id === a.id), toggle = (a) => { const i = has(a); if (i >= 0) picked.splice(i, 1); else picked.push(a); };
+    const chosen = () => picked.flatMap((a) => PressPull.show(a, PressPull.CHOSEN));
+    const hovering = () => { const out = chosen(), a = faces && faces.under(); if (a && ss.includes(a.solid) && has(a) < 0) out.push(...faces.lit(a)); return out; };
+    const end = (top) => { for (const id of ss) { const zs = all.get(id).filter((a) => a.n && Math.abs(Math.abs(a.n[2]) - 1) < 1e-6), z = (a) => a.loops3[0][0][2], q = zs.length ? zs.reduce((m, a) => ((top ? z(a) > z(m) : z(a) < z(m)) ? a : m)) : null; if (q && has(q) < 0) picked.push(q); } };
+    for (;;) {
+      api.preview = hovering;
+      const p = yield req('point', picked.length ? `Click faces to open (${picked.length} chosen) or [Top/Bottom/Undo] <done>` : 'Click faces to open or [Top/Bottom/Undo] <closed>', { noSnap: true, options: ['Top', 'Bottom', 'Undo'] });
+      const o = opt(p);
+      if (o === 'Undo') { picked.pop(); continue; }
+      if (o) { end(o === 'Top'); continue; }
+      if (!isPt(p)) break;
+      let a = p.clicked && faces ? faces.under() : null;
+      if (a && !ss.includes(a.solid)) { api.log('That face belongs to a solid that was not selected.'); continue; }
+      if (!a) {      // a typed point, or a click in the 2D view
+        const q = [p.x, p.y, p.z || 0]; let best = null;
+        if (!p.clicked) for (const id of ss) { const f = Kernel.faceAt(shapes.get(id), q); if (f && (!best || f.dist < best.dist)) best = { ...f, id }; }
+        if (best && best.dist < 1e-3) a = all.get(best.id)[best.index];
+      }
+      if (a) toggle(a); else api.log('No face of a selected solid there.');
+    }
+    // the thickness; the result for the value typed so far (or the one offered) is shown before Enter
+    const box = document.getElementById('cmd'), made = new Map(); let slow = false, timer = 0;
+    const make = (t) => ss.map((id) => { const e = api.get(id); return { id, e, ent: Kernel.toEnt(Kernel.shell(shapes.get(id), t, picked.filter((a) => a.solid === id).map((a) => a.index)), 'Solid') }; });
+    const result = (t) => { if (!made.has(t)) { const t0 = performance.now(); let r; try { r = make(t); } catch (e) { r = { error: e && typeof e.message === 'string' ? e.message : 'the solid cannot be hollowed' }; } made.set(t, r); slow = slow || performance.now() - t0 > 1500; } return made.get(t); };
+    const typed = () => { const v = box ? parseFloat(box.value) : NaN; return isFinite(v) && Math.abs(v) > 1e-9 ? v : lastShell; };
+    const redraw = () => { clearTimeout(timer); timer = setTimeout(() => W()._int.render(), 150); };
+    if (box) box.addEventListener('input', redraw);
+    try {
+      for (;;) {
+        api.preview = () => {
+          const t = typed(), r = slow && !made.has(t) ? null : result(t);
+          if (!r || r.error) { api.previewHide = null; return chosen(); }
+          api.previewHide = new Set(ss); return [...r.map((x) => ({ ...x.ent, _pvResult: true })), ...picked.map((a) => ({ type: 'hl3d', polys: a.lines, color: PressPull.CHOSEN, wide: 2 }))];
+        };
+        redraw();
+        const t = yield req('distance', `Specify wall thickness (negative: outside the solid) <${Ent.fmt(lastShell)}>`, { default: lastShell });
+        if (typeof t !== 'number' || Math.abs(t) < 1e-9) return;
+        const r = result(t);
+        if (r.error) { api.log(`Cannot hollow the solid: ${r.error}. Give another thickness.`, 'err'); continue; }
+        lastShell = t;
+        for (const x of r) api.replace(x.id, { ...x.ent, ...keepProps(x.e) });
+        api.log(`${r.length} solid(s) hollowed, wall ${Ent.fmt(Math.abs(t))}${picked.length ? `, ${picked.length} face(s) open` : ', closed all round'}.`);
+        return;
+      }
+    } finally { clearTimeout(timer); if (box) box.removeEventListener('input', redraw); api.preview = null; api.previewHide = null; }
+  }
+  let lastShell = 1;
+  /* solids without exact geometry: closed all round */
+  function* shellMesh(api, ss) {
     const th = yield req('distance', 'Specify shell thickness <1>', { default: 1 });
     if (typeof th !== 'number' || th <= 0) return;
-    let faces = 'none';
-    if (exactAll(ss.map((id) => api.get(id)))) {
-      const k = yield req('keyword', 'Remove face [Top/Bottom/None] <Top>', { options: ['Top', 'Bottom', 'None'], default: { option: 'Top' } });
-      faces = String(opt(k) || 'Top').toLowerCase();
-    }
     let count = 0;
     for (const id of ss) {
-      const e = api.get(id);
-      const ex = exactAll([e]) && exact('Solid', () => Kernel.shell(Kernel.shapeOf(e), th, faces));
-      if (ex) { api.replace(id, { ...ex, ...keepProps(e) }); count++; continue; }
-      const m = world(e);
-      const result = CSG3.shell(m, th, []);
+      const e = api.get(id), result = CSG3.shell(world(e), th, []);
       if (result.t.length) { api.replace(id, { ...solidEnt(result, 'Solid'), ...keepProps(e) }); count++; }
     }
     api.log(`${count} solid(s) shelled with thickness ${Ent.fmt(th)}.`);
@@ -1252,13 +1340,13 @@ const Solid3D = (() => {
   Object.assign(D, {
     BOX: [BOX, 'Creates a 3D solid box'], WEDGE: [WEDGE, 'Creates a 3D solid wedge'], CYLINDER: [CYLINDER, 'Creates a 3D solid cylinder'], CONE: [CONE, 'Creates a 3D solid cone or frustum'],
     SPHERE: [SPHERE, 'Creates a 3D solid sphere'], TORUS: [TORUS, 'Creates a donut-shaped 3D solid'], PYRAMID: [PYRAMID, 'Creates a 3D solid pyramid'],
-    EXTRUDE: [EXTRUDE, 'Extrudes closed 2D objects into 3D solids (height, direction, path, taper)'],
+    EXTRUDE: [EXTRUDE, 'Extrudes closed 2D objects, and flat faces of solids taken with Ctrl + click, into 3D solids (height, direction, path, taper)'],
 REVOLVE: [REVOLVE, 'Revolves closed 2D objects about an axis into 3D solids'],
     SWEEP: [SWEEP, 'Sweeps closed 2D profiles along a path (line, arc, polyline, spline, helix)'], HELIX: [HELIX, 'Creates a 2D or 3D spiral (path for springs and threads)'],
     UNION: [(api) => booleanCmd(api, 'union'), 'Combines solids into one'], SUBTRACT: [(api) => booleanCmd(api, 'subtract'), 'Subtracts solids from other solids'],
     INTERSECT: [(api) => booleanCmd(api, 'intersect'), 'Keeps only the common volume of solids'], SLICE: [SLICE, 'Cuts solids with a plane'],
     FILLETEDGE: [FILLETEDGE, 'Rounds (fillets) the edges of a solid you pick'], CHAMFEREDGE: [CHAMFEREDGE, 'Bevels (chamfers) the edges of a solid you pick'],
-    LOFT: [LOFTCMD, 'Creates a 3D solid by lofting through 2 or more cross-section profiles'], SHELL: [SHELLCMD, 'Hollows a 3D solid to a specified wall thickness'],
+    LOFT: [LOFTCMD, 'Creates a 3D solid by lofting through 2 or more cross-section profiles'], SHELL: [SHELLCMD, 'Hollows a 3D solid to a wall thickness; click the faces to leave open'],
     '3DMOVE': [MOVE3D, 'Moves objects in 3D (x,y,z)'], '3DROTATE': [ROTATE3D, 'Rotates objects about the X, Y or Z axis'], MIRROR3D: [MIRROR3D, 'Mirrors objects about the XY, YZ or ZX plane'],
     IMPRINT: [function* (api) {
       const r = yield req('entity', 'Select a 3D solid'); if (!r || !r.id) return;

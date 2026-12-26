@@ -844,17 +844,7 @@
   const summarize = (fixes) => { const c = {}; for (const x of fixes) c[x] = (c[x] || 0) + 1; return Object.entries(c).slice(0, 6).map(([k, n]) => (n > 1 ? `${n}× ${k}` : k)).join('; '); };
 
   /* EXTRUDE of open curves makes surfaces, as in AutoCAD */
-  const origExtrude = Commands.defs.EXTRUDE && Commands.defs.EXTRUDE[0];
-  if (origExtrude) {
-    Commands.defs.EXTRUDE[0] = function* (api) {
-      const ids = yield* sel(api, 'Select objects to extrude'); if (!ids) return;
-      const es = ids.map((id) => api.get(id)).filter(Boolean);
-      const isOpen = (e) => (e.type === 'line' || e.type === 'arc' || (e.type === 'pline' && !e.closed && G.dist(e.pts[0], e.pts[e.pts.length - 1]) > 1e-9) || (e.type === 'spline' && !e.closed));
-      if (es.length && es.every(isOpen)) return yield* SURFEXTRUDE(api, ids);
-      api.setSelection(ids);
-      return yield* origExtrude(api);
-    };
-  }
+  Commands.extrudeOpen = SURFEXTRUDE;
 
   Object.assign(Commands.defs, {
     TAPER: [function* (api) { yield* SOLIDEDIT(api, 'Taper'); }, 'Tapers (drafts) faces of a 3D solid by an angle'],

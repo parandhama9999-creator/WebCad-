@@ -763,7 +763,7 @@
     ZE: [zoomExtents, 'Zoom extents'], ZI: [() => zoomAt(W / 2, H / 2, 1.5), 'Zoom in'], ZO: [() => zoomAt(W / 2, H / 2, 1 / 1.5), 'Zoom out'],
     SELECTALL: [selectAll, 'Selects all objects'], AI_SELALL: [selectAll, 'Selects all objects'],
     UCSICON: [() => toggle('ucsIcon'), 'Shows/hides the UCS icon'],
-    DYNAMICUCS: [() => { S.dynamicUcs = !S.dynamicUcs; log(`<Dynamic UCS ${S.dynamicUcs ? 'on' : 'off'}>`, 'muted'); autosave(); }, 'Turns dynamic UCS on or off (face-aligned UCS when available)'],
+    DYNAMICUCS: [() => { S.dynamicUcs = S.dynamicUcs === false; log(`<Dynamic UCS ${S.dynamicUcs ? 'on' : 'off'}>`, 'muted'); autosave(); }, 'Turns dynamic UCS on or off (face-aligned UCS when available)'],
     DUCS: [() => IMMEDIATE.DYNAMICUCS[0](), 'Turns dynamic UCS on or off'],
     NAVVCUBE: [() => { if (window.View3D && View3D.toggleCube) View3D.toggleCube(); else toggle('viewCube'); }, 'Shows/hides the ViewCube'],
     NAVBAR: [() => toggle('navBar'), 'Shows/hides the navigation bar'],
@@ -956,6 +956,15 @@
     }
     return null;
   }
+  /* @dx,dy (and @dist<angle) while a solid is being drawn on a face: along the axes of that face */
+  function relOnPlane(text, req, pl) {
+    const b = req.base || lastPoint; if (!b) return null;
+    const keep = doc.ucs, n = Ent.planeNormal3(pl); let q; doc.ucs = null;
+    try { q = parsePoint(text, { base: P(0, 0) }); } finally { doc.ucs = keep; }
+    if (!q) return null;
+    const N = Array.isArray(n) ? n : [n.x, n.y, n.z], k = q.z || 0, d = (a) => q.x * (pl.x[a] || 0) + q.y * (pl.y[a] || 0);
+    return { x: b.x + d('x') + N[0] * k, y: b.y + d('y') + N[1] * k, z: (b.z || 0) + d('z') + N[2] * k };
+  }
   const isKnownCommand = (t) => { const n = t.toUpperCase().split(':')[0]; return !!(IMMEDIATE[n] || Commands.aliases[n] || Commands.defs[n]); };
 
   const rec = (t) => { const A = window.WebCADAuto; if (A && A.recording) A.recorded.push(String(t)); };
@@ -1006,7 +1015,8 @@
         if (U === 'FROM' || U === 'FRO') { ptMod = { type: 'from' }; log('Base point:', 'muted'); return; }
         if (U === 'M2P' || U === 'MTP') { ptMod = { type: 'm2p', pts: [] }; log('First point of mid:', 'muted'); return; }
         if (U === 'TT') { ptMod = { type: 'tt' }; log('Specify temporary OTRACK point:', 'muted'); return; }
-        const p = parsePoint(text, ptMod && ptMod.type === 'from' && ptMod.base ? { ...r, base: ptMod.base } : r);
+        const rq = ptMod && ptMod.type === 'from' && ptMod.base ? { ...r, base: ptMod.base } : r;
+        const p = cmd.facePlane && text.startsWith('@') ? relOnPlane(text, rq, cmd.facePlane) : parsePoint(text, rq);
         if (p) { feedPoint(p); }
         else if (r.acceptNumber && isNum(text)) step(+text);
         else log('Point or option keyword required.', 'err');

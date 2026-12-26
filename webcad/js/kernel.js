@@ -287,16 +287,27 @@ const Kernel = (() => {
   /* outline points of a face (for highlighting) */
   const faceOutline = (shape, index) => edgeList(shape.faces[index]).map((o) => o.pts);
   /* faces: 'top' | 'bottom' | 'none' (closed hollow body) */
-  function shell(shape, t, faces) {
-    if (faces === 'none') {
+  /* hollow a solid: walls of thickness t inside the solid (t < 0: outside it), open at the faces with the given numbers */
+  function shell(shape, t, open = []) {
+    const L = Math.abs(t), was = massProps(shape).volume, tol = sizeOf(shape) * 1e-4 + 1e-6, Join = oc.GeomAbs_JoinType, joins = [Join.GeomAbs_Intersection, Join.GeomAbs_Arc];
+    const offset = (join) => {
       const mk = new oc.BRepOffsetAPI_MakeOffsetShape(), range = new oc.Message_ProgressRange();
-      mk.PerformByJoin(shape.wrapped, -t, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin, false, false, oc.GeomAbs_JoinType.GeomAbs_Arc, false, range);
-      const inner = R.cast(mk.Shape());
-      mk.delete(); range.delete();
-      return shape.cut(inner);
-    }
-    const b = shape.boundingBox.bounds;
-    return shape.shell(t, (f) => f.inPlane('XY', faces === 'top' ? b[1][2] : b[0][2]));
+      try { mk.PerformByJoin(shape.wrapped, -t, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin, false, false, join, false, range); const o = R.cast(mk.Shape()); return t > 0 ? shape.cut(o) : o.cut(shape); } finally { mk.delete(); range.delete(); }
+    };
+    const thick = (join) => {
+      const List = oc.TopTools_ListOfShape_1 || oc.NCollection_List_TopoDS_Shape, l = new List(), mk = new oc.BRepOffsetAPI_MakeThickSolid();
+      try { for (const i of open) l.Append(shape.faces[i].wrapped); mk.MakeThickSolidByJoin(shape.wrapped, l, -t, 1e-6, oc.BRepOffset_Mode.BRepOffset_Skin, false, false, join, false); return R.cast(mk.Shape()); } finally { mk.delete(); l.delete(); }
+    };
+    /* a wall that is too thick can give a shape that only looks right: the hollow must be there and keep its distance from the faces that stay */
+    const good = (r) => {
+      if (!r || isEmpty(r) || !check(r)) return false;
+      if (t < 0) return isEmpty(boolean('intersect', r, shape)) || massProps(boolean('intersect', r, shape)).volume < was * 1e-6;
+      if (massProps(r).volume > was * (1 - 1e-9)) return false;
+      const hollow = shape.cut(r); if (isEmpty(hollow) || Math.abs(massProps(hollow).volume + massProps(r).volume - was) > was * 1e-6) return false;
+      return shape.faces.every((f, i) => open.includes(i) || R.measureDistanceBetween(hollow, f) > L - tol);
+    };
+    for (const j of joins) { let r = null; try { r = open.length ? thick(j) : offset(j); } catch (e) { r = null; } try { if (good(r)) return r; } catch (e) { /* the other way of joining */ } }
+    throw new Error(t > 0 ? 'the wall is too thick for this solid' : 'the walls cannot be made on the outside of this solid');
   }
   /* ---------------- SOLIDEDIT: faces and bodies ---------------- */
   /* the face of `shape` nearest to the 3D point p: { face, index, dist } */

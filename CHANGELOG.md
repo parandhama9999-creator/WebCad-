@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.146
+- SHELL: the faces to leave open are clicked, on any side of the solid and as many as needed. The face under the pointer lights up with its boundary, and chosen faces stay lit. A second click or Undo leaves a face out; Enter without a face makes a solid that is hollow and closed all round.
+- SHELL: the hollowed solid is shown while the wall thickness is typed. A negative thickness puts the walls outside the solid. A wall that is too thick is refused and asked again. Inner corners are now sharp.
+- EXTRUDE: Ctrl + click takes a flat face of a solid, with its holes. A new solid grows straight out of the face, also with a taper angle or along a direction.
+- CYLINDER, BOX, CONE, PYRAMID, WEDGE and TORUS: when the first point is clicked on a flat face of a solid, the base lies on that face and the height goes straight out of it, also on side faces and sloping faces. The face lights up before the click. DYNAMICUCS turns this off and on.
+- Relative coordinates (@x,y) are measured along the face while a solid is drawn on it.
+
 ## v1.2.145
 - PRESSPULL: only the part of a face under the pointer is pressed or pulled when lines, circles or other objects drawn on the face divide it. Before, the whole face moved without a warning.
 - PRESSPULL: the area under the pointer lights up before the click, with its whole boundary (outer edge and the edges of holes in it). It stays lit during the pull, and the result is shown live: blue where material is added, red where it is cut away.

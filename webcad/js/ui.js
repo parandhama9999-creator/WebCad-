@@ -672,7 +672,7 @@ const UI = (() => {
         X('SLICE', 'Slice', 'm3slice', 'Cuts solids with a plane.'),
         X('FILLETEDGE', 'Fillet Edge', 'm3uni', 'Rounds edges of a solid.'),
         X('CHAMFEREDGE', 'Chamfer Edge', 'm3uni', 'Bevels edges of a solid.'),
-        X('SHELL', 'Shell', 'm3sub', 'Hollows out a solid.'),
+        X('SHELL', 'Shell', 'm3sub', 'Hollows out a solid; click the faces to leave open.'),
         X('FEATURES', 'History', 'm3ext', 'Edits the feature history of a solid.'),
         X('SECTIONPLANE', 'Section', 'section', 'Creates a 2D section block.'),
         X('FLATSHOT', 'Flatshot', 'm3flat', 'Creates 2D projection from 3D view.'),

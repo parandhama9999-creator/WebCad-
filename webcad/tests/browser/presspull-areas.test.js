@@ -16,6 +16,10 @@ const TOP = { o: { x: 0, y: 0, z: 40 }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1
   await page.goto('https://webcad.test/index.html'); await page.waitForFunction(() => window.Kernel && Kernel.ok(), null, { timeout: 60000 });
   await page.evaluate(() => { WebCAD._int.setWorkspace('3d', true); Object.assign(WebCAD.S, { osnap: false, otrack: false, ortho: false, polar: false, snap: false }); });
   await page.waitForTimeout(800);
+  /* the view stands still (it may be turning or zooming on a slow machine) */
+  const settled = () => page.evaluate(async () => { let k = '', t = performance.now(), n = 0; const t0 = t; while (performance.now() - t0 < 20000) { await new Promise((r) => requestAnimationFrame(() => setTimeout(r))); const q = JSON.stringify(View3D.state); if (q !== k) { k = q; t = performance.now(); n = 0; } else n++; if (n > 4 && performance.now() - t > 250) return; } });
+  /* the pointer move has been worked off, also where the highlight waits for the pointer to rest */
+  const quiet = () => page.evaluate(async () => { const f = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r))); await f(); await f(); await new Promise((r) => setTimeout(r, 200)); await f(); await f(); });
   /* a new drawing: the kind of solid, and objects drawn with it */
   const start = async (kind, ents = [], style = 'Wireframe') => {
     await page.evaluate(([kind, ents, style]) => {
@@ -26,12 +30,12 @@ const TOP = { o: { x: 0, y: 0, z: 40 }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1
       ents.forEach((e, i) => L.push({ id: 10 + i, layer: '0', ...e }));
       WebCAD.doc.entities = L; WebCAD.doc.nextId = 50; WebCAD.S.lastHeight = 10; View3D.setStyle(style); View3D.setView('SW Isometric');
     }, [kind, ents, style]);
-    await page.waitForTimeout(450); await page.evaluate(() => WebCAD.submit('ZE')); await page.waitForTimeout(450); await page.evaluate(() => WebCAD.submit('PRESSPULL')); await page.waitForTimeout(100);
+    await settled(); await page.evaluate(() => WebCAD.submit('ZE')); await settled(); await page.evaluate(() => WebCAD.submit('PRESSPULL')); await quiet();
   };
   const at = (p) => page.evaluate((p) => { const r = document.getElementById('cv3d').getBoundingClientRect(), q = View3D.toScreen(p); return [r.left + q[0], r.top + q[1]]; }, p);
-  const hover = async (p) => { const a = await at(p); await page.mouse.move(a[0] - 3, a[1] + 1); await page.mouse.move(a[0], a[1]); await page.waitForTimeout(250); };
+  const hover = async (p) => { const a = await at(p); await page.mouse.move(a[0] - 3, a[1] + 1); await page.mouse.move(a[0], a[1]); await quiet(); };
   const click = async (p, ctrl) => { if (p) await hover(p); if (ctrl) await page.keyboard.down('Control'); await page.mouse.down(); await page.mouse.up(); if (ctrl) await page.keyboard.up('Control'); await page.waitForTimeout(250); };
-  const drag = async (p, q) => { const a = await at(p), z = await at(q); for (let i = 1; i <= 4; i++) { await page.mouse.move(a[0] + (z[0] - a[0]) * i / 4, a[1] + (z[1] - a[1]) * i / 4); await page.waitForTimeout(30); } await page.waitForTimeout(150); };
+  const drag = async (p, q) => { const a = await at(p), z = await at(q); for (let i = 1; i <= 4; i++) { await page.mouse.move(a[0] + (z[0] - a[0]) * i / 4, a[1] + (z[1] - a[1]) * i / 4); await page.waitForTimeout(30); } await quiet(); };
   const type = async (v) => { await page.keyboard.type(v); await page.keyboard.press('Enter'); await page.waitForTimeout(500); };
   const shot = (n) => page.screenshot({ path: path.join(os.tmpdir(), `presspull-${n}.png`), clip: { x: 0, y: 230, width: 1220, height: 560 } });
   const state = () => page.evaluate(() => WebCAD.doc.entities.map((e) => (e.type !== 'solid' ? { type: e.type } : { type: e.surface ? 'surface' : 'solid', vol: Kernel.massProps(Kernel.shapeOf(e)).volume, z: [2, 5, 8].length && (() => { const v = Solid3D.world(e).v; let a = Infinity, c = -Infinity; for (let i = 2; i < v.length; i += 3) { a = Math.min(a, v[i]); c = Math.max(c, v[i]); } return [a, c]; })(), ok: e.surface || Kernel.isValid(Kernel.shapeOf(e)) })));

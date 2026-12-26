@@ -79,6 +79,28 @@
       const own = a.whole ? null : sameAs(a.pl, a.loops[0], a.near), used = own ? [own, ...a.loops.slice(1).map((l) => sameAs(a.pl, l, a.near)).filter(Boolean)].map((e) => e.id) : [];
       return { kind: 'face', id: `s${so.id}f${f.index}a${list.indexOf(a)}`, host: so.id, base: p, n: f.n, face: a.face, whole: a.whole, slope: !!(ctrl && a.whole), shape: so.shape, lines: a.loops3.map(closeLoop), used, profile: !!own };
     }
+    /* a whole face (flat or curved) of a solid under the pointer, whatever is drawn on it; hit: { id, point, normal } from the view */
+    function wholeFace(hit) {
+      const e = hit && api.get(hit.id); if (!e || !S3().isSolid(e) || !e.brep) return null;
+      const so = solidOf(e), P = hit.point; if (!so.faces) so.faces = Kernel.faceTable(so.shape);
+      let best = null;
+      for (const f of so.faces) {
+        if (!inBox(f.box, P, so.size * 1e-3 + 1e-3)) continue;
+        let d; try { d = f.plane && dot(f.n, hit.normal) < 0.99 ? Infinity : Kernel.distTo(f.face, P); } catch (x) { continue; }
+        if (d < so.size * 5e-3 + 1e-3 && (!best || d < best.d - 1e-9)) best = { f, d };
+      }
+      return best && faceOf(so, best.f, P);
+    }
+    /* the same, for a face known by its number */
+    function faceOf(so, f, P) {
+      if (!f.whole) {
+        const o = { kind: 'face', id: `s${so.id}f${f.index}`, solid: so.id, index: f.index, whole: true, face: f.face, shape: so.shape, n: f.n };
+        if (f.plane) { o.pl = planeOfFace(f.c, f.n); o.loops3 = Kernel.faceLoops(f.face); const l = flatten(o.pl, o.loops3), k = l.map((_, i) => i).sort((a, b) => Math.abs(G.polyArea(l[b])) - Math.abs(G.polyArea(l[a]))); o.loops = k.map((i) => l[i]); o.lines = o.loops3.map(closeLoop); } else o.lines = Kernel.edgeList(f.face).map((x) => x.pts);
+        f.whole = o;
+      }
+      return { ...f.whole, base: pt(P || f.c) };
+    }
+    const facesOf = (e) => { const so = solidOf(e); if (!so.faces) so.faces = Kernel.faceTable(so.shape); return { so, list: so.faces.map((f) => faceOf(so, f)) }; };
     /* a closed area between drawn objects that does not lie on a solid */
     function drawnArea(p) {
       const groups = new Map();
@@ -132,6 +154,7 @@
         const t0 = performance.now(); let a = null; try { a = this.at(p); } catch (e) { a = null; }
         slow = performance.now() - t0 > 60; return a && !a.error ? a : null;
       },
+      wholeFace, facesOf,
       isSlow: () => slow, changed() { sig = String(Math.random()); },
     };
   }
@@ -296,5 +319,5 @@
     } finally { clearTimeout(rest); api.preview = null; }
   }
   Commands.defs.PRESSPULL = [PRESSPULL, 'Presses or pulls closed areas, faces of solids (also a part bounded by objects drawn on the face), walls of round holes and open curves. Ctrl + click keeps the slope of the neighbouring faces'];
-  window.PressPull = { finder, pullPreview };
+  window.PressPull = { finder, pullPreview, show, HOVER, CHOSEN };
 })();
