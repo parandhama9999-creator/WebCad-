@@ -21,6 +21,8 @@ const near = (a, b, t = 1e-6) => Math.abs(a - b) < t;
   };
   const scr = (x, y, z = 0) => page.evaluate(([x, y, z]) => { const r = document.getElementById('cv3d').getBoundingClientRect(), s = View3D.toScreen([x, y, z]); return [r.left + s[0], r.top + s[1]]; }, [x, y, z]);
   const go = async (x, y, z = 0, dx = 0, dy = 0) => { const s = await scr(x, y, z); await page.mouse.move(s[0] + dx, s[1] + dy); await page.waitForTimeout(90); };
+  // the pause on a snap point that acquires it: wait for the result, not for a fixed time (a busy machine is slower)
+  const acquired = (n) => page.waitForFunction((n) => WebCAD._int.tracked().length === n, n, { timeout: 5000 }).catch(() => {});
   const cmd = (...a) => page.evaluate((a) => a.forEach((t) => WebCAD.submit(t)), a);
   const setS = (o) => page.evaluate((o) => Object.assign(WebCAD.S, o), o);
   const L0 = [{ name: '0', color: 7 }];
@@ -33,12 +35,12 @@ const near = (a, b, t = 1e-6) => Math.abs(a - b) < t;
   await go(0, 0, 0, 2, 2);
   check('no snap marker while no command wants a point', (await page.evaluate(() => View3D.snapHit())) === null);
   await cmd('LINE');
-  await go(0, 0, 0, 3, 2); await page.waitForTimeout(550);
+  await go(0, 0, 0, 3, 2); await acquired(1);
   check('resting on an endpoint acquires it for tracking', (await page.evaluate(() => WebCAD._int.tracked().length)) === 1);
   await go(25, 0, 0, 0, 5);
   let t = await page.evaluate(() => View3D.trackHit());
   check('pointer locks to the horizontal path through it', t && t.lines === 1 && near(t.p[1], 0) && Math.abs(t.p[0] - 25) < 1, JSON.stringify(t));
-  await go(40, 30, 0, 2, -2); await page.waitForTimeout(550);
+  await go(40, 30, 0, 2, -2); await acquired(2);
   await go(40, 0, 0, 5, 4);
   t = await page.evaluate(() => View3D.trackHit());
   check('two acquired points: locks to the crossing of their paths', t && t.lines === 2 && near(t.p[0], 40) && near(t.p[1], 0), JSON.stringify(t));
@@ -52,11 +54,11 @@ const near = (a, b, t = 1e-6) => Math.abs(a - b) < t;
 
   /* ---- isometric view, and Z tracking for a solid command ---- */
   await load({ layers: L0, entities: [line(1, 0, 0, -20, -10), line(2, 40, 30, 60, 45)] }, 'SE Isometric');
-  await cmd('LINE'); await go(0, 0, 0, 2, 1); await page.waitForTimeout(550); await go(25, 0, 0, 0, 4);
+  await cmd('LINE'); await go(0, 0, 0, 2, 1); await acquired(1); await go(25, 0, 0, 0, 4);
   t = await page.evaluate(() => View3D.trackHit());
   check('isometric view: locks to the X path in space', t && near(t.p[1], 0) && near(t.p[2], 0) && Math.abs(t.p[0] - 25) < 2, JSON.stringify(t));
   await page.evaluate(() => WebCAD.cancelCommand());
-  await cmd('3DPOLY'); await go(0, 0, 0, 2, 1); await page.waitForTimeout(550); await go(0, 0, 22, 4, 0);
+  await cmd('3DPOLY'); await go(0, 0, 0, 2, 1); await acquired(1); await go(0, 0, 22, 4, 0);
   t = await page.evaluate(() => View3D.trackHit());
   check('solid / 3D command: locks to the Z path above the point', t && near(t.p[0], 0) && near(t.p[1], 0) && Math.abs(t.p[2] - 22) < 2, JSON.stringify(t));
   await page.evaluate(() => WebCAD.cancelCommand());
