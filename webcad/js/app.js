@@ -688,7 +688,8 @@
     if (cmd) cancelCommand();
     if (window.View3D && View3D.clearTransient) View3D.clearTransient();
     const keepSrcPlane = ['COPY','MIRROR','OFFSET','ARRAYRECT','ARRAYPOLAR','ARRAYPATH','3DARRAY','PASTECLIP','MOVE','ROTATE','SCALE','ALIGN','STRETCH','PASTEBLOCK','PASTESPEC'].includes(name);
-    cmd = { name, gen, req: null, snapshot: serialize(), dirty: false, steps: 0, keepSrcPlane, plane: opts.plane !== undefined ? opts.plane : (window.FeatureMgr ? FeatureMgr.activePlane(name) : undefined) };   // inside a sketch the drawing commands work on its plane
+    cmd = { name, gen, req: null, snapshot: serialize(), dirty: false, steps: 0, keepSrcPlane, plane: opts.plane !== undefined ? opts.plane : (window.FeatureMgr ? FeatureMgr.activePlane(name) : undefined) };
+    cmd.ground = cmd.plane;   // inside a sketch the drawing commands work on its plane
     api.preview = null; api.highlight = []; api.previewHide = null; api.gripIds = null; if (win && win.fence) win = null;
     if (!opts.silent) log(`Command: ${name}`, 'echo');
     step(undefined);
@@ -994,7 +995,7 @@
     if ((m = t.match(new RegExp(`^${N},${N},${N}$`)))) return Object.assign(P(+m[1], +m[2]), { z: +m[3] });
     if ((m = t.match(new RegExp(`^${N}<${N}$`)))) return G.polar(P(0, 0), G.rad(+m[2]), +m[1]);
     if (req.base && isNum(t)) {
-      let dir = (function(){ const d = { x: (cursor.x - req.base.x), y: (cursor.y - req.base.y), z: ((cursor.z || 0) - (req.base.z || 0)) }; const l = Math.hypot(d.x, d.y, d.z); return l > 1e-9 ? { x: d.x / l, y: d.y / l, z: d.z / l } : { x: 1, y: 0, z: 0 }; })();
+      let dir = (function(){ const d = { x: (cursor.x - req.base.x), y: (cursor.y - req.base.y), z: cmd && FLAT_CMDS.has(cmd.name) ? 0 : ((cursor.z || 0) - (req.base.z || 0)) }; const l = Math.hypot(d.x, d.y, d.z); return l > 1e-9 ? { x: d.x / l, y: d.y / l, z: d.z / l } : { x: 1, y: 0, z: 0 }; })();
       if (req.zDir && Array.isArray(req.zDir)) dir = { x: req.zDir[0], y: req.zDir[1], z: req.zDir[2] };
       // marked (not enumerable, so never copied into a drawing) so a command can tell a typed distance from a click
       return Object.defineProperty({ x: req.base.x + dir.x * +t, y: req.base.y + dir.y * +t, z: (req.base.z || 0) + (dir.z || 0) * +t }, 'typed', { value: true });
@@ -1070,7 +1071,7 @@
         if (U === 'TT') { ptMod = { type: 'tt' }; log('Specify temporary OTRACK point:', 'muted'); return; }
         const rq = ptMod && ptMod.type === 'from' && ptMod.base ? { ...r, base: ptMod.base } : r;
         const p = cmd.facePlane && text.startsWith('@') ? relOnPlane(text, rq, cmd.facePlane) : parsePoint(text, rq);
-        if (p) { feedPoint(p); }
+        if (p) { feedPoint(p, true); }
         else if (r.acceptNumber && isNum(text)) step(+text);
         else log('Point or option keyword required.', 'err');
         break;
@@ -1462,7 +1463,22 @@
   }
   let oneShot = null, ptMod = null, tracked = [], trackHit = null, acqTimer = null, acqKey = '';
   const SNAP_WORDS = { GCE: 'gcen', GCEN: 'gcen', END: 'end', ENDP: 'end', MID: 'mid', CEN: 'cen', INT: 'int', APP: 'appint', APPINT: 'appint', EXT: 'ext', PER: 'per', PAR: 'par', TAN: 'tan', NEA: 'nea', QUA: 'quad', QUAD: 'quad', INS: 'ins', NOD: 'node', NODE: 'node' };
-  function feedPoint(p) {
+  /* A flat object (circle, polygon, rectangle ...) lies as high as the first point typed for it: x,y,z puts the plane of the
+     command at that height above the plane it draws on. From then on only x and y of the points count. */
+  const FLAT_CMDS = new Set(['LINE', 'RECTANG', 'CIRCLE', 'ARC', 'POLYGON', 'ELLIPSE', 'DONUT', 'POINT', 'TEXT', 'MTEXT', 'SLOT', 'XLINE', 'RAY']);
+  function toHeight(p) {
+    if (!cmd || !FLAT_CMDS.has(cmd.name) || (window.FeatureMgr && FeatureMgr.isActive && FeatureMgr.isActive())) return p;      // a sketch stays on its own plane
+    const z = p.z || 0, r = cmd.req || {};
+    if (!r.base) {
+      if (z || cmd.height) {
+        const g = cmd.ground || { o: { x: 0, y: 0, z: 0 }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 } }, n = Ent.planeNormal3(g), N = Array.isArray(n) ? n : [n.x, n.y, n.z];
+        cmd.plane = z ? { o: { x: g.o.x + N[0] * z, y: g.o.y + N[1] * z, z: (g.o.z || 0) + N[2] * z }, x: { ...g.x }, y: { ...g.y } } : cmd.ground; cmd.height = z;
+      }
+    } else if (z && Math.abs(z - (cmd.height || 0)) > 1e-9) log(`The object is flat: this point was put level with the first one${cmd.name === 'LINE' ? '. For lines that rise or fall use 3DPOLY.' : '.'}`, 'muted');
+    if (p.z == null) return p;
+    const q = P(p.x, p.y); return p.typed ? Object.defineProperty(q, 'typed', { value: true }) : q;      // a typed distance stays marked as one
+  }
+  function feedPoint(p, typed) {
     oneShot = null;
     if (ptMod) {
       if (ptMod.type === 'from') {
@@ -1493,7 +1509,7 @@
     }
     tracked = []; trackHit = null;
     lastPoint = p;
-    step(p);
+    step(typed ? toHeight(p) : p);
   }
   let snapOnly = null, snapPlane = null;
   const samePlane3 = (a, b) => {

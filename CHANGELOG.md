@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.151
+- CIRCLE and POLYGON: a centre with a height (x,y,z) is drawn at that height, in the 2D and the 3D view and with a UCS, and a typed radius gives the right size. Before, the height was dropped and a polygon came out too small or not at all. The preview is shown at that height too.
+- RECTANG, ARC, ELLIPSE, LINE, DONUT, TEXT and POINT keep the height typed for their first point as well. These objects are flat: a later point at another height is put level with the first one, and the command line says so. For lines that rise or fall use 3DPOLY.
+- CIRCLE, tangent to two or three objects: the circle lies at the height of the objects it touches.
+- DXF and DWG: the height of polygons, polylines and rectangles is written so that other programs show it too, also in DXF R12.
+- DXF and DWG: circles, arcs, lines and texts drawn in the Front or Side view or on the face of a solid came back in the wrong place when the file was opened again. They are now where they were, also in files saved earlier.
+
 ## v1.2.150
 - PDFTO3D (new, button "PDF to 2D + 3D"): one click turns the drawing in a PDF into an editable 2D drawing in real size, sorted into layers, and a 3D solid beside it. Opening a PDF or dropping it on the window does the same. One step of undo takes all of it back.
 - PDFTO3D makes the 3D of turned parts (also in section, also several parts in each other, with holes, flats and hexagons from the end view), of parts with a front view and a top or side view, of flat parts whose thickness is written, and of balls. First and third angle are recognised.

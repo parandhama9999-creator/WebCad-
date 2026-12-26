@@ -31,6 +31,7 @@ const IO = (() => {
       if (e.ltScale != null && e.ltScale !== 1) w(48, num(e.ltScale));
       if (e.color != null) w(62, e.color);
     };
+    let Z = 0;      // the height of the object that is being written
     /* trapezoid decomposition of an even-odd polygon set -> SOLID entities */
     const emitFill = (e, loops) => {
       const ys = [...new Set(loops.flat().map((p) => p.y))].sort((a, b) => a - b);
@@ -50,33 +51,33 @@ const IO = (() => {
         for (let k = 0; k + 1 < xs.length; k += 2) {
           const L = xs[k], R = xs[k + 1];
           common(e, 'SOLID');
-          w(10, num(L.lo)); w(20, num(y0)); w(30, 0); w(11, num(R.lo)); w(21, num(y0)); w(31, 0);
-          w(12, num(L.hi)); w(22, num(y1)); w(32, 0); w(13, num(R.hi)); w(23, num(y1)); w(33, 0);
+          w(10, num(L.lo)); w(20, num(y0)); w(30, Z); w(11, num(R.lo)); w(21, num(y0)); w(31, Z);
+          w(12, num(L.hi)); w(22, num(y1)); w(32, Z); w(13, num(R.hi)); w(23, num(y1)); w(33, Z);
         }
       }
     };
     const emitPrim = (e, pr) => {
       switch (pr.k) {
-        case 'seg': common(e, 'LINE'); w(10, num(pr.a.x)); w(20, num(pr.a.y)); w(30, 0); w(11, num(pr.b.x)); w(21, num(pr.b.y)); w(31, 0); break;
-        case 'circ': common(e, 'CIRCLE'); w(10, num(pr.c.x)); w(20, num(pr.c.y)); w(30, 0); w(40, num(pr.r)); break;
-        case 'arc': common(e, 'ARC'); w(10, num(pr.c.x)); w(20, num(pr.c.y)); w(30, 0); w(40, num(pr.r)); w(50, deg(pr.a1)); w(51, deg(pr.a2)); break;
+        case 'seg': common(e, 'LINE'); w(10, num(pr.a.x)); w(20, num(pr.a.y)); w(30, Z); w(11, num(pr.b.x)); w(21, num(pr.b.y)); w(31, Z); break;
+        case 'circ': common(e, 'CIRCLE'); w(10, num(pr.c.x)); w(20, num(pr.c.y)); w(30, Z); w(40, num(pr.r)); break;
+        case 'arc': common(e, 'ARC'); w(10, num(pr.c.x)); w(20, num(pr.c.y)); w(30, Z); w(40, num(pr.r)); w(50, deg(pr.a1)); w(51, deg(pr.a2)); break;
         case 'text':
-          common(e, 'TEXT'); w(10, num(pr.p.x)); w(20, num(pr.p.y)); w(30, 0); w(40, num(pr.h)); w(1, safeTxt(pr.s)); w(50, deg(pr.rot));
-          if (pr.align === 'center' || pr.align === 'right') { w(72, pr.align === 'center' ? 1 : 2); w(11, num(pr.p.x)); w(21, num(pr.p.y)); w(31, 0); }
+          common(e, 'TEXT'); w(10, num(pr.p.x)); w(20, num(pr.p.y)); w(30, Z); w(40, num(pr.h)); w(1, safeTxt(pr.s)); w(50, deg(pr.rot));
+          if (pr.align === 'center' || pr.align === 'right') { w(72, pr.align === 'center' ? 1 : 2); w(11, num(pr.p.x)); w(21, num(pr.p.y)); w(31, Z); }
           break;
         case 'tri': {
           common(e, 'SOLID');
           const [a, b, c] = pr.pts;
-          w(10, num(a.x)); w(20, num(a.y)); w(30, 0); w(11, num(b.x)); w(21, num(b.y)); w(31, 0);
-          w(12, num(c.x)); w(22, num(c.y)); w(32, 0); w(13, num(c.x)); w(23, num(c.y)); w(33, 0);
+          w(10, num(a.x)); w(20, num(a.y)); w(30, Z); w(11, num(b.x)); w(21, num(b.y)); w(31, Z);
+          w(12, num(c.x)); w(22, num(c.y)); w(32, Z); w(13, num(c.x)); w(23, num(c.y)); w(33, Z);
           break;
         }
         case 'fill': emitFill(e, pr.loops); break;
       }
     };
     const emitPolyline = (e, pts, closed, bulges) => {
-      common(e, 'POLYLINE'); w(66, 1); w(10, 0); w(20, 0); w(30, 0); w(70, closed ? 1 : 0);
-      pts.forEach((p, i) => { w(0, 'VERTEX'); w(8, e.layer || '0'); w(10, num(p.x)); w(20, num(p.y)); w(30, 0); if (bulges && bulges[i]) w(42, num(bulges[i])); });
+      common(e, 'POLYLINE'); w(66, 1); w(10, 0); w(20, 0); w(30, Z); w(70, closed ? 1 : 0);
+      pts.forEach((p, i) => { w(0, 'VERTEX'); w(8, e.layer || '0'); w(10, num(p.x)); w(20, num(p.y)); w(30, Z); if (bulges && bulges[i]) w(42, num(bulges[i])); });
       w(0, 'SEQEND'); w(8, e.layer || '0');
     };
     const emitAttr = (type, e, a, value, m) => {
@@ -84,12 +85,14 @@ const IO = (() => {
       const rot = m ? Math.atan2(m[1] * Math.cos(a.rot || 0) + m[3] * Math.sin(a.rot || 0), m[0] * Math.cos(a.rot || 0) + m[2] * Math.sin(a.rot || 0)) : (a.rot || 0);
       const al = a.align === 'center' ? 1 : a.align === 'right' ? 2 : 0;
       common({ ...a, layer: (!a.layer || a.layer === '0') && e ? e.layer : a.layer }, type);
-      w(10, num(p.x)); w(20, num(p.y)); w(30, 0); w(40, num(a.h * (m ? Math.sqrt(Math.abs(G.mDet(m))) : 1))); w(1, safeTxt(value));
+      w(10, num(p.x)); w(20, num(p.y)); w(30, Z); w(40, num(a.h * (m ? Math.sqrt(Math.abs(G.mDet(m))) : 1))); w(1, safeTxt(value));
       if (type === 'ATTDEF') w(3, safeTxt(a.prompt || a.tag));
       w(2, a.tag); w(70, a.invisible ? 1 : 0); if (Math.abs(rot) > 1e-12) w(50, deg(rot));
-      if (al) { w(72, al); w(11, num(p.x)); w(21, num(p.y)); w(31, 0); }
+      if (al) { w(72, al); w(11, num(p.x)); w(21, num(p.y)); w(31, Z); }
     };
     const emitEntity = (e) => {
+      const lv = Ent.levelOf && !['insert', 'solid', 'helix'].includes(e.type) ? Ent.levelOf(e) : null; Z = 0;
+      if (lv) { e = lv.m ? Ent.transform({ ...e, plane: undefined }, lv.m) : { ...e }; delete e.plane; Z = num(lv.z); }
       const m3 = (q) => (Ent.hasPlane && Ent.hasPlane(e) ? Ent.planeTo3D(e.plane, q) : q);
       switch (e.type) {
         case 'line': case 'text': case 'circle': case 'arc':
@@ -118,7 +121,7 @@ const IO = (() => {
           const p = Solid3D.helixPath(e);
           for (let i = 0; i < p.length - 1; i++) { common(e, 'LINE'); w(10, num(p[i][0])); w(20, num(p[i][1])); w(30, num(p[i][2])); w(11, num(p[i + 1][0])); w(21, num(p[i + 1][1])); w(31, num(p[i + 1][2])); }
         } break;
-        case 'point': { const p = m3({ x: e.x, y: e.y }); w(0, 'POINT'); w(8, e.layer || '0'); w(10, num(p.x)); w(20, num(p.y)); w(30, num(p.z || 0)); break; }
+        case 'point': { const p = m3({ x: e.x, y: e.y }); w(0, 'POINT'); w(8, e.layer || '0'); w(10, num(p.x)); w(20, num(p.y)); w(30, num(p.z || Z)); break; }
         case 'pline': emitPolyline(e, e.pts, e.closed, e.bulges); break;
         case 'spline': emitPolyline(e, Ent.splinePts(e), e.closed); break;
         case 'attdef': emitAttr('ATTDEF', null, e, e.def || '', null); break;
@@ -441,8 +444,24 @@ const IO = (() => {
         if (o.lt == null && get(g, 6) != null && LINETYPES[String(get(g, 6)).toUpperCase()]) o.lt = String(get(g, 6)).toUpperCase();
         return o;
       }
-      if (s.x && e) Object.assign(e, s.x);
+      if (s.x && e) { Object.assign(e, s.x); if (s.x.plane) ontoPlane(e, g); }
       return e;
+    };
+    /* An object on a plane of its own is written with the points where they lie in space, but it is kept in the coordinates of its
+       plane: these are found again here. Points that do not lie on the plane were written in its coordinates and stay as they are. */
+    const ontoPlane = (e, g) => {
+      if (!Ent.hasPlane || !Ent.hasPlane(e) || e.type === 'dim' || e.type === 'insert') return;
+      const pl = e.plane, all = (c) => g.filter((p) => p[0] === c).map((p) => parseFloat(p[1])), read = (c) => { const X = all(c), Y = all(c + 10), Z = all(c + 20); return X.map((x, i) => ({ x, y: Y[i] || 0, z: Z[i] || 0 })); };
+      const local = (w) => { const q = Ent.planeFrom3D(pl, w), b = Ent.planeTo3D(pl, q); return Math.hypot(b.x - w.x, b.y - w.y, (b.z || 0) - w.z) < 1e-5 * (1 + Math.abs(w.x) + Math.abs(w.y) + Math.abs(w.z)) ? q : null; };
+      if (e.type === 'pline') {
+        const h = all(38); if (!h.length) return; const L = e.pts.map((p) => local({ x: p.x, y: p.y, z: h[0] })); if (L.every(Boolean)) e.pts = e.pts.map((p, i) => ({ ...p, x: L[i].x, y: L[i].y })); return;
+      }
+      const A = read(10), B = read(11), a = A[0] && local(A[0]); if (!a) return; const dx = a.x - A[0].x, dy = a.y - A[0].y, b = B[0] && local(B[0]);
+      if (e.type === 'circle' || e.type === 'arc' || e.type === 'ellipse') { e.cx += dx; e.cy += dy; }
+      else if (e.type === 'line') { if (b) Object.assign(e, { x1: a.x, y1: a.y, x2: b.x, y2: b.y }); }
+      else if (e.type === 'xline' || e.type === 'ray') { e.x = a.x; e.y = a.y; if (b) { const n = Math.hypot(b.x, b.y) || 1; e.dx = b.x / n; e.dy = b.y / n; } }
+      else if (e.type === 'spline') { const L = B.map(local); if (e.pts && L.length === e.pts.length && L.every(Boolean)) e.pts = L.map((q) => ({ x: q.x, y: q.y })); }
+      else if (e.x != null && e.y != null) { e.x += dx; e.y += dy; }
     };
     /* ---- dimension styles: DIMSTYLE records, header defaults and per-dimension overrides (XDATA "DSTYLE") ---- */
     const dimDefaults = () => {

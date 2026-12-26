@@ -150,6 +150,7 @@
       };
       const overlay = (obj, keys) => {
         const o = {}; let any = false;
+        if (obj.type !== 'dim' && obj.type !== 'solid' && Ent.hasPlane && Ent.hasPlane(obj)) { o.plane = obj.plane; any = true; }      // whatever else is noted, its plane is
         for (const k of keys) if (obj[k] != null) { o[k] = obj[k]; any = true; }
         /* Some DWG codecs drop the ACI fallback when a true colour is present. */
         if (obj.color != null && obj.trueColor != null) { o.color = obj.color; any = true; }
@@ -279,8 +280,9 @@
         case 'region': e.loops.forEach((l, i) => { if (i) { /* each loop its own polyline */ } head('LWPOLYLINE', 'AcDbPolyline'); W(90, l.length); W(70, 1); W(43, 0); l.forEach((p) => { W(10, num(p.x)); W(20, num(p.y)); }); }); break;
         case 'arc': head('ARC', 'AcDbCircle'); P3(10, { x: e.cx, y: e.cy }); W(40, num(e.r)); W(100, 'AcDbArc'); W(50, deg(e.a1)); W(51, deg(e.a2)); break;
         case 'pline': {
-          head('LWPOLYLINE', 'AcDbPolyline'); W(90, e.pts.length); W(70, e.closed ? 1 : 0); W(43, 0);
-          e.pts.forEach((p, i) => { W(10, num(p.x)); W(20, num(p.y)); const b = e.bulges ? e.bulges[i] : 0; if (b) W(42, num(b)); });
+          const lv = Ent.levelOf ? Ent.levelOf(e) : null;      // at a height: in the coordinates of the drawing, with the height as elevation (38)
+          head('LWPOLYLINE', 'AcDbPolyline'); W(90, e.pts.length); W(70, e.closed ? 1 : 0); W(43, 0); if (lv) W(38, num(lv.z));
+          e.pts.forEach((p0, i) => { const p = lv && lv.m ? G.ap(lv.m, p0) : p0; W(10, num(p.x)); W(20, num(p.y)); const b = e.bulges ? e.bulges[i] : 0; if (b) W(42, num(b)); });
           break;
         }
         case 'spline': {   // the exact curve as a cubic B-spline of Bezier spans, plus the fit points
@@ -339,7 +341,7 @@
         }
         case 'hatch': {
           hatchEnt(e);
-          const hx = { ...(e.grad ? { grad: e.grad } : {}), ...(e.color != null && e.trueColor != null ? { color: e.color } : {}) };
+          const hx = { ...(Ent.hasPlane && Ent.hasPlane(e) ? { plane: e.plane } : {}), ...(e.grad ? { grad: e.grad } : {}), ...(e.color != null && e.trueColor != null ? { color: e.color } : {}) };
           if (Object.keys(hx).length || ps) xd({ ...(Object.keys(hx).length ? { x: hx } : {}), ...(ps ? { ps: true } : {}) });
           break;
         }

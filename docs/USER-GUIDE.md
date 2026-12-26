@@ -72,6 +72,7 @@ Cadora follows standard AutoCAD 2027 drafting ergonomics so existing CAD users f
 ### Coordinate Input
 - **Absolute Cartesian:** `100,50` (2D) or `100,50,25` (3D)
 - **Relative Cartesian:** `@200,0` or `@50,25,10`
+- **Height of flat objects:** the first point decides. `CIRCLE`, then `0,0,100`, then `10` draws a circle 100 above the plane you draw on; the same goes for `POLYGON`, `RECTANG`, `ARC`, `ELLIPSE`, `LINE`, `DONUT`, `TEXT` and `POINT`. Later points are put level with the first one. Lines that rise or fall are drawn with `3DPOLY`.
 - **Polar Relative:** `@50<45`
 - **Direct Distance Entry:** Move cursor in target direction (ideal with `ORTHO` or `POLAR`) and type `25` + `Enter`.
 

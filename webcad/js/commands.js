@@ -304,20 +304,25 @@ const Commands = (() => {
   }
   const TANGENTABLE = ['line', 'circle', 'arc', 'pline'];
   function* tanPicks(api, n, words, preview) {
-    const objs = [];
+    const objs = [], planes = [];
+    /* the circle lies on the plane, so also at the height, of the objects it touches */
+    const level = (pl) => { const l = pl && Ent.levelOf({ plane: pl }); return !pl || !!(l && !l.m); };
     // nothing to be tangent to: say so, instead of a bare "No object found there." at every click
     const there = api.visibleEntities ? api.visibleEntities().filter((e) => TANGENTABLE.includes(e.type)).length : n;
     if (there < 1) { api.log(`Tangent circles touch existing lines, circles, arcs or polylines: draw ${n === 3 ? 'three' : 'two'} of them first.`); return null; }
     api.log(`Click ${n === 3 ? 'three' : 'two'} lines, circles or arcs (near the side the circle should touch).`, 'muted');
     while (objs.length < n) {
-      if (preview && objs.length === n - 1) api.preview = (c) => { const h = api.pickAt ? api.pickAt(c, false) : null; const o = h != null ? tanObj(api, { id: h, pt: c }) : null; const t = o && tangentCircle([...objs, o]); return t ? [{ type: 'circle', cx: t.c.x, cy: t.c.y, r: t.r }] : []; };
+      if (preview && objs.length === n - 1) api.preview = (c) => { const h = api.pickAt ? api.pickAt(c, false) : null; const o = h != null ? tanObj(api, { id: h, pt: c }) : null; const t = o && tangentCircle([...objs, o]); return t ? [{ type: 'circle', cx: t.c.x, cy: t.c.y, r: t.r, ...(planes[0] ? { plane: planes[0] } : {}) }] : []; };
       const r = yield req('entity', `Specify point on object for ${words[objs.length]} tangent of circle`);
       api.preview = null;
       if (!r || r.id == null) return null;
       const o = tanObj(api, r);
       if (!o) { api.log('Select a line, circle, arc or polyline.'); continue; }
-      objs.push(o);
+      const pl = (api.get(r.id) || {}).plane || null;
+      if (planes.length && JSON.stringify(pl) !== JSON.stringify(planes[0]) && !(level(pl) && level(planes[0]))) { api.log('This object does not lie on the plane of the first one. Select another.'); continue; }
+      objs.push(o); planes.push(pl);
     }
+    objs.plane = planes[0];
     return objs;
   }
 
@@ -337,7 +342,7 @@ const Commands = (() => {
       const t = tangentCircle(objs, R);
       if (!t) { api.log('Circle does not exist.'); return; }
       api.S.lastRadius = t.r;
-      api.add({ type: 'circle', cx: t.c.x, cy: t.c.y, r: t.r });
+      api.add({ type: 'circle', cx: t.c.x, cy: t.c.y, r: t.r, ...(objs.plane ? { plane: Ent.clone(objs.plane) } : {}) });
       if (ttt) api.log(`Circle radius ${+t.r.toFixed(4)}.`);
       return;
     }

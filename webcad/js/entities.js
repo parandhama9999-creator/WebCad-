@@ -1025,6 +1025,13 @@ const Ent = (() => {
       z: (pl.o.z || 0) + (pl.x.z || 0) * p.x + (pl.y.z || 0) * p.y,
     }
     : { x: p.x, y: p.y, z: 0 });
+  /* an object on a plane parallel to the XY plane, facing up: its height z, and m, the way from the coordinates of the plane to
+     those of the drawing (null when they are the same); null for objects without a plane or on a slanting one */
+  const levelOf = (e) => {
+    if (!hasPlane(e)) return null;
+    const { o, x, y } = e.plane, small = (v) => Math.abs(v || 0) < 1e-9; if (!small(x.z) || !small(y.z) || x.x * y.y - x.y * y.x <= 0) return null;
+    return { z: o.z || 0, m: small(o.x) && small(o.y) && small(x.x - 1) && small(x.y) && small(y.x) && small(y.y - 1) ? null : [x.x, x.y, y.x, y.y, o.x, o.y] };
+  };
   const planeFrom3D = (pl, p) => {
     if (!pl) return P(p.x, p.y);
     const dx = p.x - pl.o.x, dy = p.y - pl.o.y, dz = (p.z || 0) - (pl.o.z || 0);
@@ -2700,7 +2707,7 @@ const Ent = (() => {
     transform, transformInPlane, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
     keepDimText, leaves, geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, arrLevelPlanes, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
     bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, shxOf: resolveShx, dimStyleOf, addFonts, fontNames, dimExtra, dimNum, dimAngText: fmtAng, dimLabel, dimTolerance, arrowShape, insertMatrix, invAff, attribItems, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
-    hasPlane, planeTo3D, planeFrom3D, planeNormal3: planeNorm3, displayPrims, viewPrims, dimPicture, dimPicSig, sealDimPictures,
+    hasPlane, levelOf, planeTo3D, planeFrom3D, planeNormal3: planeNorm3, displayPrims, viewPrims, dimPicture, dimPicSig, sealDimPictures,
     setStyleSource(fn) { styleSource = fn; },
     get precision() { return precision; }, set precision(v) { precision = v; },
     setBlockSource(fn) { blockSource = fn; },
