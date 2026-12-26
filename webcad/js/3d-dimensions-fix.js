@@ -58,9 +58,11 @@
     for (const e0 of entities) {
       if (!TEXT_TYPES.has(e0.type) && e0.type !== 'insert') continue;
       let lv; try { lv = Ent.leaves ? Ent.leaves(e0) : [e0]; } catch (_) { lv = [e0]; }
-      for (const k of lv) if (TEXT_TYPES.has(k.type) || k.type === 'insert') parts.push(k);
+      for (const k of lv) if (TEXT_TYPES.has(k.type) || k.type === 'insert') parts.push([k, e0.id]);
     }
-    for (const e of parts) {
+    const byId = new Map();      // the label elements of each object, so a hover or selection can mark them
+    const put = (id, el) => { let a = byId.get(id); if (!a) byId.set(id, a = []); a.push(el); svg.appendChild(el); };
+    for (const [e, topId] of parts) {
       const isIns = e.type === 'insert';
 
       let prims = [];
@@ -103,7 +105,7 @@
               path.setAttribute('stroke-width', Math.max(0.65, Math.min(2000, pxH) * (pr.bold ? 0.095 : lay.strokeRatio)).toFixed(2));
               path.setAttribute('stroke-linecap', 'round');
               path.setAttribute('stroke-linejoin', 'round');
-              svg.appendChild(path);
+              put(topId, path);
             }
             continue;
           }
@@ -124,11 +126,31 @@
           if (wf !== 1) tf.push(`translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${wf} 1) translate(${(-p.x).toFixed(1)} ${(-p.y).toFixed(1)})`);
           if (tf.length) text.setAttribute('transform', tf.join(' '));
           text.textContent = String(pr.s);
-          svg.appendChild(text);
+          put(topId, text);
         }
       }
     }
+    labels = byId; marked = new Map(); mark(lastSel, lastHover);
   }
 
-  window.Dim3DOverlay = { sync: syncDimensionOverlay };
+  /* Hover and selection marks on the labels: a hovered text is thickened in its own colour, a selected one turns blue. */
+  let labels = new Map(), marked = new Map();
+  function setMark(el, how) {
+    const path = el.tagName === 'path', d = el.dataset;
+    if (d.fill === undefined) { d.fill = el.getAttribute(path ? 'stroke' : 'fill') || ''; d.w = path ? el.getAttribute('stroke-width') : ''; }
+    const col = how === 'sel' ? '#4da3ff' : d.fill;
+    if (path) { el.setAttribute('stroke', col); el.setAttribute('stroke-width', how ? (parseFloat(d.w) + 1).toFixed(2) : d.w); return; }
+    el.setAttribute('fill', col);
+    if (how) { el.setAttribute('stroke', col); el.setAttribute('stroke-width', '0.8'); } else { el.removeAttribute('stroke'); el.removeAttribute('stroke-width'); }
+  }
+  let lastSel = null, lastHover = '';
+  function mark(selection, hoverId) {
+    lastSel = selection; lastHover = hoverId;
+    const want = new Map();
+    if (selection) for (const id of selection) if (labels.has(id)) want.set(id, 'sel');
+    if (hoverId && !want.has(hoverId) && labels.has(hoverId)) want.set(hoverId, 'hov');
+    for (const [id, how] of marked) if (want.get(id) !== how) { if (!want.has(id)) for (const el of labels.get(id) || []) setMark(el, null); marked.delete(id); }
+    for (const [id, how] of want) if (marked.get(id) !== how) { for (const el of labels.get(id)) setMark(el, how); marked.set(id, how); }
+  }
+  window.Dim3DOverlay = { sync: syncDimensionOverlay, mark };
 })();

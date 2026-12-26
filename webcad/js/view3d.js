@@ -30,12 +30,12 @@ const View3D = (() => {
   };
   const BG = 0x212830;
   const st = { view: 'Top', style: '2D Wireframe', quality: 'enhanced', persp: false, orbit: false, target: null, dir: null, up: null, halfH: 100 };
-  let ready = false, renderer, canvas, scene, pvRenderer, pvCanvas, pvScene, lastHideSig = '', camO, camP, gSolids, gFills, g2d, gPrev, gSel, gGrid, gHover, keyLight, fillLight, rimLight, raycaster;
+  let ready = false, renderer, canvas, scene, pvRenderer, pvCanvas, pvScene, lastHideSig = '', camO, camP, gSolids, gFills, g2d, gPrev, gSel, gGrid, keyLight, fillLight, rimLight, raycaster;
   let vcWrap, vcDecor = [], vcRoll = [], vcArrows = [], vcHi, vcHover = '', vcHome, vcWcs, vcHomeDir = null, popAt, vcRenderer, vcScene, vcCam, vcCube, vcCanvas, ucsScene, ucsCam;
   let studioEnv = null, shadowPlane = null, contextLost = false, interacting = false, idleTimer = null;
   let objCache = new WeakMap();
   const imgTexCache = new Map();
-  let lastEnts = [], lines2d = null, seg2d = null, segIds = [], textBoxes = [], snapPts = [], lastSelKey = '', lastSceneTok = '', anim = null, hoverId = null;
+  let lastEnts = [], lines2d = null, seg2d = null, segCol = [], segIds = [], textBoxes = [], snapPts = [], lastSelKey = '', lastSelOnly = null, lastHoverOnly = null, lastSceneTok = '', anim = null, hoverId = null;
   let resizeObs = null, onDocKey = null, onWinBlur = null;
 
   /* ---------------- working planes & 3D entity mapping ---------------- */
@@ -121,7 +121,7 @@ const View3D = (() => {
     });
   }
   function disposeSceneObjects() {
-    for (const grp of [gSolids, gFills, g2d, gPrev, gSel, gGrid, gHover]) {
+    for (const grp of [gSolids, gFills, g2d, gPrev, gSel, gGrid]) {
       if (!grp) continue;
       while (grp.children.length) {
         const c = grp.children.pop();
@@ -225,8 +225,8 @@ const View3D = (() => {
     shadowPlane.receiveShadow = true;
     shadowPlane.renderOrder = -5;
     scene.add(shadowPlane);
-    gGrid = new T.Group(); gFills = new T.Group(); gSolids = new T.Group(); g2d = new T.Group(); gPrev = new T.Group(); gSel = new T.Group(); gHover = new T.Group();
-    scene.add(gGrid, gFills, g2d, gSolids, gSel, gHover);
+    gGrid = new T.Group(); gFills = new T.Group(); gSolids = new T.Group(); g2d = new T.Group(); gPrev = new T.Group(); gSel = new T.Group();
+    scene.add(gGrid, gFills, g2d, gSolids, gSel);
     /* The command preview (rubber band, ghost solids) lives on its own transparent canvas over the main one, so a mouse move
        while a command runs redraws only that small layer, not the whole scene. */
     try {
@@ -473,6 +473,13 @@ const View3D = (() => {
 
   /* ---------------- scene building ---------------- */
   function colorOf(e) { return new THREE.Color(W().colorOf(e)); }
+  /* A drawing colour as the renderer needs it: its sRGB output step brightens whatever it is given, so the colour goes in as linear
+     light and comes out on screen exactly as the 2D view shows it (without this orange, greys and other mid tones were too pale). */
+  const inkCache = new Map();
+  function inkHex(hex) { let c = inkCache.get(hex); if (!c) { c = new THREE.Color(hex).convertSRGBToLinear(); inkCache.set(hex, c); } return c; }
+  /* a renderer colour back as #rrggbb, rounded (getHexString cuts off, which turned 255 into 254) */
+  const hexOf = (r, g, b) => { const f = (c) => Math.round(255 * (c < 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055)).toString(16).padStart(2, '0'); return f(r) + f(g) + f(b); };
+  const inkOf = (e) => inkHex(W().colorOf(e));
   function buildSolidObj(e) {
     const T = THREE, m = Solid3D.world(e);
     const geo = creaseGeometry(m, 30);
@@ -632,7 +639,7 @@ const View3D = (() => {
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const q of flat) { if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x; if (q.y < minY) minY = q.y; if (q.y > maxY) maxY = q.y; }
     const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, r = Math.max(1e-6, Math.hypot(maxX - minX, maxY - minY) / 2);
-    const gc1 = pr.grad ? new THREE.Color(pr.grad.c1 || '#1e64c8') : null;
+    const gc1 = pr.grad ? new THREE.Color(pr.grad.c1 || '#1e64c8') : null;   // mixed as screen colours, like the 2D gradient
     const gc2 = pr.grad ? new THREE.Color(pr.grad.c2 || '#ffffff') : null;
     const ga = pr.grad ? (pr.grad.angle || 0) : 0, gdx = Math.cos(ga), gdy = Math.sin(ga);
     const vcolAt = (q) => {
@@ -640,13 +647,13 @@ const View3D = (() => {
       const t = pr.grad.type === 'radial'
         ? Math.min(1, Math.hypot(q.x - cx, q.y - cy) / r)
         : Math.max(0, Math.min(1, 0.5 + ((q.x - cx) * gdx + (q.y - cy) * gdy) / (2 * r)));
-      return gc1.clone().lerp(gc2, t);
+      return gc1.clone().lerp(gc2, t).convertSRGBToLinear();
     };
     for (const tri of tris) {
       for (const idx of tri) {
         const q = flat[idx], w = pt3(e, q);
         pos.push(w.x, w.y, w.z);
-        const vc = pr.mask ? new THREE.Color(BG) : vcolAt(q);
+        const vc = pr.mask ? inkHex(BG) : vcolAt(q);
         vcols.push(vc.r, vc.g, vc.b);
       }
     }
@@ -671,7 +678,7 @@ const View3D = (() => {
     let tex = imgTexCache.get(e.src);
     if (!tex) {
       const img = new Image();
-      tex = new THREE.Texture(img);
+      tex = new THREE.Texture(img); tex.encoding = THREE.sRGBEncoding;
       img.onload = () => { tex.needsUpdate = true; I().render(); };
       img.src = e.src;
       imgTexCache.set(e.src, tex);
@@ -703,34 +710,111 @@ const View3D = (() => {
       return { pat: def.pat, k };
     } catch (er) { return null; }
   }
-  /* cut a polyline (points {x,y,z}) into the dashes of a pattern; the pattern runs on from one segment to the next */
-  function dashPolyline(pts, lp, emit) {
-    const { pat, k } = lp, n = pat.length;
-    const len = (v) => (v === 0 ? 0.25 : Math.abs(v)) * k;
-    let total = 0; for (let i = 0; i < pat.length; i++) total += len(pat[i]);
-    if (!(total > 0)) { for (let i = 0; i < pts.length - 1; i++) emit(pts[i], pts[i + 1]); return; }
-    let plen = 0; for (let i = 0; i < pts.length - 1; i++) plen += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y, (pts[i + 1].z || 0) - (pts[i].z || 0));
-    if (plen / total * n > 4000) { for (let i = 0; i < pts.length - 1; i++) emit(pts[i], pts[i + 1]); return; }   // far too fine to show: keep it continuous
-    let idx = 0, rem = len(pat[0]);
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i], b = pts[i + 1], L = Math.hypot(b.x - a.x, b.y - a.y, (b.z || 0) - (a.z || 0));
-      if (L < 1e-12) continue;
-      let pos = 0;
-      while (pos < L - 1e-12) {
-        const take = Math.min(rem, L - pos);
-        if (pat[idx] >= 0) {
-          const t0 = pos / L, t1 = (pos + take) / L;
-          emit({ x: a.x + (b.x - a.x) * t0, y: a.y + (b.y - a.y) * t0, z: (a.z || 0) + ((b.z || 0) - (a.z || 0)) * t0 },
-               { x: a.x + (b.x - a.x) * t1, y: a.y + (b.y - a.y) * t1, z: (a.z || 0) + ((b.z || 0) - (a.z || 0)) * t1 });
-        }
-        pos += take; rem -= take;
-        if (rem <= 1e-12) { idx = (idx + 1) % n; rem = len(pat[idx]); }
+  /* line thickness in screen pixels with the lineweight display on, by the same rule as the 2D view (1 = an ordinary thin line) */
+  function widthOf(ent) {
+    const w = W(); if (!w.S || !w.S.lwt) return 1;
+    const lay = w.layerOf ? w.layerOf(ent.layer) : null;
+    const lw = ent.lw != null ? ent.lw : lay && lay.lw != null ? lay.lw : 0.25;
+    return Math.max(1, Math.min(12, lw * 4));
+  }
+  /* ---------- dashed and wide lines ----------
+     Thin continuous lines are plain GL lines. A line with a linetype or a thickness goes through a small shader: thickness is
+     a screen-space quad per segment (GL lines are always 1 px), dashes are cut per pixel from the distance along the line, so
+     zooming costs nothing and the dash pattern keeps the drawing-unit lengths and the "too fine: draw it solid" rule of 2D. */
+  const DASH_FRAG = `
+    uniform float uN; uniform float uT; uniform float uP[8];
+    varying vec3 vC; varying float vD; varying vec2 vQ; varying float vL; varying float vHW;
+    void main() {
+      if (vHW > 0.75) {   // round ends, so corners of wide polylines close
+        if (vQ.x < 0.0 && length(vQ) > vHW) discard;
+        if (vQ.x > vL && length(vec2(vQ.x - vL, vQ.y)) > vHW) discard;
       }
+      if (uN > 0.5) {
+        float d = mod(max(vD, 0.0), uT), a = 0.0; bool on = true;
+        for (int i = 0; i < 8; i++) { if (float(i) >= uN) break; a += uP[i]; if (d < a) break; on = !on; }
+        if (!on) discard;
+      }
+      gl_FragColor = vec4(vC, 1.0);
+      #include <encodings_fragment>
+    }`;
+  const THIN_VERT = `
+    attribute vec3 color; attribute float dist;
+    varying vec3 vC; varying float vD; varying vec2 vQ; varying float vL; varying float vHW;
+    void main() { vC = color; vD = dist; vQ = vec2(0.0); vL = 0.0; vHW = 0.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+  const WIDE_VERT = `
+    attribute vec3 iA; attribute vec3 iB; attribute vec3 iC; attribute vec2 iD; attribute float iW;
+    uniform vec2 uRes;
+    varying vec3 vC; varying float vD; varying vec2 vQ; varying float vL; varying float vHW;
+    void main() {
+      vC = iC;
+      mat4 M = projectionMatrix * modelViewMatrix;
+      vec4 a = M * vec4(iA, 1.0), b = M * vec4(iB, 1.0); vec2 dd = iD;
+      const float E = 1e-4;
+      if (a.w < E && b.w < E) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+      if (a.w < E) { float t = (E - a.w) / (b.w - a.w); a = mix(a, b, t); dd.x = mix(dd.x, dd.y, t); }
+      else if (b.w < E) { float t = (E - b.w) / (a.w - b.w); b = mix(b, a, t); dd.y = mix(dd.y, dd.x, t); }
+      vec2 h = 0.5 * uRes, sa = a.xy / a.w * h, sb = b.xy / b.w * h, d = sb - sa;
+      float L = length(d), hw = 0.5 * iW, ex = iW > 1.5 ? hw : 0.0;
+      vec2 u = L > 1e-5 ? d / L : vec2(1.0, 0.0), n = vec2(-u.y, u.x);
+      bool st = position.x < 0.5;
+      float al = st ? -ex : L + ex;
+      vQ = vec2(al, position.y * hw); vL = L; vHW = hw;
+      vD = dd.x + (L > 1e-5 ? al / L : 0.0) * (dd.y - dd.x);
+      vec2 p = sa + u * al + n * position.y * hw;
+      float z = st ? a.z / a.w : b.z / b.w;
+      gl_Position = vec4(p / h, z, 1.0);
+    }`;
+  const lineMats = new Set();
+  function lineMaterial(lp, wide, opt = {}) {
+    const m = new THREE.ShaderMaterial({ vertexShader: wide ? WIDE_VERT : THIN_VERT, fragmentShader: DASH_FRAG, toneMapped: false, side: THREE.DoubleSide,
+      depthTest: opt.depthTest !== false, depthWrite: opt.depthTest !== false,
+      uniforms: { uN: { value: 0 }, uT: { value: 1 }, uP: { value: new Array(8).fill(0) }, uRes: { value: new THREE.Vector2(1, 1) } } });
+    m.userData.lp = lp || null;
+    lineMats.add(m); m.addEventListener('dispose', () => lineMats.delete(m));
+    return m;
+  }
+  /* pos: 6 numbers per segment, col: 3 per segment, dist: 2 per segment, w: 1 per segment (or one number for all) */
+  function lineObject(g, lp, wide, opt) {
+    const n = g.pos.length / 6; let geo, o;
+    if (wide) {
+      geo = new THREE.InstancedBufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0]), 3));
+      geo.setIndex([0, 1, 2, 0, 2, 3]);
+      const ib = new THREE.InstancedInterleavedBuffer(new Float32Array(g.pos), 6);
+      geo.setAttribute('iA', new THREE.InterleavedBufferAttribute(ib, 3, 0)); geo.setAttribute('iB', new THREE.InterleavedBufferAttribute(ib, 3, 3));
+      geo.setAttribute('iC', new THREE.InstancedBufferAttribute(new Float32Array(g.col), 3));
+      geo.setAttribute('iD', new THREE.InstancedBufferAttribute(g.dist ? new Float32Array(g.dist) : new Float32Array(2 * n), 2));
+      geo.setAttribute('iW', new THREE.InstancedBufferAttribute(typeof g.w === 'number' ? new Float32Array(n).fill(g.w) : new Float32Array(g.w), 1));
+      geo.instanceCount = n;
+      o = new THREE.Mesh(geo, lineMaterial(lp, true, opt));
+    } else {
+      geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(g.pos, 3));
+      const c2 = new Float32Array(6 * n); for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) c2[6 * i + j] = c2[6 * i + 3 + j] = g.col[3 * i + j];
+      geo.setAttribute('color', new THREE.BufferAttribute(c2, 3));
+      geo.setAttribute('dist', new THREE.Float32BufferAttribute(g.dist, 1));
+      o = new THREE.LineSegments(geo, lineMaterial(lp, false, opt));
+    }
+    o.frustumCulled = false; o.userData.line = { lp: lp || null, wide: !!wide, n };
+    return o;
+  }
+  /* once per frame: the dash lengths at the present zoom */
+  function updateLineMats() {
+    if (!lineMats.size) return;
+    const r = rects().cv, ppu = r.height / (2 * st.halfH);
+    for (const m of lineMats) {
+      const u = m.uniforms, lp = m.userData.lp; u.uRes.value.set(r.width, r.height);
+      u.uN.value = 0;
+      if (!lp || lp.pat.length > 8) continue;
+      let sum = 0; const px = lp.pat.map((v) => { const q = Math.max(1, Math.abs(v) * lp.k * ppu); sum += q; return q; });
+      if (sum < 6) continue;      // too fine to see: a solid line, as in 2D
+      for (let i = 0; i < 8; i++) u.uP.value[i] = i < px.length ? px[i] / ppu : 0;
+      u.uT.value = sum / ppu; u.uN.value = px.length;
     }
   }
   function syncScene() {
     const api = W().api, ents = api.visibleEntities();
-    const tok = (I().sceneToken ? I().sceneToken() : '') + '|' + ((W().doc && W().doc.annoScale) || 1);
+    const tok = (I().sceneToken ? I().sceneToken() : '') + '|' + ((W().doc && W().doc.annoScale) || 1) + '|' + (W().S && W().S.lwt ? 1 : 0) + '|' + ((W().S && W().S.ltScale) || 1);
     let changed = ents.length !== lastEnts.length || tok !== lastSceneTok;
     if (!changed) for (let i = 0; i < ents.length; i++) if (ents[i] !== lastEnts[i]) { changed = true; break; }
     if (!changed) return false;
@@ -749,13 +833,22 @@ const View3D = (() => {
     fillPos = []; fillCol = [];
     while (gFills.children.length) { const c = gFills.children.pop(); disposeObject(c); }
     // 2D geometry (with optional 3D plane), fills, images, and helixes
-    const pos = [], col = [], ids = []; textBoxes = []; snapPts = [];
+    const pos = [], col = [], ids = []; textBoxes = []; snapPts = [];     // every segment (picking, highlights): 6 numbers, one colour, one id
+    const tPos = [], tCol = [], groups = new Map();                          // what is drawn: thin continuous lines, and dashed / wide ones by pattern
+    const groupFor = (lp, wide) => { const k = (lp ? lp.pat.join(',') + '*' + lp.k : '') + (wide ? '|w' : ''); let g = groups.get(k); if (!g) { g = { lp, wide, pos: [], col: [], dist: [], w: [] }; groups.set(k, g); } return g; };
     for (const e of ents) {
       if (e.type === 'solid') continue;
-      const c = colorOf(e);
-      const add = (a, b, cc) => { const k = cc || c; pos.push(a.x, a.y, a.z || 0, b.x, b.y, b.z || 0); col.push(k.r, k.g, k.b, k.r, k.g, k.b); ids.push(e.id); };
+      const c = inkOf(e);
+      const add = (a, b, cc, g, d0, wd) => {
+        const k = cc || c, az = a.z || 0, bz = b.z || 0;
+        pos.push(a.x, a.y, az, b.x, b.y, bz); col.push(k.r, k.g, k.b); ids.push(e.id);
+        if (!g) { tPos.push(a.x, a.y, az, b.x, b.y, bz); tCol.push(k.r, k.g, k.b, k.r, k.g, k.b); return 0; }
+        const d1 = d0 + Math.hypot(b.x - a.x, b.y - a.y, bz - az);
+        g.pos.push(a.x, a.y, az, b.x, b.y, bz); g.col.push(k.r, k.g, k.b); g.dist.push(d0, d1); g.w.push(wd);
+        return d1;
+      };
       // dimension styles and imported dimension pictures carry their own line colours: 3D shows them like 2D does
-      const primColour = (q) => { if (q._c) return q._c; if (!q.color) return null; let k = primCols.get(q.color); if (k === undefined) { try { k = new THREE.Color(q.color); } catch (er) { k = null; } primCols.set(q.color, k); } return k; };
+      const primColour = (q) => { if (q._c) return q._c; if (!q.color) return null; let k = primCols.get(q.color); if (k === undefined) { try { k = inkHex(q.color); } catch (er) { k = null; } primCols.set(q.color, k); } return k; };
       if (e.type === 'helix') {
         const p = Solid3D.helixPath(e);
         if (p.length) {
@@ -774,21 +867,24 @@ const View3D = (() => {
           /* A block reference, or an unedited imported dimension (shown from its original picture), is drawn from its contents with
              the colour and linetype each part ends up with, exactly as the 2D view does. */
           pr = [];
-          for (const k of lv) { if (k.type === 'image') addImageQuad(k); const ck = colorOf(k), kp = patternOf(k); for (const q of Ent.prims(k)) pr.push({ ...q, _c: ck, _lp: kp }); }
+          for (const k of lv) { if (k.type === 'image') addImageQuad(k); const ck = inkOf(k), kp = patternOf(k), kw = widthOf(k); for (const q of Ent.prims(k)) pr.push({ ...q, _c: ck, _lp: kp, _w: kw }); }
         }
       } catch (er) { continue; }
       // an array with levels (or an insert with an elevation) is drawn once per level plane
-      const entPat = patternOf(e);
+      const entPat = patternOf(e), entW = widthOf(e);
       const lvl = e.type === 'insert' && (e.z || (e.arr && (e.arr.levels | 0) > 1)) && Ent.arrLevelPlanes ? Ent.arrLevelPlanes(e) : null;
       for (const lp of lvl || [undefined]) {
         const E = lp === undefined ? e : { plane: lp };
         for (const q of pr) {
           if (q.k === 'text') { try { textBoxes.push({ id: e.id, poly: Ent.textRect(q).map((w) => pt3(E, w)) }); } catch (er) {} continue; }
-          if (q.k === 'fill' && (!lvl || lp === lvl[0])) addFillMesh(e, q, q._c || c);
-          const qc = primColour(q), lp = q._lp !== undefined ? q._lp : entPat;
+          const qc = primColour(q);
+          if (q.k === 'fill' && (!lvl || lp === lvl[0])) addFillMesh(e, q, qc || c);
+          else if (q.k === 'tri' && q.pts && q.pts.length > 2) addFillMesh(E, { loops: [q.pts] }, qc || c);     // arrowheads are filled, as in 2D
+          const dash = q._lp !== undefined ? q._lp : entPat, wd = q.k === 'fill' ? 1 : q._w || entW, wide = wd > 1.01;
+          const grp = dash || wide ? groupFor(dash, wide) : null;
           for (const pl of Ent.tessAll(q)) {
-            if (lp && pl.length > 1) dashPolyline(pl.map((u) => pt3(E, u)), lp, (a2, b2) => add(a2, b2, qc));
-            else for (let i = 0; i < pl.length - 1; i++) add(pt3(E, pl[i]), pt3(E, pl[i + 1]), qc);
+            let d = 0, a = pl.length ? pt3(E, pl[0]) : null;
+            for (let i = 1; i < pl.length; i++) { const b2 = pt3(E, pl[i]); d = add(a, b2, qc, grp, d, wd); a = b2; }
           }
         }
         if (snapPts.length < 40000) try { for (const s of Ent.snaps(e)) {
@@ -806,15 +902,17 @@ const View3D = (() => {
       }
       for (const c of Solid3D.centers(o.userData.e)) snapPts.push([c[0], c[1], c[2], 'cen']);
     }
-    if (lines2d) { g2d.remove(lines2d); lines2d.geometry.dispose(); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    while (g2d.children.length) disposeObject(g2d.children.pop());
+    for (const gr of groups.values()) g2d.add(lineObject(gr, gr.lp, gr.wide));
+    lastSelOnly = lastHoverOnly = null;      // highlights are copies of these segments: rebuild them too, or they stay where the object was
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(tPos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(tCol, 3));
     lines2d = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ toneMapped: false, vertexColors: true })); g2d.add(lines2d);
     /* A drawing with very many line segments draws only every second one while the view is orbited or panned (lite index),
        and everything again when it stops. */
     lines2d.userData.lite = null;
-    if (pos.length / 3 > 120000) { const n = Math.floor(pos.length / 6), ix = new Uint32Array(Math.ceil(n / 2) * 2); let k = 0; for (let m = 0; m < n; m += 2) { ix[k++] = 2 * m; ix[k++] = 2 * m + 1; } lines2d.userData.lite = ix.subarray(0, k); }
+    if (tPos.length / 3 > 120000) { const n = Math.floor(tPos.length / 6), ix = new Uint32Array(Math.ceil(n / 2) * 2); let k = 0; for (let m = 0; m < n; m += 2) { ix[k++] = 2 * m; ix[k++] = 2 * m + 1; } lines2d.userData.lite = ix.subarray(0, k); }
     if (interacting) liteLines(true);
-    seg2d = pos; segIds = ids;
+    seg2d = Float64Array.from(pos); segIds = ids; segCol = col;
     const b = bounds(); sceneR = b.isEmpty() ? 100 : Math.max(1, b.getSize(new THREE.Vector3()).length());
     return true;
   }
@@ -830,30 +928,71 @@ const View3D = (() => {
   }
   /* Selection and hover highlights: every selected object goes into ONE pair of line objects (a hundred selected objects used to
      mean two hundred draw calls and materials), and the selection is rebuilt only when it changes, not on every hover change. */
-  let lastSelOnly = null, lastHoverOnly = null;
-  function syncSelection() {
-    const sel = W().selection, selKey = [...sel].join(','), hovKey = hoverId || '';
-    const selChanged = selKey !== lastSelOnly, hovChanged = hovKey !== lastHoverOnly || (selChanged && hoverId);
-    if (!selChanged && !hovChanged) return;
-    lastSelOnly = selKey; lastHoverOnly = hovKey;
-    lastSelKey = selKey + '|' + hovKey;
-    const clear = (gg) => { while (gg.children.length) { const c = gg.children.pop(); if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); } };
-    const collect = (ids, pos) => {
-      for (const id of ids) {
-        const o = gSolids.children.find((x) => x.userData.id === id);
-        if (o) { for (const x of o.children[1].geometry.attributes.position.array) pos.push(x); const s2 = o.children[2].geometry.attributes.position; if (s2) for (const x of s2.array) pos.push(x); }
-        else { const ks = segsOf(id); if (ks) for (const k of ks) for (let j = 0; j < 6; j++) pos.push(seg2d[6 * k + j]); }
+  const clearGroup = (gg) => { while (gg.children.length) disposeObject(gg.children.pop()); };
+  /* the segments of some objects, for a highlight; own: keep each object's own colour  */
+  function collectSegs(ids, own) {
+    const g = { pos: [], col: [], w: 1 };
+    for (const id of ids) {
+      const o = gSolids.children.find((x) => x.userData.id === id);
+      if (o) {
+        for (const ch of [o.children[1], o.children[2]]) { const at = ch && ch.geometry.attributes.position; if (at) for (const x of at.array) g.pos.push(x); }
+        while (g.col.length < g.pos.length / 2) g.col.push(0.347, 0.631, 1);
+        continue;
       }
-    };
-    const build = (grp, pos, color, op) => {
-      if (!pos.length) return;
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      grp.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ toneMapped: false, color, depthTest: true, transparent: true, opacity: op })));
-      grp.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ toneMapped: false, color, depthTest: false, transparent: true, opacity: op * 0.25 })));
-    };
-    if (selChanged) { clear(gSel); const pos = []; collect(sel, pos); build(gSel, pos, 0x4da3ff, 0.95); }
-    clear(gHover);
-    if (hoverId && !sel.has(hoverId)) { const pos = []; collect([hoverId], pos); build(gHover, pos, 0x9fd0ff, 0.6); }
+      const ks = segsOf(id); if (!ks) continue;
+      for (const n of ks) {
+        for (let j = 0; j < 6; j++) g.pos.push(seg2d[6 * n + j]);
+        if (own) g.col.push(segCol[3 * n], segCol[3 * n + 1], segCol[3 * n + 2]); else g.col.push(0, 0, 0);
+      }
+    }
+    return g;
+  }
+  /* Selection: wide blue lines in the scene (with a faint copy through solids), rebuilt when the selection or the drawing changes. */
+  function syncSelection() {
+    const sel = W().selection, selKey = [...sel].join(',');
+    if (selKey !== lastSelOnly) {
+      lastSelOnly = selKey; lastSelKey = selKey; lastHoverOnly = null;
+      clearGroup(gSel);
+      const g = collectSegs(sel, false);
+      if (g.pos.length) {
+        const blue = inkHex(0x4da3ff); g.col = []; for (let i = 0; i < g.pos.length / 6; i++) g.col.push(blue.r, blue.g, blue.b);
+        g.w = 2.4;
+        const front = lineObject(g, null, true); front.renderOrder = 5; gSel.add(front);
+        if (gSolids.children.length) {
+          const back = new THREE.BufferGeometry(); back.setAttribute('position', new THREE.Float32BufferAttribute(g.pos, 3));
+          gSel.add(new THREE.LineSegments(back, new THREE.LineBasicMaterial({ toneMapped: false, color: blue, depthTest: false, transparent: true, opacity: 0.25 })));
+        }
+      }
+    }
+    syncHover();
+  }
+  /* The object under the pointer: thicker, in its own colour, like the 2D view. It is drawn on the cursor's own 2D canvas, so moving
+     over a crowded drawing redraws no WebGL layer at all. The projected outline is kept while the camera stands still. */
+  let hoverPaths = null, hoverPathKey = '', hoverFor = null;
+  function syncHover() {
+    const key = hoverId && !W().selection.has(hoverId) ? hoverId : '';
+    lastHoverOnly = key;
+    if (window.Dim3DOverlay && Dim3DOverlay.mark) Dim3DOverlay.mark(W().selection, key);
+  }
+  function drawHover(x) {
+    if (!lastHoverOnly || interacting || hoverId !== lastHoverOnly) return;
+    const key = lastHoverOnly + '|' + viewKey();
+    if (key !== hoverPathKey || hoverFor !== segIds) {
+      hoverPathKey = key; hoverFor = segIds; hoverPaths = new Map();
+      const g = collectSegs([lastHoverOnly], true), r = rects().cv, c = cam(), va = new THREE.Vector3(), vb = new THREE.Vector3();
+      c.updateMatrixWorld(); c.matrixWorldInverse.copy(c.matrixWorld).invert();
+      const M = new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
+      for (let i = 0, n = g.pos.length / 6; i < n; i++) {
+        const o = 6 * i; va.set(g.pos[o], g.pos[o + 1], g.pos[o + 2]).applyMatrix4(M); vb.set(g.pos[o + 3], g.pos[o + 4], g.pos[o + 5]).applyMatrix4(M);
+        if (va.z < -1 || va.z > 1 || vb.z < -1 || vb.z > 1) continue;
+        const h = '#' + hexOf(g.col[3 * i], g.col[3 * i + 1], g.col[3 * i + 2]);
+        let p = hoverPaths.get(h); if (!p) { p = new Path2D(); hoverPaths.set(h, p); }
+        p.moveTo((va.x + 1) / 2 * r.width, (1 - va.y) / 2 * r.height); p.lineTo((vb.x + 1) / 2 * r.width, (1 - vb.y) / 2 * r.height);
+      }
+    }
+    x.lineWidth = 2.6; x.lineCap = 'round'; x.setLineDash([]);
+    for (const [h, p] of hoverPaths) { x.strokeStyle = h; x.stroke(p); }
+    x.lineCap = 'butt';
   }
   /* Working-plane grid: covers the whole viewport, minor lines every 1/2/5×10ⁿ units (at least ~12 px apart),
      stronger major lines, the plane's two axes in their world-axis colours (X red, Y green, Z blue),
@@ -1003,8 +1142,36 @@ const View3D = (() => {
 
   /* ---------------- drawing ---------------- */
   const hideSig = () => { const h = W().api.previewHide; return h && h.size ? [...h].join(',') : ''; };
+  let pvFlat = false, pvLit = false;
+  function drawFlatPreview(x) {
+    if (!pvFlat || !gPrev.children.length) return;
+    const r = rects().cv, c = cam(), v = new THREE.Vector3(), w = new THREE.Vector3();
+    c.updateMatrixWorld(); c.matrixWorldInverse.copy(c.matrixWorld).invert();
+    const M = new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse), X = (q) => (q.x + 1) / 2 * r.width, Y = (q) => (1 - q.y) / 2 * r.height;
+    x.setLineDash([]); x.lineWidth = 1.2;
+    for (const o of gPrev.children) {
+      const at = o.geometry.attributes.position, m = o.material;
+      x.strokeStyle = x.fillStyle = '#' + m.color.getHexString(); x.globalAlpha = m.transparent ? m.opacity : 1;
+      if (o.isPoints) { for (let i = 0; i < at.count; i++) { v.fromBufferAttribute(at, i).applyMatrix4(M); if (v.z >= -1 && v.z <= 1) x.fillRect(X(v) - m.size / 2, Y(v) - m.size / 2, m.size, m.size); } continue; }
+      x.beginPath();
+      for (let i = 0; i + 1 < at.count; i += 2) {
+        v.fromBufferAttribute(at, i).applyMatrix4(M); w.fromBufferAttribute(at, i + 1).applyMatrix4(M);
+        if (v.z < -1 || v.z > 1 || w.z < -1 || w.z > 1) continue;
+        x.moveTo(X(v), Y(v)); x.lineTo(X(w), Y(w));
+      }
+      x.stroke();
+    }
+    x.globalAlpha = 1;
+  }
   function renderPreview(c) {
     if (!pvRenderer) return;
+    /* A preview made of lines only (rubber band, dimension, moved outline) is drawn on the cursor's 2D canvas, which costs next to
+       nothing; the WebGL preview layer is used for ghost solids and very large outlines, and wiped once when it is not needed. */
+    let segs = 0;
+    pvFlat = gPrev.children.every((o) => (o.isLineSegments || o.isPoints) && (segs += o.geometry.attributes.position.count / 2) < 20000);
+    gPrev.visible = !pvFlat;
+    if (pvFlat && !pvLit) return;
+    pvLit = !pvFlat;
     pvRenderer.setViewport(0, 0, pvCanvas.width / pvRenderer.getPixelRatio(), pvCanvas.height / pvRenderer.getPixelRatio());
     pvRenderer.render(pvScene, c || cam());
   }
@@ -1014,7 +1181,8 @@ const View3D = (() => {
     if (!active() || contextLost || !pvRenderer) return false;
     if (hideSig() !== lastHideSig) return false;
     const c = cam();
-    syncPreview(); renderPreview(c); drawCursor();
+    syncHover(); syncPreview(); renderPreview(c);
+    drawCursor();
     return true;
   }
   function draw() {
@@ -1060,6 +1228,7 @@ const View3D = (() => {
     fillLight.target.position.copy(st.target);
     rimLight.position.copy(st.target).addScaledVector(st.dir, -dist * 0.9).addScaledVector(right, -dist * 0.4).addScaledVector(up, dist * 0.85);
     rimLight.target.position.copy(st.target);
+    updateLineMats();
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, canvas.width / renderer.getPixelRatio(), canvas.height / renderer.getPixelRatio());
     renderer.render(scene, c);
@@ -1405,21 +1574,115 @@ const View3D = (() => {
     const pl = new THREE.Plane().setFromNormalAndCoplanarPoint(n, p0), out = new THREE.Vector3();
     return ray.intersectPlane(pl, out) ? out : st.target.clone();
   }
-  function compute3DPoint(cx, cy) {
-    snapHit = null;
+  /* screen positions of all snap points, kept until the camera or the drawing changes (projecting ~40 000 points on every mouse
+     move was a good part of the pointer's cost) */
+  const viewKey = () => { const r = rects().cv; return [st.halfH, st.persp, st.dir.x, st.dir.y, st.dir.z, st.up.x, st.up.y, st.up.z, st.target.x, st.target.y, st.target.z, r.width, r.height].join(); };
+  let snapScr = null, snapScrKey = '', snapScrFor = null;
+  function snapScreen() {
+    const r = rects().cv, key = viewKey();
+    if (snapScr && key === snapScrKey && snapScrFor === snapPts) return snapScr;
+    snapScrKey = key; snapScrFor = snapPts;
+    const out = new Float32Array(2 * snapPts.length), v = new THREE.Vector3(), c = cam();
+    c.updateMatrixWorld(); c.matrixWorldInverse.copy(c.matrixWorld).invert();
+    const M = new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
+    for (let i = 0; i < snapPts.length; i++) {
+      const p = snapPts[i]; v.set(p[0], p[1], p[2]).applyMatrix4(M);
+      if (v.z < -1 || v.z > 1) { out[2 * i] = out[2 * i + 1] = 1e9; continue; }
+      out[2 * i] = (v.x + 1) / 2 * r.width; out[2 * i + 1] = (1 - v.y) / 2 * r.height;
+    }
+    return (snapScr = out);
+  }
+  const isXY = (pl) => !pl || (Math.abs(pl.x.x - 1) < 1e-9 && Math.abs(pl.y.y - 1) < 1e-9 && Math.abs(pl.o.x) + Math.abs(pl.o.y) + Math.abs(pl.o.z || 0) < 1e-9);
+  function findSnap3D(cx, cy, rq, cobj) {
     const r = rects().cv, sx = cx - r.left, sy = cy - r.top;
     const one = I().oneShot ? I().oneShot() : null;   // a typed or picked one-time snap (MID, END, NONE ...)
-    if ((W().S.osnap || one) && one !== 'none' && snapPts.length) {
-      let best = null, bd = 11;
-      const c = cam(), v = new THREE.Vector3();
-      const modes = one ? { [one]: true } : (W().S.osnapModes || {});
-      for (const p of snapPts) {
-        if (one ? !modes[p[3]] : modes[p[3]] === false) continue;   // a snap type switched off in Drafting Settings
-        v.set(p[0], p[1], p[2]).project(c); if (v.z < -1 || v.z > 1) continue;
-        const d = Math.hypot((v.x + 1) / 2 * r.width - sx, (1 - v.y) / 2 * r.height - sy);
-        if (d < bd) { bd = d; best = p; }
+    if (!(W().S.osnap || one) || one === 'none' || rq.noSnap) return null;
+    const ap = W().S.aperture || 12, modes = one ? { [one]: true } : (W().S.osnapModes || {});
+    let best = null, bd = ap;
+    const scr = snapScreen();
+    for (let i = 0; i < snapPts.length; i++) {
+      const dx = scr[2 * i] - sx, dy = scr[2 * i + 1] - sy;
+      if (dx > bd || dx < -bd || dy > bd || dy < -bd) continue;
+      const k = snapPts[i][3]; if (one ? !modes[k] : modes[k] === false) continue;   // a snap type switched off in Drafting Settings
+      const d = Math.hypot(dx, dy); if (d < bd) { bd = d; best = snapPts[i]; }
+    }
+    /* Intersection, perpendicular, tangent and nearest are found by the 2D search, for objects lying in the world XY plane */
+    const pl = cobj && cobj.plane !== undefined ? cobj.plane : VIEW_PLANES[st.view] || null;
+    if (I().findSnapAt && isXY(pl) && Math.abs(st.dir.z) > 0.1) {
+      const p = planePoint(cx, cy, null), base = rq.base && !(Math.abs(rq.base.z || 0) > 1e-9) ? rq.base : null;
+      const q = I().findSnapAt({ x: p.x, y: p.y }, r.height / (2 * st.halfH) * Math.max(0.2, Math.abs(st.dir.z)), base, rq.ignoreId);
+      if (q) {
+        const t = toScreen([q.x, q.y, 0]), d = Math.hypot(t[0] - sx, t[1] - sy);
+        if (d < ap && (!best || (q.k !== 'nea' && d < bd - 2))) best = [q.x, q.y, 0, q.k];
       }
-      if (best) { snapHit = best; return new THREE.Vector3(best[0], best[1], best[2]); }
+    }
+    return best;
+  }
+  /* Object snap tracking: rest on a snap point to acquire it (rest on it again to drop it); the pointer then locks to lines through
+     the acquired points along the working plane's axes (plus the polar angles with Polar on, plus Z for solid commands), and to where
+     two such lines cross. The list of points is shared with the 2D view. */
+  let trackHit = null, polarHit = null, acqKey = '', acqTimer = null;
+  const wantsPoint = (r) => !!r && ['point', 'distance', 'angle'].includes(r.type);
+  function trackedWorld(pl) {
+    const list = I().tracked ? I().tracked() : [];
+    return list.map((t) => {
+      let w = t._w ? { x: t._w.x, y: t._w.y, z: t._w.z || 0 } : pl ? Ent.planeTo3D(pl, t) : { x: t.x, y: t.y, z: t.z || 0 };
+      if (pl) w = Ent.planeTo3D(pl, Ent.planeFrom3D(pl, w));      // on the plane being drawn on
+      return new THREE.Vector3(w.x, w.y, w.z || 0);
+    });
+  }
+  function findTrack(cx, cy, pl, solid) {
+    const pts = trackedWorld(pl); if (!pts.length) return null;
+    const r = rects().cv, sx = cx - r.left, sy = cy - r.top, S = W().S || {}, ppu = r.height / (2 * st.halfH);
+    const ax = pl ? pl.x : V(1, 0, 0), ay = pl ? pl.y : V(0, 1, 0), dirs = [];
+    const angs = [0, 90]; if (S.polar) for (let k = 1; k * S.polarInc < 180; k++) if ((k * S.polarInc) % 90) angs.push(k * S.polarInc);
+    for (const a of angs) { const c = Math.cos(G.rad(a)), n = Math.sin(G.rad(a)); dirs.push(new THREE.Vector3(ax.x * c + ay.x * n, ax.y * c + ay.y * n, (ax.z || 0) * c + (ay.z || 0) * n)); }
+    if (solid) dirs.push(new THREE.Vector3(0, 0, 1));
+    raycaster.setFromCamera(ndcOf(cx, cy), cam());
+    const ro = raycaster.ray.origin, rd = raycaster.ray.direction, cands = [];
+    for (const t of pts) for (const u of dirs) {
+      const b = u.dot(rd), den = 1 - b * b; if (den < 1e-3) continue;      // seen end-on
+      const w0 = t.clone().sub(ro), k = (b * rd.dot(w0) - u.dot(w0)) / den, q = t.clone().addScaledVector(u, k), s = toScreen([q.x, q.y, q.z]);
+      const d = Math.hypot(s[0] - sx, s[1] - sy);
+      if (s[2] >= -1 && s[2] <= 1 && d < 8) cands.push({ t, u, q, d });
+    }
+    if (!cands.length) return null;
+    cands.sort((a, b) => a.d - b.d);
+    for (let i = 0; i < cands.length; i++) for (let j = i + 1; j < cands.length; j++) {
+      const A = cands[i], B = cands[j], b = A.u.dot(B.u), den = 1 - b * b; if (den < 1e-9 || A.t === B.t) continue;
+      const w0 = A.t.clone().sub(B.t), dA = A.u.dot(w0), dB = B.u.dot(w0);
+      const X = A.t.clone().addScaledVector(A.u, (b * dB - dA) / den), Y = B.t.clone().addScaledVector(B.u, (dB - b * dA) / den);
+      if (X.distanceTo(Y) * ppu > 0.5) continue;                             // the lines pass each other in space
+      const s = toScreen([X.x, X.y, X.z]);
+      if (Math.hypot(s[0] - sx, s[1] - sy) < 12) return { p: X, lines: [A, B] };
+    }
+    return { p: cands[0].q, lines: [cands[0]] };
+  }
+  /* called on every pointer move: the pause on a snap point that acquires it */
+  function acquireTrack() {
+    const r = req(), S = W().S || {};
+    if (!S.otrack || !snapHit || !wantsPoint(r) || !I().toggleTracked) { acqKey = ''; clearTimeout(acqTimer); return; }
+    const key = snapHit.slice(0, 3).map((v) => (v || 0).toFixed(9)).join();
+    if (key === acqKey) return;
+    acqKey = key; clearTimeout(acqTimer);
+    const w = { x: snapHit[0], y: snapHit[1], z: snapHit[2] || 0 };
+    acqTimer = setTimeout(() => {
+      if (!active() || !wantsPoint(req())) return;
+      const cobj = I().cmd ? I().cmd() : null, lp = cobj && cobj.plane ? Ent.planeFrom3D(cobj.plane, w) : w;
+      I().toggleTracked({ x: lp.x, y: lp.y, _w: w }); drawCursor();
+    }, 420);
+  }
+  function compute3DPoint(cx, cy) {
+    snapHit = null; trackHit = null; polarHit = null;
+    {
+      const rq0 = req(), cm = I().cmd ? I().cmd() : null;
+      if (wantsPoint(rq0)) {
+        snapHit = findSnap3D(cx, cy, rq0, cm);
+        if (snapHit) return new THREE.Vector3(snapHit[0], snapHit[1], snapHit[2]);
+        const solid = !cm || SOLID_CMDS.has(cm.name);
+        trackHit = findTrack(cx, cy, solid ? null : cm.plane !== undefined ? cm.plane : VIEW_PLANES[st.view] || workingPlane() || null, solid);
+        if (trackHit) return trackHit.p.clone();
+      }
     }
     const cobj = I().cmd ? I().cmd() : null;
     const rq = req();
@@ -1440,9 +1703,10 @@ const View3D = (() => {
           if (S.ortho) {
             lp = Math.abs(dx) >= Math.abs(dy) ? { x: lp.x, y: lb.y } : { x: lb.x, y: lp.y };
           } else if (S.polar) {
-            const step = G.rad(S.polarInc || 45), a = Math.atan2(dy, dx), k = Math.round(a / step) * step;
-            let da = Math.abs(a - k) % (Math.PI * 2); if (da > Math.PI) da = Math.PI * 2 - da;
-            if (da < 0.08) lp = { x: lb.x + len * Math.cos(k), y: lb.y + len * Math.sin(k) };
+            const step = G.rad(S.polarInc || 45), k = Math.round(Math.atan2(dy, dx) / step) * step, al = dx * Math.cos(k) + dy * Math.sin(k);
+            const on = { x: lb.x + al * Math.cos(k), y: lb.y + al * Math.sin(k) }, w0 = Ent.planeTo3D(pl, lp), w1 = Ent.planeTo3D(pl, on), wb = Ent.planeTo3D(pl, lb);
+            const s0 = toScreen([w0.x, w0.y, w0.z || 0]), s1 = toScreen([w1.x, w1.y, w1.z || 0]), sb = toScreen([wb.x, wb.y, wb.z || 0]);
+            if (Math.hypot(s0[0] - s1[0], s0[1] - s1[1]) < 10 && Math.hypot(s0[0] - sb[0], s0[1] - sb[1]) > 10) { lp = on; polarHit = { a: sb, b: s1, len: Math.abs(al), ang: k }; }
           }
         }
       }
@@ -1639,8 +1903,9 @@ const View3D = (() => {
           const { clientX, clientY } = lastMoveEv;
           const p = compute3DPoint(clientX, clientY);
           const r = req();
+          acquireTrack();
           if (r && r.zDir && r.base) {
-            snapHit = null;
+            snapHit = trackHit = polarHit = null;
             const h = heightAt(clientX, clientY, r.base, r.zDir);
             const d = Array.isArray(r.zDir) ? r.zDir : [0, 0, 1];
             setCursor({ x: r.base.x + d[0] * h, y: r.base.y + d[1] * h, z: (r.base.z || 0) + d[2] * h });
@@ -1654,9 +1919,9 @@ const View3D = (() => {
           if (I().sync3dCursor) I().sync3dCursor(cursor3, snapHit, clientX, clientY, hoverId, hg, r && r.zDir ? cursor3.h : null);
           // nothing but the cursor moved (no command, no window, same hovered object): redraw the 2D cursor layer only,
           // not the whole WebGL scene - this is what keeps the pointer smooth on slow graphics
-          if (!win && hv === prevHover && !anim && !interacting) {
-            if (!r) { drawCursor(); return; }
-            if (drawPreviewOnly()) return;
+          if (!anim && !interacting) {
+            if (win || !r) { syncHover(); drawCursor(); return; }     // hover highlight and selection window are drawn on the cursor layer
+            if (drawPreviewOnly()) return;                            // the command preview has a light layer of its own
           }
           I().render();
         });
@@ -1780,6 +2045,7 @@ const View3D = (() => {
     ov.hidden = !active();
     if (ov.width !== Math.round(r.width * dpr)) { ov.width = Math.round(r.width * dpr); ov.height = Math.round(r.height * dpr); ov.style.width = r.width + 'px'; ov.style.height = r.height + 'px'; }
     const x = ov.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, r.width, r.height);
+    drawHover(x); drawFlatPreview(x);
     const sel = W().selection;
     if (sel.size && sel.size <= 50 && (!I().req() || !I().cmd())) {
       const hg = mouse.in ? gripAt3D(mouse.x, mouse.y) : null;
@@ -1809,7 +2075,29 @@ const View3D = (() => {
     x.strokeStyle = '#e6e9ee'; x.lineWidth = 1;
     if (!st.orbit) { x.beginPath(); x.moveTo(sx - 18, sy); x.lineTo(sx + 18, sy); x.moveTo(sx, sy - 18); x.lineTo(sx, sy + 18); x.stroke(); x.strokeRect(sx - 4, sy - 4, 8, 8); }
     else { x.beginPath(); x.arc(sx, sy, 10, 0.3, Math.PI * 1.7); x.stroke(); }
-    if (snapHit) { const [px, py] = toScreen(snapHit); x.strokeStyle = '#ffd34d'; x.lineWidth = 2; if (snapHit[3] === 'mid') { x.beginPath(); x.moveTo(px, py - 7); x.lineTo(px + 7, py + 6); x.lineTo(px - 7, py + 6); x.closePath(); x.stroke(); } else if (snapHit[3] === 'cen') { x.beginPath(); x.arc(px, py, 6, 0, Math.PI * 2); x.stroke(); } else x.strokeRect(px - 6, py - 6, 12, 12); }
+    /* tracking, polar and snap guides, drawn as in the 2D view */
+    const guide = (a, b2, both) => {
+      const dx = b2[0] - a[0], dy = b2[1] - a[1], L = Math.hypot(dx, dy); if (L < 1e-6) return;
+      const far = 2 * (r.width + r.height) + L, ux = dx / L * far, uy = dy / L * far;
+      x.beginPath(); x.moveTo(both ? a[0] - ux : a[0], both ? a[1] - uy : a[1]); x.lineTo(a[0] + ux, a[1] + uy); x.stroke();
+    };
+    const wantPt = wantsPoint(I().req()), deg = (v) => +(((v * 180 / Math.PI) % 360 + 360) % 360).toFixed(1), F = Ent.fmt;
+    if (wantPt) {
+      const cm = I().cmd ? I().cmd() : null, pl = !cm || SOLID_CMDS.has(cm.name) ? null : cm.plane !== undefined ? cm.plane : VIEW_PLANES[st.view] || workingPlane() || null;
+      x.strokeStyle = '#3fd36b'; x.lineWidth = 1.5;
+      for (const t of trackedWorld(pl)) { const s = toScreen([t.x, t.y, t.z]); if (s[2] < -1 || s[2] > 1) continue; x.beginPath(); x.moveTo(s[0] - 4, s[1]); x.lineTo(s[0] + 4, s[1]); x.moveTo(s[0], s[1] - 4); x.lineTo(s[0], s[1] + 4); x.stroke(); }
+      x.lineWidth = 1; x.setLineDash([2, 4]);
+      const step = st.halfH * 0.2;
+      if (trackHit) for (const l of trackHit.lines) { const q = l.t.clone().addScaledVector(l.u, step); guide(toScreen([l.t.x, l.t.y, l.t.z]), toScreen([q.x, q.y, q.z]), true); }
+      if (polarHit) guide(polarHit.a, polarHit.b, false);
+      x.setLineDash([]);
+      if (snapHit) { const [px, py] = toScreen(snapHit); if (I().drawSnapMarkerOn) I().drawSnapMarkerOn(x, px, py, snapHit[3]); }
+      else if (trackHit) {
+        const l = trackHit.lines[0], d = trackHit.p.clone().sub(l.t), ax = pl ? pl.x : V(1, 0, 0), ay = pl ? pl.y : V(0, 1, 0);
+        const along = Math.abs(l.u.z) > 0.999 && !pl ? (d.z >= 0 ? '+Z' : '-Z') : deg(Math.atan2(d.x * ay.x + d.y * ay.y + d.z * (ay.z || 0), d.x * ax.x + d.y * ax.y + d.z * (ax.z || 0))) + '°';
+        if (I().labelOn) I().labelOn(x, trackHit.lines.length > 1 ? 'Intersection of tracking paths' : `Tracking: ${F(d.length())} < ${along}`, sx + 14, sy - 34, '#3fd36b');
+      } else if (polarHit && I().labelOn) I().labelOn(x, `Polar: ${F(polarHit.len)} < ${deg(polarHit.ang)}°`, sx + 14, sy - 34, '#3fd36b');
+    }
     if (win && win.fence && win.drag && win.path.length > 1) {
       x.beginPath(); win.path.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py)));
       x.strokeStyle = '#ff6b6b'; x.setLineDash([6, 4]); x.lineWidth = 1.5; x.stroke(); x.setLineDash([]);
@@ -1898,7 +2186,7 @@ const View3D = (() => {
     if (W()._int && W()._int.saveSettings) W()._int.saveSettings();
     syncVisibility();
   }
-  function clearTransient() { hoverId = null; win = null; snapHit = null; orbitDrag = panDrag = null; }
+  function clearTransient() { hoverId = null; win = null; snapHit = trackHit = polarHit = null; acqKey = ''; clearTimeout(acqTimer); orbitDrag = panDrag = null; }
   function setState(s) {
     if (!s) return;
     if (s.target && typeof s.target.x === 'number') st.target.set(s.target.x, s.target.y, s.target.z || 0);
@@ -1932,12 +2220,10 @@ const View3D = (() => {
     get gridBuilds() { return gridBuilds; },
     /* what the 3D scene holds for the drawing's lines: segment count and how many of each colour (used by tests) */
     sceneStats() {
-      const out = { segments: 0, colours: {}, fillTriangles: 0, images: 0, toneMapped: false };
-      if (lines2d) {
-        const c = lines2d.geometry.attributes.color, n = lines2d.geometry.attributes.position.count;
-        out.segments = n / 2; out.toneMapped = !!lines2d.material.toneMapped || gFills.children.some((m) => m.material.toneMapped);
-        for (let i = 0; i < n; i += 2) { const k = new THREE.Color(c.getX(i), c.getY(i), c.getZ(i)).getHexString(); out.colours[k] = (out.colours[k] || 0) + 1; }
-      }
+      const out = { segments: segIds.length, colours: {}, fillTriangles: 0, images: 0, toneMapped: false, dashed: 0, wide: 0 };
+      for (let i = 0; i < segIds.length; i++) { const h = hexOf(segCol[3 * i], segCol[3 * i + 1], segCol[3 * i + 2]); out.colours[h] = (out.colours[h] || 0) + 1; }
+      for (const o of g2d.children) { out.toneMapped = out.toneMapped || !!o.material.toneMapped; const l = o.userData.line; if (l) { if (l.lp) out.dashed += l.n; if (l.wide) out.wide += l.n; } }
+      out.toneMapped = out.toneMapped || gFills.children.some((m) => m.material.toneMapped);
       for (const m of gFills.children) { if (m.userData.fills) out.fillTriangles += m.geometry.attributes.position.count / 3; else out.images++; }
       return out;
     },
@@ -1945,6 +2231,7 @@ const View3D = (() => {
     VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, WS_VIEW, navPan, navOrbit, navZoom, navCenter, navWalk, navLook, navUpDown, snapshot, restore, openCubeSettings, applyCubeSettings, active, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
     toggleCube, syncVisibility, clearTransient, setState,
     workingPlane, planeForPoint,
+    trackHit: () => trackHit && { p: [trackHit.p.x, trackHit.p.y, trackHit.p.z], lines: trackHit.lines.length }, polarHit: () => polarHit, hoverId: () => hoverId,
     snapHit: () => snapHit, snapCount: () => snapPts.length,
     /* the solid under the mouse: { id, point: [x,y,z], normal: [x,y,z] } in world coordinates, or null */
     faceUnder: (cx, cy) => {

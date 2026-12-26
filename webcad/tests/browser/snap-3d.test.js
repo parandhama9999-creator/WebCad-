@@ -23,6 +23,7 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
     await page.mouse.move(rc[0] + s[0] + 30, rc[1] + s[1] + 30); await page.mouse.move(rc[0] + s[0] + dx, rc[1] + s[1] + dy); await page.waitForTimeout(300);
     return page.evaluate(() => window.View3D.snapHit());
   };
+  await S('LINE');      // snaps are offered while a command asks for a point, as in the 2D view
   let all = true; const missed = [];
   for (const x of [0, 100]) for (const y of [0, 60]) for (const z of [0, 40]) { const h = await hover([x, y, z]); const ok = h && h[3] === 'end' && Math.abs(h[0] - x) < 1e-6 && Math.abs(h[1] - y) < 1e-6 && Math.abs(h[2] - z) < 1e-6; if (!ok) { all = false; missed.push([x, y, z].join(',')); } }
   check('all 8 corners of the box snap (END)', all, missed.join(' '));
@@ -33,6 +34,7 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   await page.evaluate(() => { window.WebCAD.S.osnapModes.mid = true; window.WebCAD.S.osnap = false; });
   check('Osnap off: no snap', (await hover([50, 0, 0], 2, 2)) === null);
   await page.evaluate(() => { window.WebCAD.S.osnap = true; });
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
   await S('LINE'); await S('NONE');
   check('one-time NONE override: no snap', (await hover([50, 0, 0], 2, 2)) === null);
   await page.keyboard.press('Escape'); await page.keyboard.press('Escape');

@@ -50,7 +50,7 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   check('BYBLOCK content in a nested block takes the red insert colour', hex('ff0000') >= 2);
   // dashes: the DASHED line (50 long, pattern 12 on / 6 off) is cut into several pieces, the continuous ones stay single segments
   // 1 red + 1 magenta + 1 white + 2 yellow-ish lines in blocks (3 lines) ... the green line is the only source of green segments
-  check('dashed linetype is cut into dashes', hex('00ff00') >= 3, String(hex('00ff00')));
+  check('dashed linetype is drawn with its dash pattern', st.dashed >= 1, String(st.dashed));
   check('image inside a nested block is shown in 3D', st.images >= 1, JSON.stringify({ images: st.images }));
   check('solid fill is drawn', st.fillTriangles >= 2, String(st.fillTriangles));
   check('drawing lines and fills are not tone-mapped (colours stay true in Enhanced mode)', st.toneMapped === false, String(st.toneMapped));

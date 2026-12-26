@@ -1317,10 +1317,22 @@
     lastPoint = p;
     step(p);
   }
+  let snapOnly = null;
+  /* the calculated snaps (intersection, perpendicular, tangent, nearest) at a point of the XY plane, for the 3D view; s = pixels per unit */
+  function findSnapAt(p, s, base, ignoreId) {
+    const m = MAP; MAP = { ...MAP, s }; snapOnly = ['int', 'appint', 'per', 'tan', 'nea'];
+    try { return findSnap(p, base, ignoreId); } finally { MAP = m; snapOnly = null; }
+  }
+  function toggleTracked(t) {      // t: { x, y, _w: world point }
+    const same = (a) => (a._w && t._w ? Math.hypot(a._w.x - t._w.x, a._w.y - t._w.y, (a._w.z || 0) - (t._w.z || 0)) : G.dist(a, t)) < 1e-9;
+    const i = tracked.findIndex(same);
+    if (i >= 0) tracked.splice(i, 1); else { tracked.push(t); if (tracked.length > 7) tracked.shift(); }
+  }
   function findSnap(p, base, ignoreId) {
     const ap = (S.aperture || 12) / MAP.s;
     let best = null, bd = ap;
-    const modes = oneShot ? { [oneShot]: true } : S.osnapModes;
+    let modes = oneShot ? { [oneShot]: true } : S.osnapModes;
+    if (snapOnly) modes = Object.fromEntries(snapOnly.map((k) => [k, modes[k]]));      // the 3D view asks only for the snaps it cannot find itself
     const near = [];
     const nearAll = [];
     const arr = ents();
@@ -1328,7 +1340,7 @@
     const count = idxs ? idxs.length : arr.length;
     for (let ii = 0; ii < count; ii++) {
       const e = idxs ? arr[idxs[ii]] : arr[ii];
-      if (!e || !isVisible(e)) continue;
+      if (!e || !isVisible(e) || (snapOnly && (e.z || Ent.hasPlane(e)))) continue;
       const b = bb(e);
       if (p.x < b.x1 - ap || p.x > b.x2 + ap || p.y < b.y1 - ap || p.y > b.y2 + ap) continue;
       for (const s of snapsOf(e)) {
@@ -1422,7 +1434,7 @@
     let p = raw;
     if (wantsPointReq(r)) {
       if ((S.osnap || oneShot) && oneShot !== 'none' && !r.noSnap) snapHit = findSnap(raw, r.base || (ptMod && ptMod.base) || null, r.ignoreId);
-      if (S.otrack && snapHit) {
+      if (S.otrack && snapHit && !(window.View3D && View3D.active())) {      // the 3D view acquires its own points
         const key = snapHit.x.toFixed(9) + ',' + snapHit.y.toFixed(9);
         if (key !== acqKey) {
           acqKey = key; clearTimeout(acqTimer);
@@ -1754,8 +1766,9 @@
     ctx.restore();
   }
 
-  function drawSnapMarker(s) {
-    const p = w2s(s), r = 6;
+  const ctx2d = () => ctx;
+  function drawSnapMarker(s, ctx = ctx2d(), p = w2s(s)) {
+    const r = 6;
     ctx.strokeStyle = '#2fd6ff'; ctx.lineWidth = 2;
     ctx.beginPath();
     switch (s.k) {
@@ -1773,9 +1786,9 @@
     }
     ctx.stroke();
     const names = { gcen: 'Geometric Center', end: 'Endpoint', mid: 'Midpoint', cen: 'Center', quad: 'Quadrant', int: 'Intersection', appint: 'Apparent Intersection', ext: 'Extension', node: 'Node', per: 'Perpendicular', par: 'Parallel', tan: 'Tangent', nea: 'Nearest', ins: 'Insertion' };
-    label(names[s.k] || s.k, p.x + 12, p.y - 32, '#2fd6ff');
+    label(names[s.k] || s.k, p.x + 12, p.y - 32, '#2fd6ff', ctx);
   }
-  function label(text, x, y, color) {
+  function label(text, x, y, color, ctx = ctx2d()) {
     ctx.font = '11.5px Segoe UI, Arial';
     const tw = ctx.measureText(text).width;
     ctx.fillStyle = 'rgba(28,33,41,.95)'; ctx.fillRect(x, y, tw + 10, 18);
@@ -6223,6 +6236,7 @@
       feedPoint, step, req: () => cmd && cmd.req, cmd: () => cmd,
       startGrip: (g) => { if (g) runGen('GRIP', Commands.GRIP(api, g.id, g.index), { silent: true, plane: g.plane !== undefined ? g.plane : null }); },
       refreshSelectionUI, render, groupMembers, editEntityAt, closeTextEditor, showSnapOverrideMenu,
+      tracked: () => tracked, toggleTracked, findSnapAt, drawSnapMarkerOn: (g, x, y, k) => drawSnapMarker({ k }, g, { x, y }), labelOn: (g, t, x, y, c) => label(t, x, y, c, g),
       w2s, s2w, pickAllAt, gripAt, selectDone, hoverId: () => hoverId, setHoverHighlight: (id) => { hoverId = id; render(); },
       typeNames: TYPE_NAMES, setWorkspace, applyUiTheme, saveSettings: autosave,
     },

@@ -43,12 +43,12 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   await page.evaluate(() => { window.__renders = 0; });
   await moves(20); await page.waitForTimeout(200);
   const cmd = await page.evaluate(() => {
-    const pv = document.getElementById('cv3dpv'), g = document.createElement('canvas'); g.width = pv.width; g.height = pv.height;
+    const pv = document.getElementById('cv3dov'), g = document.createElement('canvas'); g.width = pv.width; g.height = pv.height;   // line previews are on the cursor canvas
     const x = g.getContext('2d'); x.drawImage(pv, 0, 0);
     const d = x.getImageData(0, 0, g.width, g.height).data; let lit = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) lit++;
     return { renders: window.__renders, lit };
   });
-  check('rubber band is drawn on the preview layer', cmd.lit > 20, JSON.stringify(cmd));
+  check('rubber band is drawn on the light cursor layer', cmd.lit > 400, JSON.stringify(cmd));
   check('command mouse moves do not redraw the whole scene', cmd.renders <= 3, 'renders=' + cmd.renders);
   // finishing the command clears the rubber band
   await page.evaluate(() => { WebCAD.submit('3,3,0'); WebCAD.submit(''); });

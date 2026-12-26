@@ -335,3 +335,6 @@ jobs:
 
       - name: 3D shows the same colours, linetypes and blocks as 2D
         run: node webcad/tests/browser/view3d-parity.test.js
+
+      - name: 3D object tracking, snaps, highlight, lineweight and linetype
+        run: node webcad/tests/browser/view3d-track-highlight.test.js
