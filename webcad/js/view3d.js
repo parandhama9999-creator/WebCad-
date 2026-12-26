@@ -1917,7 +1917,7 @@ const View3D = (() => {
     /* Intersection, perpendicular, tangent and nearest are found by the 2D search on the working plane (XY, Front, Right, tilted or Dynamic UCS) */
     const pl = cobj && cobj.plane !== undefined ? cobj.plane : VIEW_PLANES[st.view] || lastDynPlane || null;
     if (I().findSnapAt) {
-      const n = planeNormal(pl), vn = Math.abs(n[0] * st.dir.x + n[1] * st.dir.y + n[2] * st.dir.z);
+      const n = planeNormal(pl), vn = Math.abs(n.x * st.dir.x + n.y * st.dir.y + n.z * st.dir.z);
       if (vn > 0.1) {
         const pw = planePoint(cx, cy, pl);
         const lp = pl && Ent.planeFrom3D ? Ent.planeFrom3D(pl, pw) : { x: pw.x, y: pw.y };

@@ -1050,10 +1050,10 @@ const Commands = (() => {
     const samePl = (a, b) => {
       if (!a && !b) return true;
       if (!a || !b) return false;
-      const n1 = Ent.planeNormal3 ? Ent.planeNormal3(a) : [0, 0, 1];
-      const n2 = Ent.planeNormal3 ? Ent.planeNormal3(b) : [0, 0, 1];
-      if (Math.abs(n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2]) < 1 - 1e-5) return false;
-      return Math.abs((a.o.x - b.o.x) * n2[0] + (a.o.y - b.o.y) * n2[1] + ((a.o.z || 0) - (b.o.z || 0)) * n2[2]) < 1e-4;
+      const n1 = Ent.planeNormal3 ? Ent.planeNormal3(a) : { x: 0, y: 0, z: 1 };
+      const n2 = Ent.planeNormal3 ? Ent.planeNormal3(b) : { x: 0, y: 0, z: 1 };
+      if (Math.abs(n1.x * n2.x + n1.y * n2.y + n1.z * n2.z) < 1 - 1e-5) return false;
+      return Math.abs((a.o.x - b.o.x) * n2.x + (a.o.y - b.o.y) * n2.y + ((a.o.z || 0) - (b.o.z || 0)) * n2.z) < 1e-4;
     };
     const out = [];
     for (const e of src) {
