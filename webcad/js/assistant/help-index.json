@@ -3162,7 +3162,7 @@
       "IMAGETRACE",
       "TRACEPICTURE"
     ],
-    "description": "Turns a scanned or photographed drawing into lines, arcs, circles and measured dimensions in real size, and marks what is doubtful",
+    "description": "Turns a scanned or photographed drawing into lines, arcs, circles and measured dimensions, reads the numbers to find the real size, and marks what is doubtful",
     "options": []
   },
   {

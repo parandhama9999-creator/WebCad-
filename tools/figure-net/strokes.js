@@ -1,0 +1,4 @@
+/* the single-stroke letters of Cadora itself, as polylines, for the training pictures */
+const fs=require('fs'),vm=require('vm');const w={};const c={window:w,console,document:undefined,Math,module:undefined};vm.createContext(c);vm.runInContext(fs.readFileSync(require('path').join(__dirname,'../../webcad/js/shxfonts.js'),'utf8'),c);
+const F=w.SHXFonts;const out={};for(const p of ['isocp','romans','simplex','txt']){out[p]={};for(const ch of '0123456789ØRMxX±+-HhgfCSABDEFGJKLNPQTUVWYZabcdejkmnpqrstuvwyz()/'){try{const r=F.layout(ch,1,p,{});if(r&&r.polylines.length)out[p][ch]=r.polylines.map(l=>(l.pts||l).map(q=>Array.isArray(q)?[+q[0].toFixed(4),+q[1].toFixed(4)]:[+q.x.toFixed(4),+q.y.toFixed(4)]));}catch(e){}}}
+fs.writeFileSync('strokes.json',JSON.stringify(out));console.log(Object.entries(out).map(([k,v])=>k+':'+Object.keys(v).length).join(' '),JSON.stringify(out.isocp['1']));

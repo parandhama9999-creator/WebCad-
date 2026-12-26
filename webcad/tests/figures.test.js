@@ -1,0 +1,32 @@
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
+/* The reader of numbers (js/figures.js) and what TRACEIMAGE does with them: the real size, the comparison, lines set to their numbers.
+ * The letters are drawn here from Cadora's own stroke letters. Run with: node webcad/tests/figures.test.js */
+'use strict';
+const fs = require('fs'), path = require('path'), vm = require('vm'), F = require('../js/figures.js'), T = require('../js/tracer.js'), D = require('./fixtures/drawn-picture.js');
+let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (x && !ok ? '  ' + x : '')); if (!ok) fails++; }, J = JSON.stringify;
+const box = { window: {}, Math, console }; vm.createContext(box); vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/shxfonts.js'), 'utf8'), box); const S = box.window.SHXFonts;
+/* a word as ink 0..1: figures z points high, blurred, leaning */
+function word(text, z, font, { blur = 0.5, lean = 0, grain = 0, pen = 0.1 } = {}) {
+  const r = S.layout(text, z, font, {}), L = r.polylines.map((l) => (l.pts || l).map((q) => (Array.isArray(q) ? q : [q.x, q.y])).map(([x, y]) => [x + lean * y, y])), w = Math.ceil(Math.max(...L.flat().map((q) => q[0])) + 3 * z), h = Math.ceil(3 * z), v = new Float32Array(w * h), k = pen * z / 2, X = 1.5 * z, Y = 2 * z;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let d = 1e9; for (const l of L) for (let i = 1; i < l.length; i++) { const a = l[i - 1], b = l[i], ax = X + a[0], ay = Y - a[1], dx = b[0] - a[0], dy = a[1] - b[1], t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(x - ax - dx * t, y - ay - dy * t)); } v[y * w + x] = Math.max(0, Math.min(1, (k - d) / (2 * blur) + 0.5)); }
+  let n = 5; for (let i = 0; i < v.length && grain; i++) { n = (Math.imul(n, 1664525) + 1013904223) >>> 0; v[i] = Math.max(0, Math.min(1, v[i] + grain * (n / 2147483648 - 1))); } return { v, w, h };
+}
+const say = (text, z, font, o) => { const p = word(text, z, font, o); return F.read(p.v, p.w, p.h, z, p.h / 2, true); };
+/* every figure in every one of our stroke letters, upright and leaning, clean and grainy */
+{ let n = 0, good = 0, lie = 0; const bad = []; for (const font of ['isocp', 'simplex', 'romans', 'txt']) for (const t of ['38', '120', '47.5', '6.09', '215', '83', '1946', '70.25', '5']) for (const o of [{}, { lean: 0.26 }, { grain: 0.1, blur: 1.2 }, { pen: 0.16 }]) { const r = say(t, 26, font, o); n++; if (r && r.value === +t) good++; else { bad.push(font + ' ' + t + ' -> ' + (r ? r.text : '-')); if (r && r.sure && !r.dirty) lie++; } } check(`stroke letters: ${good} of ${n} numbers right`, good >= 0.93 * n, bad.join(', ')); check('stroke letters: hardly ever sure and wrong', lie <= 0.02 * n, bad.join(', ')); }
+{ const a = say('Ø24.5', 26, 'simplex'), b = say('R12', 26, 'simplex'), c = say('20 ±0.1', 26, 'simplex'), d = say('4x Ø12', 26, 'simplex'), e = say('M8', 26, 'simplex'); check('Ø, R, M, how many and a tolerance', a && a.sign === 'Ø' && a.value === 24.5 && b && b.sign === 'R' && b.value === 12 && c && c.value === 20 && c.tol === 0.1 && d && d.times === 4 && d.sign === 'Ø' && d.value === 12 && e && e.sign === 'M' && e.value === 8, J([a, b, c, d, e])); }
+{ const w = 200, h = 80, none = F.read(new Float32Array(w * h), w, h, 26), v = new Float32Array(w * h); let n = 9; for (let i = 0; i < v.length; i++) { n = (Math.imul(n, 1664525) + 1013904223) >>> 0; v[i] = n / 4294967296 * 0.3; } const g = F.read(v, w, h, 26); check('nothing is read where nothing stands', !none && (!g || !g.sure), J([none, g])); }
+/* the size of a drawing from its numbers */
+{ const dim = (l, v, o = {}) => ({ k: 'line', p: { x: 0, y: 0 }, q: { x: l, y: 0 }, read: { value: v, sure: true, p: 0.95, sign: '', others: [], dirty: false, ...o } }), A = [dim(400, 40), dim(251, 25), dim(119.5, 12), dim(700, 70)];
+  const a = T.agree(A); check('numbers that agree give the size', a && a.n === 4 && a.good && Math.abs(a.k - 0.1) < 2e-4, J(a)); const b = T.agree([...A, dim(300, 80)]); check('one that was read wrongly does not spoil it', b && b.n === 4 && b.of === 5 && Math.abs(b.k - 0.1) < 2e-4, J(b));
+  check('numbers that do not agree give none', T.agree([dim(400, 40), dim(251, 60), dim(119.5, 30), dim(700, 21)]) === null); check('one number, or the same one again and again, is not enough', T.agree([dim(400, 40)]) === null && T.agree([dim(400, 40), dim(400, 40), dim(401, 40)]) === null);
+  const s = (d) => T.says(d, 0.1); check('the comparison: the same, another one, nothing', s(dim(400, 40)).same && s(dim(203, 38)).same === false && s(dim(203, 38)).v === 38 && s(dim(400, 4000)) === null && s(dim(400, 30, { dirty: true })) === null && s(dim(400, 8, { sign: 'M' })) === null); check('a figure that was hard to read is taken the way that fits', s(dim(360, 30, { p: 0.6, sure: false, others: [{ value: 36, p: 0.5 }] })).same); }
+/* the whole way: a picture whose paper size nobody knows */
+{ const run = (g) => { for (;;) { const q = g.next(); if (q.done) return q.value; } }, len = (d, k) => (d.k === 'line' ? Math.hypot(d.p.x - d.q.x, d.p.y - d.q.y) : d.r * (d.k === 'dia' ? 2 : 1)) * k;
+  for (const [n, dpi, how] of [['300 dpi', 300, null], ['a scan, 200 dpi, askew and grainy', 200, { turn: 0.9, blur: 0.6, grain: 4, light: 0.1 }]]) {
+    const pic = D.draw(D.sized(), dpi), r = run(T.run(how ? D.spoil(pic, how) : pic)), N = r.out.says; check(`${n}: the real size from the numbers`, N && N.good && N.n >= 4 && Math.abs(N.k * dpi / 25.4 - 1) < 0.004, J(N)); if (!N) continue; const o = T.result(r.R, T.finish(r.R, { scale: N.k, step: 'auto', numbers: true })), l = o.dims.map((d) => +len(d, N.k).toFixed(6)).sort((a, b) => b - a);
+    check(`${n}: all six sizes exactly, none that differs`, l.join() === '120,50,30,20,16,4' && o.dims.every((d) => !d.said || d.said.same), J([l, o.dims.map((d) => [d.read && d.read.text, d.said])]));
+    /* the drawing is not true to scale: numbers that say something else are not hidden and move nothing */
+    const x = T.result(r.R, T.finish(r.R, { scale: N.k * 1.3, step: 0, numbers: true })), z = x.dims.filter((d) => d.said && !d.said.same); check(`${n}: with a wrong size the numbers say so`, z.length >= 4 && z.every((d) => Math.abs(d.said.v * 1.3 - len(d, N.k * 1.3)) < 0.7), J(z.map((d) => [len(d, N.k * 1.3), d.said])));
+  } }
+console.log(fails ? `${fails} failed` : 'figures: all passed'); process.exit(fails ? 1 : 0);

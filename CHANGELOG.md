@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.155
+- TRACEIMAGE reads the numbers at the dimension lines of a scan or a photo. This happens inside Cadora: no internet, the drawing does not leave the computer.
+- **The real size comes from the numbers.** When several numbers agree with the lengths of their dimension lines, the command line says how many and pressing Enter takes that size. Before, one size always had to be given by hand. That is still possible.
+- Lines, circles and hole distances whose number agrees with them are set to the number: 34.9 in the picture with 35 written at it becomes 35.
+- Every measured size is compared with its number. Where the two differ, the dimension is red and shows both, for example `25.2 (30?)`, and the command line lists it. That happens when a drawing is not true to scale, or when a number was read wrongly: look at the picture and decide.
+- Ø and a plain tolerance such as ±0.1 are taken over when they can be read clearly. Other tolerances, threads, angles and notes are still for you to add.
+- Small or blurred numbers, and those written by hand, cannot always be read. Then the dimension stays as measured and the command line says how many were not read.
+
 ## v1.2.154
 - New command TRACEIMAGE (AUTOTRACE): a scanned or photographed drawing becomes lines, arcs and circles that can be edited. It takes a picture file (PNG, JPG, WEBP, BMP), a picture that is already in the drawing, or a page of a PDF that is only a picture. Find it as **Trace Picture** on the *Insert* tab, or drop a picture on the window.
 - Outlines, thin lines, hidden lines, centre lines, hatching, dimensions with their arrows and letters are sorted into layers. The picture stays under the trace, faded, on a layer of its own.
