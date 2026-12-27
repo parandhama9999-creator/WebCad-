@@ -36,7 +36,7 @@ const Pdf3D = (() => {
   /* the number that a dimension text says */
   function sizeOf(s) {
     const t = s.replace(/,(?=\d)/g, '.').replace(/%%c/gi, 'Ø').replace(/[⌀ø∅]/g, 'Ø').trim(), m = t.match(/^(?:(\d+)\s*[xX×]\s*)?(SØ|SR|Ø|R|M|□|CR|C)?\s*\(?(\d*\.?\d+)\)?/); if (!m) return null;
-    const rest = t.slice(m[0].length); if (/^\s*[/\-:]\s*\w/.test(rest) || /^[A-Za-z]{3,}(?<!max|min|ref|typ|thru|dia|deg)/i.test(rest.trim()) && !/^\s*(max|min|ref|typ|thru|dia|deg|mm|x)/i.test(rest)) return null;
+    const rest = t.slice(m[0].length); if (!m[2] && /^(st|nd|rd|th)\b/i.test(rest) || /^\s*[/\-:]\s*\w/.test(rest) || /^[A-Za-z]{3,}(?<!max|min|ref|typ|thru|dia|deg)/i.test(rest.trim()) && !/^\s*(max|min|ref|typ|thru|dia|deg|mm|x)/i.test(rest)) return null;
     if (!(+m[3] > 0)) return null;
     const many = t.match(/^(\d+)[xX×]\s+(\d+(?:\.\d+)?)\s*°\s*$/); if (many) return { v: +many[2], n: +many[1], kind: 'ang', text: t };      // six times 60 degrees, not a chamfer
     const ch = t.match(/^(?:\d+\s*[xX×]\s*)?C?(\d*\.?\d+)\s*[xX×]\s*(\d+(?:\.\d+)?)\s*°/); if (ch) return { v: +ch[1], ang: +ch[2], n: 1, kind: 'cham', text: t };
@@ -59,6 +59,8 @@ const Pdf3D = (() => {
     const free = () => segs.filter((s) => !s.role), texts = page.texts.map((t) => ({ ...t, mid: P(t.x + Math.cos(t.rot) * t.w / 2 - Math.sin(t.rot) * t.h * 0.35, t.y + Math.sin(t.rot) * t.w / 2 + Math.cos(t.rot) * t.h * 0.35), size: sizeOf(t.s) }));
     sheet(page, segs, texts, arrows);
     dashes(free()); const dims = dimensions(free, arrows, texts); hatching(free());
+    /* the tracer knows its hatching: strokes that lie a little crooked are not found by their angle */
+    { const l = segs.filter((s) => s.role === 'hatch' && s.pitch), m = l.length ? median(l.map((s) => s.pitch)) : 1.5; for (const s of segs) if (!s.role && s.path.hatch && s.k === 'line' && !flat(s) && !upright(s)) { s.role = 'hatch'; s.pitch = m; } }
     /* the dimension lines may have a colour or a width of their own. Then another one draws the part: the arrows stand level with its corners */
     const kinds = new Map(); for (const s of segs) if (s.role !== 'sheet' && s.role !== 'twice' && !s.dash) { if (!kinds.has(s.cls)) kinds.set(s.cls, { n: 0, dim: 0, x: [], y: [] }); const k = kinds.get(s.cls); k.n++; if (s.role === 'dim') k.dim++; else if (s.role !== 'hatch') for (const q of s.box) { k.x.push(q.x); k.y.push(q.y); } }
     const lin = dims.filter((d) => d.q), level = (k) => lin.filter((d) => { const ax = Math.abs(d.p.y - d.q.y) < 0.05 ? 'x' : Math.abs(d.p.x - d.q.x) < 0.05 ? 'y' : null; return ax && [d.p, d.q].every((e) => k[ax].some((v) => Math.abs(v - e[ax]) < 0.1)); }).length;
@@ -106,6 +108,12 @@ const Pdf3D = (() => {
       let run = [l[0]]; const flush = () => { if (run.length >= 3) { const free = run.filter((r) => lonely(r.s.a) + lonely(r.s.b) >= 1).length, len = run.map((r) => r.b - r.a); if (free > run.length * 0.7) { const c = Math.max(...len) > 2.6 * Math.min(...len) && Math.min(...len) < 4; const pat = c ? [1, 1, 1, 1] : [1, 1]; for (const r of run) { r.s.dash = pat; r.s.chain = run[0].s; } run[0].s.span = [run[0], run[run.length - 1]].map((r, i) => { const t = i ? r.b : r.a, q = run[0].s.a, t0 = q.x * u.x + q.y * u.y; return P(q.x + u.x * (t - t0), q.y + u.y * (t - t0)); }); } } };
       for (const r of l.slice(1)) { const p = run[run.length - 1], gap = r.a - p.b; if (gap > 0.15 && gap < 4.5) run.push(r); else { flush(); run = [r]; } } flush();
     }
+    /* A slanting centre line of a few dashes: PDF coordinates are rounded, so its pieces do not lie on one line exactly. Long, short, long in a row */
+    const slope = segs.filter((s) => s.k === 'line' && !s.dash && dist(s.a, s.b) < 40 && !flat(s) && !upright(s)), gap = (s, t) => { let b = null; for (const p of [s.a, s.b]) for (const q of [t.a, t.b]) { const d = dist(p, q); if (!b || d < b.d) b = { d, p, q }; } return b; };
+    for (const m of slope) { const n = dist(m.a, m.b); if (m.dash || n > 4) continue; const near = slope.filter((t) => t !== m && !t.dash && t.cls === m.cls && dist(t.a, t.b) > 2.6 * n && [m.a, m.b].every((q) => off(t, q) < 0.12)).map((t) => ({ t, ...gap(m, t) })).filter((o) => o.d > 0.15 && o.d < 4.5 && lonely(o.p) && lonely(o.q)), [p, q] = [near.find((o) => o.p === m.a), near.find((o) => o.p === m.b)]; if (p && q) { for (const t of [m, p.t, q.t]) { t.dash = [1, 1, 1, 1]; t.chain = m; } m.span = [p, q].map((o) => (o.q === o.t.a ? o.t.b : o.t.a)); } }
+    /* a hidden edge so short that it has only two dashes, on a sheet that draws its dashes one by one */
+    const drawn = new Map(); for (const s of segs) if (s.dash && s.chain && s.dash.length === 2) drawn.set(s.cls, (drawn.get(s.cls) || 0) + 1);
+    const pair = segs.filter((s) => s.k === 'line' && !s.dash && drawn.get(s.cls) > 3 && dist(s.a, s.b) < 4); for (const p of pair) if (!p.dash) for (const q of pair) if (q !== p && !q.dash && Math.abs(dist(p.a, p.b) / dist(q.a, q.b) - 1) < 0.03 && [q.a, q.b].every((e) => off(p, e) < 0.05)) { const g = gap(p, q); if (g.d > 0.15 && g.d < 0.6 * dist(p.a, p.b) && lonely(g.p) && lonely(g.q)) { p.dash = q.dash = [1, 1]; p.chain = q.chain = p; p.span = [g.p === p.a ? p.b : p.a, g.q === q.a ? q.b : q.a]; break; } }
   }
   /* arrows, the lines they stand on, the lines they point at, and the number that belongs to them */
   function dimensions(free, arrows, texts) {
@@ -198,9 +206,11 @@ const Pdf3D = (() => {
       const along = v.center.filter((s) => (lying ? flat(s) : upright(s)) && Math.abs(s.a[n] - mid) < 0.1 * half + 0.2);
       const c = dia.length ? median(dia.map((d) => (d.p[n] + d.q[n]) / 2)) : along.length ? along[0].a[n] : mid, m = (p) => (lying ? P(p.x, 2 * c - p.y) : P(2 * c - p.x, p.y));
       const probe = lines.flatMap((s) => [s.a, s.b, P((s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2)]), total = Math.min(probe.length, 240), step = probe.length / total; let same = 0; for (let i = 0; i < total; i++) { const q = m(probe[Math.floor(i * step)]); if (lines.some((s) => away(s, q) < 0.15)) same++; }
-      const lo2 = lying ? b.y1 : b.x1, hi2 = lying ? b.y2 : b.x2, ends = mates.filter((o) => o !== v && Math.abs((lying ? o.box.y1 : o.box.x1) - lo2) < 0.35 && Math.abs((lying ? o.box.y2 : o.box.x2) - hi2) < 0.35), steps = lines.filter((s) => (lying ? flat(s) : upright(s))).map((s) => Math.abs(s.a[n] - c));
+      /* the arc that carries the arrow of a radius can stick out on one side: then the outermost edge that is there on both sides counts */
+      const level = lines.filter((s) => (lying ? flat(s) : upright(s)) && dist(s.a, s.b) > 0.5), true2 = Math.max(0, ...level.filter((s) => level.some((t) => Math.abs(s.a[n] + t.a[n] - 2 * c) < 0.15 && t !== s)).map((s) => Math.abs(s.a[n] - c))), level2 = (h) => mates.filter((o) => o !== v && Math.abs((lying ? o.box.y1 : o.box.x1) - (c - h)) < 0.35 && Math.abs((lying ? o.box.y2 : o.box.x2) - (c + h)) < 0.35);
+      const lo2 = lying ? b.y1 : b.x1, hi2 = lying ? b.y2 : b.x2, same0 = mates.filter((o) => o !== v && Math.abs((lying ? o.box.y1 : o.box.x1) - lo2) < 0.35 && Math.abs((lying ? o.box.y2 : o.box.x2) - hi2) < 0.35), ends = same0.length || true2 < 0.6 * half ? same0 : level2(true2), steps = lines.filter((s) => (lying ? flat(s) : upright(s))).map((s) => Math.abs(s.a[n] - c));
       const fits = ends.filter((o) => { const m = middle(o, c, lying); return m && m.radii.some((r) => steps.some((q) => Math.abs(q - r) < 0.12)); }), round = fits[0] || null, after = (o) => (lying ? o.box.x1 > b.x1 : o.box.y1 > b.y1), gapTo = (o) => (lying ? Math.max(o.box.x1 - b.x2, b.x1 - o.box.x2) : Math.max(o.box.y1 - b.y2, b.y1 - o.box.y2)), beside = [true, false].map((w) => fits.filter((o) => after(o) === w).sort((p, q) => gapTo(p) - gapTo(q))[0]).filter(Boolean), disc = lines.some((s) => whole(s) && Math.abs(s.r - half) < 0.2 && Math.abs(s.c[n] - c) < 0.2);
-      out.push({ lying, c, half, sym: same / total, dia: dia.length, along: along.length > 0, round, beside: beside.map((o) => ({ o, after: after(o) })), other: !round && ends.length > 0, disc, score: same / total + Math.min(dia.length, 3) * 0.3 + (along.length ? 0.2 : 0) + (round ? 1 : 0) - (ends.length && !round ? 1 : 0) - (disc ? 2 : 0) });
+      out.push({ lying, c, half, trim: round && !same0.length ? true2 : 0, sym: same / total, dia: dia.length, along: along.length > 0, round, beside: beside.map((o) => ({ o, after: after(o) })), other: !round && ends.length > 0, disc, score: same / total + Math.min(dia.length, 3) * 0.3 + (along.length ? 0.2 : 0) + (round ? 1 : 0) - (ends.length && !round ? 1 : 0) - (disc ? 2 : 0) });
     }
     return out.sort((p, q) => q.score - p.score);
   }
@@ -258,8 +268,13 @@ const Pdf3D = (() => {
   }
   function section(v, ax, end, outside) {
     const pick = (up) => { const L = local(v, ax.c, ax.lying, up), all = v.segs.map(L.piece), hatch = v.hatch.map(L.piece); return { L, up, all, hatch: hatch.filter((s) => (s.a.y + s.b.y) / 2 > 0) }; };
-    const top = pick(1), low = pick(-1), len = (h) => h.hatch.reduce((n, s) => n + dist(s.a, s.b), 0), H = len(low) > 1.15 * len(top) + 1 ? low : len(top) > 1.15 * len(low) + 1 ? top : (low.all.filter((s) => s.a.y > 0).length > top.all.filter((s) => s.a.y > 0).length + 2 ? low : top);
+    const top = pick(1), low = pick(-1), len = (h) => h.hatch.reduce((n, s) => n + dist(s.a, s.b), 0);
+    /* ends of edges that nothing joins: a corner whose chamfer lies under an arrow is whole on the other side of the axis */
+    const loose = (h) => { const l = h.all.filter((s) => s.role === 'line' && !whole(s)); return l.flatMap((s) => [s.a, s.b].filter((p) => p.y > 0.3 && !l.some((t) => t !== s && (away(t, p) < 0.1)))).length; }, gaps2 = v.hatch.length ? loose(top) - loose(low) : 0;
+    const H = len(low) > 1.15 * len(top) + 1 ? low : len(top) > 1.15 * len(low) + 1 ? top : gaps2 > 1 ? low : gaps2 < -1 ? top : (low.all.filter((s) => s.a.y > 0).length > top.all.filter((s) => s.a.y > 0).length + 2 ? low : top);
     const clip = (s) => s.a.y > -0.03 || s.b.y > -0.03 || (s.k === 'arc' && s.c.y + s.r > 0.03), list = H.all.filter(clip), cut = !outside && len(H) > 4;
+    /* an edge that was drawn a little past the start of a rounding ends there */
+    for (const s of list) if (s.k === 'line' && s.role === 'line' && Math.abs(s.a.y - s.b.y) < 0.03 && Math.abs(s.a.x - s.b.x) > 3) for (const e of ['a', 'b']) { const t = list.find((o) => o.k === 'arc' && o.role === 'line' && !whole(o) && [[o.a, o.b], [o.b, o.a]].some(([p, q]) => { const d = Math.sign(s[e].x - s[e === 'a' ? 'b' : 'a'].x); return Math.abs(p.y - s[e].y) < 0.05 && (s[e].x - p.x) * d > 0.02 && (s[e].x - p.x) * d < 1.5 && (q.x - s[e].x) * d > 0 && Math.abs(Math.abs(o.c.y - p.y) - o.r) < 0.02 * o.r; })); if (!t || list.some((o) => o !== s && o !== t && o.role === 'line' && away(o, s[e]) < 0.05 && Math.abs(o.a.y - o.b.y) > 0.03)) continue; const p = Math.abs(t.a.y - s[e].y) < 0.05 ? t.a : t.b; s[e] = P(p.x, s[e].y); }
     const known = (r) => !end || end.radii.some((q) => Math.abs(q - r) < 0.15), bores = [];
     /* dashed lines of a hole beside the axis, or the round mouth of a hole from the side, are no bore */
     const aside = (s) => !!end && [1, -1].some((d) => end.holes.some((h) => { const t = h.c.x * d, in2 = (y) => Math.abs(y - t) < h.r + 0.1, rim = (y) => Math.abs(Math.abs(y - t) - h.r) < 0.1; return Math.abs(s.a.y - s.b.y) < 0.03 ? rim(s.a.y) && !end.radii.some((q) => Math.abs(q - s.a.y) < 0.06) : in2(s.a.y) && in2(s.b.y) && (rim(s.a.y) || rim(s.b.y)) && Math.min(Math.abs(s.a.y - t), Math.abs(s.b.y - t)) < h.r - 0.1; }));
@@ -384,7 +399,16 @@ const Pdf3D = (() => {
     const bows = new Map(); for (const d of v.dims) if (d.kind === 'rad' && d.at) { const a = q(d.at), arcs = all.filter((p) => p.arc).map((p) => ({ p, e: away(p.arc, a) })).concat(all.filter((p) => p.arc).map((p) => ({ p, e: Math.abs(dist(P(a.x, -a.y), p.arc.c) - p.arc.r) }))).sort((x, y) => x.e - y.e)[0]; if (arcs && arcs.e < 0.4) { const r0 = arcs.p.arc.r; for (const p of all) if (p.arc && Math.abs(p.arc.r - r0) < 0.04 && (d.n > 1 || p.arc.from === arcs.p.arc.from || dist(p.arc.c, arcs.p.arc.c) < 0.05)) bows.set(p, d.v); spoken.push(d); } }
     const real = (p) => P(P1.pos[nearest(U, p.x)], radius(p.y, p.x));
     const bodies = sec.bodies.map((b) => b.map((l) => { const out = { pts: [], bulges: [] }; for (const p of l) { const a = real(p.a), b = real(p.b), L = dist(a, b); if (L < 1e-9) continue; let g = p.arc ? Math.tan(p.sweep / 4) : 0; const r = bows.get(p); if (r && L <= 2 * r) g = Math.sign(g) * Math.tan(Math.asin(L / 2 / r) / 2); out.pts.push(a); out.bulges.push(g); } return out; }).filter((l) => l.pts.length > 2 || (l.pts.length === 2 && l.bulges.some((g) => g))));
-    return { bodies, U, pos: P1.pos, radius, bad: P1.bad.map((l) => l.d), used: [...new Set(spoken)], notes };
+    return { bodies, U, pos: P1.pos, radius, bad: P1.bad.map((l) => l.d), used: [...new Set(spoken)], notes, idle: round.map((m) => m.d).filter((d) => !spoken.includes(d)) };
+  }
+
+  /* What a turned part would lack: visible lines along most of it that are no edge of it, such as a bore when the
+   * hatching was not recognised, and diameters across the axis that belong to no edge. As diameters. With a view from the end (ended) lines may be flats or holes beside the axis: then only the diameters count */
+  function lost(sec, z, k, ended) {
+    const edges = sec.bodies.flat(2).filter((p) => !p.s || p.s.k === 'line').filter((p) => Math.abs(p.a.y - p.b.y) < 0.05), wide = z.U[z.U.length - 1] - z.U[0], runs = new Map(), out = z.idle.map((d) => ({ v: d.v, text: d.text })); if (ended) return out;
+    for (const s of sec.H.all) if (s.role === 'line' && s.k === 'line' && Math.abs(s.a.y - s.b.y) < 0.05 && s.a.y > 0.3) { const key = [...runs.keys()].find((r) => Math.abs(r - s.a.y) < 0.1); runs.set(key === undefined ? s.a.y : key, (runs.get(key) || 0) + Math.abs(s.a.x - s.b.x)); }
+    for (const [r, l] of runs) if (l > 0.6 * wide && !edges.some((p) => Math.abs(p.a.y - r) < 0.12) && !out.some((d) => Math.abs(d.v / (2 * r * k) - 1) < 0.35)) out.push({ v: 2 * r * k, text: '' });
+    return out;
   }
 
   /* what the section says about places: u on the paper in real size, the lines along the axis at a height t, written diameters */
@@ -397,10 +421,41 @@ const Pdf3D = (() => {
     return { uAt, along, join, longest, outer, written, whole0: z.U[0], whole1: z.U[z.U.length - 1] };
   }
 
+  /* The side view for reading its half outline: without the lines of a slit; dashes that were drawn one by one are whole lines; and hidden lines of a
+   * bore that were drawn a little beside the circle of the view from the end go to that circle, which has the size */
+  function matched(v, ax, end, cuts) {
+    const n = ax.lying ? 'y' : 'x', m = ax.lying ? 'x' : 'y', level = (s) => s.k === 'line' && (ax.lying ? flat(s) : upright(s)), at = (s) => Math.abs((s.a[n] + s.b[n]) / 2 - ax.c), gone = new Set(cuts.flatMap((c) => c.lines)), rows = v.segs.filter((s) => level(s) && (s.role === 'line' || s.role === 'hidden')), wide = ax.lying ? v.box.x2 - v.box.x1 : v.box.y2 - v.box.y1, put = [];
+    /* a dashed line can end with a gap: it still goes on to the edge that is there */
+    const walls = v.segs.filter((s) => s.role === 'line' && s.k === 'line' && (ax.lying ? upright(s) : flat(s))).map((s) => (s.a[m] + s.b[m]) / 2), reach = (t, far) => { const w = walls.reduce((b, e) => (Math.abs(e - t) < Math.abs(b - t) ? e : b), Infinity); return Math.abs(w - t) < far ? w : t; };
+    const chains = new Map(); for (const s of rows) if (s.role === 'hidden' && s.chain) { const key = `${Math.round(s.a[n] * 10)}`; if (!chains.has(key)) chains.set(key, []); chains.get(key).push(s); }
+    for (const l of chains.values()) { l.sort((p, q) => Math.min(p.a[m], p.b[m]) - Math.min(q.a[m], q.b[m])); let run = [l[0]]; const lo = (s) => Math.min(s.a[m], s.b[m]), hi = (s) => Math.max(s.a[m], s.b[m]), flush = () => { if (run.length > 2) { const far = 1.15 * Math.max(...run.slice(1).map((s, i) => lo(s) - hi(run[i]))) + 0.1; const p = { ...run[0].a, [m]: reach(lo(run[0]), far) }, q = { ...run[0].a, [m]: reach(Math.max(...run.map(hi)), far) }; put.push({ ...run[0], a: p, b: q, box: [p, q] }); for (const s of run) gone.add(s); } }; for (const s of l.slice(1)) if (lo(s) - Math.max(...run.map(hi)) < (s.chain === run[0].chain ? 4.5 : 1.3)) run.push(s); else { flush(); run = [s]; } flush(); }
+    const segs = [...v.segs.filter((s) => !gone.has(s)), ...put], lines = segs.filter((s) => level(s) && (s.role === 'line' || s.role === 'hidden')), to = new Map();
+    for (const r of end.radii) { if (r < 0.3 || lines.some((s) => Math.abs(at(s) - r) < 0.15)) continue; const near = lines.filter((s) => s.role === 'hidden' && Math.abs(at(s) - r) < 0.06 * r && !end.radii.some((q) => Math.abs(q - at(s)) < 0.15)); for (const up of [1, -1]) { const l = near.filter((s) => (s.a[n] - ax.c) * up > 0); if (l.length && Math.max(...l.map((s) => s.a[n])) - Math.min(...l.map((s) => s.a[n])) < 0.05 && l.reduce((w, s) => w + dist(s.a, s.b), 0) > 0.6 * wide) for (const s of l) to.set(s, ax.c + up * r); } }
+    return gone.size || to.size ? { ...v, segs: segs.map((s) => (to.has(s) ? { ...s, a: { ...s.a, [n]: to.get(s) }, b: { ...s.b, [n]: to.get(s) } } : s)) } : v;
+  }
+  /* A slanting slit through the wall of a ring, as spring rings have it: two parallel lines right across the side view, from one face to the other.
+   * They are visible, so the slit is in the near half; it goes through both walls only where the view from the end shows it on both sides */
+  function slits(v, ax, end) {
+    const L = local(v, ax.c, ax.lying, 1), square = v.segs.filter((s) => s.role === 'line' && s.k === 'line' && (flat(s) || upright(s))).flatMap((s) => [L.q(s.a).x, L.q(s.b).x]), u0 = Math.min(...square), u1 = Math.max(...square), out = [], had = new Set();
+    const l = v.segs.filter((s) => s.role === 'line' && s.k === 'line' && !flat(s) && !upright(s)).map((s) => ({ s, a: L.q(s.a), b: L.q(s.b) })).map((o) => (o.a.x < o.b.x ? o : { ...o, a: o.b, b: o.a })).filter((o) => Math.abs(o.a.x - u0) < 0.5 && Math.abs(u1 - o.b.x) < 0.5);
+    for (const p of l) for (const q of l) {
+      if (p === q || had.has(p) || had.has(q)) continue; const wp = Math.atan2(p.b.y - p.a.y, p.b.x - p.a.x), wq = Math.atan2(q.b.y - q.a.y, q.b.x - q.a.x), g = (off({ a: p.a, b: p.b }, q.a) + off({ a: p.a, b: p.b }, q.b)) / 2; if (Math.abs(wp - wq) > 0.012 || Math.abs(wp) < 0.12 || Math.abs(wp) > 1.45 || g < 0.15 || g > 0.35 * ax.half) continue;
+      const w = (wp + wq) / 2, mid = P((p.a.x + p.b.x + q.a.x + q.b.x) / 4, (p.a.y + p.b.y + q.a.y + q.b.y) / 4); had.add(p); had.add(q); out.push({ lines: [p.s, q.s], u0, u1, w, g, t: mid.y + Math.tan(w) * ((u0 + u1) / 2 - mid.x) });
+    }
+    return out;
+  }
+  function slitOp(v, ax, end, o, uAt, k, tol, S, used) {
+    const L = local(v, ax.c, ax.lying, 1), b = v.box, D = 180 / Math.PI, near = (e) => e.mid.x > b.x1 - 40 && e.mid.x < b.x2 + 40 && e.mid.y > b.y1 - 40 && e.mid.y < b.y2 + 40; let w = o.w;
+    const t = S.texts.find((e) => e.size && e.size.kind === 'ang' && !e.sheet && near(e) && [Math.abs(w) * D, 90 - Math.abs(w) * D].some((q) => Math.abs(q - e.size.v) < 1)); if (t) { const e = t.size.v / D; w = Math.sign(w) * (Math.abs(Math.abs(w) - e) < 0.02 ? e : Math.PI / 2 - e); used.add({ t, text: t.size.text }); }
+    const across = v.dims.find((d) => { if (!d.q || Math.abs(d.v / (o.g * k) - 1) > 0.05) return false; const p = L.q(d.p), q = L.q(d.q); return Math.abs((q.x - p.x) * Math.cos(w) + (q.y - p.y) * Math.sin(w)) < 0.05 * dist(p, q); }); if (across) used.add(across);
+    const at = end.view.segs.filter((s) => (s.role === 'line' || s.role === 'hidden') && s.k === 'line').map((s) => [end.q(s.a), end.q(s.b)]).filter(([p, q]) => Math.abs(p.x - q.x) < 0.05 && Math.abs(p.y - q.y) > 0.2).map(([p, q]) => Math.sign(p.y + q.y));
+    return { op: 'slit', u: (uAt(o.u0) + uAt(o.u1)) / 2, t: Math.abs(o.t) < 0.15 ? 0 : nice(o.t * k, tol), w, wide: across ? across.v : nice(o.g * k, tol), through: at.includes(1) && at.includes(-1) };
+  }
+
   /* A turned part, ready to be built: half outlines in real sizes, and what the view from the end adds:
    *   cut:  a prism (loop or circle, seen along the axis) taken away between two places; trim: only what lies inside the loop stays there */
   function turned(v, ax, V, S) {
-    const end = fromEnd(v, ax), sec = section(v, ax, end); if (!sec || !sec.bodies.some((b) => b.length)) return null; const z = sized(v, ax, sec, V, S), notes = [...sec.notes], k = v.k, tol = 0.02 * k + 1e-6, ops = [], used = new Set(z.used);
+    const end = fromEnd(v, ax), cuts = end ? slits(v, ax, end) : [], sec = section(end ? matched(v, ax, end, cuts) : v, ax, end); if (!sec || !sec.bodies.some((b) => b.length)) return null; const z = sized(v, ax, sec, V, S), notes = [...sec.notes], k = v.k, tol = 0.02 * k + 1e-6, ops = [], used = new Set(z.used);
     const L = sec.H.L, { uAt, along, join, longest, outer, written, whole0, whole1 } = measures(v, sec, z, S, used);
     if (end) {
       /* holes beside the axis: equal ones on one circle stand on it exactly */
@@ -425,14 +480,19 @@ const Pdf3D = (() => {
         const R = z.radius(c.r, span[0]), D = w ? (pair ? w.v / 2 : w.v - R) : nice(c.d * k, tol), far = 3 * R, e = P(-n.y, n.x), at2 = (d, t) => P(n.x * d + e.x * t, n.y * d + e.y * t); ops.push({ op: 'cut', loop: { pts: [at2(D, -far), at2(far, -far), at2(far, far), at2(D, far)], bulges: [0, 0, 0, 0] }, a: uAt(span[0]), b: uAt(span[1]) });
       }
     }
+    if (end) for (const o of cuts) ops.push(slitOp(v, ax, end, o, uAt, k, tol, S, used));
+    /* diameters that stand at the circles of the view from the end */
+    if (end) for (const t of S.texts) if (t.size && t.size.kind === 'dia' && !t.sheet && end.view.box && t.mid.x > end.view.box.x1 - 40 && t.mid.x < end.view.box.x2 + 40 && t.mid.y > end.view.box.y1 - 40 && t.mid.y < end.view.box.y2 + 40 && ![...used].some((d) => d.t === t) && z.bodies.some((b) => b.some((l) => l.pts.some((p) => Math.abs(p.y - t.size.v / 2) < tol)))) used.add({ t, text: t.size.text });
     if (end) z.bodies.forEach((b, i) => {      // radial lines right across a ring: it consists of segments
       const top = Math.max(...b.flatMap((l) => l.pts.map((p) => p.y))), l = end.cuts.filter((c) => Math.abs(z.radius(c.r, 0) - top) < 3 * tol).map((c) => nice(c.w * 180 / Math.PI, 0.15)).sort((p, q) => p - q).filter((w, j, a) => !j || w - a[j - 1] > 1); if (l.length < 2 || l.some((w, j) => ((l[(j + 1) % l.length] - w) % 360 + 360) % 360 > 181)) return;
       ops.push({ op: 'split', body: b, at: l }); const t = S.texts.find((q) => q.size && q.size.kind === 'ang' && !q.sheet && Math.abs(q.size.v - 360 / l.length) < 0.5); if (t) used.add({ t, text: t.s });
     });
     for (const x of ops) if (x.op === 'trim') for (const b of z.bodies) for (const l of b) l.pts.forEach((p, i) => { if (p.x > x.a - tol && p.x < x.b + tol && Math.abs(p.y - x.from) < 2 * tol) l.pts[i] = P(p.x, x.far); });
     /* a bore that the end view shows as a hexagon or a square is cut with that shape, not turned */
-    for (const x of ops) if (x.op === 'cut' && x.around) for (const b of z.bodies) for (const l of b) l.pts.forEach((p, i) => { if (p.y > 0 && p.x > x.a - tol && p.x < x.b + tol && x.r.some((r) => Math.abs(z.radius(r, 0) - p.y) < 3 * tol) && !end.radii.some((r) => Math.abs(z.radius(r, 0) - p.y) < 2 * tol)) l.pts[i] = P(p.x, x.near / 2); });
-    return { kind: 'turned', view: v, axis: ax, bodies: z.bodies.filter((b) => b.length), ops, bad: z.bad, used: [...used], notes, back: L.back, pos: z.pos };
+    for (const x of ops) if (x.op === 'cut' && x.around) for (const b of z.bodies) for (const l of b) { const was = l.pts.slice(); l.pts.forEach((p, i) => { if (p.y > 0 && p.x > x.a - tol && p.x < x.b + tol && x.r.some((r) => Math.abs(z.radius(r, 0) - p.y) < 3 * tol) && !end.radii.some((r) => Math.abs(z.radius(r, 0) - p.y) < 2 * tol)) l.pts[i] = P(p.x, x.near / 2); });
+      /* a countersink at its mouth stays the same cone, and runs on into the flats of the shape */
+      l.pts.forEach((p, i) => { if (Math.abs(p.y - was[i].y) < 1e-9) return; for (const j of [(i + 1) % was.length, (i + was.length - 1) % was.length]) { const o = was[j]; if (Math.abs(l.pts[j].y - o.y) > 1e-9 || Math.abs(o.x - p.x) < tol || o.y <= was[i].y + tol || (l.bulges[i] && j !== (i + was.length - 1) % was.length) || (l.bulges[j] && j === (i + was.length - 1) % was.length)) continue; const t = (p.y - was[i].y) / (o.y - was[i].y), q = was[i].x + (o.x - was[i].x) * t; if (q > x.a + tol && q < x.b + 1e-9) l.pts[i] = P(q, p.y); } }); }
+    return { kind: 'turned', view: v, axis: ax, bodies: z.bodies.filter((b) => b.length), ops, bad: z.bad, used: [...used], notes, back: L.back, pos: z.pos, lost: lost(sec, { ...z, idle: z.idle.filter((d) => !used.has(d)) }, k, !!end) };
   }
 
   /* ================= parts with a view from each end ================= */
@@ -578,7 +638,9 @@ const Pdf3D = (() => {
     const full = (r) => { try { return K.massProps(r).volume > 1e-9; } catch (e) { return false; } };
     const out = m.bodies.flatMap((b) => {
       const spin = (l) => K.placed(K.revolve(K.faceOf(loop(l)), [0, 0], [1, 0], 360), stand), s = Math.sign(area2(b[0])); let r = spin(b[0]); for (const l of b.slice(1)) if (Math.sign(area2(l)) !== s) r = K.boolean('subtract', r, spin(l)); else r = K.boolean('union', r, spin(l));
-      const toolOf = (o) => (o.op === 'cone' ? K.prim.frustum(o.c.x, o.c.y * det, o.a, Math.max(o.r1, 1e-4 * o.r2), Math.max(o.r2, 1e-4 * o.r1), o.b - o.a) : o.op === 'trim' ? K.boolean('subtract', K.prim.cylinder(0, 0, o.a, far, o.b - o.a), prism(o.loop, o.a - pad, o.b + pad)) : o.loop ? prism(o.loop, end(o.a, -1), end(o.b, 1)) : K.prim.cylinder(o.c.x, o.c.y * det, end(o.a, -1), o.r, end(o.b, 1) - end(o.a, -1)));
+      /* a slit: a plate that stands on the slanting line; the near half is the one towards the viewer of the side view */
+      const plate = (o) => { const c = Math.cos(o.w), n = Math.sin(o.w), h = o.wide / 2, at = (d, e) => P(o.t + d * n + e * c, o.u + d * c - e * n), pts = [at(-far, -h), at(far, -h), at(far, h), at(-far, h)]; return K.placed(K.extrude(K.faceOf({ type: 'pline', closed: true, pts, bulges: [0, 0, 0, 0] }), o.through ? 2 * far : far), [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, o.through || lying ? far : 0, 0, 1]); };
+      const toolOf = (o) => (o.op === 'slit' ? plate(o) : o.op === 'cone' ? K.prim.frustum(o.c.x, o.c.y * det, o.a, Math.max(o.r1, 1e-4 * o.r2), Math.max(o.r2, 1e-4 * o.r1), o.b - o.a) : o.op === 'trim' ? K.boolean('subtract', K.prim.cylinder(0, 0, o.a, far, o.b - o.a), prism(o.loop, o.a - pad, o.b + pad)) : o.loop ? prism(o.loop, end(o.a, -1), end(o.b, 1)) : K.prim.cylinder(o.c.x, o.c.y * det, end(o.a, -1), o.r, end(o.b, 1) - end(o.a, -1)));
       /* round tools that do not touch each other are taken away in one go */
       const sets = [], reach = (o) => Math.max(o.r || 0, o.r1 || 0, o.r2 || 0); for (const o of m.ops) { if (o.op === 'split') continue; const g = o.c && sets.find((l) => l.every((q) => q.c && dist(q.c, o.c) > reach(q) + reach(o) + 1e-3)); if (g) g.push(o); else sets.push([o]); }
       for (const l of sets) r = K.boolean('subtract', r, l.length > 1 ? K.compound(l.map(toolOf)) : toolOf(l[0]));
@@ -660,7 +722,7 @@ const Pdf3D = (() => {
     const { F } = t, k = F.k, tol = 0.02 * k + 1e-6, third = method === 'third', views = [{ v: F, name: 'front', h: 0, u: 2, d: 1, hx: (p) => p.x - F.box.x1, ux: (p) => p.y - F.box.y1 }];
     for (const T of [t.T, t.T2]) if (T) { const top = (T.box.y1 > F.box.y1) === third; views.push({ v: T, name: top ? 'top' : 'bottom', h: 0, u: 1, d: 2, flip: !top, hx: (p) => p.x - T.box.x1, ux: top ? (p) => p.y - T.box.y1 : (p) => T.box.y2 - p.y }); }
     for (const R of [t.R, t.R2]) if (R) { const right = (R.box.x1 > F.box.x1) === third; views.push({ v: R, name: right ? 'right' : 'left', h: 1, u: 2, d: 0, flip: !right, hx: right ? (p) => p.x - R.box.x1 : (p) => R.box.x2 - p.x, ux: (p) => p.y - R.box.y1 }); }
-    const at = [[], [], []]; for (const w of views) { w.list = smooth(drawn(w.v)); for (const s of w.list) for (const q of [...corners(s), ...(s.k === 'arc' ? [s.c] : [])]) { at[w.h].push(w.hx(q)); at[w.u].push(w.ux(q)); } }
+    const at = [[], [], []]; for (const w of views) { w.list = smooth(drawn(w.v)); for (const s of w.list) { for (const q of corners(s)) { at[w.h].push(w.hx(q)); at[w.u].push(w.ux(q)); } if (s.k === 'arc' && has(w.v.box, s.c, 0)) { at[w.h].push(w.hx(s.c)); at[w.u].push(w.ux(s.c)); } } }      // the centre of a rounding can lie outside the part: it is no end of it
     const U = at.map((l) => knots(l, 0.06)), near = (l, x) => l.reduce((b, v, i) => (Math.abs(v - x) < Math.abs(l[b] - x) ? i : b), 0), links = [[], [], []], used = new Set(), bad = [];
     for (const w of views) for (const d of w.v.dims) { if (!d.q || d.kind === 'ang') continue; const lie = Math.abs(d.p.y - d.q.y) < 0.06, up = Math.abs(d.p.x - d.q.x) < 0.06; if (!lie && !up) continue; const ax = lie ? w.h : w.u, m = lie ? w.hx : w.ux, [a, b] = [m(d.p), m(d.q)].sort((x, y) => x - y), i = near(U[ax], a), j = near(U[ax], b); if (i !== j && Math.abs(U[ax][i] - a) < 0.35 && Math.abs(U[ax][j] - b) < 0.35) links[ax].push({ i, j, v: d.v, loose: d.loose, d }); }
     const pos = U.map((l, i) => { if (!l.length) return null; const r = places(l, links[i], k, tol); for (const q of r.used) used.add(q.d); for (const q of r.bad) bad.push(q.d); return r.pos; });
@@ -797,7 +859,10 @@ const Pdf3D = (() => {
   }
   /* everything that can be read from one page */
   function understand(page) {
-    const S = sort(page), V = views(S), c = V.flatMap((v) => axisOf(v, V).slice(0, 1).map((ax) => ({ v, ax }))).sort((a, b) => b.ax.score - a.ax.score)[0]; let model = null; if (c && c.ax.score >= 1.3) model = turned(c.v, c.ax, V, S);
+    const S = sort(page), V = views(S);
+    /* what sticks out beyond the edges that are the same on both sides belongs to a dimension, when the view from the end says how high the part is */
+    for (const v of V) { const a = axisOf(v, V)[0]; if (!a || !a.trim || a.score < 1.3) continue; const n = a.lying ? 'y' : 'x', out = v.segs.filter((s) => s.role !== 'hidden' && s.box.some((q) => Math.abs(q[n] - a.c) > a.trim + 0.2)); if (!out.length || out.length > 0.3 * v.segs.length) continue; for (const s of out) s.role = 'dim'; v.segs = v.segs.filter((s) => !out.includes(s)); v.box = boxOf(v.segs); }
+    const c = V.flatMap((v) => axisOf(v, V).slice(0, 1).map((ax) => ({ v, ax }))).sort((a, b) => b.ax.score - a.ax.score)[0]; let model = null; if (c && c.ax.score >= 1.3) model = turned(c.v, c.ax, V, S);
     const main = model ? model.view : V[0], sizes = S.texts.filter((t) => t.size && !t.sheet), used = new Set(model ? model.used.map((d) => d.t) : []);
     const B = model ? null : ball(S, V); return { S, V, model, ball: B, score: c ? c.ax.score : 0, k: (main && main.k) || (B && B.k) || 0, sizes, left: sizes.filter((t) => !used.has(t)) };
   }
@@ -852,7 +917,7 @@ const Pdf3D = (() => {
     if (page.paths.length < 3) { yield* scanned(api, { pdf, page: n, name }); return; }
     const r = understand(page); let k = r.k;
     if (!k) { const v = yield ask('number', 'No sizes could be read. Enter the scale: real units for 1 mm of paper <1>', { default: 1 }); k = typeof v === 'number' && v > 0 ? v : 1; if (r.model) r.model = null; }
-    const made3 = able(r) ? yield* build(api, r) : null, solids = made3 ? made3.solids : [];
+    const made3 = able(r) ? yield* build(api, r) : null, off3 = !!made3 && unlike(made3), solids = made3 && !off3 ? made3.solids : [];
     for (const [nm, c, lt] of Object.values(LAYERS)) if (!api.layerExists(nm)) api.allLayers().push({ ...W().newLayer(nm, c), ...(lt ? { lt } : {}) });
     /* From here on nothing waits any more, so that all of it is one step of undo. It is put beside what the drawing already holds */
     const old = W().doc.entities.length ? W().extents() : null, dx = old && Number.isFinite(old.x2) ? old.x2 + page.w * k * 0.1 : 0, ents = drawing(r.S, k), move = G.mTranslate(dx, 0); for (const e of ents) api.add(dx ? Ent.transform(e, move) : e);
@@ -860,11 +925,13 @@ const Pdf3D = (() => {
     if (solids.length) {
       place(api, solids, made3.kind, P(dx + page.w * k, page.h * k / 2)); report(api, r, made3); show3d();
     } else {
-      api.log('The 3D of this drawing could not be read by itself: only the 2D was made. It works for turned parts, for parts with a front view and a top or side view level with it, and for flat parts with their thickness in words. For others use REBUILD: click inside each view.', 'hint');
+      if (off3) unlikeSay(api, made3); else api.log('The 3D of this drawing could not be read by itself: only the 2D was made. It works for turned parts, for parts with a front view and a top or side view level with it, and for flat parts with their thickness in words. For others use REBUILD: click inside each view.', 'hint');
       W().zoomExtents && W().zoomExtents();
     }
     api.markDirty();
   }
+  /* a solid that shows hardly more than half of the drawing is another part: better none than a wrong one */
+  const unlike = (m) => m.seen !== undefined && m.seen < 0.75, unlikeSay = (api, m) => api.log(`No 3D part was made: the one that was read shows only ${Math.floor(m.seen * 100)}% of the lines of the views, so it would be wrong. The 2D drawing is there. REBUILD makes the part from views that you point at.`, 'err');
   /* is there anything to make a solid from? */
   const able = (r) => !!(r.model || r.ball || triple(r.V) || r.S.texts.some((t) => /thk|thick/i.test(t.s)));
   function* kernel(api) { if (Kernel.ok()) return true; api.log('Loading the 3D kernel…', 'muted'); yield* window.DrawingViews.waitFor(Kernel.load()); return Kernel.ok(); }
@@ -894,7 +961,7 @@ const Pdf3D = (() => {
   }
   function open(bytes, name) { waiting = { bytes, name }; W().startCommand('PDFTO3D'); }
   if (typeof Commands !== 'undefined') { Commands.defs.PDFTO3D = [PDFTO3D, 'Makes an editable 2D drawing and a 3D solid from the drawing in a PDF in one step']; Object.assign(Commands.aliases, { PDF3D: 'PDFTO3D', PDF2CAD: 'PDFTO3D', PDFTOCAD: 'PDFTO3D' }); }
-  return { scanned, able, kernel, build, place, show3d, report, areas, angleOf, triple, aligned, candidates, solve, open, understand, model3d, drawing, sort, views, axisOf, fromEnd, turned, buildTurned, agree, bodyOf, section, sized, twoEnded, lookAt, holeNotes, area, sizeOf, scaleOf, away, whole, flat, upright, angle, boxOf, median };
+  return { scanned, unlike, unlikeSay, able, kernel, build, place, show3d, report, areas, angleOf, triple, aligned, candidates, solve, open, understand, model3d, drawing, sort, views, axisOf, fromEnd, turned, buildTurned, agree, bodyOf, section, sized, twoEnded, lookAt, holeNotes, area, sizeOf, scaleOf, away, whole, flat, upright, angle, boxOf, median };
 })();
 if (typeof window !== 'undefined') window.Pdf3D = Pdf3D;
 if (typeof module !== 'undefined') module.exports = Pdf3D;

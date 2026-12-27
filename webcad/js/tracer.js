@@ -315,10 +315,11 @@ const Tracer = (() => {
 
   /* ================= put in order ================= */
   const turned = (q, c, s) => P(q.x * c - q.y * s, q.x * s + q.y * c);
-  /* how far the whole drawing lies askew: the turn that brings most of its lines level or upright */
+  /* how far the whole drawing lies askew: the turn that brings most of its lines level or upright. A sheet lies askew by a few degrees, never more than 12.
+   * The hatching of a thick section can be longer than all its edges together: one direction further off does not count */
   function tilt(list) {
     const l = list.filter((s) => s.k === 'line' && !s.text).map((s) => ({ w: Math.atan2(s.b.y - s.a.y, s.b.x - s.a.x), n: long(s) })); const all = l.reduce((n, s) => n + s.n, 0); if (!all) return 0; const q = Math.PI / 2, H = new Float64Array(1801), at = (w) => ((w % q) + q) % q; for (const s of l) { const v = at(s.w + q / 4) * 180 / Math.PI; H[Math.round(v * 20)] += s.n; }
-    let best = 0, k = 0; for (let i = 0; i <= 1800; i++) { let n = 0; for (let j = -4; j < 5; j++) n += H[(i + j + 1800) % 1800] * (1 - Math.abs(j) / 6); if (n > best) { best = n; k = i; } } if (best < 0.2 * all) return 0; let mid = k / 20 * Math.PI / 180 - q / 4;
+    let best = 0, k = 0, slant = 0; for (let i = 0; i <= 1800; i++) { let n = 0, m = 0; for (let j = -4; j < 5; j++) { const e = H[(i + j + 1800) % 1800]; n += e * (1 - Math.abs(j) / 6); m += e; } if (Math.abs(i - 450) > 240) slant = Math.max(slant, m); else if (n > best) { best = n; k = i; } } if (!best || best < 0.2 * (all - slant)) return 0; let mid = k / 20 * Math.PI / 180 - q / 4;
     for (let it = 0; it < 3; it++) { let n = 0, e = 0; for (const s of l) { const d = at(s.w - mid + q / 2) - q / 2; if (Math.abs(d) < 0.006) { const g = s.n * s.n; n += g; e += g * d; } } if (n) mid += e / n; } return Math.abs(mid) > 0.21 ? 0 : mid;
   }
   function turnAll(list, w) { const c = Math.cos(w), s = Math.sin(w), f = (q) => { const p = turned(q, c, s); return { ...q, x: p.x, y: p.y }; }; return list.map((p) => { const n = { ...p, a: f(p.a), b: f(p.b), pts: p.pts.map(f) }; if (p.k === 'arc') { n.c = f(p.c); n.w = p.w + w; } if (p.tip) { n.tip = f(p.tip); } return n; }); }
@@ -484,7 +485,8 @@ const Tracer = (() => {
   /* what each line is for: hatching, dimensions with their arrows, the rest by its weight */
   function sorted(list, R) {
     const { W, o } = R, two = o.heavy < Infinity, thin = (s) => !two || !(s.mass > o.heavy), L = list.filter((s) => s.k === 'line'); for (const s of list) s.role = s.dash || (two && thin(s) ? 'thin' : 'line');
-    const l = L.filter((s) => !s.dash && !s.way && !s.arrow && thin(s) && long(s) < 90 * W).map((s) => { const u = dir(s), w = turn(2 * Math.atan2(u.y, u.x)) / 2, n = P(-Math.sin(w), Math.cos(w)); return { s, w, d: s.a.x * n.x + s.a.y * n.y, t: [s.a, s.b].map((q) => q.x * Math.cos(w) + q.y * Math.sin(w)).sort((a, b) => a - b) }; });
+    /* a long level or upright line is a frame or a table; a slanting one may be a stroke of hatching right across a thick part */
+    const slant = (s) => { const u = dir(s); return Math.min(Math.abs(u.x), Math.abs(u.y)) > 0.08; }, l = L.filter((s) => !s.dash && !s.way && !s.arrow && thin(s) && (long(s) < 90 * W || slant(s))).map((s) => { const u = dir(s), w = turn(2 * Math.atan2(u.y, u.x)) / 2, n = P(-Math.sin(w), Math.cos(w)); return { s, w, d: s.a.x * n.x + s.a.y * n.y, t: [s.a, s.b].map((q) => q.x * Math.cos(w) + q.y * Math.sin(w)).sort((a, b) => a - b) }; });
     for (const p of l) { const near = l.filter((q) => q !== p && Math.abs(q.w - p.w) < 0.03 && Math.abs(q.d - p.d) < 25 * W && Math.min(p.t[1], q.t[1]) - Math.max(p.t[0], q.t[0]) > -4 * W).map((q) => Math.abs(q.d - p.d)).filter((d) => d > 1.5 * W).sort((a, b) => a - b); p.gap = near[0]; p.n = near.length; } for (const p of l) if (p.n >= 3 && l.some((q) => q !== p && q.n >= 3 && Math.abs(q.w - p.w) < 0.03 && Math.abs(q.gap - p.gap) < 0.25 * p.gap)) p.s.role = 'hatch';
     const arrow = L.filter((s) => s.arrow); for (const s of arrow) { s.role = 'dim'; const u = dir(s); for (const t of L) { if (t === s || t.dash || t.arrow || !thin(t) || t.role === 'hatch') continue; const v = dir(t), sq = Math.abs(u.x * v.x + u.y * v.y); for (const e of [s.a, s.b]) { const m = (e.x - t.a.x) * v.x + (e.y - t.a.y) * v.y, h = Math.abs((e.x - t.a.x) * v.y - (e.y - t.a.y) * v.x), tip = s.arrow.some((a) => dist(a.at || a.tip, e) < W); if (h < 1.2 * W && m > -W && m < long(t) + W && (tip ? sq < 0.05 : Math.min(m, long(t) - m) < W && sq < 0.98)) t.role = 'dim'; } } }
     return list;

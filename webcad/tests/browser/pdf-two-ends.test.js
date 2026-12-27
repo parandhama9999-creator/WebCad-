@@ -2,6 +2,8 @@
 /* PDFTO3D of parts that look different from each end: a hexagon or oval collar on one side, a flange with other holes on the other. Such a part is drawn as a section with
  * a view from each end; the drawing is written as a PDF, the PDF is opened, and the solid that is read must fill the same space as the part. First and third angle, lying
  * and upright, with only one end view, on the sheet that 3DTO2D makes, and what is written about holes.
+ * And a spring ring with a slanting slit in its wall, whose dashes are drawn one by one and whose hidden bore lines lie a little beside the circle.
+ * And a set of four parts in one section, with the arc of a radius dimension that sticks out above the part.
  * Run with: node webcad/tests/browser/pdf-two-ends.test.js */
 'use strict';
 const { chromium } = require('playwright'); const fs = require('fs'); const path = require('path');
@@ -52,6 +54,42 @@ function inPage() {
       }
       W.doc.entities = E; W.doc.nextId = E.length + 1; W.api.markDirty(); W.refreshAll(); W.zoomExtents(); window.__pdf = null; W.submit('EXPORTPDF'); return { vol: K.massProps(solid).volume, faces: K.faceInfo(solid).length, valid: K.isValid(d.s) };
     };
+    /* my own ring: Ø90 x Ø66 x 36 with a slit of 7.2, leaning by w degrees, in the near half or right through */
+    const Rg = { R: 45, r: 33, L: 36, g: 7.2, z: 3 }, slit = (w, thru) => { const { R, r, L, g, z } = Rg, c = Math.cos(rad(w)), n = Math.sin(rad(w)), at = (d, e) => [-(L / 2 + d * c - e * n), z + d * n + e * c], p = [at(-150, -g / 2), at(150, -g / 2), at(150, g / 2), at(-150, g / 2)].reverse(); return { s: cut(cyl(0, L, R), cyl(-1, L + 2, r), K.placed(K.extrude(K.faceOf(pl(p)), thru ? 200 : 100), [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, -100, 0, 0, 1])) }; };
+    parts.slit = () => slit(35); parts.slitDown = () => slit(-35); parts.slitThru = () => slit(35, true);
+    window.drawRing = (n, { standing = false, angle = 'third' } = {}) => {
+      fresh(); const W = WebCAD, { R, r, L, g, z } = Rg, w = rad(n === 'slitDown' ? -35 : 35), thru = n === 'slitThru', E = [], st = Object.keys(W.doc.dimStyles)[0], turn = (e) => (standing ? Ent.transform(e, [0, 1, -1, 0, 0, 0]) : e), put = (e) => E.push({ id: E.length + 1, layer: '0', ...turn(e) }), line = (x1, y1, x2, y2, o = { lw: 0.5 }) => put({ type: 'line', x1, y1, x2, y2, ...o }), V = Math.PI / 2, X = angle === 'third' ? L + 90 : -90, h = { lw: 0.25 }, c = { lw: 0.18, color: 1 };
+      const up = (x, k) => z + Math.tan(w) * (x - L / 2) + k * g / 2 / Math.cos(w), dashes = (x1, y1, x2, y2, l, o) => { const d = Math.hypot(x2 - x1, y2 - y1), a = (x2 - x1) / d, b = (y2 - y1) / d; let t = 0; for (let i = 0; t < d; i++) { const e = Math.min(d, t + l[i % l.length]); line(x1 + a * t, y1 + b * t, x1 + a * e, y1 + b * e, o); t = e + 1; } };
+      line(0, -R, L, -R); line(0, R, L, R); line(0, -R, 0, R); line(L, -R, L, R); for (const k of [-1, 1]) { line(0, up(0, k), L, up(L, k)); dashes(0, k * (r + 0.8), L, k * (r + 0.8), [3], h); } line(-4, 0, L + 4, 0, { ...c, lt: 'CENTER' });
+      dashes(-3, up(-3, 0), L + 3, up(L + 3, 0), [((L + 6) / Math.cos(w) - 4) / 2, 2], c);
+      put({ type: 'circle', cx: X, cy: 0, r: R, lw: 0.5 }); put({ type: 'circle', cx: X, cy: 0, r, lw: 0.5 }); line(X - R - 4, 0, X + R + 4, 0, { ...c, lt: 'CENTER' }); line(X, -R - 4, X, R + 4, { ...c, lt: 'CENTER' });
+      for (const s of thru ? [-1, 1] : [-1]) for (const [x, k] of [[0, -1], [0, 1], [L, -1], [L, 1]]) { const y = up(x, k), a = Math.sqrt(R * R - y * y), b = Math.sqrt(r * r - y * y); if (x === L) line(X + s * a, y, X + s * b, y); else dashes(X + s * a, y, X + s * b, y, [(Math.abs(a - b) - 1) / 2], h); }
+      const dm = (x1, y1, x2, y2, ox, oy, rot, text) => put({ type: 'dim', kind: 'lin', x1, y1, x2, y2, ox, oy, rot, h: 2.5, dimstyle: st, text, color: 3, lw: 0.18 }); dm(0, -R, L, -R, L / 2, -R - 9, 0, '<>'); dm(X + R, -R, X + R, R, X + R + 8, 0, V, 'Ø<>'); dm(X - r, 0, X + r, 0, X, -R - 9, 0, 'Ø<>');
+      { const a = -8, n2 = [-Math.sin(w), Math.cos(w)], p = [a, up(a, -1)], q = [p[0] + n2[0] * g, p[1] + n2[1] * g]; dm(...p, ...q, p[0] - n2[0] * 8, p[1] - n2[1] * 8, w + V, '<>'); }
+      W.doc.entities = E; W.doc.nextId = E.length + 1; W.api.markDirty(); W.refreshAll(); W.zoomExtents(); window.__pdf = null; W.submit('EXPORTPDF');
+    };
+    /* my own tool set in full section: a holder with a rounded step, a plate, a ring and an insert of six segments with a hexagon hole and a countersink. As on many sheets the
+     * chamfer of the upper corner is missing, the upper edge runs on into the rounding, and the arc that carries the arrow of the radius sticks out above the part */
+    const T = { L: 74, D: 60, d: 52, s: 46, f: 7, c: 1.5, k: 4, b1: 12, b2: 10, p: 20, q: 50, m: 58, i: 16, af: 16, cs: 11.5, cl: 0.8 }; T.co = T.af / Math.sqrt(3); T.fy = T.d / 2 + T.f; T.fx = T.s - Math.sqrt(T.f ** 2 - (T.fy - T.D / 2) ** 2);
+    window.toolSet = () => {
+      const { L, D, d, s: S, f, c, k, b1, b2, p, q, m, i, af, cs, cl, co, fx, fy } = T, R = D / 2, r = d / 2, sl = (cs - co) / cl, hole = add(ex(hexa(af, Math.PI / 2), q - 1, L - q + 2), cone(L - cl - 2, cl + 2, co - 2 * sl, cs)), ang = Math.asin((fy - R) / f);
+      const body = K.revolve(K.faceOf(pl([[b1, 0], [r - c, 0], [r, c], [r, fx], [R, S], [R, L - k], [R - k, L], [p, L], [p, q], [b2, q], [b2, q - 8], [b1, q - 8]], [0, 0, 0, -Math.tan((Math.PI / 2 - ang) / 4), 0, 0, 0, 0, 0, 0, 0, 0])), [0, 0], [0, 1], 360);
+      return { body, plate: cut(cyl(q, m - q, p), hole), ring: cut(cyl(m, L - m, p), cyl(m - 1, L, i)), insert: cut(cyl(m, L - m, i), hole) };
+    };
+    window.drawSet = () => {
+      fresh(); const W = WebCAD, E = [], st = Object.keys(W.doc.dimStyles)[0], put = (e) => E.push({ id: E.length + 1, layer: '0', ...e }), line = (x1, y1, x2, y2, o = { lw: 0.5 }) => put({ type: 'line', x1, y1, x2, y2, ...o }), V = Math.PI / 2, X = T.L + 95, ce = { lw: 0.18, color: 1, lt: 'CENTER' };
+      const { L, D, d, s: S, f, c, k, b1, b2, p, q, m, i, af, cs, cl, co, fx, fy } = T, R = D / 2, r = d / 2, e = q - 8, a0 = Math.atan2(R - fy, S - fx);
+      line(0, r, fx + 0.8, r); line(c, -r, fx, -r); line(0, -r + c, 0, r - c); line(0, -r + c, c, -r); put({ type: 'arc', cx: fx, cy: fy, r: f, a1: -V, a2: a0, lw: 0.5 }); put({ type: 'arc', cx: fx, cy: -fy, r: f, a1: -a0, a2: V, lw: 0.5 }); put({ type: 'arc', cx: fx, cy: fy, r: f, a1: -V - 1.9, a2: -V - 0.15, lw: 0.18, color: 3 }); line(fx - 1, fy, fx + 1, fy, { lw: 0.18, color: 3 }); line(fx, fy - 1, fx, fy + 1, { lw: 0.18, color: 3 });
+      for (const z of [-1, 1]) { line(S, z * R, L - k, z * R); line(L - k, z * R, L, z * (R - k)); line(0, z * b1, e, z * b1); line(e, z * b2, q, z * b2); line(q, z * p, L, z * p); line(m, z * i, L, z * i); line(q, z * co, L - cl, z * co); line(q, z * co / 2, L - cl, z * co / 2); line(L - cl, z * co, L, z * cs); }
+      line(L, -R + k, L, R - k); line(e, -b1, e, b1); line(q, -p, q, p); line(m, -p, m, -co); line(m, co, m, p); line(L - cl, -co, L - cl, co); line(-5, 0, L + 5, 0, ce);
+      const hat = (l, angle, scale) => { for (const z of [-1, 1]) put({ type: 'hatch', pattern: 'ANSI31', scale, angle, loops: [l.map(([x, y]) => P(x, z * y))], lw: 0.18 }); };
+      hat([[0, b1], [e, b1], [e, b2], [q, b2], [q, p], [L, p], [L, R - k], [L - k, R], [S, R], [fx, r], [0, r]], 0, 0.9); hat([[q, co], [m, co], [m, p], [q, p]], V, 0.5); hat([[m, i], [L, i], [L, p], [m, p]], 0, 0.35); hat([[m, co], [L - cl, co], [L, cs], [L, i], [m, i]], V, 0.9);
+      for (const t of [R, R - k, p, i, cs]) put({ type: 'circle', cx: X, cy: 0, r: t, lw: 0.5 }); const at = (t, w) => [X + t * Math.cos(w), t * Math.sin(w)]; for (let n = 0; n < 6; n++) { const w = V + n * Math.PI / 3; line(...at(co, w), ...at(co, w + Math.PI / 3)); line(...at(co, w), ...at(i, w)); } line(X - R - 5, 0, X + R + 5, 0, ce); line(X, -R - 5, X, R + 5, ce);
+      const dm = (x1, y1, x2, y2, ox, oy, rot, text) => put({ type: 'dim', kind: 'lin', x1, y1, x2, y2, ox, oy, rot, h: 2.5, dimstyle: st, text, color: 3, lw: 0.18 });
+      [[m, L], [q, L], [S, L], [0, L]].forEach(([a, b], n) => dm(a, -R, b, -R, (a + b) / 2, -R - 9 - 7 * n, 0, '<>')); [[0, r, -16], [0, b1, -8], [L, cs, L + 8], [L, i, L + 16], [L, p, L + 24], [L, R - k, L + 32]].forEach(([x, t, o]) => dm(x, -t, x, t, o, 0, V, 'Ø<>')); dm(e, -b2, e, b2, e - 6, 0, V, 'Ø<>'); dm(X - R, -R, X - R, R, X - R - 9, 0, V, 'Ø<>'); dm(X - af / 2, 0, X + af / 2, 0, X, -R - 10, 0, '<>');
+      put({ type: 'text', x: -20, y: R + 16, h: 4, rot: 0, text: '2ND TOOL SET - 7B2', align: 'left' });
+      W.doc.entities = E; W.doc.nextId = E.length + 1; W.api.markDirty(); W.refreshAll(); W.zoomExtents(); window.__pdf = null; W.submit('EXPORTPDF');
+    };
     /* the share of the space that both fill; bodies that coincide face by face can leave nothing in common, then nothing may be left when one is cut from the other */
     window.standing = (s) => K.placed(s, [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
     window.same = (a, s) => { const lo = (q) => q.boundingBox.bounds[0], d = lo(a).map((v, i) => v - lo(s)[i]), m = K.placed(s, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...d, 1]), v = (q) => { try { return K.massProps(q).volume; } catch (e) { return 0; } }, A = v(a), B2 = v(s), c = v(K.boolean('intersect', a, m)), over = (p, q) => v(K.boolean('subtract', p, q)); return { a: A, b: B2, fill: c > 0 ? c / Math.max(A, B2) : 1 - Math.max(over(a, m), over(m, a), Math.abs(A - B2)) / A }; };
@@ -88,6 +126,11 @@ function inPage() {
     const page = await open();
     fills('a collar with two flats behind a flange, third angle', await drawn(page, 'twins', { angle: 'third' }));
     fills('oval flange with a hub, first angle', await drawn(page, 'oval'));
+    for (const [n, t, o] of [['slit', 'a ring with a slanting slit', {}], ['slitDown', 'the slit leans the other way, first angle', { angle: 'first' }], ['slitThru', 'the slit goes through both walls', {}], ['slitDown', 'the ring stands upright', { standing: true }]]) { await page.evaluate(([n, o]) => drawRing(n, o), [n, o]); await page.waitForFunction(() => window.__pdf, null, { timeout: 30000 }); const q = await read(page, n, { angle: 'third', ...o }); check(t, q.n === 1 && q.ok && q.fill > 0.995, J({ n: q.n, ok: q.ok, fill: q.fill, volume: [q.a, q.b], log: q.log.slice(-700) })); }
+    { await page.evaluate(() => drawSet()); await page.waitForFunction(() => window.__pdf, null, { timeout: 30000 }); const q = await read(page, 'slit', { angle: 'third' });
+      const z = await page.evaluate(() => { const v = (e) => Kernel.massProps(e).volume, t = toolSet(), l = WebCAD.doc.entities.filter((e) => e.type === 'solid').map((e) => v(Kernel.shapeOf(e))).sort((a, b) => b - a), w = [v(t.body), v(t.ring), v(t.plate), ...Array(6).fill(v(t.insert) / 6)].sort((a, b) => b - a); return { l, w }; });
+      check('a tool set of four parts, the insert in six segments with a hexagon hole and its countersink', z.l.length === 9 && z.l.every((v, i) => Math.abs(v / z.w[i] - 1) < 0.002), J({ ...z, log: q.log.slice(-700) }));
+      check('every size of it is used, and a title that starts with 2ND is no size', /Sizes on the drawing: 13\. Used for the 3D: 13\./.test(q.log), q.log.slice(-700)); }
     fills('the section stands upright, first angle', await drawn(page, 'oval', { standing: true })); fills('the section stands upright, third angle', await drawn(page, 'pair', { standing: true, angle: 'third' }));
     /* the sheet that Cadora itself makes: one view from the end, with what is behind in dashed lines */
     await page.evaluate(() => { fresh(); WebCAD.S.projAngle = 'first'; WebCAD.doc.entities = [{ id: 1, layer: '0', ...Kernel.toEnt(lying(parts.pair().s), 'Part') }]; WebCAD.doc.nextId = 2; WebCAD.api.markDirty(); WebCAD.refreshAll(); window.__pdf = null; WebCAD.submit('3DTO2D'); }); await page.waitForFunction(() => WebCAD.api.inLayout(), null, { timeout: 60000 }); await page.waitForTimeout(200);

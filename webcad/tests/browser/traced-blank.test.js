@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* TRACEIMAGE and PDFTO3D with a page as office scanners write it: a coarse grey picture and, over it, a mask twice as fine that holds the writing and the thin lines.
  * The drawing on it is not to scale: the dimensions show the numbers that are written, not the lengths of the lines, and no 3D part is offered.
+ * A thick ring in section: the bore has the size that is written. Without its hatching the bore cannot be made, and then no 3D part is made at all.
  * The sheet is drawn here (fixtures/drawn-picture.js, blank). Run with: node webcad/tests/browser/traced-blank.test.js */
 'use strict';
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path'), zlib = require('zlib'), D = require('../fixtures/drawn-picture.js');
@@ -28,5 +29,15 @@ function scanned(L) {
   const g = await page.evaluate(() => { const dim = (value, p, o = {}) => ({ k: 'line', p: { x: 0, y: 0 }, q: { x: 100, y: 0 }, a: { x: 0, y: -5 }, b: { x: 100, y: -5 }, u: { x: 1, y: 0 }, pieces: [], arrows: [], glyphs: [], missed: [], read: value === null ? null : { value, read: String(value), p, clean: true, sure: p > 0.9, sign: '', tol: 1, others: [], ...o } }), R = { picture: { x: 0, y: 0, rot: 0 }, line: 2, figure: 10, uneven: true, pieces: [], arrows: [], glyphs: [], missed: [], dims: [dim(244, 0.95), dim(76, 0.7), dim(38, 0.95, { clean: false }), dim(null)] };
     return TraceImage.objects(R, { k: 0.1, x: 0, y: 0, rot: 0 }, 'STANDARD').filter((e) => e.type === 'dim').map((e) => [e.text || '', e.color || 0]); });
   check('not to scale: a clear number, one with a question mark in red, and red where none could be read', J(g) === J([['244 ±1', 0], ['76 ±1 ?', 1], ['', 1], ['', 1]]), J(g));
+  /* the ring: 3D from what was traced */
+  const pic = D.spoil(D.draw(D.blank(true), 300), { turn: 0.4, blur: 0.8, grain: 6, light: 0.15 }); await page.waitForFunction(() => window.Kernel && Kernel.ok(), null, { timeout: 60000 });
+  await page.evaluate(async ({ w, h, s }) => { const g = Uint8Array.from(atob(s), (c) => c.charCodeAt(0)), c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'), d = x.createImageData(w, h); for (let i = 0; i < g.length; i++) { d.data[4 * i] = d.data[4 * i + 1] = d.data[4 * i + 2] = g[i]; d.data[4 * i + 3] = 255; } x.putImageData(d, 0, 0); window.__png = new Uint8Array(await (await new Promise((r) => c.toBlob(r, 'image/png'))).arrayBuffer()); }, { w: pic.w, h: pic.h, s: Buffer.from(pic.gray).toString('base64') });
+  const ring = async () => {
+    await page.evaluate(() => { WebCAD.cancelCommand(); WebCAD.doc.entities = []; WebCAD.api.markDirty(); document.querySelector('#cmdHistory').textContent = ''; TraceImage.open({ bytes: window.__png, name: 'ring.png' }); }); const on = (re) => page.waitForFunction((re) => { const c = WebCAD._int.cmd(); return !c || new RegExp(re).test((c.req && c.req.prompt) || ''); }, re, { timeout: 90000 });
+    await on('real size you know'); await page.evaluate(() => step({ option: 'Numbers' })); await on('Make the 3D part'); if (await page.evaluate(() => !!WebCAD._int.cmd())) await page.evaluate(() => step({ option: 'Yes' })); await on('^nothing$').catch(() => {});
+    return page.evaluate(() => { const l = WebCAD.doc.entities.filter((e) => e.type === 'solid'); return { n: l.length, v: l.length === 1 ? Kernel.massProps(Kernel.shapeOf(l[0])).volume : 0, dims: WebCAD.doc.entities.filter((e) => e.type === 'dim').length, t: said() }; });
+  };
+  const V = Math.PI * ((260 ** 2 - 95 ** 2) * 110 - (260 ** 2 - 220 ** 2) * 40), a = await ring(); check('a ring: the bore is as wide as the number says, not as the line', a.n === 1 && Math.abs(a.v / V - 1) < 0.002, J([a.n, a.v / V]) + a.t.slice(-900)); check('a ring: it names the size whose line has another length', /made with the number: Ø190 \(the line measures Ø15\d/.test(a.t), a.t.slice(-900));
+  await page.evaluate(() => { const p = TracePart.page; TracePart.page = (...q) => { const o = p(...q); return { ...o, paths: o.paths.filter((e) => !e.hatch) }; }; }); const c = await ring(); check('a bore that cannot be made: no 3D part instead of a wrong one, and it says why', c.n === 0 && c.dims === a.dims && /No 3D part was made: .*Ø190/.test(c.t), J([c.n, c.dims, a.dims]) + c.t.slice(-900));
   console.log(fails ? `${fails} failed` : 'traced-blank (browser): all passed'); await b.close(); process.exit(fails ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
