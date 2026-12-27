@@ -266,12 +266,25 @@ const Pdf3D = (() => {
     for (let i = 1; i < K.length; i++) { const a = K[i - 1], b = K[i], m = (a + b) / 2, l = S.filter((s) => s.a.x < m && s.b.x > m).map((s) => ({ s, r: rAt(s, m) })).filter((q) => q.r > 0.02).sort((p, q) => p.r - q.r), one = []; for (const q of l) if (!one.length || q.r - one[one.length - 1].r > 0.03) one.push(q); else if (q.s.role === 'line' && one[one.length - 1].s.role !== 'line') one[one.length - 1] = q; out.push({ a, b, m, lines: one }); }
     return out;
   }
-  function section(v, ax, end, outside) {
+  /* a recess that only one half of the view shows: the outline steps in there while the other half goes on straight. It is no groove around the part but a flat on one side.
+   * Gives the half that is whole, and the flats; `odd` when the step in is too short for a flat, like the mouth of a hole */
+  function onesided(v, ax) {
+    const half = [1, -1].map((up) => { const L = local(v, ax.c, ax.lying, up), l = v.segs.filter((s) => s.role === 'line' && !whole(s)).map(L.piece); return { up, l, col: columns(l.filter((s) => s.a.y > -0.03 || s.b.y > -0.03)) }; }), level = (p) => p && p.s.k === 'line' && Math.abs(p.s.a.y - p.s.b.y) < 0.03;
+    const at = (h, u) => { const c = h.col.find((q) => q.a < u && q.b > u); return c && c.lines[c.lines.length - 1]; }, U = knots(half.flatMap((h) => h.col.flatMap((c) => [c.a, c.b])), 0.05), out = [];
+    for (let i = 1; i < U.length; i++) {
+      const m = (U[i - 1] + U[i]) / 2, p = half.map((h) => at(h, m)); if (!level(p[0]) || !level(p[1]) || Math.abs(p[0].r - p[1].r) < 0.12) continue; const low = p[0].r < p[1].r ? 0 : 1, f = { low, d: p[low].r, r: p[1 - low].r, a: U[i - 1], b: U[i] }, o = out[out.length - 1];
+      if (o && o.low === low && Math.abs(o.b - f.a) < 1e-6 && Math.abs(o.d - f.d) < 0.03 && Math.abs(o.r - f.r) < 0.03) o.b = f.b; else out.push(f);
+    }
+    /* the floor of a recess ends at its walls; a bore that shows through a hole in the wall goes on */
+    const real = out.filter((f) => f.b - f.a > 0.3), ends = (f) => half[f.low].l.every((s) => !(s.k === 'line' && Math.abs(s.a.y - f.d) < 0.05 && Math.abs(s.b.y - f.d) < 0.05 && Math.max(s.a.x, s.b.x) > f.a + 0.1 && Math.min(s.a.x, s.b.x) < f.b - 0.1 && (Math.min(s.a.x, s.b.x) < f.a - 0.1 || Math.max(s.a.x, s.b.x) > f.b + 0.1)));
+    if (!real.length || real.some((f) => f.low !== real[0].low)) return { flats: [], odd: real }; const up = half[real[0].low].up, ok = (f) => f.b - f.a > 1.5 * (f.r - f.d) && f.d > 0.45 * f.r && ends(f); return { keep: -up, flats: real.filter(ok).map((f) => ({ ...f, up })), odd: real.filter((f) => !ok(f)) };
+  }
+  function section(v, ax, end, outside, keep) {
     const pick = (up) => { const L = local(v, ax.c, ax.lying, up), all = v.segs.map(L.piece), hatch = v.hatch.map(L.piece); return { L, up, all, hatch: hatch.filter((s) => (s.a.y + s.b.y) / 2 > 0) }; };
     const top = pick(1), low = pick(-1), len = (h) => h.hatch.reduce((n, s) => n + dist(s.a, s.b), 0);
     /* ends of edges that nothing joins: a corner whose chamfer lies under an arrow is whole on the other side of the axis */
     const loose = (h) => { const l = h.all.filter((s) => s.role === 'line' && !whole(s)); return l.flatMap((s) => [s.a, s.b].filter((p) => p.y > 0.3 && !l.some((t) => t !== s && (away(t, p) < 0.1)))).length; }, gaps2 = v.hatch.length ? loose(top) - loose(low) : 0;
-    const H = len(low) > 1.15 * len(top) + 1 ? low : len(top) > 1.15 * len(low) + 1 ? top : gaps2 > 1 ? low : gaps2 < -1 ? top : (low.all.filter((s) => s.a.y > 0).length > top.all.filter((s) => s.a.y > 0).length + 2 ? low : top);
+    const H = keep ? (keep > 0 ? top : low) : len(low) > 1.15 * len(top) + 1 ? low : len(top) > 1.15 * len(low) + 1 ? top : gaps2 > 1 ? low : gaps2 < -1 ? top : (low.all.filter((s) => s.a.y > 0).length > top.all.filter((s) => s.a.y > 0).length + 2 ? low : top);
     const clip = (s) => s.a.y > -0.03 || s.b.y > -0.03 || (s.k === 'arc' && s.c.y + s.r > 0.03), list = H.all.filter(clip), cut = !outside && len(H) > 4;
     /* an edge that was drawn a little past the start of a rounding ends there */
     for (const s of list) if (s.k === 'line' && s.role === 'line' && Math.abs(s.a.y - s.b.y) < 0.03 && Math.abs(s.a.x - s.b.x) > 3) for (const e of ['a', 'b']) { const t = list.find((o) => o.k === 'arc' && o.role === 'line' && !whole(o) && [[o.a, o.b], [o.b, o.a]].some(([p, q]) => { const d = Math.sign(s[e].x - s[e === 'a' ? 'b' : 'a'].x); return Math.abs(p.y - s[e].y) < 0.05 && (s[e].x - p.x) * d > 0.02 && (s[e].x - p.x) * d < 1.5 && (q.x - s[e].x) * d > 0 && Math.abs(Math.abs(o.c.y - p.y) - o.r) < 0.02 * o.r; })); if (!t || list.some((o) => o !== s && o !== t && o.role === 'line' && away(o, s[e]) < 0.05 && Math.abs(o.a.y - o.b.y) > 0.03)) continue; const p = Math.abs(t.a.y - s[e].y) < 0.05 ? t.a : t.b; s[e] = P(p.x, s[e].y); }
@@ -293,15 +306,15 @@ const Pdf3D = (() => {
         for (const p of A.cells) for (const q of B.cells) { const lo = Math.max(lineR(p.lo, B.a), lineR(q.lo, B.a)), hi = Math.min(lineR(p.hi, B.a), lineR(q.hi, B.a)); if (hi - lo < 0.04) continue; let shut = 0; for (const [a, b] of at) shut += Math.max(0, Math.min(b, hi) - Math.max(a, lo)); if (shut < 0.7 * (hi - lo)) { const x = root(p), y = root(q); if (x !== y) y.root = x; } } }
       const areas = new Map(); for (const c of col) for (const q of c.cells) { const r = root(q); if (!areas.has(r)) areas.set(r, { cells: [], area: 0, len: 0, hatch: new Map() }); const g = areas.get(r); g.cells.push(q); q.area = g; g.area += (c.b - c.a) * (lineR(q.hi, c.m) - lineR(q.lo, c.m)); }
       for (const s of H.hatch) { const l = dist(s.a, s.b), n = Math.max(2, Math.ceil(l / 0.25)); for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, u = s.a.x + (s.b.x - s.a.x) * t, r = s.a.y + (s.b.y - s.a.y) * t, c = col.find((q) => u >= q.a && u < q.b), q = c && c.cells.find((e) => r > lineR(e.lo, u) && r < lineR(e.hi, u)); if (q) q.area.hatch.set(s, (q.area.hatch.get(s) || 0) + l / n); } }
-      for (const g of areas.values()) { const by = new Map(); for (const [s, l] of g.hatch) { const w = Math.round(angle(s) * 180 / Math.PI) % 180; by.set(w, (by.get(w) || 0) + l); } const w = [...by].sort((p, q) => q[1] - p[1])[0]; if (!w) continue; const t = w[0] * Math.PI / 180, own = [...g.hatch].filter(([s]) => Math.abs(angle(s) * 180 / Math.PI - w[0]) < 2.5), d = knots(own.map(([s]) => -s.a.x * Math.sin(t) + s.a.y * Math.cos(t)), 0.05), gaps = d.slice(1).map((v, i) => v - d[i]), m = gaps.length > 1 ? median(gaps) : median(own.map(([s]) => s.pitch)); g.kind = { w: w[0], m, sure: gaps.length > 1 }; g.len = own.reduce((x, [, l]) => x + l, 0) * m; }
-      const full = [...areas.values()].filter((g) => g.len > 0.45 * g.area), shown = new Set(full.flatMap((g) => g.cells.map((q) => q.c))), long = (l) => l.reduce((n, c) => n + c.b - c.a, 0); if (long([...shown]) < 0.5 * long(col)) return section(v, ax, end, true);      // a hatched band on an outside view
+      for (const g of areas.values()) { const by = new Map(); for (const [s, l] of g.hatch) { const w = Math.round(angle(s) * 180 / Math.PI) % 180; by.set(w, (by.get(w) || 0) + l); } const w = [...by].sort((p, q) => q[1] - p[1])[0]; if (!w) continue; const t = w[0] * Math.PI / 180, own = [...g.hatch].filter(([s]) => Math.abs(angle(s) * 180 / Math.PI - w[0]) < 2.5), d = knots(own.map(([s]) => -s.a.x * Math.sin(t) + s.a.y * Math.cos(t)), 0.05), gaps = d.slice(1).map((v, i) => v - d[i]), m = gaps.length > 1 ? median(gaps) : median(own.map(([s]) => s.pitch)); g.kind = { w: w[0], m, sure: gaps.length > 1, cross: [...by].filter(([o]) => { const d = Math.abs(o - w[0]); return Math.min(d, 180 - d) > 20; }).reduce((n, [, l]) => n + l, 0) > 0.5 * w[1] }; g.len = own.reduce((x, [, l]) => x + l, 0) * m; }
+      const full = [...areas.values()].filter((g) => g.len > 0.45 * g.area), shown = new Set(full.flatMap((g) => g.cells.map((q) => q.c))), long = (l) => l.reduce((n, c) => n + c.b - c.a, 0); if (long([...shown]) < 0.5 * long(col)) return section(v, ax, end, true, keep);      // a hatched band on an outside view
       /* a hole beside the axis that the section runs through: the part goes on around it */
       if (end) for (const g of areas.values()) if (!full.includes(g)) { const c = g.cells[0], lo = lineR(c.lo, c.c.m), hi = lineR(c.hi, c.c.m), h = end.holes.find((o) => Math.abs(Math.hypot(o.c.x, o.c.y) - o.r - lo) < 0.2 && Math.abs(Math.hypot(o.c.x, o.c.y) + o.r - hi) < 0.2), side = h && full.find((f) => f.cells.some((q) => q.c === c.c && (q.hi === c.lo || q.lo === c.hi))); if (side) { g.kind = side.kind; g.filled = true; bores.push({ h, a: Math.min(...g.cells.map((q) => q.c.a)), b: Math.max(...g.cells.map((q) => q.c.b)) }); } }
       /* the tip of a drill, beyond the end of such a hole */
       for (const b of bores) for (const g of areas.values()) if (!g.filled && !full.includes(g)) { const m = Math.hypot(b.h.c.x, b.h.c.y), x = g.cells.map((q) => q.c.a), y = g.cells.map((q) => q.c.b), lo = Math.min(...x), hi = Math.max(...y); if ((Math.abs(lo - b.b) < 0.05 || Math.abs(hi - b.a) < 0.05) && hi - lo < b.h.r && g.cells.every((q) => lineR(q.lo, q.c.m) > m - b.h.r - 0.1 && lineR(q.hi, q.c.m) < m + b.h.r + 0.1)) { const f = [...areas.values()].find((o) => o.filled && o.cells.some((q) => q.c.a === b.a)); g.kind = (f || full[0]).kind; g.filled = true; b.tip = true; } }
       full.push(...[...areas.values()].filter((g) => g.filled));
       /* areas with the same hatching that lie against each other are one part */
-      const alike = (p, q) => Math.abs(p.w - q.w) < 2.5 && (!p.sure || !q.sure || Math.abs(p.m - q.m) < 0.15 * Math.max(p.m, q.m)), bodies = full.sort((p, q) => q.area - p.area).map((g) => [g]), near = (g, h) => g.cells.some((p) => h.cells.some((q) => (p.c === q.c && (p.hi === q.lo || p.lo === q.hi)) || (Math.abs(p.c.b - q.c.a) < 1e-6 || Math.abs(q.c.b - p.c.a) < 1e-6) && Math.min(lineR(p.hi, p.c.b), lineR(q.hi, p.c.b)) - Math.max(lineR(p.lo, p.c.b), lineR(q.lo, p.c.b)) > 0.05));
+      const alike = (p, q) => p.cross === q.cross && (Math.abs(p.w - q.w) < 2.5 || (p.cross && Math.abs(Math.abs(p.w - q.w) - 90) < 2.5)) && (!p.sure || !q.sure || Math.abs(p.m - q.m) < 0.15 * Math.max(p.m, q.m)), bodies = full.sort((p, q) => q.area - p.area).map((g) => [g]), near = (g, h) => g.cells.some((p) => h.cells.some((q) => (p.c === q.c && (p.hi === q.lo || p.lo === q.hi)) || (Math.abs(p.c.b - q.c.a) < 1e-6 || Math.abs(q.c.b - p.c.a) < 1e-6) && Math.min(lineR(p.hi, p.c.b), lineR(q.hi, p.c.b)) - Math.max(lineR(p.lo, p.c.b), lineR(q.lo, p.c.b)) > 0.05));
       for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) if (alike(bodies[i][0].kind, bodies[j][0].kind) && bodies[i].some((g) => bodies[j].some((h) => near(g, h)))) { bodies[i].push(...bodies[j]); bodies.splice(j, 1); j = i; }
       return { H, col, cut, notes, bores, bodies: bodies.map((g) => outline(col, new Set(g.flatMap((a) => a.cells)))) };
     }
@@ -361,7 +374,7 @@ const Pdf3D = (() => {
   /* the half outlines of a turned view with the sizes of the drawing */
   function sized(v, ax, sec, V, S) {
     const { q } = sec.H.L, k = v.k, all = sec.bodies.flat(2), pts = all.flatMap((p) => [p.a, p.b]), tolU = 0.02 * k + 1e-6, spoken = [], notes = [];
-    const U = knots(pts.map((p) => p.x), 0.06), R = knots(pts.map((p) => p.y).filter((r) => r > 0.05), 0.04), nearest = (l, x) => l.reduce((b, v, i) => (Math.abs(v - x) < Math.abs(l[b] - x) ? i : b), 0);
+    const U = knots([...pts.map((p) => p.x), ...(sec.more || [])], 0.06), R = knots(pts.map((p) => p.y).filter((r) => r > 0.05), 0.04), nearest = (l, x) => l.reduce((b, v, i) => (Math.abs(v - x) < Math.abs(l[b] - x) ? i : b), 0);
     const dims = v.dims.filter((d) => d.q).map((d) => ({ d, p: q(d.p), q: q(d.q), feet: d.feet.map(q) })), links = [], round = [];
     for (const m of dims) {
       if (Math.abs(m.p.y - m.q.y) < 0.06) { const [a, b] = m.p.x < m.q.x ? [m.p, m.q] : [m.q, m.p], i = nearest(U, a.x), j = nearest(U, b.x); if (Math.abs(U[i] - a.x) < 0.5 && Math.abs(U[j] - b.x) < 0.5 && i !== j) links.push({ i, j, v: m.d.v, loose: m.d.loose || Math.abs(U[i] - a.x) + Math.abs(U[j] - b.x) > 0.25, d: m.d }); }
@@ -455,7 +468,7 @@ const Pdf3D = (() => {
   /* A turned part, ready to be built: half outlines in real sizes, and what the view from the end adds:
    *   cut:  a prism (loop or circle, seen along the axis) taken away between two places; trim: only what lies inside the loop stays there */
   function turned(v, ax, V, S) {
-    const end = fromEnd(v, ax), cuts = end ? slits(v, ax, end) : [], sec = section(end ? matched(v, ax, end, cuts) : v, ax, end); if (!sec || !sec.bodies.some((b) => b.length)) return null; const z = sized(v, ax, sec, V, S), notes = [...sec.notes], k = v.k, tol = 0.02 * k + 1e-6, ops = [], used = new Set(z.used);
+    const end = fromEnd(v, ax), cuts = end ? slits(v, ax, end) : [], one = !cuts.length && (v.hatch.length > 3 || !end) ? onesided(v, ax) : { flats: [], odd: [] }, sec = section(end ? matched(v, ax, end, cuts) : v, ax, end, false, one.keep); if (sec) sec.more = one.flats.flatMap((f) => [f.a, f.b]); if (!sec || !sec.bodies.some((b) => b.length)) return null; const z = sized(v, ax, sec, V, S), notes = [...sec.notes], k = v.k, tol = 0.02 * k + 1e-6, ops = [], used = new Set(z.used);
     const L = sec.H.L, { uAt, along, join, longest, outer, written, whole0, whole1 } = measures(v, sec, z, S, used);
     if (end) {
       /* holes beside the axis: equal ones on one circle stand on it exactly */
@@ -477,9 +490,18 @@ const Pdf3D = (() => {
       }
       for (const c of end.chords) {
         const at = [c.a.x, c.b.x].filter((t) => Math.abs(t) > 0.3).flatMap((t) => along(t)).filter((q) => q[1] - q[0] > 0.2), span = at.length ? longest(join(at)) : [whole0, whole1], n = P((c.a.x + c.b.x) / 2 / c.d, (c.a.y + c.b.y) / 2 / c.d), pair = end.chords.find((q) => q !== c && Math.abs(q.d - c.d) < 0.1 && Math.abs((q.a.x + q.b.x) / 2 / q.d + n.x) < 0.02), w = S.dims.find((d) => d.q && d.view === end.view && Math.abs(d.v / ((pair ? 2 * c.d : c.d + c.r) * k) - 1) < 0.02); if (w) used.add(w);
+        const flat1 = one.flats.find((f) => Math.abs(c.d - f.d) < 0.12 && Math.abs(n.y) < 0.02 && Math.sign(n.x) === f.up); if (flat1 && !w) { flat1.shown = true; continue; } if (flat1) flat1.done = true;      // the side view gives its depth
         const R = z.radius(c.r, span[0]), D = w ? (pair ? w.v / 2 : w.v - R) : nice(c.d * k, tol), far = 3 * R, e = P(-n.y, n.x), at2 = (d, t) => P(n.x * d + e.x * t, n.y * d + e.y * t); ops.push({ op: 'cut', loop: { pts: [at2(D, -far), at2(far, -far), at2(far, far), at2(D, far)], bulges: [0, 0, 0, 0] }, a: uAt(span[0]), b: uAt(span[1]) });
       }
     }
+    /* flats on one side, with the depth that is written: from the round outside, from the axis, or across to the other side */
+    for (const f of one.flats) {
+      if (f.done) continue; const q = local(v, ax.c, ax.lying, f.up).q, R = z.radius(f.r, f.a), a = uAt(f.a), b = uAt(f.b), near = (x, y) => Math.abs(x - y) < 0.2; let D = nice(f.d * k, tol);
+      for (const d of v.dims) { if (!d.q || used.has(d)) continue; const p = q(d.p), t = q(d.q); if (Math.abs(p.x - t.x) > 0.06) continue; const [lo, hi] = [p.y, t.y].sort((x, y) => x - y), w = near(lo, f.d) && near(hi, f.r) ? R - d.v : near(lo, -f.r) && near(hi, f.d) ? d.v - R : near(lo, 0) && near(hi, f.d) ? d.v : 0; if (w > 0 && Math.abs(w - f.d * k) < 0.1 * f.d * k) { D = w; used.add(d); break; } }
+      const far = 3 * R, x = f.up; ops.push({ op: 'cut', loop: { pts: x > 0 ? [P(D, -far), P(far, -far), P(far, far), P(D, far)] : [P(-far, -far), P(-D, -far), P(-D, far), P(-far, far)], bulges: [0, 0, 0, 0] }, a, b });
+      if (!f.shown) notes.push(`only one side of the view steps in from ${+a.toFixed(2)} to ${+b.toFixed(2)}: it was made as a flat, ${+(R - D).toFixed(2)} deep. A slot or keyway can look the same there`);
+    }
+    for (const f of one.odd) notes.push(`the two halves of the view differ from ${+uAt(f.a).toFixed(2)} to ${+uAt(f.b).toFixed(2)}: what only one side shows there was not made`);
     if (end) for (const o of cuts) ops.push(slitOp(v, ax, end, o, uAt, k, tol, S, used));
     /* diameters that stand at the circles of the view from the end */
     if (end) for (const t of S.texts) if (t.size && t.size.kind === 'dia' && !t.sheet && end.view.box && t.mid.x > end.view.box.x1 - 40 && t.mid.x < end.view.box.x2 + 40 && t.mid.y > end.view.box.y1 - 40 && t.mid.y < end.view.box.y2 + 40 && ![...used].some((d) => d.t === t) && z.bodies.some((b) => b.some((l) => l.pts.some((p) => Math.abs(p.y - t.size.v / 2) < tol)))) used.add({ t, text: t.size.text });

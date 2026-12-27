@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.162
+- **PDFTO3D: a flat on one side of a turned part is a flat.** When only one side of the section steps in, the part got a groove all around. Now it gets a flat on that side, in the depth and length that are written, and the command line says so. A slot or a keyway can look the same in such a view, so check it. What is too short or too deep for a flat, such as a hole in one side, is not made, and the command line says where.
+- PDFTO3D: an insert with crossed hatching stays a part of its own. It could be joined to the holder around it.
+- The name and the version in the **About** window, and the title of the licence window, can be read again: they were black on dark grey.
+
 ## v1.2.161
 - **The bore is no longer lost.** The 3D part from a traced section could come out as a solid disc when only part of its hatching was found. Thick sections with long hatching lines are now read as sections, and the bore gets the size that is **written**, also when its line has another length. The command line then names both: *made with the number: Ø190 (the line measures Ø150)*.
 - **No 3D part instead of a wrong one.** If the drawing shows a diameter or a long edge that is not in the part, no part is made, and the command line says which one is missing. The same holds for PDFTO3D and TRACEIMAGE when the part shows less than 75% of the lines of the views. The 2D drawing is made as before.

@@ -970,6 +970,11 @@ html.ui-light .trace-ban { background: #ffffff; color: #000000; border-color: #1
 .palette .pal-body a, .palette .t2d-ex a, .palette .act-act, .about-box .about-url, .about-box .about-tagline { color: #0b5cc4; }
 .about-box .about-body h3 { color: #000000; }
 .about-box .about-by, .about-box .about-warn, .palette .cnt-warn { color: #9a5200; }
+/* the head of these windows is dark in every theme: its letters are light */
+.about-box .about-head .about-title { color: #ffffff; }
+.about-box .about-head .about-sub { color: #dbe4f0; }
+.about-box .about-head .about-tagline { color: #8fc7ff; }
+.about-box .about-head .about-by { color: #ffc46b; }
 .palette .act-time, .askbox .muted, .about-box .about-muted, #massReport .mr-dim { color: #333333; }
 #guideFrame { background: #ffffff; }
 
