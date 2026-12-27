@@ -137,7 +137,7 @@ const Kernel = (() => {
       case 'circle': out.push(R.makeCircle(e.r, [e.cx, e.cy, 0], [0, 0, 1])); break;
       case 'arc': out.push(arcEdge(P(e.cx, e.cy), e.r, e.a1, e.a2)); break;
       case 'ellipse': {
-        if (e.a1 != null && Math.abs(G.arcSpan(e.a1, e.a2) - 2 * Math.PI) > 1e-6) return null;
+        if (e.a1 != null) return null;
         const rot = e.rot || 0, maj = Math.max(e.ra, e.rb), min = Math.min(e.ra, e.rb), xr = e.ra >= e.rb ? rot : rot + Math.PI / 2;
         out.push(R.makeEllipse(maj, min, [e.cx, e.cy, 0], [0, 0, 1], [Math.cos(xr), Math.sin(xr), 0]));
         break;
@@ -169,7 +169,7 @@ const Kernel = (() => {
   const P = (x, y) => ({ x, y });
   /* closed 2D entity -> planar face */
   function faceOf(e) {
-    const closed = e.type === 'circle' || e.type === 'ellipse' || (e.type === 'pline' && (e.closed || G.dist(e.pts[0], e.pts[e.pts.length - 1]) < 1e-6)) || (e.type === 'spline' && e.closed);
+    const closed = e.type === 'circle' || (e.type === 'ellipse' && e.a1 == null) || (e.type === 'pline' && (e.closed || G.dist(e.pts[0], e.pts[e.pts.length - 1]) < 1e-6)) || (e.type === 'spline' && e.closed);
     if (!closed) return null;
     const ed = edgesOf(e);
     // very detailed outlines (thousands of tiny arcs) make the exact mesher hang: the caller falls back to a mesh solid

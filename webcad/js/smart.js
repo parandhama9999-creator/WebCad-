@@ -16,7 +16,7 @@ const SmartBlocks = (() => {
       case 'line': return { key: 'L' + k3(Math.hypot(e.x2 - e.x1, e.y2 - e.y1)), ref: P((e.x1 + e.x2) / 2, (e.y1 + e.y2) / 2) };
       case 'circle': return { key: 'C' + k3(e.r), ref: P(e.cx, e.cy) };
       case 'arc': { const s = G.arcSpan(e.a1, e.a2); return { key: 'A' + k3(e.r) + '_' + k3(s), ref: G.polar(P(e.cx, e.cy), e.a1 + s / 2, e.r) }; }
-      case 'ellipse': return { key: 'E' + k3(e.ra) + '_' + k3(e.rb), ref: P(e.cx, e.cy) };
+      case 'ellipse': return { key: 'E' + k3(e.ra) + '_' + k3(e.rb) + (e.a1 == null ? '' : '_' + k3(Ent.length(e))), ref: P(e.cx, e.cy) };
       case 'pline': case 'spline': {
         const n = e.pts.length, c = e.pts.reduce((a, p) => P(a.x + p.x / n, a.y + p.y / n), P(0, 0));
         return { key: 'P' + n + '_' + k3(Ent.length(e)) + '_' + (e.closed ? 1 : 0), ref: c };
@@ -35,7 +35,7 @@ const SmartBlocks = (() => {
       case 'line': return 'L|' + [ptk(P(e.x1, e.y1)), ptk(P(e.x2, e.y2))].sort().join('|');
       case 'circle': return 'C|' + ptk(P(e.cx, e.cy)) + '|' + k3(e.r);
       case 'arc': { const c = P(e.cx, e.cy); return 'A|' + ptk(c) + '|' + k3(e.r) + '|' + ptk(G.polar(c, e.a1, e.r)) + '|' + ptk(G.polar(c, e.a2, e.r)); }
-      case 'ellipse': { const c = P(e.cx, e.cy), a = G.polar(c, e.rot || 0, e.ra), b = G.polar(c, (e.rot || 0) + Math.PI, e.ra); return 'E|' + ptk(c) + '|' + k3(e.rb) + '|' + [ptk(a), ptk(b)].sort().join('|'); }
+      case 'ellipse': { const c = P(e.cx, e.cy), a = G.polar(c, e.rot || 0, e.ra), b = G.polar(c, (e.rot || 0) + Math.PI, e.ra); return 'E|' + ptk(c) + '|' + k3(e.rb) + '|' + [ptk(a), ptk(b)].sort().join('|') + (e.a1 == null ? '' : '|' + [0, 48, 96].map((i) => ptk(Ent.ellipsePts(e, 96)[i])).join('|')); }
       case 'pline': case 'spline': return e.type[0] + '|' + (e.closed ? 1 : 0) + '|' + e.pts.map(ptk).sort().join('|');
       case 'text': case 'mtext': return 'T|' + ptk(P(e.x, e.y)) + '|' + e.text + '|' + angk(e.rot || 0);
       case 'insert': return 'I|' + e.name + '|' + ptk(P(e.x, e.y)) + '|' + angk(e.rot || 0) + '|' + k3(e.sx == null ? 1 : e.sx);

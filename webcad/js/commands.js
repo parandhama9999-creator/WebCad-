@@ -1027,7 +1027,7 @@ const Commands = (() => {
       }
       if (opt(r) === 'Exit' || !r || !r.id) return;
       const e = api.get(r.id);
-      if (!['line', 'circle', 'arc', 'pline'].includes(e.type)) { api.log('Cannot offset that object.'); continue; }
+      if (!['line', 'circle', 'arc', 'pline'].includes(Ent.openCurve(e).type)) { api.log('Cannot offset that object.'); continue; }
       api.highlight = [e.id];
       const hasEPl = Ent.hasPlane && Ent.hasPlane(e);
       const localC = (c) => (hasEPl && !activeCmdPlane() ? (in3DView() ? Ent.planeFrom3D(e.plane, c) : onObject(e, c)) : c);
@@ -1169,7 +1169,7 @@ const Commands = (() => {
   const TRIMMABLE = ['line', 'circle', 'arc', 'pline'];
   function fenceCandidates(api, x1, y1, x2, y2) {
     return api.visibleEntities().filter((e) => {
-      if (!TRIMMABLE.includes(e.type) || !api.editable(e.id)) return false;
+      if (!TRIMMABLE.includes(Ent.openCurve(e).type) || !api.editable(e.id)) return false;
       let b; try { b = Ent.bbox(e); } catch (x) { return false; }
       return b && !(b.x2 < x1 || b.x1 > x2 || b.y2 < y1 || b.y1 > y2);
     });
@@ -1258,7 +1258,7 @@ const Commands = (() => {
     // trim one object at a point; returns the ids of what is left, or null
     const undoLog = [];
     const trimAt = (id, pt, quiet) => {
-      let e = api.get(id);
+      let e = Ent.openCurve(api.get(id));
       if (!e) return null;
       if (!api.editable(e.id)) { if (!quiet) api.log('Object is on a locked layer.'); return null; }
       const origSnap = api.get(id);
@@ -1309,7 +1309,7 @@ const Commands = (() => {
       for (const ent of entry.removed || []) { const t = { ...ent }; delete t.id; api.add(t); }
     };
     const piecesAt = (he, c, hid) => {
-      if (!he) return [];
+      if (!he) return []; he = Ent.openCurve(he);
       if (he.type === 'pline') {
         const parts = Ent.explode(he);
         let best = 0, bd = Infinity;
@@ -2391,7 +2391,7 @@ const Commands = (() => {
     const r = yield req('entity', 'Select object');
     if (!r || !r.id) return;
     if (!api.editable(r.id)) { api.log('Object is on a locked layer.'); return; }
-    const e = api.get(r.id);
+    const e = Ent.openCurve(api.get(r.id));
     let p1 = r.pt, p2;
     if (preset === 'AT') {
       const p = yield req('point', 'Specify break point');
@@ -2421,7 +2421,7 @@ const Commands = (() => {
   function* JOIN(api) {
     const ids = yield* selectObjects(api, 'Select objects to join');
     if (!ids) return;
-    const ents = ids.map((id) => api.get(id));
+    const ents = ids.map((id) => Ent.openCurve(api.get(id)));
     const TOL = JOIN_TOL;
     const near = (a, b) => G.dist(a, b) <= TOL;
 
@@ -2722,6 +2722,7 @@ const Commands = (() => {
         : { ...base, type: 'pline', pts: [G.polar(P(e.cx, e.cy), e.a1, e.r), G.polar(P(e.cx, e.cy), e.a2, e.r)], bulges: [Math.tan(G.arcSpan(e.a1, e.a2) / 4), 0], closed: false };
       api.replace(e.id, pl); e = { ...pl, id: e.id };
     }
+    if (Ent.openCurve(e) !== e) { const { id, ...pl } = Ent.openCurve(e); api.replace(id, pl); e = { ...pl, id }; }
     if (e.type !== 'pline') { api.log('PEDIT works on polylines, lines and arcs.'); return; }
     for (;;) {
       e = api.get(e.id);
@@ -3125,7 +3126,7 @@ const Commands = (() => {
       let pts = [];
       if (e.type === 'pline' || e.type === 'polygon' || e.type === 'rect') pts = (e.pts || []).map((q) => P(q.x, q.y));
       else if (e.type === 'circle') { for (let i = 0; i < 72; i++) { const t = i / 72 * Math.PI * 2; pts.push(P(e.cx + e.r * Math.cos(t), e.cy + e.r * Math.sin(t))); } }
-      else if (e.type === 'ellipse') { for (let i = 0; i < 72; i++) { const t = i / 72 * Math.PI * 2; pts.push(P(e.cx + e.rx * Math.cos(t), e.cy + e.ry * Math.sin(t))); } }
+      else if (e.type === 'ellipse' && e.a1 == null) pts = Ent.ellipsePts(e, 72);
       if (pts.length < 3) { api.log('Select a closed polyline, rectangle, polygon, circle or ellipse.'); return; }
       setClip(pts);
       return;

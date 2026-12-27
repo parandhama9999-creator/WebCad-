@@ -1002,7 +1002,7 @@
 
   /* A line or arc as a one-segment polyline with the same properties (arc: bulges[0] = tan(sweep/4)). */
   function toPolyline(e) {
-    if (e.type === 'pline') return Ent.clone(e);
+    if (e.type === 'pline') return Ent.clone(e); if (Ent.openCurve(e) !== e) return Ent.openCurve(e);
     const t = Ent.clone(e);
     if (e.type === 'line') {
       for (const k of ['x1', 'y1', 'x2', 'y2']) delete t[k];
@@ -1044,7 +1044,7 @@
       const r = yield req('entity', 'Select object to offset or <exit>');
       if (!r || !r.id) return;
       const e = api.get(r.id);
-      if (!['line', 'circle', 'arc', 'pline'].includes(e.type)) { api.log('Cannot offset that object.'); continue; }
+      if (!['line', 'circle', 'arc', 'pline'].includes(Ent.openCurve(e).type)) { api.log('Cannot offset that object.'); continue; }
       api.preview = (c) => { const t = Ent.offset(e, d, c); return t ? [t] : []; };
       const side = yield req('point', 'Specify point on side to offset');
       api.preview = null;

@@ -44,7 +44,7 @@
       case 'pline': case 'spline': return `${e.type}|${e.closed ? 1 : 0}|${(e.pts || []).map((p) => `${k(p.x != null ? p.x : p[0])},${k(p.y != null ? p.y : p[1])}`).join(';')}`;
       case 'text': case 'mtext': return `${e.type}|${k(e.x)},${k(e.y)},${k(e.h)}|${e.text || ''}`;
       case 'insert': return `insert|${e.name || ''}|${k(e.x)},${k(e.y)}`;
-      case 'ellipse': return `ellipse|${k(e.cx)},${k(e.cy)},${k(e.ra)},${k(e.rb)}`;
+      case 'ellipse': return `ellipse|${k(e.cx)},${k(e.cy)},${k(e.ra)},${k(e.rb)},${k(e.rot || 0)}${e.a1 == null ? '' : `,${k(e.a1)},${k(e.a2)}`}`;
       case 'dim': return `dim|${e.kind || ''}|${k(e.x1)},${k(e.y1)},${k(e.x2)},${k(e.y2)},${k(e.r)}`;
       default: return `${e.type || '?'}|${k(e.x != null ? e.x : e.cx)},${k(e.y != null ? e.y : e.cy)}`;
     }

@@ -11,7 +11,7 @@ const DxfProxy = (() => {
   function common(g) {
     const o = { layer: String(first(g, 8, '0')) };
     const c = first(g, 62); if (c != null && +c >= 0 && +c < 256) o.color = +c;
-    const tc = first(g, 420); if (tc != null && +tc > 0) o.trueColor = +tc;
+    const tc = first(g, 420); if (tc != null && String(tc).trim() && Number.isInteger(+tc) && +tc >= 0 && +tc <= 0xffffff) o.trueColor = +tc;
     return o;
   }
   const plain = (s) => String(s || '')

@@ -1677,10 +1677,18 @@ const Ent = (() => {
     const x = e.ra * Math.cos(t), y = e.rb * Math.sin(t), co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0);
     return P(e.cx + x * co - y * si, e.cy + x * si + y * co);
   }
+  function ellipseSpan(e) { return G.normAng(e.a2 - e.a1) || G.TAU; }
   function ellipsePts(e, n) {
     const out = [];
-    for (let i = 0; i < n; i++) out.push(ellPt(e, i * G.TAU / n));
+    const open = e.a1 != null, span = open ? ellipseSpan(e) : G.TAU;
+    for (let i = 0; i < n + (open ? 1 : 0); i++) out.push(ellPt(e, (e.a1 || 0) + i * span / n));
     return out;
+  }
+  /* an open elliptical arc as a polyline, for commands that cut or join pieces; everything else stays as it is */
+  function openCurve(e) {
+    if (!e || e.type !== 'ellipse' || e.a1 == null) return e;
+    const { cx, cy, ra, rb, rot, a1, a2, ...rest } = e;
+    return { ...rest, type: 'pline', closed: false, pts: ellipsePts(e, Math.max(8, Math.ceil(ellipseSpan(e) / G.TAU * 96))) };
   }
   /* POINT display (DDPTYPE): mode 0 dot, 2 plus, 3 cross, 32 circle, 34 circle+plus, 35 circle+cross; size in drawing units */
   const XL = 1e6;
@@ -1970,7 +1978,7 @@ const Ent = (() => {
       case 'dim': { const pic = dimPicture(e); return pic ? pictureGeometry(pic) : applyDimBreaks(dimPrims(e), e.breaks); }
       case 'ellipse': {
         const pts = ellipsePts(e, 96), out = [];
-        for (let i = 0; i < pts.length; i++) out.push({ k: 'seg', a: pts[i], b: pts[(i + 1) % pts.length] });
+        for (let i = 0; i < 96; i++) out.push({ k: 'seg', a: pts[i], b: pts[(i + 1) % pts.length] });
         return out;
       }
       case 'hatch': if (e.grad) return [{ k: 'fill', loops: e.loops, grad: e.grad }]; return (e.pattern === 'SOLID' && !e.pat) ? [{ k: 'fill', loops: e.loops }] : hatchSegs(e);
@@ -2219,7 +2227,14 @@ const Ent = (() => {
         break;
       case 'ellipse':
         add(P(e.cx, e.cy), 'cen');
-        for (let i = 0; i < 4; i++) add(ellPt(e, i * Math.PI / 2), 'quad');
+        if (e.a1 != null) {
+          add(ellPt(e, e.a1), 'end'); add(ellPt(e, e.a2), 'end');
+          add(ellPt(e, e.a1 + ellipseSpan(e) / 2), 'mid');
+        }
+        for (let i = 0; i < 4; i++) {
+          const angle = i * Math.PI / 2;
+          if (e.a1 == null || G.normAng(angle - e.a1) <= ellipseSpan(e)) add(ellPt(e, angle), 'quad');
+        }
         break;
       case 'gdtol':
         add(P(e.x, e.y), 'ins');
@@ -2532,6 +2547,7 @@ const Ent = (() => {
       }
       case 'ellipse': {
         const c = mp(e.cx, e.cy);
+        if (mirrored && e.a1 != null) { t.a1 = -e.a2; t.a2 = -e.a1; }
         const v = G.av(m, P(e.ra * Math.cos(e.rot || 0), e.ra * Math.sin(e.rot || 0)));
         Object.assign(t, { cx: c.x, cy: c.y, ra: G.len(v), rb: e.rb * s, rot: Math.atan2(v.y, v.x) });
         break;
@@ -2714,7 +2730,7 @@ const Ent = (() => {
   /* ================= Offset ================= */
   function offset(e, d, side) {
     if (hasBulges(e)) e = flatPline(e);
-    if (e.type === 'spline') e = { ...e, type: 'pline', pts: splinePts(e) };
+    if (e.type === 'spline') e = { ...e, type: 'pline', pts: splinePts(e) }; e = openCurve(e);
     const t = clone(e);
     delete t.id;
     switch (e.type) {
@@ -2773,7 +2789,7 @@ const Ent = (() => {
     }
     if (e.type === 'trace2d' || e.type === 'solid2d') return [{ ...base, type: 'hatch', pattern: 'SOLID', loops: [e.pts.map((q) => P(q.x, q.y))] }];
     if (e.type === 'poly3d') return [{ ...base, type: 'pline', closed: !!e.closed, pts: e.pts.map((q) => P(q.x, q.y)) }];
-    if (e.type === 'ellipse') return [{ ...base, type: 'pline', closed: true, pts: ellipsePts(e, 96) }];
+    if (e.type === 'ellipse') return [{ ...base, type: 'pline', closed: e.a1 == null, pts: ellipsePts(e, 96) }];
     if (e.type === 'spline') return [{ ...base, type: 'pline', closed: !!e.closed, pts: splinePts(e) }];
     if (e.type === 'attdef') return [{ ...base, type: 'text', x: e.x, y: e.y, h: e.h, rot: e.rot || 0, text: e.def || e.tag, align: e.align || 'left', style: e.style }];
     if (e.type === 'mtext') return mtextPrims(e).map((pr) => ({ ...base, type: 'text', x: pr.p.x, y: pr.p.y, h: pr.h, rot: pr.rot, text: pr.s, align: pr.align }));
@@ -2806,11 +2822,22 @@ const Ent = (() => {
     switch (e.type) {
       case 'line': return G.dist(P(e.x1, e.y1), P(e.x2, e.y2));
       case 'pline': case 'spline': return prims(e).reduce((s, p) => s + (p.k === 'arc' ? p.r * G.arcSpan(p.a1, p.a2) : G.dist(p.a, p.b)), 0);
-      case 'poly3d': { let s = 0; for (let i = 0; i < e.pts.length - 1; i++) s += G.dist(p3(e.pts[i]), p3(e.pts[i + 1])) + Math.abs((e.pts[i + 1].z || 0) - (e.pts[i].z || 0)) * 0; const dz = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0)); s = 0; for (let i = 0; i < e.pts.length - 1; i++) s += dz(e.pts[i], e.pts[i + 1]); if (e.closed && e.pts.length > 2) s += dz(e.pts[e.pts.length - 1], e.pts[0]); return s; }
+      case 'poly3d': { let s = 0; const dz = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0)); for (let i = 0; i < e.pts.length - 1; i++) s += dz(e.pts[i], e.pts[i + 1]); if (e.closed && e.pts.length > 2) s += dz(e.pts[e.pts.length - 1], e.pts[0]); return s; }
       case 'mline': return prims(e).reduce((s, p) => s + (p.k === 'seg' ? G.dist(p.a, p.b) : 0), 0);
       case 'circle': return G.TAU * e.r;
       case 'arc': return G.arcSpan(e.a1, e.a2) * e.r;
-      case 'ellipse': { const a = e.ra, b = e.rb, h = ((a - b) / (a + b)) ** 2; return Math.PI * (a + b) * (1 + 3 * h / (10 + Math.sqrt(4 - 3 * h))); }
+      case 'ellipse': {
+        if (e.a1 != null) {
+          // Simpson integration of the parametric speed on the open sweep.
+          const step = ellipseSpan(e) / 512;
+          let sum = 0;
+          for (let i = 0; i <= 512; i++) {
+            const u = e.a1 + i * step;
+            sum += (i === 0 || i === 512 ? 1 : i % 2 ? 4 : 2) * Math.hypot(e.ra * Math.sin(u), e.rb * Math.cos(u));
+          }
+          return sum * step / 3;
+        }
+        const a = e.ra, b = e.rb, h = ((a - b) / (a + b)) ** 2; return Math.PI * (a + b) * (1 + 3 * h / (10 + Math.sqrt(4 - 3 * h))); }
     }
     return 0;
   }
@@ -2823,13 +2850,13 @@ const Ent = (() => {
     if (e.type === 'pline' && e.closed && e.pts.length >= 3) return e.pts.map((p) => P(p.x, p.y));
     if (e.type === 'pline' && e.pts.length >= 4 && G.dist(e.pts[0], e.pts[e.pts.length - 1]) < 1e-9) return e.pts.slice(0, -1).map((p) => P(p.x, p.y));
     if (e.type === 'circle') return arcPts(P(e.cx, e.cy), e.r, 0, G.TAU, 96).slice(0, -1);
-    if (e.type === 'ellipse') return ellipsePts(e, 96);
+    if (e.type === 'ellipse' && e.a1 == null) return ellipsePts(e, 96);
     return null;
   }
 
   return {
     clone, fmt, measure, prims, tess, tessAll, textRect, bbox, hitDist, hitDistInfo, insideRect, crossesRect, snaps, grips,
-    transform, transformInPlane, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, lineVsPrim, circleVsPrim, primInts,
+    transform, transformInPlane, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, openCurve, lineVsPrim, circleVsPrim, primInts,
     keepDimText, leaves, geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, arrLevelPlanes, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
     bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tstyle, fontCss, shxOf: resolveShx, dimStyleOf, addFonts, fontNames, dimExtra, dimNum, dimAngText: fmtAng, dimLabel, dimTolerance, arrowShape, insertMatrix, invAff, attribItems, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
     planGrips, hasPlane, planPrims, levelOf, isRaised, levelPlane, spaceOf, planeOnPlane, planeIn, isTall, planeFromPlan, axesFor, dxfSpace, lineInSpace, placedKids, planeTo3D, planeFrom3D, planeNormal3: planeNorm3, displayPrims, viewPrims, dimPicture, dimPicSig, sealDimPictures,

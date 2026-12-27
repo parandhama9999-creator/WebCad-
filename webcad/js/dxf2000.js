@@ -310,8 +310,14 @@
         }
         case 'ellipse': {
           head('ELLIPSE', 'AcDbEllipse'); P3(10, { x: e.cx, y: e.cy });
-          along(11, { x: e.ra * Math.cos(e.rot || 0), y: e.ra * Math.sin(e.rot || 0) });
-          if (SP && !SP.up) facing(); else { W(210, 0); W(220, 0); W(230, 1); } W(40, num(Math.min(1, e.rb / e.ra))); W(41, 0); W(42, num(G.TAU));
+          // DXF requires the longer axis first. Rotate the parameter basis with it.
+          const swap = e.rb > e.ra, shift = swap ? Math.PI / 2 : 0;
+          const angle = (e.rot || 0) + shift, major = Math.max(e.ra, e.rb);
+          along(11, { x: major * Math.cos(angle), y: major * Math.sin(angle) });
+          if (SP && !SP.up) facing(); else { W(210, 0); W(220, 0); W(230, 1); }
+          W(40, major ? Math.min(e.ra, e.rb) / major : 1);
+          W(41, e.a1 == null ? 0 : G.normAng(e.a1 - shift));
+          W(42, e.a1 == null ? G.TAU : G.normAng(e.a2 - shift));
           break;
         }
         case 'text': {
