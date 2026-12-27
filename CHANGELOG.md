@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.158
+- AIDRAWING says after every drawing how many tokens it used: how many were sent, how many were received, and in how many requests, also when the answer was cut off or of no use. No price is shown, because prices differ from model to model and change: look them up at your provider. A model on your own computer costs nothing.
+- TRACEIMAGE: the sharpening that came with v1.2.157 is now used only for small pictures (an A4 sheet with up to about 150 dpi), where it helps. On good scans with 200 dpi and more it could break lines, and the 3D part from the views came out wrong more often.
+
 ## v1.2.157
 - TRACEIMAGE: low-resolution and soft-blurred scans now get an edge-aware (coring) unsharp mask before tracing when paper grain is low (`g.s < 0.03`), sharpening blurred lines and text without amplifying flat paper noise. Heavily grainy scans stay protected.
 - TRACEIMAGE: lower text-blob seed threshold (`2.2 × W` instead of `3 × W`) so blurred, thickened small digits on low-DPI scans are still grouped into text rows.
@@ -51,7 +55,7 @@
 - A 2D drawing that was made completely on an upright plane opens flat, as such DWG files already did.
 - 2D view: TRIM, EXTEND, FILLET, CHAMFER, OFFSET, BREAK, JOIN, STRETCH, LENGTHEN, HATCH, tangent circles, dimensions, snaps and grips work on objects at different heights and on rising lines as in a flat drawing. What they make keeps the height.
 - PLINE, SPLINE, MLINE, REVCLOUD, WIPEOUT, SOLID, TRACE2D, LEADER and INSERT keep the height typed for their first point.
-- RECTANG and POLYGON follow the axes of a turned UCS in every way of drawing them (corners, @x,y, Dimensions, Area).
+- RECTANG and POLYGON follow the axes of a turned UCS in every way of drawing them (corners, `@x,y`, Dimensions, Area).
 - ROTATE, MIRROR and SCALE on raised texts and dimensions give the same result as on flat ones.
 - The height scale of a block reference is read, shown and written.
 - 3DTO2D: the depth of a hole or counterbore with a chamfer counts from the face. Before, the chamfer was missing from the depth.
@@ -103,7 +107,7 @@
 - SHELL: the hollowed solid is shown while the wall thickness is typed. A negative thickness puts the walls outside the solid. A wall that is too thick is refused and asked again. Inner corners are now sharp.
 - EXTRUDE: Ctrl + click takes a flat face of a solid, with its holes. A new solid grows straight out of the face, also with a taper angle or along a direction.
 - CYLINDER, BOX, CONE, PYRAMID, WEDGE and TORUS: when the first point is clicked on a flat face of a solid, the base lies on that face and the height goes straight out of it, also on side faces and sloping faces. The face lights up before the click. DYNAMICUCS turns this off and on.
-- Relative coordinates (@x,y) are measured along the face while a solid is drawn on it.
+- Relative coordinates (`@x,y`) are measured along the face while a solid is drawn on it.
 
 ## v1.2.145
 - PRESSPULL: only the part of a face under the pointer is pressed or pulled when lines, circles or other objects drawn on the face divide it. Before, the whole face moved without a warning.

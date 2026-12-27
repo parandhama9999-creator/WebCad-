@@ -194,6 +194,12 @@ const AIProviders = (() => {
     if (res.usage) return { input: res.usage.prompt_tokens, output: res.usage.completion_tokens, cached: res.usage.prompt_tokens_details && res.usage.prompt_tokens_details.cached_tokens };
     return null;
   }
+  /* what the bill counts: everything sent, also what was put in the cache or came from it, and everything written, also the thinking */
+  function billed(provider, res) {
+    const P = PROVIDERS[provider] || {}, n = (v) => (Number.isFinite(v) && v > 0 ? v : 0), u = (res && (res.usage || res.usageMetadata)) || null; if (!u) return null;
+    const r = P.shape === 'anthropic' ? { sent: n(u.input_tokens) + n(u.cache_creation_input_tokens) + n(u.cache_read_input_tokens), got: n(u.output_tokens) } : P.shape === 'gemini' ? { sent: n(u.promptTokenCount), got: n(u.candidatesTokenCount) + n(u.thoughtsTokenCount) } : { sent: n(u.prompt_tokens), got: n(u.completion_tokens) };
+    return r.sent || r.got ? r : null;
+  }
   const sessionUsage = { input: 0, output: 0, cached: 0, requests: 0 };
   function logUsage(provider, usage) {
     if (!usage || !isDev()) return;
@@ -290,6 +296,7 @@ const AIProviders = (() => {
     const { url, body } = build(c.provider, c.model, c.url, opts);
     const res = await transport(c.provider, url, body, opts.timeout);
     logUsage(c.provider, usageOf(c.provider, res));
+    if (opts.used) opts.used(billed(c.provider, res));      // also when the answer turns out to be of no use: it is billed all the same
     /* whole: half an answer is of no use */
     if (opts.whole && cutOff(res)) throw new Error('The answer was longer than allowed and was cut off. Try again, or choose another model.');
     return parse(c.provider, res);
@@ -401,6 +408,6 @@ const AIProviders = (() => {
   }
   const label = () => { const c = config(); return `${PROVIDERS[c.provider].label} · ${c.model}`; };
 
-  return { PROVIDERS, config, saveConfig, build, parse, complete, extractJSON, settingsHTML, bindSettings, label, hostOf, transport, hasKey, noKeyMessage, modelSupportsImages, usageOf, isDev, setCompanyMode, companyBlocked, COMPANY_LOCAL, sessionUsage: () => ({ ...sessionUsage }) };
+  return { PROVIDERS, config, saveConfig, build, parse, complete, extractJSON, settingsHTML, bindSettings, label, hostOf, transport, hasKey, noKeyMessage, modelSupportsImages, usageOf, billed, isDev, setCompanyMode, companyBlocked, COMPANY_LOCAL, sessionUsage: () => ({ ...sessionUsage }) };
 })();
 if (typeof window !== 'undefined') window.AIProviders = AIProviders;   // the assistant panel reads it from window

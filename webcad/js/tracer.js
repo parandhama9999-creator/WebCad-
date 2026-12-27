@@ -376,7 +376,8 @@ const Tracer = (() => {
   function* trace(pic, opt = {}) {
     const raw = ink(pic), g0 = grain(raw); if (g0.m > 0.13) raw.ink.fill(0);        // nothing stands out from the grain: an empty sheet or no drawing at all
     const poor = opt.poor !== undefined ? opt.poor : g0.s > 0.03, I0 = calm(raw, poor ? 0.7 : g0.s > 0.02 ? 0.55 : 0), g = grain(I0); if (g.m > 0.004) for (let i = 0, k = 1 / (1 - g.m); i < I0.ink.length; i++) I0.ink[i] = Math.max(0, (I0.ink[i] - g.m) * k);
-    const sharp = crisp(I0), deblurred = poor && !sharp && g.s < 0.03, U0 = deblurred ? sharpen(I0, 1.15, 0.5, Math.max(0.04, 4.0 * g.s)) : I0;
+    /* only small pictures: it helps an A4 sheet with up to about 150 dpi, but with 200 dpi and more it bends clean lines and tears dashed ones */
+    const sharp = crisp(I0), deblurred = poor && !sharp && g.s < 0.03 && Math.max(pic.w, pic.h) < 2000, U0 = deblurred ? sharpen(I0, 1.15, 0.5, Math.max(0.04, 4.0 * g.s)) : I0;
     const J0 = poor ? along(U0, 1.2 * g.s) : I0, gj = poor ? grain(J0) : g, least = Math.max(0.08, Math.min(0.32, poor ? gj.m + 5 * gj.s : 6 * g.s)); yield 'ink'; const w0 = usual(black(J0, 2, least, sharp, 2), pic.w, pic.h), S = opt.finer || (pic.w * pic.h * 9 < 4e7 && w0 < 2.4 ? 3 : pic.w * pic.h * 4 < 4e7 && w0 < 4.6 ? 2 : 1); const I = finer(U0, S); yield 'finer';
     const b0 = black(poor ? finer(J0, S) : I, Math.max(2, Math.round(w0 * S * 0.8)), least, sharp, 2 * S), W = Math.max(1.5, usual(b0, I.w, I.h)); yield 'black'; const o = { W, S, I, sigma: Math.max(0.22 * S, 0.06 * W), most: 6 * Math.max(I.w, I.h) };
     const D = depth(b0, I.w, I.h), Z = areas(b0, D, I.w, I.h, W); yield 'areas'; const T = thin(b0, I.w, I.h); yield 'thin'; const G = paths(T, I.w), B = blobs(b0, I.w, I.h); yield 'paths'; const text = letters(I, B, G, W); yield 'letters'; let list = [], n = 0; const glyphs = [], owner = [];
