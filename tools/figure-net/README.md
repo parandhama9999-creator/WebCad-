@@ -1,10 +1,13 @@
 # The network that reads figures
 
-`webcad/js/figures.js` holds a small network of our own (about 18 500 numbers of one byte). These files made it:
+`webcad/js/figures.js` holds two small networks of our own (about 18 500 numbers of one byte each); the reader takes the mean of what they say. These files made it:
 
 1. `node strokes.js` writes the single-stroke letters of Cadora (`webcad/js/shxfonts.js`) to `strokes.json`.
 2. `python gen.py 240000 a1.npz 11` and `HARD=1 python gen.py 300000 a2.npz 77` draw single letters in many sizes, slants and weights, blurred and compressed. Half of them come from our stroke letters, the others from fonts whose licences allow free use, also in products: Liberation, DejaVu, Carlito, Caladea, Inter and JetBrains Mono. No font is part of Cadora or of the network. No customer drawing was used.
-3. `python train.py 9` teaches the network (needs numpy, pillow and jax).
-4. `python export.py ../../webcad/js/figures.js` puts it into the app.
+   `TECH=0.6 python gen.py 120000 a3.npz 231` and `TECH=0.6 HARD=1 python gen.py 160000 a4.npz 277` add technical lettering, which `gen.py` draws itself: an open 4, a small crossed Ø, a square sign.
+3. `python train.py 9` teaches the network (needs numpy, pillow and jax) and writes `net.npz`. Keep it under another name before you teach the next one.
+4. `python export.py ../../webcad/js/figures.js first.npz second.npz` puts them into the app.
 
-The tests are `webcad/tests/figures.test.js` and `webcad/tests/trace-picture.test.js`.
+The second network in the app was made like this. The first one was taught with an earlier state of the same letters (`TECH=0.7`, 100000 letters each, seeds 131 and 177, 8 rounds), so it cannot be made again to the last digit.
+
+The tests are `webcad/tests/figures.test.js`, `webcad/tests/traced-blank.test.js` and `webcad/tests/trace-picture.test.js`.

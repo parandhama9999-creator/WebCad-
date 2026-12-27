@@ -16,9 +16,34 @@ def font(f,z):
     k=(f,z)
     if k not in CACHE: CACHE[k]=ImageFont.truetype(f,z)
     return CACHE[k]
+# figures as they are lettered on technical drawings, drawn here with lines and arcs of our own: the open 4, the small crossed ring, a square
+def bow(cx,cy,rx,ry,a,b,n=14): return [(cx+rx*math.cos(math.radians(a+(b-a)*i/n)),cy+ry*math.sin(math.radians(a+(b-a)*i/n))) for i in range(n+1)]
+def tech(ch,r):
+    w=r.uniform(0.44,0.6); h=w/2
+    if ch=='0': return [bow(h,1-h,h,h,0,180)+bow(h,h,h,h,180,360)+[(w,1-h)]]
+    if ch=='1': d=r.uniform(0.14,0.3); return [[(0,1-r.uniform(0.18,0.34)),(d,1),(d,0)]]
+    if ch=='2': k=r.uniform(0.24,0.3); return [bow(h,1-k,h,k,170,-25)+[(0,0),(w,0)]]
+    if ch=='3':
+        m=r.uniform(0.52,0.58)
+        if r.random()<0.35: return [[(0.02,1),(w,1),(h*0.8,m)]+bow(h,m/2,h,m/2,80,-140)]
+        return [bow(h,(1+m)/2,h*0.92,(1-m)/2,r.uniform(125,155),-85)+bow(h,m/2,h,m/2,85,-r.uniform(125,155))]
+    if ch=='4': x=w*r.uniform(0.55,0.8); y=r.uniform(0.2,0.33); t=x*r.uniform(0.75,1.05); return [[(t,1),(0,y),(w,y)],[(x,y+r.uniform(0.12,0.4)),(x,0)]]
+    if ch=='5': m=r.uniform(0.56,0.62); return [[(w*0.94,1),(w*0.1,1),(w*0.04,m-0.04)]+bow(h,m/2,h,m/2,125,-155)]
+    if ch=='6': m=r.uniform(0.54,0.62); return [[(w*r.uniform(0.6,0.9),1)]+bow(h,m/2,h,m/2,165,525)] if r.random()<0.5 else [bow(h,0.7,h,0.3,50,180)+bow(h,m/2,h,m/2,180,540)]
+    if ch=='9': return [[(w-x,1-y) for x,y in l] for l in tech('6',r)]
+    if ch=='7': return [[(0,1),(w,1),(w*r.uniform(0.25,0.45),0)]]
+    if ch=='8': m=r.uniform(0.52,0.57); return [bow(h,(1+m)/2,h*0.9,(1-m)/2,-90,270),bow(h,m/2,h,m/2,90,450)]
+    if ch=='Ø': k=r.uniform(0.26,0.36); d=r.uniform(0.12,0.3); return [bow(0.4,0.5,k,k*r.uniform(0.95,1.15),0,360,24),[(0.4-d,0),(0.4+d,1)]]
+    if ch=='R': return [[(0,0),(0,1),(w*0.55,1)]+bow(w*0.6,0.76,w*0.4,0.24,90,-90)+[(0,0.52)],[(w*0.55,0.52),(w,0)]]
+    if ch=='x': return [[(0,0.05),(w,0.62)],[(0,0.62),(w,0.05)]]
+    if ch=='±': return [[(0,0.5),(w,0.5)],[(h,0.75),(h,0.25)],[(0,0.05),(w,0.05)]]
+    if ch=='□': return [[(0,0),(0.85,0),(0.85,0.9),(0,0.9),(0,0)]]
+    return None
+TECH=float(os.environ.get('TECH','0'))
 BIG=96; HARD=os.environ.get('HARD')=='1'
 def stroke_letter(ch,r):
-    p=S[r.choice(['isocp','romans','simplex','txt'])]
+    l=tech(ch,r) if r.random()<TECH else None
+    p={ch:l} if l else S[r.choice(['isocp','romans','simplex','txt'])]
     if ch not in p: return None
     w=r.uniform(0.06,0.17); wf=r.uniform(0.7,1.25); sk=r.choice([0,0,0.26,0.26,r.uniform(-0.05,0.35)]); j=r.uniform(0,0.02)
     pts=[[(x*wf+y*sk+r.normal(0,j),y+r.normal(0,j)) for x,y in l] for l in p[ch]]; xs=[x for l in pts for x,_ in l]
@@ -39,7 +64,7 @@ def blur(a,s):
     if s<=0.05: return a
     n=int(math.ceil(3*s)); k=np.exp(-np.arange(-n,n+1)**2/(2*s*s)); k/=k.sum(); a=np.apply_along_axis(lambda v:np.convolve(v,k,'same'),0,a); return np.apply_along_axis(lambda v:np.convolve(v,k,'same'),1,a)
 def sample(ch,r):
-    im=(stroke_letter if r.random()<0.45 else font_letter)(ch,r) or font_letter(ch,r)
+    im=(stroke_letter if r.random()<max(0.45,TECH) else font_letter)(ch,r) or font_letter(ch,r)
     if im is None: return None
     if r.random()<0.6: im=im.rotate(r.uniform(-4,4),Image.BILINEAR)
     a=np.asarray(im,np.float32)/255; ys=np.where(a.max(1)>0.5)[0]
@@ -73,7 +98,8 @@ def fit(b,x1,y1,x2,y2):
 def work(a):
     seed,n=a; r=np.random.default_rng(seed); X=np.zeros((n,H,W),np.uint8); y=np.zeros(n,np.uint8); i=0
     while i<n:
-        c=r.integers(len(CLS)+3); ch=CLS[c] if c<len(CLS)-1 else OTHER[r.integers(len(OTHER))]; k=min(c,len(CLS)-1)
+        c=r.integers(len(CLS)+3); c=int(r.choice([3,5,6,8,9])) if r.random()<0.12 else c; ch=CLS[c] if c<len(CLS)-1 else OTHER[r.integers(len(OTHER))]; k=min(c,len(CLS)-1)
+        if TECH and c>=len(CLS)-1 and r.random()<0.08: ch='□'
         if ch=='x' and r.random()<0.3: ch='×' if r.random()<0.5 else 'X'
         s=sample(ch,r)
         if s is None: continue

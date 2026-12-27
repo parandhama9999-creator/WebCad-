@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.160
+- TRACEIMAGE reads scanned production sheets far better: technical lettering with an open 4, slender arrow heads, leaders with R whose line does not point at the centre, square sections such as □18x12, figures that touch each other, small notes beside large figures.
+- **Drawings that are not to scale.** On many old sheets only the numbers were changed, not the lines. Cadora now notices this and says so. The dimensions then show the **number that is written there**, as text, not the length of the line. A number that is not clear is red with a question mark, for example `244 ±1 ?`; where none could be read, the length is shown in red. No 3D part is offered, because made from lines of the wrong length it would be wrong.
+- PDF pages from office scanners are read as finely as they were scanned. Such pages often hold a coarse coloured picture with a finer black layer over it; before, only the coarse one counted.
+- Black and white scans (without grey) are made soft at the edges first, so that arrow heads are recognised. Scan them with 300 dpi: at 200 dpi, lying askew, many dimensions are still missed.
+- Setting the lines to their numbers no longer loses a dimension. Where the lines cannot be set to a number that agrees, the written number is shown.
+- Dimension lines are no longer taken for outlines when the hatching is a little finer than they are, and a long line that the scanner bent slightly is no longer taken for a piece of a huge circle.
+- Still so: only the numbers at dimension lines are read, no notes, tables, threads or angles, and a number can be read wrongly or not at all. **Compare every size with the original.**
+
 ## v1.2.158
 - AIDRAWING says after every drawing how many tokens it used: how many were sent, how many were received, and in how many requests, also when the answer was cut off or of no use. No price is shown, because prices differ from model to model and change: look them up at your provider. A model on your own computer costs nothing.
 - TRACEIMAGE: the sharpening that came with v1.2.157 is now used only for small pictures (an A4 sheet with up to about 150 dpi), where it helps. On good scans with 200 dpi and more it could break lines, and the 3D part from the views came out wrong more often.
