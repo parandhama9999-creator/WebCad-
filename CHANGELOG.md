@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.157
+- TRACEIMAGE: low-resolution and soft-blurred scans now get an edge-aware (coring) unsharp mask before tracing when paper grain is low (`g.s < 0.03`), sharpening blurred lines and text without amplifying flat paper noise. Heavily grainy scans stay protected.
+- TRACEIMAGE: lower text-blob seed threshold (`2.2 × W` instead of `3 × W`) so blurred, thickened small digits on low-DPI scans are still grouped into text rows.
+- TRACEIMAGE: reports honestly on the command line when sharpening was applied so small text and red `Check` frames can be verified carefully. Low-pixel/blurred scans cannot be traced with 100% certainty; check every size against the original drawing.
+- Added regression tests for low-res blurred scans and heavy-grain noise safety in `webcad/tests/trace-picture.test.js`.
+
 ## v1.2.156
 - **From a scan to 3D, inside Cadora.** After TRACEIMAGE has settled the real size, it offers to make the 3D part from the traced views. This works without internet, for turned parts and for parts with a front view and views level with it. The command line says how many of the traced lines the solid shows. When the views or numbers are not clear enough, it says why and leaves the 2D.
 - The clean-up before the 3D part closes corners and roundings, joins broken dashed lines, sorts out centre lines and hatching, and leaves out scraps of letters.
