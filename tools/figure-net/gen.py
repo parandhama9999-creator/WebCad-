@@ -3,8 +3,17 @@ import json,sys,os,glob,math,numpy as np
 from multiprocessing import Pool
 from PIL import Image,ImageDraw,ImageFont
 W,H=16,20
-CLS=list('0123456789')+['Ø','R','M','x','±','+','*']      # * : any other letter
-OTHER='ABCDEFGHJKLNPQTUVWYZabcdefghkmnpqrtuvwyzБДЖИЛПФЦШЯ&%?='
+FULL=os.environ.get('FULL')=='1'
+if FULL:
+    _raw=list('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzØ±+-. /:°%()=')
+    CLS=[]
+    for _c in _raw:
+        if _c!=' ' and _c not in CLS: CLS.append(_c)
+    CLS.append('*')                                           # * : any other letter
+    OTHER='БДЖИЛПФЦШЯ&?'
+else:
+    CLS=list('0123456789')+['Ø','R','M','x','±','+','*']      # * : any other letter
+    OTHER='ABCDEFGHJKLNPQTUVWYZabcdefghkmnpqrtuvwyzБДЖИЛПФЦШЯ&%?='
 S=json.load(open('strokes.json'))
 def fonts():
     l=[]
@@ -108,4 +117,4 @@ def work(a):
 if __name__=='__main__':
     n=int(sys.argv[1]); out=sys.argv[2]; seed=int(sys.argv[3]); P=int(os.environ.get("P","1"))
     with Pool(P) as p: R=p.map(work,[(seed*1000+i,2000) for i in range(n//2000)])
-    X=np.concatenate([a for a,_ in R]); y=np.concatenate([b for _,b in R]); np.savez(out,X=X,y=y); print(X.shape,np.bincount(y))
+    X=np.concatenate([a for a,_ in R]); y=np.concatenate([b for _,b in R]); np.savez(out,X=X,y=y,classes=np.array(CLS)); print(X.shape,len(CLS),'classes',np.bincount(y))

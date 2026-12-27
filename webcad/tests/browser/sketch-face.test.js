@@ -19,7 +19,9 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   await ev(() => window.View3D.setView('SW Isometric')); await page.waitForTimeout(800);
   await S('ZOOM'); await S('E'); await page.waitForTimeout(1500);
   const rc = await ev(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return [r.left, r.top]; });
-  const clickAt = async (p) => { const s = await ev((p) => window.View3D.toScreen(p), p); await page.mouse.move(rc[0] + s[0], rc[1] + s[1]); await page.mouse.click(rc[0] + s[0], rc[1] + s[1]); await page.waitForTimeout(500); };
+  /* the view turns in steps, on a slow machine for longer than any fixed time: wait until it stands still over several frames */
+  const still = () => ev(async () => { const at = () => JSON.stringify([[0, 0, 0], [50, 0, 20]].map((q) => window.View3D.toScreen(q).map((v) => v.toFixed(2)))), frame = () => new Promise((r) => requestAnimationFrame(r)); let was = at(); for (let n = 0, i = 0; n < 8 && i < 600; i++) { await frame(); const now = at(); n = now === was ? n + 1 : 0; was = now; } });
+  const clickAt = async (p) => { await still(); const s = await ev((p) => window.View3D.toScreen(p), p); await page.mouse.move(rc[0] + s[0], rc[1] + s[1]); await page.mouse.click(rc[0] + s[0], rc[1] + s[1]); await page.waitForTimeout(500); };
   const sk = () => ev(() => { const a = FeatureMgr.current(); return a ? { name: a.planeName, pl: a.plane } : null; });
 
   await S('SKETCHFACE');

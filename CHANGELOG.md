@@ -7,7 +7,16 @@
 - Black and white scans (without grey) are made soft at the edges first, so that arrow heads are recognised. Scan them with 300 dpi: at 200 dpi, lying askew, many dimensions are still missed.
 - Setting the lines to their numbers no longer loses a dimension. Where the lines cannot be set to a number that agrees, the written number is shown.
 - Dimension lines are no longer taken for outlines when the hatching is a little finer than they are, and a long line that the scanner bent slightly is no longer taken for a piece of a huge circle.
-- Still so: only the numbers at dimension lines are read, no notes, tables, threads or angles, and a number can be read wrongly or not at all. **Compare every size with the original.**
+- Still so: TRACEIMAGE reads only the numbers at dimension lines, no threads or angles (for notes and tables there is `OCRTEXT`), and a number can be read wrongly or not at all. **Compare every size with the original.**
+
+## v1.2.159
+- **New command `OCRTEXT` (`READTEXT`, `IMAGEREC`, `OCRPACK`) — optional offline full-text OCR** on the *Insert → Import* panel (**Read Text (OCR)**). Uses Tesseract.js (Apache-2.0) loaded lazily either from user-imported local files (air-gapped) or a one-time explicitly approved download (`eng+rus` default, or custom language codes), cached in IndexedDB for offline reuse.
+  - Pre-processes small/low-res scans (`2×` upscale + mild contrast stretch) before reading.
+  - Places editable `TEXT` entities on layer **`Text (OCR)`**; low-confidence lines (`< 60%`) are marked red (`color 1`). Never silently overwrites measured dimensions.
+  - Extracts and summarizes detected engineering callouts on the command line (threads like `M3-6H`/`M2-6H`, diameters `Ø...`, radii `R...`, roughness `Ra...`, EN/RU quantities like `4 places` / `4 отв.`).
+- **`AIDRAWING` high-zoom regions & wide overlapping strips:** wide sheets (aspect `>= 1.6`, such as wide multi-view drawings) now automatically send the full sheet plus three enlarged overlapping strips (left, middle, right) so small blurred callouts are easier to read without seam cuts. Added `mergeRegions()` and `wideStrips()` helpers (no double-counting instruction added to the prompt).
+- **`tools/figure-net/` expanded (`FULL=1`):** added full-alphabet training support (`0–9`, `A–Z`, `a–z`, `Ø`, `±`, `+`, `-`, `.`, `/`, `:`, `°`, `%`, `(`, `)`, `=`, `*` — ~70 classes, saving `classes` metadata in `.npz`, auto-scaling `(32, 64, 192)` CNN architecture) ready for GPU / Google Colab training, while keeping the existing lightweight `figures.js` weights untouched.
+- Added unit tests `webcad/tests/ocr-text.test.js` and region/strip tests in `webcad/tests/drawing-ai.test.js`. Regenerated `help-index.json` / `help-index.js` (`528 defs, 260 aliases, 463 indexed`).
 
 ## v1.2.158
 - AIDRAWING says after every drawing how many tokens it used: how many were sent, how many were received, and in how many requests, also when the answer was cut off or of no use. No price is shown, because prices differ from model to model and change: look them up at your provider. A model on your own computer costs nothing.
