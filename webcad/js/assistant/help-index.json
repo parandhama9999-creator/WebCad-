@@ -2158,6 +2158,18 @@
     "options": []
   },
   {
+    "name": "OCRTEXT",
+    "aliases": [
+      "IMAGEREC",
+      "OCRPACK",
+      "READTEXT"
+    ],
+    "description": "Reads full text, notes and callouts from a scanned drawing or PDF page using an optional offline Tesseract.js (Apache-2.0) OCR pack",
+    "options": [
+      "Apache-2.0"
+    ]
+  },
+  {
     "name": "OFFSET",
     "aliases": [
       "O"

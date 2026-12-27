@@ -8,3 +8,18 @@
 4. `python export.py ../../webcad/js/figures.js` puts it into the app.
 
 The tests are `webcad/tests/figures.test.js` and `webcad/tests/trace-picture.test.js`.
+
+## Full-alphabet training (`FULL=1`, ~72 classes — run on GPU / Google Colab)
+
+To extend recognition beyond digits and CAD signs to full `A–Z`, `a–z`, punctuation (`.`, `-`, `/`, `:`, `°`, `%`, `(`, `)`, `=`):
+
+```bash
+cd tools/figure-net
+node strokes.js
+FULL=1 python gen.py 600000 a1.npz 11
+FULL=1 HARD=1 python gen.py 600000 a2.npz 77
+python train.py 16      # auto-selects (32, 64, 192) architecture when K > 20
+python export.py ../../webcad/js/figures.js
+```
+
+Note: keep the existing `figures.js` weights for lightweight dimension-number reading unless you also update the `figures.js` parser/tests for the expanded class table. For full multi-language notes, title blocks, and Cyrillic/English text offline, use **`OCRTEXT`** (`webcad/js/ocr-text.js`).

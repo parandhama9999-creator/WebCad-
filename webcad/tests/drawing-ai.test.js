@@ -38,4 +38,12 @@ const box = (o = 0) => [L(50 + o, 50, 100, 50), L(100, 50 + o, 100, 80), L(100, 
 { const far = box().map((s) => ({ ...s, a: P(s.a.x + 80, s.a.y), b: P(s.b.x + 80, s.b.y) })), c = (x, y, r) => [L(x, y - r, x, y + r, 'center', { dashed: true, dash: 8, gap: 1 })], l = clean([...box(), ...far, ...c(60, 65, 20), ...c(90, 65, 20), L(50, 60, 84, 60, 'center', { dashed: true, dash: 26, gap: 1 }), L(85, 60, 100, 60, 'thin'), L(130, 60, 180, 60, 'thin')]); check('sheet: a thin edge with breaks is no centre line, and it does not run on into the next view', has(l, 'line', 50, 60, 100, 60), J(l)); }
 { const w = [L(70, 60, 74, 60), L(74, 60, 74, 64), L(74, 64, 70, 64), L(70, 64, 70, 60)]; check('sheet: a small window stays, scraps of letters go', clean([...box(), ...w]).filter((s) => s.role === 'line').length === 8 && clean([...box(), L(70, 60, 72, 62), L(72, 62, 73, 60), A(71, 63, 1, 0, 2)]).length === 4, J(clean([...box(), L(70, 60, 72, 62), L(72, 62, 73, 60), A(71, 63, 1, 0, 2)]))); }
 { const l = clean([L(50, 50, 100, 50.06), L(100, 50, 100.05, 80), L(100, 80, 50, 80), L(50, 80, 50, 50), L(150, 50.1, 200, 50.1), L(200, 50, 200, 80.05), L(200, 80.08, 150, 80.08), L(150, 80, 150, 50)]); const ys = new Set(l.flatMap((s) => [s.a.y, s.b.y]).map((v) => v.toFixed(6))); check('sheet: two views level with each other are exactly level', ys.size === 2, [...ys].join()); }
+/* ---- high-zoom region merging & wide overlapping strips ---- */
+{
+  const m = D.mergeRegions([{ x1: 100, y1: 100, x2: 180, y2: 140 }, { x1: 170, y1: 110, x2: 240, y2: 150 }, { x1: 800, y1: 400, x2: 900, y2: 460 }, { x1: 10, y1: 10, x2: 12, y2: 12 }], 1080, 549, { padFrac: 0.02, minSize: 16 });
+  check('mergeRegions merges overlapping callouts and keeps separate view', m.length === 2 && m.some((r) => r.w > 130), J(m));
+  const ws = D.wideStrips(1080, 549);
+  check('wideStrips splits wide sheets into 3 overlapping strips covering full width', ws.length === 3 && ws[0].x === 0 && ws[2].x + ws[2].w === 1080 && ws[1].x < ws[0].x + ws[0].w && ws[2].x < ws[1].x + ws[1].w, J(ws));
+  check('wideStrips skips normal aspect sheets', D.wideStrips(1000, 800).length === 0);
+}
 console.log(fails ? `\n${fails} FAILED` : '\nAll passed'); process.exit(fails ? 1 : 0);
