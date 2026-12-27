@@ -188,7 +188,7 @@
   const isVpFrozen = (layerName) => { const vp = curVport(); return !!(vp && Array.isArray(vp.vpFrozen) && vp.vpFrozen.includes(layerName)); };
   const isVisible = (e) => { const l = layerOf(e.layer); return !e._refHidden && !e._hidden && l.visible !== false && !l.frozen && !isVpFrozen(e.layer); };   // a reference open in REFEDIT or HIDEOBJECTS is hidden
   const isEditable = (e) => isVisible(e) && !layerOf(e.layer).locked;
-  const trueHex = (tc) => (tc != null && tc > 0 ? '#' + ((tc | 0) & 0xffffff).toString(16).padStart(6, '0') : null);
+  const trueHex = (tc) => (Number.isInteger(tc) && tc >= 0 && tc <= 0xffffff ? '#' + ((tc | 0) & 0xffffff).toString(16).padStart(6, '0') : null);
   const colorIdx = (e) => (e.color != null && e.color !== 0 ? e.color : layerOf(e.layer).color);
   const colorOf = (e) => {
     const tc = e.trueColor != null ? trueHex(e.trueColor) : (e.color == null ? trueHex(layerOf(e.layer).trueColor) : null);
@@ -374,7 +374,11 @@
     if (U && U.syncDimAssoc) { U.syncDimAssoc(doc.entities); for (const L of doc.layouts || []) U.syncDimAssoc(L.ents); }
     return JSON.stringify(doc);
   };
-  function setModified(v) {
+  function setModified(v, restoring = false) {
+    if (v && !restoring) {
+      const tab = tabs[activeTab];
+      tab.revision = (tab.revision || 0) + 1;
+    }
     modified = v;
     if (typeof tabs !== 'undefined' && tabs[activeTab]) tabs[activeTab].modified = v;
     $('#docTitle').innerHTML = `<b>Cadora</b> &nbsp; ${esc(fileName)}${modified ? ' *' : ''}`;
@@ -3378,7 +3382,7 @@
         roF('Radius ratio', (e) => fmt(e.ra ? e.rb / e.ra : 0)),
         degF('rot', 'Rotation'),
         roF('Perimeter', (e) => fmt(Ent.length(e))),
-        roF('Area', (e) => fmt(Math.PI * e.ra * e.rb)),
+        roF('Area', (e) => e.a1 == null ? fmt(Math.PI * e.ra * e.rb) : 'Open arc'),
       ],
     }],
     text: () => [
@@ -4099,7 +4103,7 @@
     if (t.view) Object.assign(view, t.view);
     viewsFrom = performance.now() + 1500; for (const h of Object.values(viewHists.get(t) || {})) { clearTimeout(h.timer); h.cur = h.next = null; }
     selection.clear(); styleVersion++;
-    setModified(t.modified);
+    setModified(t.modified, true);
     syncMap(); refreshLayoutTabs(); refreshStyleControls(); refreshAll();
     if (!t.view) { zoomExtents(); t.view = { ...view }; }
     renderFileTabs();
@@ -4190,6 +4194,8 @@
     }
     stashTab();
     if (window.WebCADDesktop) window.WebCADDesktop.discardBackup(t.id);
+    i = tabs.indexOf(t);
+    if (i < 0) return;
     tabs.splice(i, 1);
     if (!tabs.length) tabs.push(blankTab());
     let n = activeTab;
@@ -4268,7 +4274,7 @@
     const idx = new Map(doc.entities.map((e, i) => [e.id, i]));
     const dyn = be.dyn && be.dyn.params && be.dyn.params.length ? dynIds(be.dyn, (id) => (idx.has(id) ? idx.get(id) : null)) : null;
     if (dyn) pdoc.blocks[be.name].dyn = dyn; else delete pdoc.blocks[be.name].dyn;
-    pt.modified = true;
+    pt.modified = true; pt.revision = (pt.revision || 0) + 1;
     setModified(false);
     autosave(JSON.stringify(pdoc));
     log(`Block "${be.name}" saved (${ents2.length} objects). All references are updated.`);
@@ -4450,9 +4456,11 @@
   /* write the drawing in format t; path null asks where (desktop) */
   async function writeAs(t, name, path) {
     const suggested = name + (t.ext === 'json' ? '.wcad.json' : '.' + t.ext);
-    const tab = tabs[activeTab];
+    const tab = tabs[activeTab], revision = tab.revision, source = doc;
+    if (tab.saving) { log('Save already in progress.', 'muted'); return false; }
+    tab.saving = true;
     try {
-      let shown = suggested;
+      let shown = suggested, savedName = name;
       if (window.__TAURI__ && window.WebCADDesktop) {
         const inv = window.__TAURI__.core.invoke;
         let p;
@@ -4468,21 +4476,36 @@
           p = await inv('save_text', { path, suggested, ext: t.ext, content });
         }
         if (!p) return false;
+        if (!tabs.includes(tab)) return false;
         tab.path = p; shown = p;
-        fileName = String(p).split(/[\\/]/).pop().replace(/\.(wcad\.json|json|dxf|dwg)$/i, '');
-        window.WebCADDesktop.discardBackup(tab.id);
+        savedName = String(p).split(/[\\/]/).pop().replace(/\.(wcad\.json|json|dxf|dwg)$/i, '');
       } else {
         const content = await contentFor(t);
         IO.download(suggested, t.ext === 'dwg' ? new Blob([content], { type: 'application/acad' }) : content, t.ext === 'json' ? 'application/json' : 'application/dxf');
-        fileName = name;
       }
+      if (!tabs.includes(tab)) return false;
+      tab.fileName = savedName;
+      if (tabs[activeTab] === tab) fileName = savedName;
       tab.saveFmt = t.id; S.saveFormat = t.id;
-      setModified(false); autosave(); renderFileTabs();
+      // Only the serialized revision belongs to this completed write.
+      if (tab.revision !== revision) {
+        renderFileTabs();
+        log('Saved an earlier revision. Save again to include the latest edits.', 'muted');
+        return false;
+      }
+      tab.modified = false;
+      if (tabs[activeTab] === tab) { setModified(false); autosave(); }
+      else {
+        renderFileTabs();
+        if (window.WebCADDesktop) window.WebCADDesktop.setDirty(tabs.some(x => x.modified));
+      }
+      if (window.WebCADDesktop) window.WebCADDesktop.discardBackup(tab.id);
       log(`Saved ${shown} (${t.label.replace(/ \(\*.*$/, '')}).`);
-      const extras = (doc.constraints && doc.constraints.length) || doc.entities.some((e) => e.type === 'solid' && e.brep);
+      const extras = (source.constraints && source.constraints.length) || source.entities.some((e) => e.type === 'solid' && e.brep);
       if (t.ext !== 'json' && extras) log('Constraints and exact 3D geometry are kept only in the Cadora format; save a .wcad.json copy too if you need them.', 'muted');
       return true;
     } catch (err) { console.error(err); log('Save failed: ' + (err.message || err), 'err'); return false; }
+    finally { tab.saving = false; }
   }
   function saveAsDialog() {
     if (cmd) cancelCommand();
@@ -4529,7 +4552,8 @@
       if (!(ty ? await writeAs(ty, fileName, window.WebCADDesktop ? t.path : null) : await saveAsDialog())) return false;
       stashTab();
     }
-    return true;
+    stashTab();
+    return !tabs.some(t => t.modified || t.saving);
   }
   /* SAVE / QSAVE / Ctrl+S: save in the drawing's format, or ask the first time (like AutoCAD) */
   function quickSave() {
@@ -5286,7 +5310,7 @@
       const f = (c) => { const p = g.find((q) => +q[0] === c); return p ? p[1] : undefined; };
       const e = { type: isTol ? 'gdtol' : 'leader', layer: String(f(8) != null ? f(8) : '0'), ...L };
       const c = f(62); if (c != null && +c > 0 && +c < 256) e.color = +c;
-      const tc = f(420); if (tc != null && +tc > 0) e.trueColor = +tc;
+      const tc = f(420); if (tc != null && String(tc).trim() && Number.isInteger(+tc) && +tc >= 0 && +tc <= 0xffffff) e.trueColor = +tc;
       if (L.text) e.text = dec(L.text);
       const h = f(5); if (h) e._dxfHandle = String(h);
       if (r.type === 'LEADER' && f(340)) e._annot = String(f(340));
@@ -6414,6 +6438,11 @@
 
   window.WebCAD = {
     submit, get doc() { return doc; }, view, S, selection, openUserGuide, tabsInfo: () => { stashTab(); return tabs.map((t, i) => ({ index: i, name: t.fileName, active: i === activeTab })); }, docOfTab: (i) => (i === activeTab ? doc : tabs[i] && tabs[i].doc), sheets: { open: () => openSheetSet(), newSheet: (t, n) => { const L = newSheet(t, n); updateTitleBlocks(); refreshLayoutTabs(); return L; }, updateTitleBlocks, sheetListTable }, workAnno, annoModel, ucsToW, wToUcs, blockEditInfo: () => blockEdit(), editBlock, undo, redo, zoomExtents, startCommand, log, loadText, openDWGBytes,
+    saveNative: (as, dwg) => {
+      const tab = tabs[activeTab];
+      const format = dwg ? SAVE_TYPES[0] : (!as && typeFor(tab)) || SAVE_TYPES.find(t => t.id === 'wcad');
+      return writeAs(format, fileName, as ? null : tab.path);
+    },
     get fileName() { return fileName; },
     json: () => JSON.stringify({ app: 'WebCAD', version: 3, ...doc }, null, 1),
     dxf2000: () => IO.toDXF2000(doc),

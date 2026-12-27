@@ -14,7 +14,7 @@
     r.readAsDataURL(blob);
   });
   const extOf = (name) => (String(name).match(/\.([a-z0-9]+)$/i) || [, ''])[1].toLowerCase();
-  const baseName = (p) => String(p).split('/').pop().split(String.fromCharCode(92)).pop();
+
   const say = (m, cls) => (W() && W().log ? W().log(m, cls) : console.log(m));
 
   async function setTitle() {
@@ -35,12 +35,6 @@
     return u8;
   };
 
-  async function saveDwgFile(path, ver) {
-    const w = W(), dxf = w.dxf2000(), suggested = w.fileName + '.dwg';
-    const bytes = await DWG.fromDXF(dxf, ver || 'AC1032');
-    return invoke('save_dwg', { path, suggested, dxf, bytesB64: bytesToB64(bytes) });
-  }
-
   window.WebCADDesktop = {
     async open(path) {
       try {
@@ -57,24 +51,8 @@
         setTitle();
       } catch (e) { say('Could not open the file: ' + e, 'err'); }
     },
-    async save(saveAs) {
-      const w = W(), cur = w.path;
-      const ext = !saveAs && cur ? extOf(cur) : 'json';
-      try {
-        let p;
-        if (ext === 'dwg') p = await saveDwgFile(cur);
-        else if (ext === 'dxf') p = await invoke('save_text', { path: cur, suggested: w.fileName + '.dxf', ext: 'dxf', content: w.dxf2000() });
-        else p = await invoke('save_text', { path: saveAs ? null : cur, suggested: w.fileName + '.wcad.json', ext: 'json', content: w.json() });
-        if (p) { w.path = p; w.markSaved(baseName(p)); say(`Saved ${p}`); setTitle(); }
-      } catch (e) { say('Save failed: ' + e, 'err'); }
-    },
-    async saveDWG() {
-      const w = W();
-      try {
-        const p = await saveDwgFile(null);
-        if (p) { w.path = p; w.markSaved(baseName(p)); say(`Saved DWG: ${p}`); setTitle(); }
-      } catch (e) { say('' + e, 'err'); }
-    },
+    async save(saveAs) { const ok = await W().saveNative(saveAs, false); setTitle(); return ok; },
+    async saveDWG() { const ok = await W().saveNative(true, true); setTitle(); return ok; },
     async converter(choose) {
       try {
         const c = await invoke(choose ? 'choose_converter' : 'converter_status');

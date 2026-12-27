@@ -123,7 +123,7 @@ const Solid3D = (() => {
     const arcPts = (c, r, a1, sweep, n) => { for (let i = 0; i < n; i++) { const a = a1 + sweep * i / n; pts.push([c.x + r * Math.cos(a), c.y + r * Math.sin(a)]); } };
     switch (e.type) {
       case 'circle': arcPts(P(e.cx, e.cy), e.r, 0, 2 * Math.PI, seg); return pts;
-      case 'ellipse': { if (e.a1 != null && Math.abs(G.arcSpan(e.a1, e.a2) - 2 * Math.PI) > 1e-6) return null; for (const p of Ent.ellipsePts(e, seg)) pts.push([p.x, p.y]); if (pts.length > 2 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 1e-9) pts.pop(); return pts; }
+      case 'ellipse': { if (e.a1 != null) return null; for (const p of Ent.ellipsePts(e, seg)) pts.push([p.x, p.y]); if (pts.length > 2 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 1e-9) pts.pop(); return pts; }
       case 'pline': {
         if (!e.closed && G.dist(e.pts[0], e.pts[e.pts.length - 1]) > 1e-6) return null;
         for (const pr of Ent.prims(e)) {
@@ -173,7 +173,7 @@ const Solid3D = (() => {
     if (e.type === 'arc') { const s = G.arcSpan(e.a1, e.a2), n = Math.max(8, Math.ceil(s / (2 * Math.PI) * seg)); return { pts: Array.from({ length: n + 1 }, (_, i) => { const a = e.a1 + s * i / n; return mapPt({ x: e.cx + e.r * Math.cos(a), y: e.cy + e.r * Math.sin(a) }); }), closed: false }; }
     if (e.type === 'pline') { const pts = orderPline(e, seg).map(([x, y]) => mapPt({ x, y })); if (!e.closed) { const l = e.pts[e.pts.length - 1]; pts.push(mapPt({ x: l.x, y: l.y })); } return { pts: densify(pts, e.closed), closed: !!e.closed }; }
     if (e.type === 'spline') { const pts = Ent.splinePts(e).map((p) => mapPt(p)); return { pts, closed: !!e.closed }; }
-    if (e.type === 'ellipse') { const pts = Ent.ellipsePts(e, seg).map((p) => mapPt(p)); return { pts, closed: e.a1 == null || Math.abs(G.arcSpan(e.a1, e.a2) - 2 * Math.PI) < 1e-6 }; }
+    if (e.type === 'ellipse') { const pts = Ent.ellipsePts(e, seg).map((p) => mapPt(p)); return { pts, closed: e.a1 == null }; }
     return null;
   }
   /* add points near sharp corners so sweeps turn cleanly */

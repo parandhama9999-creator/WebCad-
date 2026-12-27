@@ -127,7 +127,7 @@ const IO = (() => {
         case 'spline': emitPolyline(e, Ent.splinePts(e), e.closed); break;
         case 'attdef': emitAttr('ATTDEF', null, e, e.def || '', null); break;
         case 'image': break;
-        case 'ellipse': emitPolyline(e, Ent.ellipsePts(e, 96), true); break;
+        case 'ellipse': emitPolyline(e, Ent.ellipsePts(e, 96), e.a1 == null); break;
         case 'insert':
           common(e, 'INSERT'); w(2, e.name); w(10, num(e.x)); w(20, num(e.y)); w(30, Z);
           w(41, num(e.sx == null ? 1 : e.sx)); w(42, num(e.sy == null ? 1 : e.sy)); w(43, num(!(Ent.isTall && Ent.isTall(e, doc.blocks || {})) ? 1 : e.sz != null ? e.sz : Math.abs(e.sy == null ? 1 : e.sy))); w(50, deg(e.rot || 0)); facing();
@@ -302,7 +302,7 @@ const IO = (() => {
     const base = (g) => {
       const o = { layer: get(g, 8, '0') };
       const c = get(g, 62); if (c != null && +c >= 0 && +c < 256) o.color = +c;
-      const tc = get(g, 420); if (tc != null && +tc > 0) o.trueColor = +tc;
+      const tc = get(g, 420); if (tc != null && String(tc).trim() && Number.isInteger(+tc) && +tc >= 0 && +tc <= 0xffffff) o.trueColor = +tc;
       const lt = (get(g, 6) || '').toUpperCase(); if (lt === 'BYBLOCK' || LINETYPES[lt]) o.lt = lt;
       const lts = get(g, 48); if (lts != null && +lts > 0 && +lts !== 1) o.ltScale = +lts;
       const lw = get(g, 370); if (lw != null && +lw > 0) { o.lw = lwOf(lw); o._lwDxf = +lw; }
@@ -351,7 +351,7 @@ const IO = (() => {
       const f = fastRecs, N = f.num, U = f.u, o = r * 16, u = r * 12;
       const b = { layer: U[u + 3] === NONE32 ? '0' : f.strs[U[u + 3]] };
       const c = N[o]; if (c >= 0 && c < 256) b.color = c;
-      const tc = N[o + 1]; if (tc > 0) b.trueColor = tc;
+      const tc = N[o + 1]; if (Number.isInteger(tc) && tc >= 0 && tc <= 0xffffff) b.trueColor = tc;
       if (U[u + 4] !== NONE32) { const lt = f.strs[U[u + 4]].toUpperCase(); if (lt === 'BYBLOCK' || LINETYPES[lt]) b.lt = lt; }
       const lts = N[o + 2]; if (lts > 0 && lts !== 1) b.ltScale = lts;
       const lw = N[o + 3]; if (lw > 0) { b.lw = lwOf(lw); b._lwDxf = lw; }
@@ -930,15 +930,13 @@ const IO = (() => {
           const cx = getN(g, 10), cy = getN(g, 20), mx = getN(g, 11), my = getN(g, 21), ratio = getN(g, 40, 1);
           const t1 = getN(g, 41, 0), t2 = getN(g, 42, G.TAU);
           const ell = { type: 'ellipse', cx, cy, ra: Math.hypot(mx, my), rb: Math.hypot(mx, my) * ratio, rot: Math.atan2(my, mx) };
-          // 2π rounded up (e.g. 6.2831853072) must still read as a full ellipse
-          const span0 = G.arcSpan(t1, t2);
-          if (span0 < 1e-6 || Math.abs(span0 - G.TAU) < 1e-6) return { ...base(g), ...ell };
-          const span = span0, n = Math.max(8, Math.ceil(span / G.TAU * 96)), pts = [];
-          for (let k = 0; k <= n; k++) {
-            const t = t1 + span * k / n, x = ell.ra * Math.cos(t), y = ell.rb * Math.sin(t);
-            pts.push(P(cx + x * Math.cos(ell.rot) - y * Math.sin(ell.rot), cy + x * Math.sin(ell.rot) + y * Math.cos(ell.rot)));
+          // Test the original sweep before wrapping: a tiny positive arc is open.
+          const sweep = t2 - t1;
+          if (sweep !== 0 && Math.abs(Math.abs(sweep) - G.TAU) > 1e-10) {
+            ell.a1 = t1;
+            ell.a2 = t2;
           }
-          return { ...base(g), type: 'pline', pts, closed: false };
+          return { ...base(g), ...ell };
         }
         case 'DIMENSION': case 'ARC_DIMENSION': {
           if (type === 'DIMENSION' && dimEditable) {
@@ -1068,7 +1066,7 @@ const IO = (() => {
           const lt = (get(g, 6) || '').toUpperCase();
           const f = parseInt(get(g, 70, '0'), 10) || 0;
           const l = { name, color: ACI[Math.abs(c)] ? Math.abs(c) : 7, visible: c >= 0 && !(f & 1), frozen: (f & 1) !== 0, locked: (f & 4) !== 0, lt: LINETYPES[lt] ? lt : 'CONTINUOUS', lw: lwOf(get(g, 370)) };
-          const tc = get(g, 420); if (tc != null && +tc > 0) l.trueColor = +tc;
+          const tc = get(g, 420); if (tc != null && String(tc).trim() && Number.isInteger(+tc) && +tc >= 0 && +tc <= 0xffffff) l.trueColor = +tc;
           const lwv = get(g, 370); if (lwv != null && +lwv > 0) l._lwDxf = +lwv;
           l._flags = f;
           const ls = sidecar(g);

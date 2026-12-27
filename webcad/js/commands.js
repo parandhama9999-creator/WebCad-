@@ -3125,7 +3125,7 @@ const Commands = (() => {
       let pts = [];
       if (e.type === 'pline' || e.type === 'polygon' || e.type === 'rect') pts = (e.pts || []).map((q) => P(q.x, q.y));
       else if (e.type === 'circle') { for (let i = 0; i < 72; i++) { const t = i / 72 * Math.PI * 2; pts.push(P(e.cx + e.r * Math.cos(t), e.cy + e.r * Math.sin(t))); } }
-      else if (e.type === 'ellipse') { for (let i = 0; i < 72; i++) { const t = i / 72 * Math.PI * 2; pts.push(P(e.cx + e.rx * Math.cos(t), e.cy + e.ry * Math.sin(t))); } }
+      else if (e.type === 'ellipse' && e.a1 == null) pts = Ent.ellipsePts(e, 72);
       if (pts.length < 3) { api.log('Select a closed polyline, rectangle, polygon, circle or ellipse.'); return; }
       setClip(pts);
       return;
