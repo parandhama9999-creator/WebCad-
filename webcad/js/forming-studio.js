@@ -480,6 +480,10 @@ const FormingStudio = (() => {
   let feaClipAxis = 'off';
   let feaClipFrac = 0.5;
   let showGrainFlow = true;
+  let matGroupFilter = 'All';
+  let matSearch = '';
+  let matCurveMode = 'hollomon';
+  let customMatPts = [];
 
   /* The 3D solver model has no die and billet surfaces for the contact yet, so it cannot be solved */
   const FEA_3D_READY = false;
@@ -890,24 +894,73 @@ const FormingStudio = (() => {
   }
 
   function pageBillet() {
-    const b = calcBillet(project.d0, project.l0, project.matKey);
-    const rows = MAT_KEYS.map((k) => {
-      const m = MATERIALS[k];
+    const FM = (typeof window !== 'undefined' && window.FeaMaterials) || null;
+    const FP = (typeof window !== 'undefined' && window.FeaPhysics) || null;
+    const allMats = FM ? FM.DB : MATERIALS;
+    const allKeys = Object.keys(allMats);
+    const groups = ['All', ...new Set(allKeys.map((k) => allMats[k].group || 'Other'))];
+    const q = matSearch.trim().toLowerCase();
+    const filtered = allKeys.filter((k) => {
+      const m = allMats[k];
+      if (matGroupFilter !== 'All' && (m.group || 'Other') !== matGroupFilter) return false;
+      if (q && !`${k} ${m.name} ${m.group || ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    const b = calcBillet(project.d0, project.l0, MATERIALS[project.matKey] ? project.matKey : 'C1018');
+    const rows = filtered.map((k) => {
+      const m = allMats[k];
+      const yld = m.yieldMPa != null ? m.yieldMPa : m.A;
+      const rho = m.density != null ? m.density : m.rho;
       return el('tr', {
         class: project.matKey === k ? 'on' : '',
         style: 'cursor:pointer;',
         onclick: () => { project.matKey = k; renderPage(); },
       }, [
-        el('td', {}, [el('span', { class: 'fs-dot', style: `background:${m.color}` }), m.name]),
+        el('td', {}, [el('span', { class: 'fs-dot', style: `background:${m.color || '#38bdf8'}` }), m.name]),
         el('td', {}, String(m.K)),
         el('td', {}, m.n.toFixed(2)),
-        el('td', {}, `${m.density}`),
-        el('td', {}, `${m.yieldMPa}`),
-        el('td', {}, `$${m.costKg.toFixed(2)}`),
+        el('td', {}, `${rho}`),
+        el('td', {}, `${yld}`),
+        el('td', {}, `$${(m.costKg || 0).toFixed(2)}`),
       ]);
     });
+    const drawMatChart = (cv) => {
+      if (!cv) return;
+      if (matCurveMode !== 'jc' || !FP || !FM) { drawHollomonChart(cv, project.matKey); return; }
+      const ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
+      ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, w, h);
+      const pad = { l: 44, r: 14, t: 18, b: 26 }, pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+      const m = FM.get(project.matKey);
+      const rates = [[1, '#38bdf8', '1/s'], [100, '#f97316', '100/s']];
+      let maxS = 500;
+      for (const [r] of rates) for (let i = 0; i <= 25; i++) maxS = Math.max(maxS, FP.jcFlowStress(m, (1.2 * i) / 25, r, project.tempC));
+      maxS *= 1.1;
+      ctx.strokeStyle = '#334155'; ctx.strokeRect(pad.l, pad.t, pw, ph);
+      ctx.fillStyle = '#94a3b8'; ctx.font = '10px system-ui';
+      ctx.fillText(Math.round(maxS) + ' MPa', 2, pad.t + 8);
+      ctx.fillText('ε (0 → 1.2)', pad.l + pw / 2 - 24, h - 6);
+      for (const [rate, col, lbl] of rates) {
+        ctx.strokeStyle = col; ctx.lineWidth = 2.2; ctx.beginPath();
+        for (let i = 0; i <= 30; i++) {
+          const e = (1.2 * i) / 30;
+          const s = FP.jcFlowStress(m, e, rate, project.tempC);
+          const x = pad.l + (e / 1.2) * pw, y = pad.t + (1 - Math.min(1, s / maxS)) * ph;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.fillStyle = col; ctx.fillText(lbl, pad.l + 6 + (rate === 100 ? 44 : 0), 12);
+      }
+      if (customMatPts.length >= 2) {
+        ctx.fillStyle = '#facc15';
+        for (const p of customMatPts) {
+          ctx.beginPath();
+          ctx.arc(pad.l + clamp(p.strain / 1.2, 0, 1) * pw, pad.t + (1 - clamp(p.stress / maxS, 0, 1)) * ph, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    };
     const wrap = el('div', {}, [
-      el('h3', { class: 'fs-h3' }, 'Billet Geometry & Material Library'),
+      el('h3', { class: 'fs-h3' }, `Billet Geometry & Material Library (${allKeys.length} Alloys)`),
       el('div', { class: 'fs-row' }, [
         el('label', {}, ['Name ', el('input', { type: 'text', value: project.name, oninput: (e) => { project.name = e.target.value; } })]),
         el('label', {}, ['Ø d₀ (mm) ', el('input', { type: 'number', min: '0.5', step: '0.5', value: String(project.d0), onchange: (e) => { project.d0 = clamp(num(e.target.value, 10), 0.5, 500); renderPage(); } })]),
@@ -921,20 +974,38 @@ const FormingStudio = (() => {
         el('div', { class: 'fs-metric' }, [el('span', {}, 'Upset Ratio (l₀/d₀)'), el('b', {}, `${b.upsetRatio.toFixed(2)}`)]),
         el('div', { class: 'fs-metric' }, [el('span', {}, 'Buckling Check'), el('b', { class: `fs-txt-${b.bucklingStatus === 'SAFE' ? 'pass' : b.bucklingStatus === 'TWO_BLOW' ? 'warn' : 'risk'}` }, `${b.bucklingStatus} (${b.recommendedBlows} blow${b.recommendedBlows > 1 ? 's' : ''})`)]),
       ]),
+      el('div', { class: 'fs-row', style: 'margin:6px 0;' }, [
+        el('select', { onchange: (e) => { matGroupFilter = e.target.value; renderPage(); } }, groups.map((g) => el('option', { value: g, selected: matGroupFilter === g }, g))),
+        el('input', { type: 'text', placeholder: 'Search alloy...', value: matSearch, style: 'width:150px;', oninput: (e) => { matSearch = e.target.value; renderPage(); } }),
+        el('select', { onchange: (e) => { matCurveMode = e.target.value; drawMatChart(wrap.querySelector('#fsMatCv')); } }, [
+          el('option', { value: 'hollomon', selected: matCurveMode === 'hollomon' }, 'Hollomon Curve'),
+          el('option', { value: 'jc', selected: matCurveMode === 'jc' }, 'Johnson–Cook (1/s vs 100/s)'),
+        ]),
+        FM ? el('label', { style: 'cursor:pointer;' }, [
+          'Import CSV ',
+          el('input', { type: 'file', accept: '.csv,.txt', style: 'width:140px;', onchange: (e) => {
+            const f = e.target.files && e.target.files[0];
+            if (!f) return;
+            const rd = new FileReader();
+            rd.onload = () => { customMatPts = FM.parseMaterialCSV(String(rd.result || '')); matCurveMode = 'jc'; drawMatChart(wrap.querySelector('#fsMatCv')); };
+            rd.readAsText(f);
+          } }),
+        ]) : null,
+      ]),
       el('div', { class: 'fs-split' }, [
-        el('div', { style: 'overflow:auto;' }, [
+        el('div', { style: 'overflow:auto;max-height:190px;' }, [
           el('table', { class: 'fs-tbl' }, [
             el('thead', {}, el('tr', {}, ['Material', 'K (MPa)', 'n', 'ρ', 'Yield', 'Cost/kg'].map((h) => el('th', {}, h)))),
             el('tbody', {}, rows),
           ]),
         ]),
         el('div', {}, [
-          el('div', { class: 'fs-lbl' }, 'Hollomon Flow Curves (σ = K·εⁿ)'),
+          el('div', { class: 'fs-lbl' }, matCurveMode === 'jc' ? 'Johnson–Cook Curves (T=' + project.tempC + '°C)' : 'Hollomon Flow Curves (σ = K·εⁿ)'),
           el('canvas', { id: 'fsMatCv', width: 290, height: 190, class: 'fs-cv' }),
         ]),
       ]),
     ]);
-    setTimeout(() => drawHollomonChart(wrap.querySelector('#fsMatCv'), project.matKey), 0);
+    setTimeout(() => drawMatChart(wrap.querySelector('#fsMatCv')), 0);
     return wrap;
   }
 
@@ -1360,6 +1431,9 @@ const FormingStudio = (() => {
           el('button', { onclick: () => { if (FD && FD.buildBenchmarkDeck) { const bm = FD.buildBenchmarkDeck('upset'); downloadFile('cadora-bench-upset.inp', bm.inp, 'text/plain'); } } }, 'Benchmark: Upset'),
           el('button', { onclick: () => { if (FD && FD.buildBenchmarkDeck) { const bm = FD.buildBenchmarkDeck('ring'); downloadFile('cadora-bench-ring.inp', bm.inp, 'text/plain'); } } }, 'Benchmark: Ring'),
           el('button', { onclick: () => { if (FD && FD.buildShrinkFitDeck) { downloadFile('cadora-bench-shrink.inp', FD.buildShrinkFitDeck({ rInner: Math.max(1, project.d0 * 0.5), rInterface: project.d0 * 1.2, rOuter: project.d0 * 2.4, interferenceMm: project.moldFit.interferenceMm }), 'text/plain'); } } }, 'Benchmark: Shrink'),
+          el('button', { onclick: () => { if (FD && FD.buildCoupledThermoDeck) { const fm = (typeof window !== 'undefined' && window.FeaMaterials) || null; const m = fm ? fm.get(project.matKey) : {}; downloadFile('cadora-thermo.inp', FD.buildCoupledThermoDeck({ d0: project.d0, l0: project.l0, matKey: project.matKey, tempC: project.tempC, reduction: st.reduction, kTherm: m.k || 50, cpJkgK: m.cp || 486 }), 'text/plain'); } } }, 'Export Thermo .inp'),
+          el('button', { onclick: () => { if (FD && FD.buildSpringbackDeck) { downloadFile('cadora-springback.inp', FD.buildSpringbackDeck({ d0: project.d0, l0: project.l0, matKey: project.matKey, tempC: project.tempC, reduction: st.reduction, friction: st.friction, meshDensity: feaDensity }), 'text/plain'); } } }, 'Export Springback .inp'),
+          el('button', { onclick: () => { if (FD && FD.buildMultiBodyGeo) { downloadFile('cadora-multibody.geo', FD.buildMultiBodyGeo(project.tooling, { d0: project.d0, l0: project.l0, meshDensity: feaDensity }), 'text/plain'); } } }, 'Export Multi-Body .geo'),
         ]),
         el('div', { class: 'fs-row', style: 'margin-top:6px;' }, [
           el('label', {}, ['Stage ', el('select', { id: 'fsFeaStage', onchange: (e) => { activeStageIdx = +e.target.value; renderPage(); } },

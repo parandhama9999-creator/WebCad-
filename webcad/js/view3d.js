@@ -3414,9 +3414,36 @@ const View3D = (() => {
       });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.name = '__feaOverlay';
+      mesh.userData = { feaSurface: surface, field, yieldMPa, scale };
       scene.add(mesh);
       I().render();
       return true;
+    },
+    /* Raycast click-to-probe against active __feaOverlay mesh */
+    probeFeaAt: (clientX, clientY) => {
+      if (!ready || !scene || !canvas || !raycaster) return null;
+      const overlay = scene.getObjectByName('__feaOverlay');
+      if (!overlay || !overlay.userData || !overlay.userData.feaSurface) return null;
+      const rect = canvas.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+        -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1
+      );
+      const cam = st.persp ? camP : camO;
+      raycaster.setFromCamera(ndc, cam);
+      const hits = raycaster.intersectObject(overlay, false);
+      if (!hits.length) return null;
+      const hit = hits[0];
+      const face = hit.face;
+      const surf = overlay.userData.feaSurface;
+      if (!face) return null;
+      const ids = [face.a, face.b, face.c];
+      const avg = (arr) => (arr && arr.length ? ids.reduce((s, i) => s + (arr[i] || 0), 0) / 3 : 0);
+      const mises = avg(surf.mises);
+      const peeq = avg(surf.peeq);
+      const disp = avg(surf.disp_mag);
+      const safety = (overlay.userData.yieldMPa || 310) / Math.max(1, mises);
+      return { point: [hit.point.x, hit.point.y, hit.point.z], mises, peeq, disp, safety };
     },
     clearFeaMesh: () => {
       if (!ready || !scene) return;

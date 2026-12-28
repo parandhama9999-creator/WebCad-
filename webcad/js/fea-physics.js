@@ -181,10 +181,88 @@ const FeaPhysics = (() => {
     return out.join('\n') + '\n';
   }
 
+  /* Inverse-distance-weighted state transfer (PEEQ, stress, disp) for 2D/3D remeshing */
+  function mapAxisymState(oldNodes, newNodes, kNeighbors = 4) {
+    const src = Array.isArray(oldNodes) ? oldNodes : [];
+    const dst = Array.isArray(newNodes) ? newNodes : [];
+    if (!src.length) return dst.map((n) => ({ ...n, mises: 0, peeq: 0 }));
+    const k = Math.max(1, Math.min(8, Math.floor(num(kNeighbors, 4))));
+    return dst.map((n) => {
+      const nx = num(n.x ?? n.r, 0), ny = num(n.y ?? n.z, 0);
+      const dists = src.map((s) => {
+        const sx = num(s.x ?? s.r, 0) + num(s.ux, 0);
+        const sy = num(s.y ?? s.z, 0) + num(s.uy, 0);
+        return { s, d2: (nx - sx) ** 2 + (ny - sy) ** 2 };
+      });
+      dists.sort((a, b) => a.d2 - b.d2);
+      const pick = dists.slice(0, k);
+      if (pick[0].d2 < 1e-12) {
+        return { ...n, mises: num(pick[0].s.mises, 0), peeq: num(pick[0].s.peeq, 0) };
+      }
+      let wsum = 0, msum = 0, psum = 0;
+      for (const item of pick) {
+        const w = 1 / Math.max(1e-12, item.d2);
+        wsum += w;
+        msum += w * num(item.s.mises, 0);
+        psum += w * num(item.s.peeq, 0);
+      }
+      return { ...n, mises: msum / wsum, peeq: psum / wsum };
+    });
+  }
+
+  /* Underfill detector: measures max gap between deformed billet contour & die cavity points */
+  function detectUnderfill(billetPts, cavityPts, tolMm = 0.25) {
+    const b = Array.isArray(billetPts) ? billetPts : [];
+    const c = Array.isArray(cavityPts) ? cavityPts : [];
+    if (!b.length || !c.length) return { maxGapMm: 0, underfillCount: 0, status: 'UNKNOWN' };
+    let maxGap = 0, count = 0;
+    const tol = Math.max(0.01, num(tolMm, 0.25));
+    for (const cp of c) {
+      let best = Infinity;
+      for (const bp of b) {
+        const d = Math.hypot((cp.r ?? cp.x ?? 0) - (bp.r ?? bp.x ?? 0), (cp.z ?? cp.y ?? 0) - (bp.z ?? bp.y ?? 0));
+        if (d < best) best = d;
+      }
+      if (best > maxGap) maxGap = best;
+      if (best > tol) count++;
+    }
+    const status = count === 0 ? 'FILLED' : maxGap > tol * 4 ? 'SEVERE_UNDERFILL' : 'UNDERFILL';
+    return { maxGapMm: maxGap, underfillCount: count, status };
+  }
+
+  /* Folding / lap detector: flags sharp interior turning angles (>115 deg) along contour */
+  function detectFolding(contourPts, thresholdDeg = 115) {
+    const pts = Array.isArray(contourPts) ? contourPts : [];
+    let foldCount = 0, worstAngleDeg = 0;
+    const thr = clamp(num(thresholdDeg, 115), 45, 175);
+    for (let i = 1; i + 1 < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], c = pts[i + 1];
+      const v1x = (a.r ?? a.x ?? 0) - (b.r ?? b.x ?? 0), v1y = (a.z ?? a.y ?? 0) - (b.z ?? b.y ?? 0);
+      const v2x = (c.r ?? c.x ?? 0) - (b.r ?? b.x ?? 0), v2y = (c.z ?? c.y ?? 0) - (b.z ?? b.y ?? 0);
+      const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+      if (l1 < 1e-6 || l2 < 1e-6) continue;
+      const cosA = clamp((v1x * v2x + v1y * v2y) / (l1 * l2), -1, 1);
+      const turnDeg = 180 - (Math.acos(cosA) * 180) / Math.PI;
+      if (turnDeg > worstAngleDeg) worstAngleDeg = turnDeg;
+      if (turnDeg >= thr) foldCount++;
+    }
+    const status = foldCount > 0 ? 'FOLD_RISK' : 'SAFE';
+    return { foldCount, worstAngleDeg, status };
+  }
+
+  /* Adiabatic plastic-work temperature rise (Taylor-Quinney beta ~ 0.9) */
+  function coupledHeatRise(stressMPa, deltaEps, densityGcm3 = 7.87, cpJkgK = 486, beta = 0.9) {
+    const rhoKgM3 = Math.max(100, num(densityGcm3, 7.87) * 1000);
+    const cp = Math.max(50, num(cpJkgK, 486));
+    const workJm3 = Math.max(0, num(stressMPa, 0)) * 1e6 * Math.max(0, num(deltaEps, 0));
+    return (clamp(num(beta, 0.9), 0, 1) * workJm3) / (rhoKgM3 * cp);
+  }
+
   return {
     jcFlowStress, cockcroftLatham, frictionShear, archardWear,
     lameShrinkFit, pressDeflection, basquinCycles,
     traceFlowLines, checkQuadQuality, buildSTLFromSurface,
+    mapAxisymState, detectUnderfill, detectFolding, coupledHeatRise,
   };
 })();
 

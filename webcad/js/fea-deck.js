@@ -452,10 +452,96 @@ const FeaDeck = (() => {
     return { name: 'Cylinder Upsetting (C1018, 30% red, mu=0.10)', target: 'Peak load within <10% of Hollomon + friction analytical', inp: buildAxisymDeck({ d0: 10, l0: 15, matKey: 'C1018', reduction: 0.30, friction: 0.10, meshDensity: 'medium' }) };
   }
 
+  /* Coupled Thermomechanical CalculiX deck (*COUPLED TEMPERATURE-DISPLACEMENT) */
+  function buildCoupledThermoDeck(params = {}) {
+    const matKey = ELASTIC_PROPS[params.matKey] ? params.matKey : 'C1018';
+    const mat = getMat(matKey);
+    const tempInit = clamp(num(params.tempC, 20), -40, 1200);
+    const mesh = axisymMesh(params);
+    const reduction = clamp(num(params.reduction, 0.35), 0.05, 0.65);
+    const stroke = -(mesh.l0 * reduction);
+    const kTherm = clamp(num(params.kTherm, 50), 1, 500);
+    const cpJ = clamp(num(params.cpJkgK, 486), 50, 2000);
+    const lines = [
+      `** Cadora Forming Studio — Coupled Thermomechanical Deck (CAX4T)`,
+      `*HEADING`,
+      `Coupled Thermo-Mechanical Upsetting (${matKey}, T0=${fmt(tempInit, 1)} C)`,
+      `*NODE, NSET=NALL`,
+    ];
+    for (const nd of mesh.nodes) lines.push(`${nd.id}, ${fmt(nd.r, 6)}, ${fmt(nd.z, 6)}, 0`);
+    lines.push(`*ELEMENT, TYPE=CAX4T, ELSET=EBILLET`);
+    for (const el of mesh.elements) lines.push(`${el.id}, ${el.n[0]}, ${el.n[1]}, ${el.n[2]}, ${el.n[3]}`);
+    lines.push(`*NSET, NSET=NAXIS`, formatIdList(mesh.axisNodes));
+    lines.push(`*NSET, NSET=NBOT`, formatIdList(mesh.bottomNodes));
+    lines.push(`*NSET, NSET=NTOP`, formatIdList(mesh.topNodes));
+    lines.push(
+      `*MATERIAL, NAME=${matKey}`,
+      `*DENSITY`, `${mat.density.toExponential(4)}`,
+      `*CONDUCTIVITY`, `${fmt(kTherm, 2)}`,
+      `*SPECIFIC HEAT`, `${fmt(cpJ * 1e6, 1)}`,
+      `*EXPANSION`, `${mat.alpha.toExponential(3)}`,
+      `*ELASTIC`, `${fmt(mat.E, 1)}, ${fmt(mat.nu, 3)}`,
+      `*PLASTIC`,
+    );
+    for (const row of plasticTable(matKey, tempInit, 12)) {
+      lines.push(`${fmt(row.stress, 2)}, ${fmt(row.pstrain, 5)}, ${fmt(tempInit, 1)}`);
+    }
+    for (const row of plasticTable(matKey, tempInit + 250, 12)) {
+      lines.push(`${fmt(row.stress, 2)}, ${fmt(row.pstrain, 5)}, ${fmt(tempInit + 250, 1)}`);
+    }
+    lines.push(
+      `*INELASTIC HEAT FRACTION`, `0.90`,
+      `*SOLID SECTION, ELSET=EBILLET, MATERIAL=${matKey}`,
+      `*INITIAL CONDITIONS, TYPE=TEMPERATURE`, `NALL, ${fmt(tempInit, 1)}`,
+      `*BOUNDARY`, `NAXIS, 1, 1, 0.0`, `NBOT, 1, 2, 0.0`,
+      `*STEP, NLGEOM, INC=200`,
+      `*COUPLED TEMPERATURE-DISPLACEMENT`, `0.05, 1.0, 1e-5, 0.1`,
+      `*BOUNDARY`, `NTOP, 2, 2, ${fmt(stroke, 5)}`,
+      `*NODE FILE`, `U, NT`, `*EL FILE`, `S, PEEQ, HFL`, `*END STEP`,
+    );
+    return lines.join('\n') + '\n';
+  }
+
+  /* Two-step Forming + Unloading Springback CalculiX deck */
+  function buildSpringbackDeck(params = {}) {
+    const base = buildAxisymDeck(params).replace(/\*END STEP\s*$/, '');
+    return [
+      base.trimEnd(),
+      `*END STEP`,
+      `** Step 2: Elastic unloading for springback measurement`,
+      `*STEP, NLGEOM, INC=80`,
+      `*STATIC`,
+      `0.2, 1.0, 1e-5, 0.5`,
+      `*BOUNDARY, OP=NEW`,
+      `NAXIS, 1, 1, 0.0`,
+      `NBOT, 1, 2, 0.0`,
+      `*NODE FILE`, `U`, `*EL FILE`, `S, PEEQ`,
+      `*END STEP`,
+    ].join('\n') + '\n';
+  }
+
+  /* Multi-body Gmsh .geo script assigning physical volumes for mapped tooling roles */
+  function buildMultiBodyGeo(roles = [], opts = {}) {
+    const base = buildGmshTaggedGeo(opts).replace(/Physical Volume\("EBILLET"\)[\s\S]*$/, '');
+    const list = Array.isArray(roles) && roles.length ? roles : [{ role: 'Workpiece / Billet' }];
+    const volLines = list.map((r, i) => {
+      const tag = String(r.role || 'PART').toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+      return `Physical Volume("${tag}_${i + 1}") = { ${i + 1} };`;
+    });
+    const outInp = String(opts.outInp || 'mesh3d.inp').replace(/["\\]/g, '_');
+    return [
+      base.trimEnd(),
+      ...volLines,
+      `Mesh 3;`,
+      `Save "${outInp}";`,
+    ].join('\n') + '\n';
+  }
+
   return {
     ELASTIC_PROPS, AXISYM_FORCE_SCALE, MAX_AXISYM_REDUCTION, selfTestForceKN, getMat, plasticTable, axisymMesh,
-    buildAxisymDeck, buildGmshGeo, buildGmshTaggedGeo, build3DDeck,
-    buildShrinkFitDeck, buildBenchmarkDeck, buildSelfTestDeck,
+    buildAxisymDeck, buildGmshGeo, buildGmshTaggedGeo, buildMultiBodyGeo, build3DDeck,
+    buildShrinkFitDeck, buildCoupledThermoDeck, buildSpringbackDeck,
+    buildBenchmarkDeck, buildSelfTestDeck,
     parseDatForces, vonMises,
   };
 })();

@@ -77,4 +77,35 @@ ok('shrink-fit deck contains EINSERT, ERING, CONTACT PAIR', sfd.includes('ELSET=
 const bm = FD.buildBenchmarkDeck('ring');
 ok('ring benchmark deck is valid CAX4', bm.inp.includes('TYPE=CAX4') && /Ring Compression/i.test(bm.name));
 
+/* 10. Remesh state transfer, underfill, folding, thermo, springback, multi-body geo */
+const mapped = FP.mapAxisymState(
+  [{ x: 0, y: 0, ux: 0, uy: 0, mises: 200, peeq: 0.2 }, { x: 10, y: 0, ux: 0, uy: 0, mises: 400, peeq: 0.6 }],
+  [{ x: 5, y: 0 }],
+  2
+);
+near('IDW midpoint stress is 300 MPa', mapped[0].mises, 300, 1e-3);
+near('IDW midpoint peeq is 0.4', mapped[0].peeq, 0.4, 1e-4);
+
+const ufOk = FP.detectUnderfill([{ r: 0, z: 0 }, { r: 5, z: 0 }], [{ r: 0.1, z: 0 }], 0.25);
+ok('small gap reports FILLED', ufOk.status === 'FILLED');
+const ufBad = FP.detectUnderfill([{ r: 0, z: 0 }], [{ r: 3, z: 0 }], 0.25);
+ok('large gap reports SEVERE_UNDERFILL', ufBad.status === 'SEVERE_UNDERFILL');
+
+const fldSafe = FP.detectFolding([{ r: 0, z: 0 }, { r: 0, z: 5 }, { r: 0, z: 10 }]);
+ok('straight contour is SAFE from folding', fldSafe.status === 'SAFE');
+const fldBad = FP.detectFolding([{ r: 0, z: 0 }, { r: 0, z: 5 }, { r: 0.2, z: 0.1 }]);
+ok('hairpin fold triggers FOLD_RISK', fldBad.status === 'FOLD_RISK');
+
+const dT = FP.coupledHeatRise(500, 0.5, 7.87, 486, 0.9);
+ok('adiabatic heat rise > 50 C for 500 MPa x 0.5 strain', dT > 50 && dT < 80);
+
+const th = FD.buildCoupledThermoDeck({ d0: 10, l0: 20, matKey: 'C1018', tempC: 200 });
+ok('coupled thermo deck uses CAX4T and COUPLED TEMPERATURE-DISPLACEMENT', th.includes('TYPE=CAX4T') && th.includes('*COUPLED TEMPERATURE-DISPLACEMENT'));
+
+const sb = FD.buildSpringbackDeck({ d0: 10, l0: 20, matKey: 'C1018' });
+ok('springback deck has two steps with OP=NEW unloading', (sb.match(/\*STEP/g) || []).length === 2 && sb.includes('OP=NEW'));
+
+const mb = FD.buildMultiBodyGeo([{ role: 'Upper Punch' }, { role: 'Workpiece / Billet' }], { d0: 10, l0: 20 });
+ok('multi-body geo creates role-named physical volumes', mb.includes('UPPER_PUNCH_1') && mb.includes('WORKPIECE_BILLET_2'));
+
 console.log(`fea-physics: ${passed} assertions passed`);

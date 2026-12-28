@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.177
+- **Cadora Forming Studio — Steps 3–8 Upgrades (merged cleanly on top of `v1.2.176` accuracy fixes):**
+  - **Page 2 Material Library (`webcad/js/forming-studio.js`):** displays **all 26 alloys** from `FeaMaterials.DB` with **group filter**, **search box**, **Hollomon vs Johnson–Cook (`1/s` vs `100/s`) curve toggle**, and **custom CSV tensile-curve upload**.
+  - **Page 6 (`3D Preview & FEA`):** added **Export Thermo `.inp`**, **Export Springback `.inp`**, and **Export Multi-Body `.geo`** buttons.
+  - **`webcad/js/view3d.js`:** added **`probeFeaAt(clientX, clientY)`** raycast click-to-probe helper returning exact interpolated `{ point, mises, peeq, disp, safety }`.
+  - **`webcad/js/fea-physics.js`:** added `mapAxisymState` (IDW state transfer for remeshing), `detectUnderfill`, `detectFolding`, and `coupledHeatRise` (adiabatic Taylor–Quinney `β=0.9`).
+  - **`webcad/js/fea-deck.js`:** added `buildCoupledThermoDeck` (`CAX4T`, `*COUPLED TEMPERATURE-DISPLACEMENT`), `buildSpringbackDeck` (2-step load + `OP=NEW` unload), and `buildMultiBodyGeo` (role-named physical volumes).
+  - All tests green (`fea-physics` 32/32, `fea-deck` 23/23, `forming-studio` 37/37, `forming-results` all passed, `registry-consistency` 17/17, `autocad-parity` 5/5).
+
 ## v1.2.176
 Forming Studio (`FORMINGSTUDIO`): wrong results corrected. **Work out studies made with v1.2.171 to v1.2.175 again.**
 - **2D FEA load was 180 times too small.** The solver prints the force of a 2 degree slice; now it is the force of the whole part. The self-test compares the solver with a force that is known exactly.
