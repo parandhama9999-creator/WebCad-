@@ -30,6 +30,18 @@ let fails = 0; const eq = (n, a, b) => { const ok = JSON.stringify(a) === JSON.s
   await page.evaluate(() => { window.peak = 0.2; }); await page.click('#fsMain button:has-text("Run Self-Test")'); await page.waitForTimeout(200); eq('self-test fails with a wrong force', /Self-test FAILED/.test(await text()), true);
   eq('3D solving is off, and the page says so', [await off('Run 3D FEA'), await off('Export 3D .inp'), /3D FEA is switched off/.test(await text())], [true, true, true]);
 
+  /* springback: two steps, height after unloading */
+  await pick('2-Blow'); await go('3D Preview'); await stage(0); await page.evaluate(() => { window.peak = 66; const D = window.WebCADDesktop, run = D.feaRunCcx; D.feaRunCcx = async (...a) => ({ ...(await run(...a)), last_time: 2 }); });
+  await page.click('#fsMain button:has-text("Run Springback")'); await page.waitForTimeout(200); eq('springback takes the dies away and tells the height', [await page.evaluate(() => (window.sent.pop().match(/\*MODEL CHANGE/g) || []).length), /height in the dies 22\.320 mm, after springback 36\.000 mm/.test(await text())], [2, true]);
+  await page.selectOption('#fsMain select:has(option[value=temp])', 'temp'); await page.waitForTimeout(60); eq('no button for a file that cannot be solved', await page.locator('#fsMain button:has-text("Thermo")').count(), 0);
+
+  /* the material that is clicked is the one that is calculated */
+  await pick('Cold Heading (1'); const loadOf = async (name) => { await go('Billet'); await page.click(`#fsMain tbody tr:has-text("${name}")`); await go('Report'); return +(await text()).match(/([\d.]+) kN/)[1]; };
+  const L = {}; for (const m of ['1018', '316L', '1100-O', '4140']) L[m] = await loadOf(m); eq('every material has its own load', [L['1018'], new Set(Object.values(L)).size, L['1100-O'] < 40, L['316L'] > 180], [107.6, 4, true, true]);
+  eq('report: not confirmed', /not confirmed by a published source/.test(await text()), true); await loadOf('Stainless 304'); eq('report: confirmed material has no such note', /not confirmed/.test(await text()), false);
+  await go('Billet'); eq('die steel is not offered for the billet', /H13|Carbide/.test(await text()), false); await page.click('input[placeholder="Search alloy..."]'); await page.keyboard.type('316'); eq('the search box keeps the cursor', [await page.inputValue('input[placeholder="Search alloy..."]'), await page.locator('#fsMain tbody tr').count()], ['316', 1]); await page.fill('input[placeholder="Search alloy..."]', '');
+  if (process.env.SHOT) await page.locator('#formingModal').screenshot({ path: process.env.SHOT });
+
   await pick('Forward Extrusion'); await go('3D Preview'); await stage(0); eq('extrusion is not sent to a model that cannot extrude', [await off('Run 2D FEA'), /cannot extrude/.test(await text())], [true, true]);
   await go('Report'); eq('report: the part with head and shank', /Ø16\.0×34\.0 → Ø16\.0×17\.0 \+ Ø12\.0×30\.2 mm/.test(await text()), true);
   const [d] = await Promise.all([page.waitForEvent('download', { timeout: 8000 }), page.click('#fsMain button:has-text("Export CSV")')]); eq('the CSV arrives', [d.suggestedFilename(), /Peak Die Pressure/.test(fs.readFileSync(await d.path(), 'utf8'))], ['cadora-forming-report.csv', true]);

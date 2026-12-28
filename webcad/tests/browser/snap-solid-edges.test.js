@@ -24,7 +24,7 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   const n = await page.evaluate(() => WebCAD.doc.entities.filter((e) => e.type === 'solid').length); check('four solids made', n === 4, String(n));
   const hover = async (p, dx = 2, dy = 2) => {
     const s = await page.evaluate((p) => { const r = document.getElementById('cv3d').getBoundingClientRect(), q = View3D.toScreen(p); return [r.left + q[0], r.top + q[1]]; }, p);
-    await page.mouse.move(s[0] + 40, s[1] + 40); await page.mouse.move(s[0] + dx, s[1] + dy); await page.waitForTimeout(120);
+    await page.mouse.move(s[0] + 40, s[1] + 40); await page.mouse.move(s[0] + dx, s[1] + dy); await page.evaluate(() => new Promise((q) => requestAnimationFrame(() => requestAnimationFrame(q)))); await page.waitForTimeout(120);
     return page.evaluate(() => View3D.snapHit());
   };
   const is = (h, k, p, t = 1e-4) => !!h && h[3] === k && Math.hypot(h[0] - p[0], h[1] - p[1], h[2] - p[2]) < t;

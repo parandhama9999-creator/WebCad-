@@ -99,11 +99,11 @@ ok('hairpin fold triggers FOLD_RISK', fldBad.status === 'FOLD_RISK');
 const dT = FP.coupledHeatRise(500, 0.5, 7.87, 486, 0.9);
 ok('adiabatic heat rise > 50 C for 500 MPa x 0.5 strain', dT > 50 && dT < 80);
 
-const th = FD.buildCoupledThermoDeck({ d0: 10, l0: 20, matKey: 'C1018', tempC: 200 });
-ok('coupled thermo deck uses CAX4T and COUPLED TEMPERATURE-DISPLACEMENT', th.includes('TYPE=CAX4T') && th.includes('*COUPLED TEMPERATURE-DISPLACEMENT'));
+near('formula rise of the solver field agrees with work / heat capacity', FD.adiabaticRise('C1018', 0.5), 0.9 * (620 / 1.25) * 0.5 ** 1.25 / (7.87e-3 * 486), 1e-6);
+ok('metal that was formed before is harder and gets warmer', FD.adiabaticRise('C1018', 0.5, 0.5) > FD.adiabaticRise('C1018', 0.5));
 
 const sb = FD.buildSpringbackDeck({ d0: 10, l0: 20, matKey: 'C1018' });
-ok('springback deck has two steps with OP=NEW unloading', (sb.match(/\*STEP/g) || []).length === 2 && sb.includes('OP=NEW'));
+ok('springback deck: a second step without the dies', (sb.match(/\*STEP/g) || []).length === 2 && (sb.split('*END STEP')[1].match(/TYPE=CONTACT PAIR, REMOVE/g) || []).length === 2);
 
 const mb = FD.buildMultiBodyGeo([{ role: 'Upper Punch' }, { role: 'Workpiece / Billet' }], { d0: 10, l0: 20 });
 ok('multi-body geo creates role-named physical volumes', mb.includes('UPPER_PUNCH_1') && mb.includes('WORKPIECE_BILLET_2'));

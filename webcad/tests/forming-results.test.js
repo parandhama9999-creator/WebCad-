@@ -37,7 +37,14 @@ const bend = (n, q) => FS.calcMultiStage(FS.sanitizeProject({ d0: 10, l0: 10 * q
 eq('buckling', [[1, 2], [1, 3], [1, 5], [2, 3.6], [2, 4.6], [2, 10], [3, 4], [3, 5], [3, 7]].map(([n, q]) => bend(n, q)), ['PASS', 'WARN', 'RISK', 'PASS', 'RISK', 'RISK', 'PASS', 'WARN', 'RISK']);
 
 /* material rows agree with themselves and with the other two lists */
-for (const [k, m] of Object.entries(FS.MATERIALS)) { near(`${k}: tensile strength of the curve`, m.K * (m.n / Math.E) ** m.n, m.uts, 0.2); say(m.yieldMPa < m.uts, `${k}: yield below tensile strength`, ''); for (const [n, o] of [['solver', FD.ELASTIC_PROPS[k]], ['database', FM.DB[k]]]) eq(`${k}: same curve in the ${n} list`, [o.K, o.n], [m.K, m.n]); eq(`${k}: same yield for the solver`, FD.ELASTIC_PROPS[k].yieldMPa, m.yieldMPa); }
+for (const [k, m] of Object.entries(FS.MATERIALS)) { if (m.uts) { near(`${k}: tensile strength of the curve`, m.K * (m.n / Math.E) ** m.n, m.uts, 0.2); say(m.yieldMPa < m.uts, `${k}: yield below tensile strength`, ''); } for (const [n, o] of [['solver', FD.ELASTIC_PROPS[k]], ['database', FM.DB[k]]]) eq(`${k}: same curve in the ${n} list`, [o.K, o.n], [m.K, m.n]); eq(`${k}: same yield for the solver`, FD.ELASTIC_PROPS[k].yieldMPa, m.yieldMPa); }
+eq('the tensile strength is given for these', Object.values(FS.MATERIALS).filter((m) => m.uts).length, 9);
+
+/* the material that is picked is the material that is calculated: with the same n the load goes with K, and no two materials share a load */
+const load = (matKey) => FS.calcMultiStage({ ...FS.defaultProject('heading'), matKey }).stages[0].peakForceKN, loads = Object.keys(FS.MATERIALS).map(load);
+eq('every material gives a load of its own', new Set(loads.map((x) => x.toFixed(6))).size, loads.length); near('1006 against copper', load('C1006') / load('CopperC110'), 1.325 * 0.7985 ** -0.04, 0.02);
+near('6061 against 1100, both n = 0.20', load('Al6061') / load('Al1100'), 205 / 180, 1e-6); eq('die steel is no billet', FS.sanitizeProject({ matKey: 'H13' }).matKey, 'C1018');
+eq('the report says when a material is not confirmed', ['SS304', 'SS316L'].map((matKey) => /not confirmed/.test(FS.reportCSV({ ...FS.defaultProject('heading'), matKey }))), [false, true]);
 
 /* solver files */
 const deck = (o) => FD.buildAxisymDeck({ d0: 10, l0: 15, matKey: 'C1018', reduction: 0.4, ...o });

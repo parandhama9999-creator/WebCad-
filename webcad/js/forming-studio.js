@@ -19,18 +19,11 @@ const FormingStudio = (() => {
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
   ));
 
-  /* ================= Material Library (cold-forming Hollomon constants) =================
-   * Annealed, room temperature. K and n belong together with the yield and tensile strength of the same row:
-   * the curve itself gives a tensile strength of K*(n/e)^n, and that has to agree with uts (checked in the tests).
+  /* ================= Material Library =================
+   * One list for the tables, the formulas and the solver: fea-materials.js. Room temperature.
    * Typical values: a mill certificate of the bar in hand is always better. */
-  const MATERIALS = {
-    C1018:     { key: 'C1018',     name: 'Carbon Steel 1018 (annealed)', K: 620, n: 0.25, density: 7.87, yieldMPa: 220, uts: 341, costKg: 1.15, color: '#38bdf8' },
-    SS304:     { key: 'SS304',     name: 'Stainless 304 (annealed)', K: 1275, n: 0.45, density: 8.00, yieldMPa: 215, uts: 515, costKg: 3.40, color: '#f97316' },
-    Ti6Al4V:   { key: 'Ti6Al4V',   name: 'Titanium Ti-6Al-4V (annealed)', K: 1160, n: 0.05, density: 4.43, yieldMPa: 880, uts: 950, costKg: 28.0, color: '#a855f7' },
-    Al6061:    { key: 'Al6061',    name: 'Aluminium 6061-O',   K: 205,  n: 0.20, density: 2.70, yieldMPa: 55,  uts: 125, costKg: 3.10, color: '#22c55e' },
-    BrassC260: { key: 'BrassC260', name: 'Brass C260 (annealed)', K: 900,  n: 0.49, density: 8.53, yieldMPa: 110, uts: 325, costKg: 6.20, color: '#eab308' },
-    CopperC110:{ key: 'CopperC110',name: 'Copper C110 (annealed)', K: 400,  n: 0.30, density: 8.94, yieldMPa: 70,  uts: 210, costKg: 8.90, color: '#ef4444' },
-  };
+  const Mats = typeof FeaMaterials !== 'undefined' ? FeaMaterials : require('./fea-materials.js');
+  const MATERIALS = Object.fromEntries(Mats.billetKeys().map((k) => [k, Mats.flowRow(k)]));
   const MAT_KEYS = Object.keys(MATERIALS);
   const TOOLING_ROLES = ['Upper Punch', 'Lower Die Insert', 'Shrink Ring', 'Ejector Pin', 'Workpiece / Billet', 'Unassigned'];
 
@@ -96,6 +89,9 @@ const FormingStudio = (() => {
       spm: clamp(num(s.spm, 90), 1, 600),
     };
   }
+
+  /* Said wherever loads are shown, for materials whose curve nobody has confirmed */
+  const matNote = (key) => (MATERIALS[key] && MATERIALS[key].published ? '' : 'The K and n of this material are typical values that are not confirmed by a published source: decide only with the certificate of your bar.');
 
   function sanitizeProject(raw) {
     const r = raw || {};
@@ -389,6 +385,7 @@ const FormingStudio = (() => {
     const proj = sanitizeProject(project);
     const sum = summary || calcMultiStage(proj);
     const mat = MATERIALS[proj.matKey];
+    const note = matNote(proj.matKey);
     const lines = [
       ['Cadora Forming Studio Report', 'Tier 1 Analytical Estimate (Not full 3D FEA)'].map(csvCell).join(','),
       ['Project', proj.name, 'Material', mat.name, 'Billet d0 (mm)', proj.d0, 'Billet l0 (mm)', proj.l0, 'Temp (C)', proj.tempC].map(csvCell).join(','),
@@ -405,6 +402,7 @@ const FormingStudio = (() => {
         st.diePressureMPa.toFixed(1), st.status, st.notes.join('; '),
       ].map(csvCell).join(','));
     }
+    if (note) lines.push('', csvCell(note));
     return lines.join('\r\n');
   }
 
@@ -438,7 +436,7 @@ const FormingStudio = (() => {
 </style></head><body>
   <h1>${esc(proj.name)}</h1>
   <div class="sub">Cadora Forming Studio · Material: <b>${esc(mat.name)}</b> · Billet: <b>Ø${proj.d0.toFixed(2)} × ${proj.l0.toFixed(2)} mm</b> (${sum.billet.massG.toFixed(1)} g) · Temp: ${proj.tempC}°C · Overall: <span class="badge">${esc(sum.overallStatus)}</span></div>
-  <div class="note"><b>Disclaimer:</b> Tier 1 Analytical Estimate (Hollomon σ = K·εⁿ with the strain of all stages, die-face friction, volume constancy). Not full 3D nonlinear FEA. Verify critical tooling with physical trials or dedicated FEA before production.</div>
+  <div class="note"><b>Disclaimer:</b> Tier 1 Analytical Estimate (Hollomon σ = K·εⁿ with the strain of all stages, die-face friction, volume constancy). Not full 3D nonlinear FEA. Verify critical tooling with physical trials or dedicated FEA before production.${matNote(proj.matKey) ? ` <b>Material:</b> ${esc(matNote(proj.matKey))}` : ''}</div>
   <table><thead><tr><th>#</th><th>Stage</th><th>Mode</th><th>Input</th><th>Output</th><th>Peak Load</th><th>Press Util</th><th>Energy</th><th>Total Strain</th><th>Flow Stress</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>
   <h3>Engineering Checklist</h3><ul>${checks}</ul>
   <p><b>Total Energy:</b> ${sum.totalEnergyKJ.toFixed(3)} kJ · <b>Upset Ratio (l₀/d₀):</b> ${sum.billet.upsetRatio.toFixed(2)} (${esc(sum.billet.bucklingStatus)}) · <b>Est. Material Cost:</b> $${sum.billet.matCost.toFixed(3)} / part</p>
@@ -598,7 +596,8 @@ const FormingStudio = (() => {
     ctx.fillText('True Strain (ε)', pad.l + pw / 2 - 32, h - 1);
     ctx.fillText('σ (MPa)', 4, 11);
 
-    for (const k of MAT_KEYS) {
+    const grp = (MATERIALS[highlightMatKey] || MATERIALS.C1018).group;
+    for (const k of MAT_KEYS.filter((q) => MATERIALS[q].group === grp).sort((x, y) => (x === highlightMatKey) - (y === highlightMatKey))) {
       const m = MATERIALS[k];
       const active = k === highlightMatKey;
       ctx.strokeStyle = m.color;
@@ -894,36 +893,34 @@ const FormingStudio = (() => {
   }
 
   function pageBillet() {
-    const FM = (typeof window !== 'undefined' && window.FeaMaterials) || null;
+    const FM = Mats;
     const FP = (typeof window !== 'undefined' && window.FeaPhysics) || null;
-    const allMats = FM ? FM.DB : MATERIALS;
-    const allKeys = Object.keys(allMats);
-    const groups = ['All', ...new Set(allKeys.map((k) => allMats[k].group || 'Other'))];
-    const q = matSearch.trim().toLowerCase();
-    const filtered = allKeys.filter((k) => {
-      const m = allMats[k];
-      if (matGroupFilter !== 'All' && (m.group || 'Other') !== matGroupFilter) return false;
-      if (q && !`${k} ${m.name} ${m.group || ''}`.toLowerCase().includes(q)) return false;
-      return true;
-    });
-    const b = calcBillet(project.d0, project.l0, MATERIALS[project.matKey] ? project.matKey : 'C1018');
-    const rows = filtered.map((k) => {
-      const m = allMats[k];
-      const yld = m.yieldMPa != null ? m.yieldMPa : m.A;
-      const rho = m.density != null ? m.density : m.rho;
-      return el('tr', {
-        class: project.matKey === k ? 'on' : '',
-        style: 'cursor:pointer;',
-        onclick: () => { project.matKey = k; renderPage(); },
-      }, [
-        el('td', {}, [el('span', { class: 'fs-dot', style: `background:${m.color || '#38bdf8'}` }), m.name]),
-        el('td', {}, String(m.K)),
-        el('td', {}, m.n.toFixed(2)),
-        el('td', {}, `${rho}`),
-        el('td', {}, `${yld}`),
-        el('td', {}, `$${(m.costKg || 0).toFixed(2)}`),
-      ]);
-    });
+    const allKeys = MAT_KEYS;
+    const groups = ['All', ...new Set(allKeys.map((k) => MATERIALS[k].group))];
+    const b = calcBillet(project.d0, project.l0, project.matKey);
+    const tbody = el('tbody', {});
+    /* only the rows change while typing, so the search box keeps the cursor */
+    const fillRows = () => {
+      const q = matSearch.trim().toLowerCase();
+      tbody.innerHTML = '';
+      for (const k of allKeys) {
+        const m = MATERIALS[k];
+        if ((matGroupFilter !== 'All' && m.group !== matGroupFilter) || (q && !`${k} ${m.name} ${m.group}`.toLowerCase().includes(q))) continue;
+        tbody.appendChild(el('tr', {
+          class: project.matKey === k ? 'on' : '',
+          style: 'cursor:pointer;',
+          onclick: () => { project.matKey = k; renderPage(); },
+        }, [
+          el('td', {}, [el('span', { class: 'fs-dot', style: `background:${m.color}` }), m.name]),
+          el('td', {}, String(m.K)),
+          el('td', {}, m.n.toFixed(2)),
+          el('td', {}, String(m.density)),
+          el('td', {}, `${m.yieldKnown ? '' : '~'}${m.yieldMPa}`),
+          el('td', { title: m.published ? 'K and n agree with a published source' : 'Typical value, not confirmed by a published source' }, m.published ? 'published' : 'not confirmed'),
+        ]));
+      }
+    };
+    fillRows();
     const drawMatChart = (cv) => {
       if (!cv) return;
       if (matCurveMode !== 'jc' || !FP || !FM) { drawHollomonChart(cv, project.matKey); return; }
@@ -960,7 +957,7 @@ const FormingStudio = (() => {
       }
     };
     const wrap = el('div', {}, [
-      el('h3', { class: 'fs-h3' }, `Billet Geometry & Material Library (${allKeys.length} Alloys)`),
+      el('h3', { class: 'fs-h3' }, `Billet Geometry & Material Library (${allKeys.length} billet materials)`),
       el('div', { class: 'fs-row' }, [
         el('label', {}, ['Name ', el('input', { type: 'text', value: project.name, oninput: (e) => { project.name = e.target.value; } })]),
         el('label', {}, ['Ø d₀ (mm) ', el('input', { type: 'number', min: '0.5', step: '0.5', value: String(project.d0), onchange: (e) => { project.d0 = clamp(num(e.target.value, 10), 0.5, 500); renderPage(); } })]),
@@ -974,15 +971,16 @@ const FormingStudio = (() => {
         el('div', { class: 'fs-metric' }, [el('span', {}, 'Upset Ratio (l₀/d₀)'), el('b', {}, `${b.upsetRatio.toFixed(2)}`)]),
         el('div', { class: 'fs-metric' }, [el('span', {}, 'Buckling Check'), el('b', { class: `fs-txt-${b.bucklingStatus === 'SAFE' ? 'pass' : b.bucklingStatus === 'TWO_BLOW' ? 'warn' : 'risk'}` }, `${b.bucklingStatus} (${b.recommendedBlows} blow${b.recommendedBlows > 1 ? 's' : ''})`)]),
       ]),
+      matNote(project.matKey) ? el('div', { id: 'fsMatNote', class: 'fs-banner warn', style: 'margin:6px 0;padding:4px 8px;font-size:11px;' }, matNote(project.matKey)) : null,
       el('div', { class: 'fs-row', style: 'margin:6px 0;' }, [
-        el('select', { onchange: (e) => { matGroupFilter = e.target.value; renderPage(); } }, groups.map((g) => el('option', { value: g, selected: matGroupFilter === g }, g))),
-        el('input', { type: 'text', placeholder: 'Search alloy...', value: matSearch, style: 'width:150px;', oninput: (e) => { matSearch = e.target.value; renderPage(); } }),
+        el('select', { onchange: (e) => { matGroupFilter = e.target.value; fillRows(); } }, groups.map((g) => el('option', { value: g, selected: matGroupFilter === g }, g))),
+        el('input', { type: 'text', placeholder: 'Search alloy...', value: matSearch, style: 'width:150px;', oninput: (e) => { matSearch = e.target.value; fillRows(); } }),
         el('select', { onchange: (e) => { matCurveMode = e.target.value; drawMatChart(wrap.querySelector('#fsMatCv')); } }, [
           el('option', { value: 'hollomon', selected: matCurveMode === 'hollomon' }, 'Hollomon Curve'),
-          el('option', { value: 'jc', selected: matCurveMode === 'jc' }, 'Johnson–Cook (1/s vs 100/s)'),
+          el('option', { value: 'jc', selected: matCurveMode === 'jc' }, 'Johnson–Cook (reference only, not used for loads)'),
         ]),
-        FM ? el('label', { style: 'cursor:pointer;' }, [
-          'Import CSV ',
+        FP ? el('label', { style: 'cursor:pointer;', title: 'Shows your measured points (strain, stress) in the chart. The loads still use K and n of the table.' }, [
+          'Compare with CSV ',
           el('input', { type: 'file', accept: '.csv,.txt', style: 'width:140px;', onchange: (e) => {
             const f = e.target.files && e.target.files[0];
             if (!f) return;
@@ -995,8 +993,8 @@ const FormingStudio = (() => {
       el('div', { class: 'fs-split' }, [
         el('div', { style: 'overflow:auto;max-height:190px;' }, [
           el('table', { class: 'fs-tbl' }, [
-            el('thead', {}, el('tr', {}, ['Material', 'K (MPa)', 'n', 'ρ', 'Yield', 'Cost/kg'].map((h) => el('th', {}, h)))),
-            el('tbody', {}, rows),
+            el('thead', {}, el('tr', {}, ['Material', 'K (MPa)', 'n', 'ρ', 'Yield', 'K, n'].map((h) => el('th', {}, h)))),
+            tbody,
           ]),
         ]),
         el('div', {}, [
@@ -1172,6 +1170,16 @@ const FormingStudio = (() => {
     return wrap;
   }
 
+  /* The value of one node in the chosen field, its unit and the digits to show */
+  const FEA_FIELDS = {
+    mises: { unit: 'MPa', dig: 0, of: (n) => n.mises },
+    peeq: { unit: 'PEEQ', dig: 2, of: (n) => n.peeq },
+    disp: { unit: 'mm', dig: 2, of: (n) => Math.hypot(n.ux, n.uy, n.uz || 0) },
+    safety: { unit: 'yield/σ', dig: 2, of: (n) => Math.min(5, yieldOf() / Math.max(1, n.mises)) },
+    temp: { unit: '°C', dig: 0, of: (n) => feaMeta.tempC + window.FeaDeck.adiabaticRise(feaMeta.matKey, n.peeq, feaMeta.eps0) },
+  };
+  const yieldOf = () => (MATERIALS[(feaMeta && feaMeta.matKey) || project.matKey] || MATERIALS.C1018).yieldMPa;
+
   function drawFeaCanvas(canvas) {
     if (!canvas || !feaResult || !Array.isArray(feaResult.nodes) || !feaResult.nodes.length) return;
     const ctx = canvas.getContext('2d');
@@ -1193,8 +1201,9 @@ const FormingStudio = (() => {
     const scale = Math.min((w - 76) / Math.max(1e-3, 2 * maxX), (h - 44) / Math.max(1e-3, maxY - minY));
     const ox = (w - 40) * 0.5;
     const oy = h * 0.5 + ((minY + maxY) * 0.5) * scale;
-    const disp = (n) => Math.hypot(n.ux, n.uy);
-    const vmax = Math.max(1e-6, feaField === 'peeq' ? feaResult.max_peeq : feaField === 'disp' ? Math.max(...billet.map(disp)) : feaResult.max_mises);
+    const F = FEA_FIELDS[feaField === 'temp' && !feaMeta ? 'mises' : feaField];
+    const v0 = feaField === 'temp' ? feaMeta.tempC : 0;
+    const vmax = billet.reduce((m, n) => Math.max(m, F.of(n)), v0 + 1e-6);
     if (dies.length) {
       ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2;
       for (const y of [minY, maxY]) { ctx.beginPath(); ctx.moveTo(8, oy - y * scale); ctx.lineTo(w - 48, oy - y * scale); ctx.stroke(); }
@@ -1202,8 +1211,8 @@ const FormingStudio = (() => {
     for (const n of billet) {
       const px = ox + (n.x + n.ux) * scale;
       const py = oy - (n.y + n.uy) * scale;
-      const val = feaField === 'peeq' ? n.peeq : feaField === 'disp' ? disp(n) : n.mises;
-      ctx.fillStyle = jetRGB(val / vmax);
+      const t = (F.of(n) - v0) / (vmax - v0);
+      ctx.fillStyle = jetRGB(feaField === 'safety' ? 1 - t : t);
       ctx.beginPath();
       ctx.arc(px, py, 3.6, 0, Math.PI * 2);
       ctx.fill();
@@ -1220,9 +1229,11 @@ const FormingStudio = (() => {
     }
     ctx.strokeStyle = '#cbd5e1'; ctx.strokeRect(lx, ly, 10, lh);
     ctx.fillStyle = '#e2e8f0'; ctx.font = '10px system-ui';
-    ctx.fillText(feaField === 'peeq' ? 'PEEQ' : feaField === 'disp' ? 'mm' : 'MPa', lx - 14, ly - 4);
-    ctx.fillText(vmax.toFixed(feaField === 'peeq' || feaField === 'disp' ? 2 : 0), lx - 28, ly + 10);
-    ctx.fillText('0', lx - 10, ly + lh);
+    ctx.textAlign = 'right';
+    ctx.fillText(F.unit, w - 4, ly - 5);
+    const ends = [vmax.toFixed(F.dig), v0.toFixed(0)]; if (feaField === 'safety') ends.reverse();
+    ctx.fillText(ends[0], lx - 3, ly + 8); ctx.fillText(ends[1], lx - 3, ly + lh);
+    ctx.textAlign = 'left';
   }
 
   function drawForceCompareChart(canvas, stageSum, feaForces) {
@@ -1309,9 +1320,12 @@ const FormingStudio = (() => {
     const maxRed = FD ? FD.MAX_AXISYM_REDUCTION : 0.75;
     const why2D = sp.mode === 'extrude' ? 'The 2D solver model is for heading and upsetting: it cannot extrude.'
       : sp.reduction > maxRed ? `The 2D solver model was checked up to ${Math.round(maxRed * 100)}% height reduction; this stage has ${Math.round(sp.reduction * 100)}%.` : '';
-    const deck2D = () => FD.buildAxisymDeck({ d0: sp.d0, l0: sp.l0, eps0: sp.eps0, matKey: sp.matKey, tempC: sp.tempC, reduction: sp.reduction, friction: sp.friction, meshDensity: feaDensity });
+    const p2D = () => ({ d0: sp.d0, l0: sp.l0, eps0: sp.eps0, matKey: sp.matKey, tempC: sp.tempC, reduction: sp.reduction, friction: sp.friction, meshDensity: feaDensity });
+    const deck2D = () => FD.buildAxisymDeck(p2D());
     const stageKey = JSON.stringify([sp.d0, sp.l0, sp.eps0, sp.matKey, sp.tempC, sp.reduction, sp.friction, sp.mode]);
-    const meta2D = () => ({ key: stageKey, label: `Stage ${stageSum.index}`, formulaKN: stageSum.peakForceKN, nBillet: FD.axisymMesh({ d0: sp.d0, l0: sp.l0, meshDensity: feaDensity }).nodes.length });
+    const meta2D = () => ({ key: stageKey, label: `Stage ${stageSum.index}`, formulaKN: stageSum.peakForceKN, matKey: sp.matKey, tempC: sp.tempC, eps0: sp.eps0, l0: sp.l0, formedH: sp.l0 * (1 - sp.reduction), nBillet: FD.axisymMesh({ d0: sp.d0, l0: sp.l0, meshDensity: feaDensity }).nodes.length });
+    /* height on the axis of the part that is shown */
+    const freeHeight = () => { const ax = feaResult.nodes.filter((n) => n.id <= feaMeta.nBillet && n.x < 1e-6).map((n) => n.y + n.uy); return Math.max(...ax) - Math.min(...ax); };
     const peakOf = (res) => (res.forces || []).reduce((m, p) => Math.max(m, p.force_kn || 0), 0);
 
     const runCcxDeck = async (inpText, label, meta) => {
@@ -1323,7 +1337,7 @@ const FormingStudio = (() => {
       try {
         const res = await D.feaRunCcx(feaJobId, inpText, 300);
         const peak = peakOf(res);
-        const reached = (res.forces || []).reduce((m, p) => Math.max(m, p.time || 0), 0);
+        const reached = (meta.springback ? res.last_time || 0 : (res.forces || []).reduce((m, p) => Math.max(m, p.time || 0), 0)) / (meta.springback ? 2 : 1);
         if (meta.selfTest) {
           const good = Math.abs(peak / meta.formulaKN - 1) < 0.03 && reached > 0.999;
           feaLog.push(good
@@ -1419,6 +1433,11 @@ const FormingStudio = (() => {
             onclick: () => FD && runCcxDeck(deck2D(), `Stage ${stageSum.index}`, meta2D()),
           }, feaBusy ? 'Solving...' : `▶ Run 2D FEA (Stage ${stageSum.index})`) : null,
           hasBridge ? el('button', {
+            disabled: feaBusy || Boolean(why2D) || !(feaTools && feaTools.ready_axisym),
+            title: 'Forms the part, takes the dies away and shows the height and the stresses that are left',
+            onclick: () => FD && runCcxDeck(FD.buildSpringbackDeck(p2D()), `Stage ${stageSum.index} + springback`, { ...meta2D(), springback: true }),
+          }, '▶ Run Springback') : null,
+          hasBridge ? el('button', {
             class: 'fs-pri',
             disabled: feaBusy || !FEA_3D_READY || !(feaTools && feaTools.ready_3d),
             title: FEA_3D_READY ? '' : FEA_3D_NOTE,
@@ -1431,8 +1450,7 @@ const FormingStudio = (() => {
           el('button', { onclick: () => { if (FD && FD.buildBenchmarkDeck) { const bm = FD.buildBenchmarkDeck('upset'); downloadFile('cadora-bench-upset.inp', bm.inp, 'text/plain'); } } }, 'Benchmark: Upset'),
           el('button', { onclick: () => { if (FD && FD.buildBenchmarkDeck) { const bm = FD.buildBenchmarkDeck('ring'); downloadFile('cadora-bench-ring.inp', bm.inp, 'text/plain'); } } }, 'Benchmark: Ring'),
           el('button', { onclick: () => { if (FD && FD.buildShrinkFitDeck) { downloadFile('cadora-bench-shrink.inp', FD.buildShrinkFitDeck({ rInner: Math.max(1, project.d0 * 0.5), rInterface: project.d0 * 1.2, rOuter: project.d0 * 2.4, interferenceMm: project.moldFit.interferenceMm }), 'text/plain'); } } }, 'Benchmark: Shrink'),
-          el('button', { onclick: () => { if (FD && FD.buildCoupledThermoDeck) { const fm = (typeof window !== 'undefined' && window.FeaMaterials) || null; const m = fm ? fm.get(project.matKey) : {}; downloadFile('cadora-thermo.inp', FD.buildCoupledThermoDeck({ d0: project.d0, l0: project.l0, matKey: project.matKey, tempC: project.tempC, reduction: st.reduction, kTherm: m.k || 50, cpJkgK: m.cp || 486 }), 'text/plain'); } } }, 'Export Thermo .inp'),
-          el('button', { onclick: () => { if (FD && FD.buildSpringbackDeck) { downloadFile('cadora-springback.inp', FD.buildSpringbackDeck({ d0: project.d0, l0: project.l0, matKey: project.matKey, tempC: project.tempC, reduction: st.reduction, friction: st.friction, meshDensity: feaDensity }), 'text/plain'); } } }, 'Export Springback .inp'),
+          el('button', { disabled: Boolean(why2D), onclick: () => FD && downloadFile('cadora-springback.inp', FD.buildSpringbackDeck(p2D()), 'text/plain') }, 'Export Springback .inp'),
           el('button', { onclick: () => { if (FD && FD.buildMultiBodyGeo) { downloadFile('cadora-multibody.geo', FD.buildMultiBodyGeo(project.tooling, { d0: project.d0, l0: project.l0, meshDensity: feaDensity }), 'text/plain'); } } }, 'Export Multi-Body .geo'),
         ]),
         el('div', { class: 'fs-row', style: 'margin-top:6px;' }, [
@@ -1445,6 +1463,7 @@ const FormingStudio = (() => {
         feaResult && feaMeta ? el('div', { class: `fs-banner ${feaMeta.key !== stageKey || feaMeta.reached < 0.999 ? 'warn' : 'pass'}`, style: 'margin-top:6px;' },
           `${feaMeta.label}: solver ${feaMeta.peak.toFixed(1)} kN, formula ${feaMeta.formulaKN.toFixed(1)} kN`
           + (feaMeta.reached < 0.999 ? ` (stopped at ${(feaMeta.reached * 100).toFixed(0)}% of the stroke)` : '')
+          + (feaMeta.springback && feaMeta.reached > 0.999 ? ` · height in the dies ${feaMeta.formedH.toFixed(3)} mm, after springback ${freeHeight().toFixed(3)} mm (colours: what is left after unloading)` : '')
           + (feaMeta.key !== stageKey ? ' — solved before the stage was changed: run it again' : '')) : null,
         feaResult ? el('div', { style: 'margin-top:8px;' }, [
           el('div', { class: 'fs-row', style: 'margin-bottom:6px;' }, [
@@ -1456,6 +1475,7 @@ const FormingStudio = (() => {
               el('option', { value: 'peeq', selected: feaField === 'peeq' }, 'Plastic Strain (PEEQ)'),
               el('option', { value: 'disp', selected: feaField === 'disp' }, 'Displacement'),
               el('option', { value: 'safety', selected: feaField === 'safety' }, 'Safety Factor'),
+              feaMeta ? el('option', { value: 'temp', selected: feaField === 'temp' }, 'Temperature, no heat lost') : null,
             ]),
             el('select', { onchange: (e) => { feaScale = +e.target.value; applyFea3DOverlay(); } }, [0, 1, 2, 5].map((sc) => el('option', { value: String(sc), selected: feaScale === sc }, `Scale ${sc}×`))),
             el('select', { onchange: (e) => { feaClipAxis = e.target.value; applyFea3DOverlay(); } }, ['off', 'x', 'y', 'z'].map((ax) => el('option', { value: ax, selected: feaClipAxis === ax }, `Clip ${ax.toUpperCase()}`))),
@@ -1483,7 +1503,7 @@ const FormingStudio = (() => {
     ]);
     if (feaResult) setTimeout(() => {
       drawFeaCanvas(wrap.querySelector('#fsFeaCv'));
-      drawForceCompareChart(wrap.querySelector('#fsCmpCv'), stageSum, feaMeta && feaMeta.key === stageKey ? feaResult.forces || [] : []);
+      drawForceCompareChart(wrap.querySelector('#fsCmpCv'), stageSum, feaMeta && feaMeta.key === stageKey ? (feaResult.forces || []).filter((f) => f.time <= 1) : []);
     }, 0);
     return wrap;
   }
@@ -1513,6 +1533,7 @@ const FormingStudio = (() => {
         el('thead', {}, el('tr', {}, ['#', 'Stage', 'Mode', 'Peak Load', 'Util', 'Energy', 'Total Strain', 'Peak Die Press.', 'Status'].map((h) => el('th', {}, h)))),
         el('tbody', {}, rows),
       ])),
+      matNote(project.matKey) ? el('div', { class: 'fs-banner warn' }, matNote(project.matKey)) : null,
       el('ul', { class: 'fs-checks' }, sum.stages.map((st) => el('li', {}, `Stage ${st.index} (${st.status}): ${st.notes.join(' · ')}`))),
       el('div', { class: 'fs-row', style: 'margin-top:10px;flex-wrap:wrap;' }, [
         el('button', { class: 'fs-pri', onclick: () => downloadFile('cadora-forming-report.csv', reportCSV(project, sum), 'text/csv;charset=utf-8') }, 'Export CSV'),

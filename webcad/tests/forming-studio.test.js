@@ -18,7 +18,7 @@ function near(name, actual, expected, tol = 1e-3) {
 }
 
 /* 1. Materials & templates */
-ok('has 6 cold-forming materials', Object.keys(FS.MATERIALS).length === 6);
+ok('has all 22 billet materials', Object.keys(FS.MATERIALS).length === 22);
 ok('C1018 and SS304 present', Boolean(FS.MATERIALS.C1018 && FS.MATERIALS.SS304));
 ok('has 4 templates', Object.keys(FS.TEMPLATES).length === 4);
 

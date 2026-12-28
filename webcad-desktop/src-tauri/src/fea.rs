@@ -374,10 +374,9 @@ pub fn parse_frd(frd_text: &str) -> FrdResult {
             continue;
         }
         if line.starts_with("  100C") {
-            if let Some(rest) = line.get(6..) {
-                if let Some(t) = parse_floats(rest).last() {
-                    last_time = *t;
-                }
+            // fixed columns: set number in 7..12, time in 12..24; node count, step and more follow
+            if let Some(t) = line.get(12..24).and_then(|t| t.trim().parse::<f64>().ok()) {
+                last_time = t;
             }
             mode = "";
             continue;
@@ -714,6 +713,15 @@ mod tests {
         assert!((pts[0].time - 0.5).abs() < 1e-6);
         assert!((pts[0].force_kn - 125.0).abs() < 1e-4);
         assert!((pts[1].force_kn - 250.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn time_is_read_from_its_own_column() {
+        // lines as CalculiX 2.21 writes them: more numbers follow the time
+        let a = "  100CL  101 5.00000E-03          82                     0    1           1";
+        let b = "  100CL  164 2.000000000          82                     0   64           1";
+        assert_eq!(parse_frd(a).last_time, 0.005);
+        assert_eq!(parse_frd(&format!("{a}\n{b}")).last_time, 2.0);
     }
 
     #[test]

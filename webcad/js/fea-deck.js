@@ -4,6 +4,7 @@
  *   - Generates CalculiX (.inp) nonlinear elastic-plastic contact decks:
  *       1) Fast 2D Axisymmetric (CAX4, NLGEOM) with built-in structured quad mesh (zero Gmsh required!)
  *       2) Full 3D (C3D4/C3D10) Gmsh .geo script + CalculiX .inp template
+ *       3) Springback after forming, shrink-fit prestress, ring and self-test benchmarks
  *   - Generates monotonic *PLASTIC tables from Hollomon flow curves (sigma = K * eps^n)
  *   - Parses CalculiX .dat reaction force (RF) tables & .frd nodal fields (fallback for browser/tests)
  *   - Commercial licence safe: produces plain text input files for user-installed external CLIs. */
@@ -17,15 +18,9 @@ const FeaDeck = (() => {
     return x.toFixed(d).replace(/\.?0+$/, (m) => (m.startsWith('.') ? '' : m)) || '0';
   };
 
-  /* Elastic + thermal defaults paired with FormingStudio.MATERIALS */
-  const ELASTIC_PROPS = {
-    C1018:      { E: 205000, nu: 0.29, K: 620,  n: 0.25, yieldMPa: 220, density: 7.87e-9, alpha: 1.2e-5 },
-    SS304:      { E: 193000, nu: 0.29, K: 1275, n: 0.45, yieldMPa: 215, density: 8.00e-9, alpha: 1.7e-5 },
-    Ti6Al4V:    { E: 114000, nu: 0.34, K: 1160, n: 0.05, yieldMPa: 880, density: 4.43e-9, alpha: 8.6e-6 },
-    Al6061:     { E: 68900,  nu: 0.33, K: 205,  n: 0.20, yieldMPa: 55,  density: 2.70e-9, alpha: 2.3e-5 },
-    BrassC260:  { E: 110000, nu: 0.34, K: 900,  n: 0.49, yieldMPa: 110, density: 8.53e-9, alpha: 2.0e-5 },
-    CopperC110: { E: 115000, nu: 0.34, K: 400,  n: 0.30, yieldMPa: 70,  density: 8.94e-9, alpha: 1.65e-5 },
-  };
+  /* Materials come from the one list in fea-materials.js; density in t/mm3 */
+  const Mats = typeof FeaMaterials !== 'undefined' ? FeaMaterials : require('./fea-materials.js');
+  const ELASTIC_PROPS = Object.fromEntries(Mats.billetKeys().map((k) => { const m = Mats.flowRow(k); return [k, { ...m, density: m.density * 1e-9 }]; }));
 
   /* CalculiX expands an axisymmetric model to a 2 degree slice and prints the forces of that slice:
    * the whole part has 360 / 2 = 180 times as much. */
@@ -60,6 +55,14 @@ const FeaDeck = (() => {
       prev = sig;
     }
     return rows;
+  }
+
+  /* Temperature rise (K) by the plastic work of the strain peeq, when no heat is lost: 90 % of the work becomes heat.
+   * CalculiX itself has no heat from plastic work, so this is worked out from its strain. */
+  function adiabaticRise(matKey, peeq, eps0 = 0, beta = 0.9) {
+    const m = getMat(matKey), e0 = Math.max(0, num(eps0, 0)), e1 = e0 + Math.max(0, num(peeq, 0));
+    const work = (m.K / (m.n + 1)) * (Math.pow(e1, m.n + 1) - Math.pow(e0, m.n + 1));      // N/mm2 = MJ/m3
+    return (beta * work) / (m.density * 1e6 * m.cp);
   }
 
   /* Built-in structured 2D Axisymmetric CAX4 quad mesh for cylindrical billets (no Gmsh required!) */
@@ -377,6 +380,8 @@ const FeaDeck = (() => {
     ].join('\n') + '\n';
   }
 
+  const SHRINK_MESH = { nr: 32, nz: 4 };
+
   /* 2D Axisymmetric Shrink-Fit Die Prestress CalculiX deck (carbide insert + steel ring) */
   function buildShrinkFitDeck(params = {}) {
     const ri = clamp(num(params.rInner, 6), 0.5, 200);
@@ -384,7 +389,7 @@ const FeaDeck = (() => {
     const ro = clamp(num(params.rOuter, 34), rc + 1, 500);
     const h = clamp(num(params.height, 40), 2, 400);
     const delta = clamp(num(params.interferenceMm, 0.06), 0.005, 1.0);
-    const nr = 16, nz = 4;
+    const { nr, nz } = SHRINK_MESH;
     const lines = [
       `** Cadora Forming Studio — Shrink-Fit Die Prestress Deck (Lamé validation)`,
       `*HEADING`,
@@ -452,70 +457,18 @@ const FeaDeck = (() => {
     return { name: 'Cylinder Upsetting (C1018, 30% red, mu=0.10)', target: 'Peak load within <10% of Hollomon + friction analytical', inp: buildAxisymDeck({ d0: 10, l0: 15, matKey: 'C1018', reduction: 0.30, friction: 0.10, meshDensity: 'medium' }) };
   }
 
-  /* Coupled Thermomechanical CalculiX deck (*COUPLED TEMPERATURE-DISPLACEMENT) */
-  function buildCoupledThermoDeck(params = {}) {
-    const matKey = ELASTIC_PROPS[params.matKey] ? params.matKey : 'C1018';
-    const mat = getMat(matKey);
-    const tempInit = clamp(num(params.tempC, 20), -40, 1200);
-    const mesh = axisymMesh(params);
-    const reduction = clamp(num(params.reduction, 0.35), 0.05, 0.65);
-    const stroke = -(mesh.l0 * reduction);
-    const kTherm = clamp(num(params.kTherm, 50), 1, 500);
-    const cpJ = clamp(num(params.cpJkgK, 486), 50, 2000);
-    const lines = [
-      `** Cadora Forming Studio — Coupled Thermomechanical Deck (CAX4T)`,
-      `*HEADING`,
-      `Coupled Thermo-Mechanical Upsetting (${matKey}, T0=${fmt(tempInit, 1)} C)`,
-      `*NODE, NSET=NALL`,
-    ];
-    for (const nd of mesh.nodes) lines.push(`${nd.id}, ${fmt(nd.r, 6)}, ${fmt(nd.z, 6)}, 0`);
-    lines.push(`*ELEMENT, TYPE=CAX4T, ELSET=EBILLET`);
-    for (const el of mesh.elements) lines.push(`${el.id}, ${el.n[0]}, ${el.n[1]}, ${el.n[2]}, ${el.n[3]}`);
-    lines.push(`*NSET, NSET=NAXIS`, formatIdList(mesh.axisNodes));
-    lines.push(`*NSET, NSET=NBOT`, formatIdList(mesh.bottomNodes));
-    lines.push(`*NSET, NSET=NTOP`, formatIdList(mesh.topNodes));
-    lines.push(
-      `*MATERIAL, NAME=${matKey}`,
-      `*DENSITY`, `${mat.density.toExponential(4)}`,
-      `*CONDUCTIVITY`, `${fmt(kTherm, 2)}`,
-      `*SPECIFIC HEAT`, `${fmt(cpJ * 1e6, 1)}`,
-      `*EXPANSION`, `${mat.alpha.toExponential(3)}`,
-      `*ELASTIC`, `${fmt(mat.E, 1)}, ${fmt(mat.nu, 3)}`,
-      `*PLASTIC`,
-    );
-    for (const row of plasticTable(matKey, tempInit, 12)) {
-      lines.push(`${fmt(row.stress, 2)}, ${fmt(row.pstrain, 5)}, ${fmt(tempInit, 1)}`);
-    }
-    for (const row of plasticTable(matKey, tempInit + 250, 12)) {
-      lines.push(`${fmt(row.stress, 2)}, ${fmt(row.pstrain, 5)}, ${fmt(tempInit + 250, 1)}`);
-    }
-    lines.push(
-      `*INELASTIC HEAT FRACTION`, `0.90`,
-      `*SOLID SECTION, ELSET=EBILLET, MATERIAL=${matKey}`,
-      `*INITIAL CONDITIONS, TYPE=TEMPERATURE`, `NALL, ${fmt(tempInit, 1)}`,
-      `*BOUNDARY`, `NAXIS, 1, 1, 0.0`, `NBOT, 1, 2, 0.0`,
-      `*STEP, NLGEOM, INC=200`,
-      `*COUPLED TEMPERATURE-DISPLACEMENT`, `0.05, 1.0, 1e-5, 0.1`,
-      `*BOUNDARY`, `NTOP, 2, 2, ${fmt(stroke, 5)}`,
-      `*NODE FILE`, `U, NT`, `*EL FILE`, `S, PEEQ, HFL`, `*END STEP`,
-    );
-    return lines.join('\n') + '\n';
-  }
-
-  /* Two-step Forming + Unloading Springback CalculiX deck */
+  /* Forming, then the dies are taken away and the part springs back. What is left are the residual stresses. */
   function buildSpringbackDeck(params = {}) {
-    const base = buildAxisymDeck(params).replace(/\*END STEP\s*$/, '');
-    return [
-      base.trimEnd(),
-      `*END STEP`,
-      `** Step 2: Elastic unloading for springback measurement`,
-      `*STEP, NLGEOM, INC=80`,
+    const mesh = axisymMesh(params);
+    return buildAxisymDeck(params) + [
+      `** Step 2: without the dies the part springs back`,
+      `*STEP, NLGEOM, INC=400`,
       `*STATIC`,
-      `0.2, 1.0, 1e-5, 0.5`,
-      `*BOUNDARY, OP=NEW`,
-      `NAXIS, 1, 1, 0.0`,
-      `NBOT, 1, 2, 0.0`,
-      `*NODE FILE`, `U`, `*EL FILE`, `S, PEEQ`,
+      `0.1, 1.0, 1e-6, 0.25`,
+      `*MODEL CHANGE, TYPE=CONTACT PAIR, REMOVE`, `SBILLETLOW, SDIELOW`,
+      `*MODEL CHANGE, TYPE=CONTACT PAIR, REMOVE`, `SBILLETUP, SDIEUP`,
+      `*BOUNDARY`, `${mesh.bottomNodes[0]}, 2, 2, 0.0`,
+      `*NODE FILE`, `U`, `*EL FILE`, `S, PEEQ, E`,
       `*END STEP`,
     ].join('\n') + '\n';
   }
@@ -540,7 +493,7 @@ const FeaDeck = (() => {
   return {
     ELASTIC_PROPS, AXISYM_FORCE_SCALE, MAX_AXISYM_REDUCTION, selfTestForceKN, getMat, plasticTable, axisymMesh,
     buildAxisymDeck, buildGmshGeo, buildGmshTaggedGeo, buildMultiBodyGeo, build3DDeck,
-    buildShrinkFitDeck, buildCoupledThermoDeck, buildSpringbackDeck,
+    SHRINK_MESH, buildShrinkFitDeck, buildSpringbackDeck, adiabaticRise,
     buildBenchmarkDeck, buildSelfTestDeck,
     parseDatForces, vonMises,
   };

@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.178
+Forming Studio (`FORMINGSTUDIO`): **work out studies made with v1.2.177 again if another material than 1018, 304, Ti-6Al-4V, 6061-O, brass or copper was chosen.**
+- **Every material is calculated with its own values.** In v1.2.177 the list showed 26 materials, but 20 of them were calculated as 1018 steel without a word. Now the list, the formulas and the solver files use one and the same table.
+- The list says which flow curves agree with a published source (8) and which are typical values that nobody has confirmed (14); the reports say it too. Values of 1006, 1100-O and 7075-O corrected to a published source. Die steels and carbide are no longer offered for the billet.
+- The yield column shows the value that is used for the loads.
+- The search box keeps the cursor while typing.
+- **Springback works** (the program also read the solver time from the wrong column): *Run Springback* forms the part, takes the dies away and shows the height that is left. The exported file of v1.2.177 could not be solved.
+- The *Thermo* file is taken out: CalculiX could not solve it, and it has no heat from plastic work. Instead the result can show the temperature worked out from the strain, when no heat is lost.
+- **Checks with the real solver**: `node tools/run-fea-benchmarks.js` solves 34 cases (all materials, friction, second blow, ring, shrink fit, springback, heat) and compares them with formulas; results in `docs/FEA-VALIDATION.md`.
+
 ## v1.2.177
 - **Cadora Forming Studio — Steps 3–8 Upgrades (merged cleanly on top of `v1.2.176` accuracy fixes):**
   - **Page 2 Material Library (`webcad/js/forming-studio.js`):** displays **all 26 alloys** from `FeaMaterials.DB` with **group filter**, **search box**, **Hollomon vs Johnson–Cook (`1/s` vs `100/s`) curve toggle**, and **custom CSV tensile-curve upload**.
