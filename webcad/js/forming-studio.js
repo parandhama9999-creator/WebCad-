@@ -841,6 +841,14 @@ const FormingStudio = (() => {
             el('label', {}, ['Ejector Stroke (mm) ', el('input', { type: 'number', step: '1', value: String(mf.ejectorStrokeMm), onchange: (e) => { mf.ejectorStrokeMm = clamp(num(e.target.value, 14), 0, 300); renderPage(); } })]),
             el('label', {}, ['Cavity Depth (mm) ', el('input', { type: 'number', step: '1', value: String(mf.cavityDepthMm), onchange: (e) => { mf.cavityDepthMm = clamp(num(e.target.value, 18), 1, 500); renderPage(); } })]),
           ]),
+          (() => {
+            const FP = (typeof window !== 'undefined' && window.FeaPhysics) || null;
+            if (!FP) return null;
+            const ri = Math.max(1, project.d0 * 0.5);
+            const sf = FP.lameShrinkFit({ rInner: ri, rInterface: ri * 2.4, rOuter: ri * 4.8, interferenceMm: mf.interferenceMm });
+            return el('div', { class: `fs-banner ${sf.status.toLowerCase()}`, style: 'margin-top:8px;margin-bottom:0;' },
+              `Lamé Shrink-Fit (WC-Co + H13): P=${sf.pContactMPa.toFixed(0)} MPa · Bore hoop=${sf.hoopInnerMPa.toFixed(0)} MPa · Ring=${sf.hoopRingMPa.toFixed(0)} MPa · SF=${sf.safetyRing.toFixed(2)} (${sf.status})`);
+          })(),
         ]),
         el('div', { html: svgSchematic }),
       ]),
@@ -1156,8 +1164,11 @@ const FormingStudio = (() => {
           }, '▶ Run 3D FEA (Gmsh+ccx)') : null,
           feaBusy && hasBridge ? el('button', { onclick: () => D.feaCancel(feaJobId) }, 'Cancel') : null,
           el('button', { onclick: () => FD && downloadFile('cadora-axisym.inp', FD.buildAxisymDeck({ d0: project.d0, l0: project.l0, matKey: project.matKey, tempC: project.tempC, reduction: st.reduction, friction: st.friction, meshDensity: feaDensity }), 'text/plain') }, 'Export 2D .inp'),
-          el('button', { onclick: () => FD && downloadFile('cadora-mesh3d.geo', FD.buildGmshGeo({ d0: project.d0, meshDensity: feaDensity }), 'text/plain') }, 'Export 3D .geo'),
+          el('button', { onclick: () => FD && downloadFile('cadora-mesh3d-tagged.geo', (FD.buildGmshTaggedGeo ? FD.buildGmshTaggedGeo({ d0: project.d0, l0: project.l0, meshDensity: feaDensity }) : FD.buildGmshGeo({ d0: project.d0, meshDensity: feaDensity })), 'text/plain') }, 'Export Tagged .geo'),
           el('button', { onclick: () => FD && downloadFile('cadora-3d.inp', FD.build3DDeck({ matKey: project.matKey, tempC: project.tempC, friction: st.friction, strokeMm: project.l0 * st.reduction }), 'text/plain') }, 'Export 3D .inp'),
+          el('button', { onclick: () => { if (FD && FD.buildBenchmarkDeck) { const bm = FD.buildBenchmarkDeck('upset'); downloadFile('cadora-bench-upset.inp', bm.inp, 'text/plain'); } } }, 'Benchmark: Upset'),
+          el('button', { onclick: () => { if (FD && FD.buildBenchmarkDeck) { const bm = FD.buildBenchmarkDeck('ring'); downloadFile('cadora-bench-ring.inp', bm.inp, 'text/plain'); } } }, 'Benchmark: Ring'),
+          el('button', { onclick: () => { if (FD && FD.buildShrinkFitDeck) { downloadFile('cadora-bench-shrink.inp', FD.buildShrinkFitDeck({ rInner: Math.max(1, project.d0 * 0.5), rInterface: project.d0 * 1.2, rOuter: project.d0 * 2.4, interferenceMm: project.moldFit.interferenceMm }), 'text/plain'); } } }, 'Benchmark: Shrink'),
         ]),
         feaResult ? el('div', { style: 'margin-top:8px;' }, [
           el('div', { class: 'fs-row', style: 'margin-bottom:6px;' }, [
@@ -1175,6 +1186,7 @@ const FormingStudio = (() => {
             el('input', { type: 'range', min: '0', max: '100', value: String(Math.round(feaClipFrac * 100)), style: 'width:80px;', oninput: (e) => { feaClipFrac = +e.target.value / 100; applyFea3DOverlay(); } }),
             feaResult.surface ? el('button', { onclick: () => { const ok = applyFea3DOverlay(); if (W() && W().log) W().log(ok ? 'FEA heatmap shown in 3D view.' : 'Switch to 3D view first to show FEA overlay.'); } }, 'Show in 3D') : null,
             feaResult.surface ? el('button', { onclick: () => V() && V().clearFeaMesh && V().clearFeaMesh() }, 'Clear 3D') : null,
+            feaResult.surface ? el('button', { onclick: () => { const FP = (typeof window !== 'undefined' && window.FeaPhysics) || null; if (FP) downloadFile('cadora-fea-deformed.stl', FP.buildSTLFromSurface(feaResult.surface, feaScale, 'cadora_fea_deformed'), 'model/stl'); } }, 'Export STL') : null,
             el('button', { onclick: () => {
               if (W() && W().doc) {
                 const base = sanitizeProject(project);

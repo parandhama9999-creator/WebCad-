@@ -298,9 +298,106 @@ const FeaDeck = (() => {
     return buildAxisymDeck({ d0: 10, l0: 15, matKey: 'C1018', reduction: 0.15, friction: 0.0, meshDensity: 'coarse', nr: 2, nz: 3, maxInc: 50 });
   }
 
+  /* Automatic Gmsh .geo with OpenCASCADE bounding-box physical surface tagging */
+  function buildGmshTaggedGeo(job = {}) {
+    const base = buildGmshGeo(job).replace(/Mesh 3;\s*Save[^\n]*\n?/, '');
+    const d0 = clamp(num(job.d0, 10), 0.5, 500);
+    const l0 = clamp(num(job.l0, 20), 0.5, 1500);
+    const r = d0 * 0.5;
+    const tol = Math.max(0.2, d0 * 0.04);
+    const outInp = String(job.outInp || 'mesh3d.inp').replace(/["\\]/g, '_');
+    return [
+      base.trimEnd(),
+      `// Auto-tagged bounding-box surfaces for CalculiX contact pairs`,
+      `s_bot[] = Surface In BoundingBox { ${fmt(-r - tol, 3)}, ${fmt(-r - tol, 3)}, ${fmt(-tol, 3)}, ${fmt(r + tol, 3)}, ${fmt(r + tol, 3)}, ${fmt(tol, 3)} };`,
+      `s_top[] = Surface In BoundingBox { ${fmt(-r - tol, 3)}, ${fmt(-r - tol, 3)}, ${fmt(l0 - tol, 3)}, ${fmt(r + tol, 3)}, ${fmt(r + tol, 3)}, ${fmt(l0 + tol, 3)} };`,
+      `Physical Surface("SDIE_BASE") = { s_bot[] };`,
+      `Physical Surface("SBILLET_TOP") = { s_top[] };`,
+      `Physical Volume("EBILLET") = { 1 };`,
+      `Mesh 3;`,
+      `Save "${outInp}";`,
+    ].join('\n') + '\n';
+  }
+
+  /* 2D Axisymmetric Shrink-Fit Die Prestress CalculiX deck (carbide insert + steel ring) */
+  function buildShrinkFitDeck(params = {}) {
+    const ri = clamp(num(params.rInner, 6), 0.5, 200);
+    const rc = clamp(num(params.rInterface, 16), ri + 1, 300);
+    const ro = clamp(num(params.rOuter, 34), rc + 1, 500);
+    const h = clamp(num(params.height, 40), 2, 400);
+    const delta = clamp(num(params.interferenceMm, 0.06), 0.005, 1.0);
+    const nr = 4, nz = 4;
+    const lines = [
+      `** Cadora Forming Studio — Shrink-Fit Die Prestress Deck (Lamé validation)`,
+      `*HEADING`,
+      `Shrink-Fit Carbide Insert + H13 Ring (interference=${fmt(delta, 4)} mm)`,
+      `*NODE, NSET=NALL`,
+    ];
+    let nid = 1;
+    const insertIds = [], ringIds = [];
+    for (let iz = 0; iz <= nz; iz++) {
+      const z = (h * iz) / nz;
+      for (let ir = 0; ir <= nr; ir++) {
+        lines.push(`${nid}, ${fmt(ri + ((rc - ri) * ir) / nr, 5)}, ${fmt(z, 5)}, 0`);
+        insertIds.push(nid++);
+      }
+    }
+    for (let iz = 0; iz <= nz; iz++) {
+      const z = (h * iz) / nz;
+      for (let ir = 0; ir <= nr; ir++) {
+        /* Overlap by interference delta at inner wall of ring */
+        const rStart = rc - delta;
+        lines.push(`${nid}, ${fmt(rStart + ((ro - rStart) * ir) / nr, 5)}, ${fmt(z, 5)}, 0`);
+        ringIds.push(nid++);
+      }
+    }
+    lines.push(`*ELEMENT, TYPE=CAX4, ELSET=EINSERT`);
+    let eid = 1;
+    for (let iz = 0; iz < nz; iz++) for (let ir = 0; ir < nr; ir++) {
+      const a = insertIds[iz * (nr + 1) + ir], b = insertIds[iz * (nr + 1) + ir + 1];
+      const c = insertIds[(iz + 1) * (nr + 1) + ir + 1], d = insertIds[(iz + 1) * (nr + 1) + ir];
+      lines.push(`${eid++}, ${a}, ${b}, ${c}, ${d}`);
+    }
+    lines.push(`*ELEMENT, TYPE=CAX4, ELSET=ERING`);
+    for (let iz = 0; iz < nz; iz++) for (let ir = 0; ir < nr; ir++) {
+      const a = ringIds[iz * (nr + 1) + ir], b = ringIds[iz * (nr + 1) + ir + 1];
+      const c = ringIds[(iz + 1) * (nr + 1) + ir + 1], d = ringIds[(iz + 1) * (nr + 1) + ir];
+      lines.push(`${eid++}, ${a}, ${b}, ${c}, ${d}`);
+    }
+    lines.push(
+      `*MATERIAL, NAME=WCCo`, `*ELASTIC`, `540000, 0.22`,
+      `*MATERIAL, NAME=H13`, `*ELASTIC`, `210000, 0.30`,
+      `*SOLID SECTION, ELSET=EINSERT, MATERIAL=WCCo`,
+      `*SOLID SECTION, ELSET=ERING, MATERIAL=H13`,
+      `*SURFACE, NAME=S_INS_OUT, TYPE=ELEMENT`, `EINSERT, S2`,
+      `*SURFACE, NAME=S_RING_IN, TYPE=ELEMENT`, `ERING, S4`,
+      `*SURFACE INTERACTION, NAME=SHRINK`, `*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=LINEAR`, `1e6`,
+      `*CONTACT PAIR, INTERACTION=SHRINK, TYPE=SURFACE TO SURFACE`, `S_RING_IN, S_INS_OUT`,
+      `*BOUNDARY`, `${insertIds[0]}, 2, 2, 0.0`, `${ringIds[0]}, 2, 2, 0.0`,
+      `*STEP, NLGEOM`, `*STATIC`, `0.25, 1.0, 1e-4, 0.5`,
+      `*NODE FILE`, `U`, `*EL FILE`, `S`, `*END STEP`,
+    );
+    return lines.join('\n') + '\n';
+  }
+
+  /* Validation benchmark deck generator ('upset' | 'ring' | 'lame' | 'shrink') */
+  function buildBenchmarkDeck(kind = 'upset') {
+    if (kind === 'ring') {
+      return { name: 'Ring Compression (OD:ID:H = 6:3:2, mu=0.10)', target: 'ID decreases for high mu, increases for low mu', inp: buildAxisymDeck({ d0: 18, l0: 6, matKey: 'Al6061', reduction: 0.35, friction: 0.10, meshDensity: 'medium' }) };
+    }
+    if (kind === 'shrink') {
+      return { name: 'Shrink-Fit Die Prestress (WC-Co + H13)', target: 'Compare bore hoop stress with Lamé analytical solution (<3%)', inp: buildShrinkFitDeck({ rInner: 6, rInterface: 16, rOuter: 34, height: 40, interferenceMm: 0.06 }) };
+    }
+    if (kind === 'lame') {
+      return { name: 'Thick-Wall Cylinder (Lamé Benchmark)', target: 'Elastic hoop stress within <3% of Lamé formula', inp: buildShrinkFitDeck({ rInner: 10, rInterface: 20, rOuter: 30, height: 20, interferenceMm: 0.03 }) };
+    }
+    return { name: 'Cylinder Upsetting (C1018, 30% red, mu=0.10)', target: 'Peak load within <10% of Hollomon + friction analytical', inp: buildAxisymDeck({ d0: 10, l0: 15, matKey: 'C1018', reduction: 0.30, friction: 0.10, meshDensity: 'medium' }) };
+  }
+
   return {
     ELASTIC_PROPS, getMat, plasticTable, axisymMesh,
-    buildAxisymDeck, buildGmshGeo, build3DDeck, buildSelfTestDeck,
+    buildAxisymDeck, buildGmshGeo, buildGmshTaggedGeo, build3DDeck,
+    buildShrinkFitDeck, buildBenchmarkDeck, buildSelfTestDeck,
     parseDatForces, vonMises,
   };
 })();

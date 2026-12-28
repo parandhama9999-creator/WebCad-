@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.2.175
+- **Metal-Forming Physics & Validation Expansion (Phase 1+2 foundation toward full enterprise parity):**
+  - **New `webcad/js/fea-materials.js`:** expanded reference library with **26 engineering alloys** (carbon/CHQ/boron/alloy/stainless/superalloy/aluminium/titanium/copper/tool steels & WC-Co), including Elastic (`E`, `ν`), Thermal (`k`, `cp`, `α`), Hollomon (`K`, `n`), **Johnson–Cook** (`A`, `B`, `n`, `C`, `m`, `T_m`), **Cockcroft–Latham `C_crit`**, Hardness (`HV`), and custom **CSV tensile-curve importer** (`parseMaterialCSV`).
+  - **New `webcad/js/fea-physics.js`:** pure, unit-tested physics & defect engine:
+    - **Johnson–Cook** strain-rate & temperature flow stress (`jcFlowStress`).
+    - **Cockcroft–Latham** ductile damage & crack-risk evaluator (`cockcroftLatham`).
+    - **Hybrid Coulomb + Shear (`m`)** friction traction (`frictionShear`).
+    - **Archard** die-wear depth (`archardWear`), **Basquin S–N** fatigue life (`basquinCycles`), and **press-frame elastic deflection** (`pressDeflection`).
+    - Exact **Lamé shrink-fit die prestress** (`lameShrinkFit` — carbide insert bore compression + outer ring hoop tension).
+    - **2D axisymmetric grain-flow fiber lines** (`traceFlowLines`), **quad mesh quality / remesh trigger** (`checkQuadQuality`), and **deformed 3D surface → ASCII STL** exporter (`buildSTLFromSurface`).
+  - **Upgraded `webcad/js/fea-deck.js`:** added `buildGmshTaggedGeo` (OpenCASCADE `Surface In BoundingBox` auto-tagging), `buildShrinkFitDeck` (2-body interference-fit prestress), and `buildBenchmarkDeck` (`upset`, `ring`, `shrink`, `lame`).
+  - **Upgraded `webcad/js/forming-studio.js`:** live **Lamé shrink-fit readout** on Page 3; **Export Tagged `.geo`**, **Benchmark decks (`Upset`/`Ring`/`Shrink`)**, and **Export Deformed STL** on Page 6.
+  - Added unit tests `webcad/tests/fea-physics.test.js` (`22/22` passed).
+
 ## v1.2.174
 Sixteen commands that did not do what they said now work.
 - **The file arrives**: `ATTEXT`, `ATTOUT`, `DATAEXTRACTION` and `OBJOUT` said that a file was saved, but none came. `OBJOUT` also takes solids that lie in blocks.
