@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.165
+- **Check a drawing (`DRAWCHECK`)**: compares what is written with what is drawn and lists the faults in a window. It works on drawings from a PDF and on drawings with dimensions. Nothing is changed until you press a button, and every change is one step of undo.
+  - *Not to scale:* sizes, circles and holes that are drawn otherwise than they are written. **Redraw** moves the lines to the written size, with their dimensions, hatching and texts; **Redraw all sizes** does all of them. Or the number is changed instead.
+  - *Contradictions:* chains that do not give their total, across flats and across corners that do not fit, two views that disagree.
+  - *Name and shape:* "bi-hex", "hexagon", "square" or "octagon" is written, another figure is drawn. You choose A (as drawn) or B (as written).
+  - *Missing:* circles and overall lengths without a size, nominal diameters without a tolerance or fit. **Mark red** puts a note there.
+- **3D from the open drawing (`DRAWING3D`)**: makes the solid again from the corrected 2D drawing.
+- **`PDFTO3D`** reads more drawings by itself: holes with corners that get wider inside, an insert in a ring, views that are drawn at different scales, sizes such as `A/F 14`, `A/C 16.17 (REF)` and `Ø28 nominal`, part numbers in rings.
+
 ## v1.2.164
 - **Threads (`THREAD`)**, one command for 3D and 2D: metric coarse and fine, UNC, UNF, BSW and BSF, right- and left-hand.
   - In 3D one click on a rod or a hole of a solid cuts a real thread. The size follows from the diameter or is chosen; the pointer shows the turns before the click. On a flat face it makes tapped holes and studs, in a free place threaded rods.

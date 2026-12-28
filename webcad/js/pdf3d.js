@@ -10,7 +10,7 @@
  * in silence. Everything up to build() is plain arithmetic on the output of PdfRead and is tested without the app. */
 'use strict';
 const Pdf3D = (() => {
-  const Read = typeof PdfRead !== 'undefined' ? PdfRead : require('./pdfread.js');
+  const Read = typeof PdfRead !== 'undefined' ? PdfRead : require('./pdfread.js'), True = { hole: (...a) => (typeof TrueSize !== 'undefined' ? TrueSize : require('./truesize.js')).hole(...a) };
   const P = (x, y) => ({ x, y }), dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), TAU = 2 * Math.PI;
   const median = (l) => { const s = l.slice().sort((a, b) => a - b); return s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : 0; };
   const boxOf = (l) => { const b = { x1: Infinity, y1: Infinity, x2: -Infinity, y2: -Infinity }; for (const s of l) for (const q of s.box) { b.x1 = Math.min(b.x1, q.x); b.y1 = Math.min(b.y1, q.y); b.x2 = Math.max(b.x2, q.x); b.y2 = Math.max(b.y2, q.y); } return b; };
@@ -35,12 +35,14 @@ const Pdf3D = (() => {
   /* ================= what stands on the page ================= */
   /* the number that a dimension text says */
   function sizeOf(s) {
+    /* across flats or across corners, in front of the number or behind it */
+    const w = s.trim().match(/^(A\s?[\/.]?\s?[FC])\b\.?\s*[=:]?\s*(?=[\d.(])|^(A\s?[\/.]?\s?[FC])(?=\d)/i) || s.trim().match(/\d[^A-Za-z]*\s*\b(A\s?[\/.]\s?[FC]|A[FC])\b\.?\s*$/); if (w) { const u = w[1] || w[2], o = sizeOf(w[0].startsWith(u) ? s.trim().slice(w[0].length) : s.trim().slice(0, s.trim().lastIndexOf(u))); return o && { ...o, kind: 'len', across: /f$/i.test(u) ? 'flats' : 'corners', text: s.trim() }; }
     const t = s.replace(/,(?=\d)/g, '.').replace(/%%c/gi, 'Ø').replace(/[⌀ø∅]/g, 'Ø').trim(), m = t.match(/^(?:(\d+)\s*[xX×]\s*)?(SØ|SR|Ø|R|M|□|CR|C)?\s*\(?(\d*\.?\d+)\)?/); if (!m) return null;
-    const rest = t.slice(m[0].length); if (!m[2] && /^(st|nd|rd|th)\b/i.test(rest) || /^\s*[/\-:]\s*\w/.test(rest) || /^[A-Za-z]{3,}(?<!max|min|ref|typ|thru|dia|deg)/i.test(rest.trim()) && !/^\s*(max|min|ref|typ|thru|dia|deg|mm|x)/i.test(rest)) return null;
+    const rest = t.slice(m[0].length); if (!m[2] && /^(st|nd|rd|th)\b/i.test(rest) || /^\s*[/\-:]\s*\w/.test(rest) || /^[A-Za-z]{3,}(?<!max|min|ref|typ|thru|dia|deg)/i.test(rest.trim()) && !/^\s*(max|min|ref|typ|thru|dia|deg|mm|nom|x)/i.test(rest) || /^\s*(bi|double)?[\s-]*hex/i.test(rest)) return null;
     if (!(+m[3] > 0)) return null;
     const many = t.match(/^(\d+)[xX×]\s+(\d+(?:\.\d+)?)\s*°\s*$/); if (many) return { v: +many[2], n: +many[1], kind: 'ang', text: t };      // six times 60 degrees, not a chamfer
     const ch = t.match(/^(?:\d+\s*[xX×]\s*)?C?(\d*\.?\d+)\s*[xX×]\s*(\d+(?:\.\d+)?)\s*°/); if (ch) return { v: +ch[1], ang: +ch[2], n: 1, kind: 'cham', text: t };
-    return { v: +m[3], n: m[1] ? +m[1] : 1, kind: m[2] === 'Ø' || m[2] === 'SØ' || /^\s*dia/i.test(rest) ? 'dia' : /R$/.test(m[2] || '') ? 'rad' : /^\s*(°|deg)/i.test(rest) ? 'ang' : 'len', loose: /max|min|ref/i.test(rest) || /^\(/.test(t), text: t };
+    return { v: +m[3], n: m[1] ? +m[1] : 1, kind: m[2] === 'Ø' || m[2] === 'SØ' || /^\s*dia/i.test(rest) ? 'dia' : /R$/.test(m[2] || '') ? 'rad' : /^\s*(°|deg)/i.test(rest) ? 'ang' : 'len', loose: /(?<![a-z])(max|min|ref)/i.test(rest) || /^\(/.test(t), text: t };
   }
   function sort(page) {
     const segs = [], arrows = [], solid = [];
@@ -93,7 +95,7 @@ const Pdf3D = (() => {
     const full = (s) => { const f = flat(s), n = f ? 'y' : 'x', m = f ? 'x' : 'y'; return group.reduce((l, t) => l + ((f ? flat(t) : upright(t)) && Math.abs(t.a[n] - s.a[n]) < 0.1 ? Math.abs(t.a[m] - t.b[m]) : 0), 0) > 0.6 * (f ? page.w : page.h); }, rim = group.filter((s) => near(s) && full(s)), most = (l, f, d) => Math[f](d, ...l), H = rim.filter(flat).map((s) => s.a.y), U = rim.filter(upright).map((s) => s.a.x);
     /* tables that hang on the border: everything in them belongs to the sheet */
     const cells = group.filter((s) => !rim.includes(s)), sets = []; for (const s of cells) { const hit = sets.filter((g) => g.some((t) => meet(boxOf([s]), boxOf([t]), 0.12) && touches(s, t))); const g = [s, ...hit.flat()]; for (const h of hit) sets.splice(sets.indexOf(h), 1); sets.push(g); }
-    const rects = sets.filter((g) => g.length > 2).map(boxOf).filter((b) => b.x2 - b.x1 < page.w * 0.7 && b.y2 - b.y1 < page.h * 0.5);
+    const rects = sets.filter((g) => g.length > 2).map(boxOf).filter((b) => (b.x2 - b.x1 < page.w * 0.7 && b.y2 - b.y1 < page.h * 0.5) || (b.y2 - b.y1 < page.h * 0.33 && (b.y1 < page.h * 0.13 || b.y2 > page.h * 0.87)));
     const x1 = most(U.filter((x) => x < page.w / 2), 'max', 0), x2 = most(U.filter((x) => x > page.w / 2), 'min', page.w), y1 = most(H.filter((y) => y < page.h / 2), 'max', 0), y2 = most(H.filter((y) => y > page.h / 2), 'min', page.h), outside = (p) => p.x < x1 || p.x > x2 || p.y < y1 || p.y > y2;
     for (const s of segs) if (!s.role && (rects.some((b) => s.box.every((q) => has(b, q, 0.1))) || s.box.every(outside))) s.role = 'sheet';
     for (const t of texts) if (rects.some((b) => has(b, t.mid, 0.1)) || outside(t.mid)) t.sheet = true;
@@ -126,7 +128,7 @@ const Pdf3D = (() => {
       const c = arrows.filter((b) => b !== a && a.d.x * b.d.x + a.d.y * b.d.y < -0.999 && Math.abs((b.tip.x - a.tip.x) * a.d.y - (b.tip.y - a.tip.y) * a.d.x) < 0.08 && dist(a.tip, b.tip) > 0.05).map((b) => { const l = (b.tip.x - a.tip.x) * a.d.x + (b.tip.y - a.tip.y) * a.d.y; return { b, l, out: l < 0 }; });
       a.mates = c;
     }
-    const lead = (a) => list.filter((s) => s.k === 'line' && !s.dash && (!a.lines.length || a.lines.some((l) => l.cls === s.cls)) && away(s, a.tip) < 0.06 && Math.abs((s.b.x - s.a.x) * a.d.x + (s.b.y - s.a.y) * a.d.y) < 0.02 * dist(s.a, s.b) + 0.01).filter((s) => { const e = [s.a, s.b].map((q) => dist(q, a.tip)); return Math.min(...e) > 0.06 && Math.min(...e) < 4 && Math.max(...e) > 0.6; });
+    const lead = (a) => list.filter((s) => s.k === 'line' && !s.dash && (!a.lines.length || a.lines.some((l) => l.cls === s.cls)) && away(s, a.tip) < 0.06 && Math.abs((s.b.x - s.a.x) * a.d.x + (s.b.y - s.a.y) * a.d.y) < (a.arcs.length && !a.lines.length ? 0.14 : 0.02) * dist(s.a, s.b) + 0.01).filter((s) => { const e = [s.a, s.b].map((q) => dist(q, a.tip)); return Math.min(...e) > 0.06 && Math.min(...e) < 4 && Math.max(...e) > 0.6; });
     for (const a of arrows) { a.leads = lead(a); a.foot = a.leads.reduce((f, s) => [s.a, s.b].reduce((g, q) => (dist(q, a.tip) > dist(g, a.tip) ? q : g), f), a.tip); }
     for (const t of numbers) {
       if (t.size.kind === 'ang' || t.size.kind === 'cham') continue; const u = P(Math.cos(t.rot), Math.sin(t.rot)); let best = null;
@@ -141,6 +143,15 @@ const Pdf3D = (() => {
       if (t.size.kind === 'rad') { const a = arrows.filter((q) => !q.mates.length || t.size.kind === 'rad').map((q) => ({ q, d: Math.min(dist(q.tip, t.mid), dist(q.end, t.mid), ...q.lines.map((l) => away(l, t.mid))) })).sort((x, y) => x.d - y.d)[0]; if (a && a.d < 3 * t.h) { out.push({ ...t.size, p: a.q.tip, at: a.q.tip, t }); t.dim = true; } }
     }
     for (const a of arrows) for (const s of a.leads) s.role = 'dim'; for (const a of arrows) for (const s of a.arcs) s.role = 'dim';
+    list = free(); const on = (q, l) => l.some((p) => dist(p, q) < 0.03), ruled = (s) => s.k === 'line' && !s.dash;
+    for (const a of arrows) for (const s of list) if (!s.role && ruled(s) && on(s.a, a.loop) && on(s.b, a.loop)) s.role = 'dim';      // the head as an outline
+    for (const a of arrows) if (a.arcs.length && !a.lines.length) for (const l of a.leads) for (const s of list) if (!s.role && ruled(s) && off(l, s.a) < 0.03 && off(l, s.b) < 0.03 && Math.min(away(l, s.a), away(l, s.b)) < 2.2 && dist(s.a, s.b) < 1.5 * dist(l.a, l.b) && [s.a, s.b].some((q) => !list.some((o) => o !== s && !o.role && o.k !== 'curve' && away(o, q) < 0.05))) s.role = 'dim';
+    /* a number in a ring at the blunt end of a pointer: a part number. At a hole the arrow itself touches the ring */
+    for (const s of list) if (!s.role && whole(s) && s.r < 9 && texts.some((t) => /^(\d{1,3}[a-z]?|[a-z]\d?)$/i.test(t.s.trim()) && dist(t.mid, s.c) < 0.6 * s.r) && arrows.some((a) => Math.abs(dist(a.tip, s.c) - s.r) > 1.5 && a.lines.some((l) => [l.a, l.b].some((q) => Math.abs(dist(q, s.c) - s.r) < 1.2)))) s.role = 'dim';
+    /* the cross in the middle of a circle or a polygon */
+    { const ends = new Map(), k = (q) => `${Math.round(q.x * 20)},${Math.round(q.y * 20)}`; for (const s of list) if (!s.role) for (const q of [s.a, s.b]) ends.set(k(q), (ends.get(k(q)) || 0) + 1);
+      const l = list.filter((s) => !s.role && ruled(s) && (flat(s) || upright(s)) && ends.get(k(s.a)) === 1 && ends.get(k(s.b)) === 1), m = (s) => P((s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2);
+      for (const s of l) if (flat(s)) { const t = l.find((o) => upright(o) && dist(m(o), m(s)) < 0.04 && Math.abs(dist(o.a, o.b) - dist(s.a, s.b)) < 0.08); if (t && list.some((o) => !o.role && o !== s && o !== t && (o.k === 'arc' ? dist(o.c, m(s)) < 0.05 : dist(o.a, m(s)) > 0.6 * dist(s.a, s.b)))) s.role = t.role = 'center'; } }
     return out;
   }
   /* hatching: slanting lines with neighbours at the same distance on both sides. Lines that are neighbours at one distance are one hatched area */
@@ -151,7 +162,7 @@ const Pdf3D = (() => {
       if (l.length < 6) continue; const w = median(l.map(angle)), u = P(Math.cos(w), Math.sin(w)), h = l.map((s) => { const t = [s.a, s.b].map((q) => q.x * u.x + q.y * u.y).sort((p, q) => p - q); return { s, a: t[0], b: t[1], d: -s.a.x * u.y + s.a.y * u.x, up: null, down: null }; }).sort((p, q) => p.d - q.d);
       const beside = (p, q) => { const gap = Math.abs(p.d - q.d); return gap >= 0.05 && Math.min(p.b, q.b) - Math.max(p.a, q.a) >= -1.2 * gap && Math.max(p.b - p.a, q.b - q.a) >= 0.4 * gap ? { t: q, gap } : null; };
       for (let i = 0; i < h.length; i++) { for (let j = i + 1; j < h.length && h[j].d - h[i].d < 12 && !h[i].up; j++) h[i].up = beside(h[i], h[j]); for (let j = i - 1; j >= 0 && h[i].d - h[j].d < 12 && !h[i].down; j--) h[i].down = beside(h[i], h[j]); }
-      const like = (p, q) => Math.abs(p - q) < 0.13 * Math.max(p, q) + 0.02, sure = h.filter((q) => q.up && q.down && like(q.up.gap, q.down.gap)); if (sure.length < 4) continue;
+      const like = (p, q) => Math.abs(p - q) < 0.13 * Math.max(p, q) + 0.02, steady = (q) => q.up && q.down && like(q.up.gap, q.down.gap), pairs = (q) => q.up && q.down && q.up.t.up && q.down.t.down && like(q.up.t.up.gap, q.down.gap) && like(q.down.t.down.gap, q.up.gap), sure = h.filter((q) => steady(q) || pairs(q)); if (sure.length < 4) continue;      // pairs: lines that stand two by two
       const pitch = new Map(); for (const q of sure) { let id = q; while (pitch.get(id)) id = pitch.get(id); for (const o of [q.up.t, q.down.t]) { let e = o; while (pitch.get(e)) e = pitch.get(e); if (e !== id) pitch.set(e, id); } }
       const root = (q) => { while (pitch.get(q)) q = pitch.get(q); return q; }, sets = new Map(); for (const q of h) { const r = root(q); if (!sets.has(r)) sets.set(r, []); sets.get(r).push(q); }
       for (const q of sets.values()) { if (q.length < 3) continue; n++; const m = median(q.filter((o) => o.up).map((o) => o.up.gap)); for (const o of q) { o.s.role = 'hatch'; o.s.pitch = m; } }
@@ -175,7 +186,8 @@ const Pdf3D = (() => {
     for (const v of list) { const b = v.box; v.center = S.segs.filter((s) => s.role === 'center' && s.box.some((q) => has(b, q, 6))); v.hatch = S.segs.filter((s) => s.role === 'hatch' && has(b, P((s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2), 0.3)); v.dims = []; }
     /* a dimension belongs to the view whose corners its arrows stand level with */
     for (const d of S.dims) {
-      let best = null; for (const v of list) { const b = v.box, m = d.q ? P((d.p.x + d.q.x) / 2, (d.p.y + d.q.y) / 2) : d.p, gx = Math.max(b.x1 - m.x, 0, m.x - b.x2), gy = Math.max(b.y1 - m.y, 0, m.y - b.y2); let c = Math.hypot(gx, gy); if (d.q) { const ax = Math.abs(d.p.y - d.q.y) < 0.05 ? 'x' : Math.abs(d.p.x - d.q.x) < 0.05 ? 'y' : null; if (ax) for (const e of [d.p, d.q]) { const t = Math.min(...v.segs.flatMap((s) => s.box).map((q) => Math.abs(q[ax] - e[ax]))); c += Math.min(20, t * 25); } } if (!best || c < best.c) best = { c, v }; }
+      let best = null, lvl = null; for (const v of list) { const b = v.box, m = d.q ? P((d.p.x + d.q.x) / 2, (d.p.y + d.q.y) / 2) : d.p, gx = Math.max(b.x1 - m.x, 0, m.x - b.x2), gy = Math.max(b.y1 - m.y, 0, m.y - b.y2); let c = Math.hypot(gx, gy), miss = 0; const ft = d.feet ? Math.max(...d.feet.map((f) => Math.hypot(Math.max(b.x1 - f.x, 0, f.x - b.x2), Math.max(b.y1 - f.y, 0, f.y - b.y2)))) : 99; if (d.q) { const ax = Math.abs(d.p.y - d.q.y) < 0.05 ? 'x' : Math.abs(d.p.x - d.q.x) < 0.05 ? 'y' : null; if (ax) for (const e of [d.p, d.q]) { const t = Math.min(...v.segs.flatMap((s) => s.box).map((q) => Math.abs(q[ax] - e[ax]))); c += Math.min(20, t * 25); miss = Math.max(miss, t); } else miss = 9; } if (!best || c < best.c) best = { c, v, miss, ft }; if (miss < 0.1 && (!lvl || (ft < 3 && lvl.ft > 8) || (c < lvl.c && !(lvl.ft < 3 && ft > 8)))) lvl = { c, v, ft }; }
+      if (lvl && ((best.miss > 0.8 && lvl.c < best.c + 25) || (lvl.ft < 3 && best.ft > 8))) best = lvl;      // level with both ends of another view, or led from it by its thin lines, though a little farther away
       if (best && best.c < 90) { best.v.dims.push(d); d.view = best.v; }
     }
     for (const v of list) v.k = scaleOf(v.dims);
@@ -509,6 +521,7 @@ const Pdf3D = (() => {
       const top = Math.max(...b.flatMap((l) => l.pts.map((p) => p.y))), l = end.cuts.filter((c) => Math.abs(z.radius(c.r, 0) - top) < 3 * tol).map((c) => nice(c.w * 180 / Math.PI, 0.15)).sort((p, q) => p - q).filter((w, j, a) => !j || w - a[j - 1] > 1); if (l.length < 2 || l.some((w, j) => ((l[(j + 1) % l.length] - w) % 360 + 360) % 360 > 181)) return;
       ops.push({ op: 'split', body: b, at: l }); const t = S.texts.find((q) => q.size && q.size.kind === 'ang' && !q.sheet && Math.abs(q.size.v - 360 / l.length) < 0.5); if (t) used.add({ t, text: t.s });
     });
+    for (const b of z.bodies) for (const l of b) l.raw = l.pts.slice();      // as the section shows it
     for (const x of ops) if (x.op === 'trim') for (const b of z.bodies) for (const l of b) l.pts.forEach((p, i) => { if (p.x > x.a - tol && p.x < x.b + tol && Math.abs(p.y - x.from) < 2 * tol) l.pts[i] = P(p.x, x.far); });
     /* a bore that the end view shows as a hexagon or a square is cut with that shape, not turned */
     for (const x of ops) if (x.op === 'cut' && x.around) for (const b of z.bodies) for (const l of b) { const was = l.pts.slice(); l.pts.forEach((p, i) => { if (p.y > 0 && p.x > x.a - tol && p.x < x.b + tol && x.r.some((r) => Math.abs(z.radius(r, 0) - p.y) < 3 * tol) && !end.radii.some((r) => Math.abs(z.radius(r, 0) - p.y) < 2 * tol)) l.pts[i] = P(p.x, x.near / 2); });
@@ -662,7 +675,9 @@ const Pdf3D = (() => {
       const spin = (l) => K.placed(K.revolve(K.faceOf(loop(l)), [0, 0], [1, 0], 360), stand), s = Math.sign(area2(b[0])); let r = spin(b[0]); for (const l of b.slice(1)) if (Math.sign(area2(l)) !== s) r = K.boolean('subtract', r, spin(l)); else r = K.boolean('union', r, spin(l));
       /* a slit: a plate that stands on the slanting line; the near half is the one towards the viewer of the side view */
       const plate = (o) => { const c = Math.cos(o.w), n = Math.sin(o.w), h = o.wide / 2, at = (d, e) => P(o.t + d * n + e * c, o.u + d * c - e * n), pts = [at(-far, -h), at(far, -h), at(far, h), at(-far, h)]; return K.placed(K.extrude(K.faceOf({ type: 'pline', closed: true, pts, bulges: [0, 0, 0, 0] }), o.through ? 2 * far : far), [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, o.through || lying ? far : 0, 0, 1]); };
-      const toolOf = (o) => (o.op === 'slit' ? plate(o) : o.op === 'cone' ? K.prim.frustum(o.c.x, o.c.y * det, o.a, Math.max(o.r1, 1e-4 * o.r2), Math.max(o.r2, 1e-4 * o.r1), o.b - o.a) : o.op === 'trim' ? K.boolean('subtract', K.prim.cylinder(0, 0, o.a, far, o.b - o.a), prism(o.loop, o.a - pad, o.b + pad)) : o.loop ? prism(o.loop, end(o.a, -1), end(o.b, 1)) : K.prim.cylinder(o.c.x, o.c.y * det, end(o.a, -1), o.r, end(o.b, 1) - end(o.a, -1)));
+      const toolOf = (o) => (o.op === 'slit' ? plate(o) : o.op === 'cone' ? K.prim.frustum(o.c.x, o.c.y * det, o.a, Math.max(o.r1, 1e-4 * o.r2), Math.max(o.r2, 1e-4 * o.r1), o.b - o.a) : o.op === 'trim' ? K.boolean('subtract', K.prim.cylinder(0, 0, o.a, far, o.b - o.a), prism(o.loop, o.a - pad, o.b + pad)) : o.op === 'taper' ? funnel(o) : o.loop ? prism(o.loop, end(o.a, -1), end(o.b, 1)) : K.prim.cylinder(o.c.x, o.c.y * det, end(o.a, -1), o.r, end(o.b, 1) - end(o.a, -1)));
+      /* a hole with corners that gets wider: the skin between its two ends, drawn out a little beyond both */
+      const funnel = (o) => { const w = o.b - o.a, at = (t) => K.placed(K.faceOf(loop({ pts: o.la.pts.map((p, i) => P(p.x + (o.lb.pts[i].x - p.x) * t, p.y + (o.lb.pts[i].y - p.y) * t)), bulges: o.la.bulges }, det)), [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, o.a + w * t, 1]), t0 = end(o.a, -1) < o.a ? -pad / w : 0, t1 = end(o.b, 1) > o.b ? 1 + pad / w : 1; return K.loftFaces([at(t0), at(t1)]); };
       /* round tools that do not touch each other are taken away in one go */
       const sets = [], reach = (o) => Math.max(o.r || 0, o.r1 || 0, o.r2 || 0); for (const o of m.ops) { if (o.op === 'split') continue; const g = o.c && sets.find((l) => l.every((q) => q.c && dist(q.c, o.c) > reach(q) + reach(o) + 1e-3)); if (g) g.push(o); else sets.push([o]); }
       for (const l of sets) r = K.boolean('subtract', r, l.length > 1 ? K.compound(l.map(toolOf)) : toolOf(l[0]));
@@ -880,11 +895,11 @@ const Pdf3D = (() => {
     return k === 1 ? out : out.map((e) => Ent.transform(e, G.mScale(P(0, 0), k)));
   }
   /* everything that can be read from one page */
-  function understand(page) {
-    const S = sort(page), V = views(S);
+  function understand(page, more = []) {
+    const S = sort(page); for (const d of more) { S.dims.push(d); S.texts.push(d.t); } const V = views(S);
     /* what sticks out beyond the edges that are the same on both sides belongs to a dimension, when the view from the end says how high the part is */
     for (const v of V) { const a = axisOf(v, V)[0]; if (!a || !a.trim || a.score < 1.3) continue; const n = a.lying ? 'y' : 'x', out = v.segs.filter((s) => s.role !== 'hidden' && s.box.some((q) => Math.abs(q[n] - a.c) > a.trim + 0.2)); if (!out.length || out.length > 0.3 * v.segs.length) continue; for (const s of out) s.role = 'dim'; v.segs = v.segs.filter((s) => !out.includes(s)); v.box = boxOf(v.segs); }
-    const c = V.flatMap((v) => axisOf(v, V).slice(0, 1).map((ax) => ({ v, ax }))).sort((a, b) => b.ax.score - a.ax.score)[0]; let model = null; if (c && c.ax.score >= 1.3) model = turned(c.v, c.ax, V, S);
+    const c = V.flatMap((v) => axisOf(v, V).slice(0, 1).map((ax) => ({ v, ax }))).sort((a, b) => b.ax.score - a.ax.score)[0]; let model = null; if (c && c.ax.score >= 1.3) model = turned(c.v, c.ax, V, S); if (model) True.hole(model, S, V);
     const main = model ? model.view : V[0], sizes = S.texts.filter((t) => t.size && !t.sheet), used = new Set(model ? model.used.map((d) => d.t) : []);
     const B = model ? null : ball(S, V); return { S, V, model, ball: B, score: c ? c.ax.score : 0, k: (main && main.k) || (B && B.k) || 0, sizes, left: sizes.filter((t) => !used.has(t)) };
   }
@@ -906,7 +921,7 @@ const Pdf3D = (() => {
     const known = angleOf(r.S), t = triple(r.V), round = function* () {
       const m = r.model, o = m.axis.round, a = m.view.box, b = o && o.box, after = o && (m.axis.lying ? b.x1 > a.x1 : b.y1 > a.y1), side = (q, way) => (!o || after !== (way === 'first') ? 1 : -1), out = { solids: buildTurned(m, side(m, known || setting)), used: m.used.map((d) => d.t), bad: m.bad, notes: m.notes, kind: 'Turned part', k: m.view.k };
       /* Is there a view from the end? Then the lines of the views show whether holes and flats beside the axis were read well */
-      const ended = o && m.axis.beside.filter((e) => e.o.hatch.length < 4), t2 = o && ended.length ? triple(r.V, m.view, ended) : null; if (!t2) return out;
+      const ended = o && m.axis.beside.filter((e) => e.o.hatch.length < 4), t2 = o && ended.length && !m.hole ? triple(r.V, m.view, ended) : null; if (!t2) return out;
       let best = null; const ends2 = { ...m.axis, beside: ended }, ways = (known ? [known] : [setting, setting === 'first' ? 'third' : 'first']).map((way) => { const M = aligned(t2, r.S, way); M.steps = candidates(M); return { way, M }; }).filter((w) => w.M.steps), over = timer(), left = () => !over(12000);
       const good = () => best && best.seen > 0.998 && best.score > 0.99, enough = () => good() || (best && best.seen > 0.975 && best.score > 0.95 && over(5000)), tried = function* (list) {
         const starts = []; for (const [q, M] of list) for (const d of q && q.ops.length && !evenOps(q.ops) ? [1, -1] : [1]) { if (!q || !q.bodies.length) continue; try { const s0 = buildTurned(q, d), s1 = s0[0], lo = s1.boundingBox.bounds; if (s0.length !== 1 || [0, 1, 2].some((i) => M.size[i] && Math.abs(lo[1][i] - lo[0][i] - M.size[i]) > 0.02 * Math.max(...M.size))) continue; const s = Kernel.placed(s1, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -lo[0][0], -lo[0][1], -lo[0][2], 1]), g = agree(s, M), old = starts.find((e) => e.q === q && e.M === M); if (!old) starts.push({ s, q, M, i: starts.length, ...g }); else if (g.score > old.score + 0.0004) Object.assign(old, { s, ...g }); } catch (e) { /* the other ways remain */ } yield; }
@@ -919,7 +934,7 @@ const Pdf3D = (() => {
       if (!enough()) { const plain = turned(m.view, { ...m.axis, round: null }, r.V, r.S); yield* tried(ways.flatMap(({ M }) => [[m, M], [plain, M]])); }
       if (!best || best.seen < (out.solids.length > 1 ? 0.95 : 0.8)) { try { const { M } = ways[0], s1 = out.solids.length > 1 ? Kernel.compound(out.solids.map((q) => q.clone())) : out.solids[0], lo = s1.boundingBox.bounds[0], g = agree(Kernel.placed(s1, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...lo.map((x) => -x), 1]), M); if (out.solids.length < 2 || g.seen < 0.95) Object.assign(out, { seen: g.seen, score: g.score }); } catch (e) { /* not compared */ } return out; } return { ...out, solids: [best.shape], used: [...new Set([...best.q.used, ...best.M.used].map((d) => d.t))], bad: best.q.bad, seen: best.seen, score: best.score, steps: best.steps, notes: best.seen > 0.99 ? best.q.vague || [] : best.q.notes };
     };
-    if (r.model && (r.score >= 2.2 || !t)) return yield* round();
+    if (r.model && (r.score >= 2.2 || !t || r.model.hole)) return yield* round();
     if (t) {
       let best = null; for (const way of known ? [known] : setting === 'third' ? ['third', 'first'] : ['first', 'third']) { const M = aligned(t, r.S, way), q = yield* solve(M, known ? 15000 : 8000); if (q && (!best || q.score > best.score + 0.002)) best = { ...q, M }; }
       if (best && (best.seen > 0.9 || !r.model) && best.seen > 0.6) return { solids: [best.shape], used: [...best.M.used].map((d) => d.t), bad: best.M.bad, kind: 'Part', k: best.M.k, seen: best.seen, score: best.score, steps: best.steps, notes: [] };
@@ -950,7 +965,7 @@ const Pdf3D = (() => {
       if (off3) unlikeSay(api, made3); else api.log('The 3D of this drawing could not be read by itself: only the 2D was made. It works for turned parts, for parts with a front view and a top or side view level with it, and for flat parts with their thickness in words. For others use REBUILD: click inside each view.', 'hint');
       W().zoomExtents && W().zoomExtents();
     }
-    api.markDirty();
+    api.markDirty(); if (window.DrawCheckTool) window.DrawCheckTool.hint(api);
   }
   /* a solid that shows hardly more than half of the drawing is another part: better none than a wrong one */
   const unlike = (m) => m.seen !== undefined && m.seen < 0.75, unlikeSay = (api, m) => api.log(`No 3D part was made: the one that was read shows only ${Math.floor(m.seen * 100)}% of the lines of the views, so it would be wrong. The 2D drawing is there. REBUILD makes the part from views that you point at.`, 'err');

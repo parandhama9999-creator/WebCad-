@@ -1271,6 +1271,24 @@
     "options": []
   },
   {
+    "name": "DRAWCHECK",
+    "aliases": [
+      "CHECKDRAWING",
+      "DWGCHECK"
+    ],
+    "description": "Compares the written sizes with the drawn ones, finds sizes that contradict each other or are missing, and puts them right after your yes",
+    "options": []
+  },
+  {
+    "name": "DRAWING3D",
+    "aliases": [
+      "2DTO3D",
+      "DRAWTO3D"
+    ],
+    "description": "Makes a 3D solid from the 2D drawing that is open",
+    "options": []
+  },
+  {
     "name": "DRAWORDER",
     "aliases": [
       "DR"
