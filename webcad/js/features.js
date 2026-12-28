@@ -42,6 +42,17 @@ const Features = (() => {
     return n;
   }
 
+  /* the same, and a solid whose making is not known as it is */
+  const nodeOf = (e) => childOf(e) || (e && e.brep && e.brep.length < 4e5 ? { op: 'body', brep: e.brep, ...(isI(e.m) ? {} : { m: e.m.slice() }) } : null);
+  const threaded = (n) => !!n && ((n.op === 'thread' && !n.off) || threaded(n.base) || [...(n.a || []), ...(n.b || [])].some(threaded));
+  /* the solid with its threads as plain rods and holes, and where they are: { shape, threads: [{ t, left, inside, bore, p, d, L }] }; null without threads */
+  function plain(e) {
+    if (!valid(e) || !threaded(e.feat)) return null; const root = childOf(e), threads = []; const mark = (n) => { if (n.op === 'thread') n.plain = true; if (n.base) mark(n.base); for (const c of [...(n.a || []), ...(n.b || [])]) mark(c); }; mark(root); const shape = build(root);
+    const mul = (a, b) => { const o = []; for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o.push([0, 1, 2, 3].reduce((s, k) => s + a[k * 4 + r] * b[c * 4 + k], 0)); return o; }, to = (m, p, w) => [0, 1, 2].map((r) => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + w * m[12 + r]);
+    const walk = (n, M, flip) => { if (n.off && n.op !== 'thread') return; const m = n.m && !isI(n.m) ? mul(M, n.m) : M; if (n.op === 'thread' && !n.off && n.seen) { const d = to(m, n.seen.d, 0), k = Math.hypot(...d); if (Math.abs(k - 1) < 1e-6) threads.push({ t: n.t, left: !!n.left, inside: !!n.inside !== flip, bore: n.seen.bore, p: to(m, n.seen.p, 1), d, L: n.seen.L }); } if (n.base) walk(n.base, m, flip); for (const c of n.a || []) walk(c, m, flip); for (const c of n.b || []) walk(c, m, n.op === 'subtract' ? !flip : flip); }; walk(root, I4, false);
+    return { shape, threads };
+  }
+
   /* ---------------- edge signatures ---------------- */
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
@@ -102,6 +113,9 @@ const Features = (() => {
         break;
       }
       case 'sweep': s = window.SweepTool.fromRecipe(n); break;
+      case 'letters': { const base = build(n.base); s = n.off ? base : window.LetterTool.fromRecipe(base, n); break; }
+      case 'body': s = Kn.attempt('feature', (R) => R.deserializeShape(n.brep)); if (!s) throw new Error('the body cannot be read'); break;
+      case 'thread': { const base = build(n.base); if (n.off) { s = base; break; } if (n.plain) { const x = window.ThreadCut.apply(base, n); n.seen = { p: x.p, d: x.d, L: x.L, bore: x.bore }; s = x.shape; break; } s = window.ThreadCut.fromRecipe(base, n); break; }
       case 'fillet': case 'chamfer': {
         const base = build(n.base);
         if (n.off) { s = base; break; }
@@ -127,7 +141,7 @@ const Features = (() => {
   }
 
   /* ---------------- describing the tree ---------------- */
-  const LABEL = { box: 'Box', wedge: 'Wedge', cylinder: 'Cylinder', cone: 'Cone', sphere: 'Sphere', torus: 'Torus', pyramid: 'Pyramid', extrude: 'Extrusion', revolve: 'Revolve', sweep: 'Sweep', union: 'Union', subtract: 'Subtract', intersect: 'Intersect', fillet: 'Fillet', chamfer: 'Chamfer' };
+  const LABEL = { box: 'Box', wedge: 'Wedge', cylinder: 'Cylinder', cone: 'Cone', sphere: 'Sphere', torus: 'Torus', pyramid: 'Pyramid', extrude: 'Extrusion', revolve: 'Revolve', sweep: 'Sweep', union: 'Union', subtract: 'Subtract', intersect: 'Intersect', fillet: 'Fillet', chamfer: 'Chamfer', thread: 'Thread', letters: 'Letters', body: 'Body' };
   const PARAMS = {
     box: [['L', 'Length'], ['W', 'Width'], ['H', 'Height'], ['x', 'X'], ['y', 'Y'], ['z', 'Z']],
     wedge: [['L', 'Length'], ['W', 'Width'], ['H', 'Height']],
@@ -141,9 +155,11 @@ const Features = (() => {
     sweep: [['scale', 'Scale at the end'], ['twist', 'Twist angle']],
     fillet: [['r', 'Radius']],
     chamfer: [['d1', 'Distance 1'], ['d2', 'Distance 2']],
+    thread: [['L', 'Length']],
+    letters: [['h', 'Height']],
   };
   const POSITIVE = new Set(['L', 'W', 'H', 'r', 'r1', 'R', 'sides', 'd1', 'd2', 'scale']);
-  const isPos = (op, k) => POSITIVE.has(k) || (k === 'h' && op !== 'extrude');
+  const isPos = (op, k) => POSITIVE.has(k) || (k === 'h' && op !== 'extrude' && op !== 'letters');
   /* depth-first list: [{ node, depth, path, canOff }] — path is the array of child keys from the root */
   function flatten(root) {
     const out = [];
@@ -160,6 +176,8 @@ const Features = (() => {
   function describe(n) {
     const ps = (PARAMS[n.op] || []).slice(0, 3).map(([k, lab]) => `${lab} ${fmt(n[k])}`);
     if (n.op === 'fillet' || n.op === 'chamfer') ps.push(`${n.edges.length} edge(s)`);
+    if (n.op === 'letters') ps.unshift(n.text);
+    if (n.op === 'thread') ps.unshift(n.t.call + (n.left ? ' LH' : ''));
     return `${LABEL[n.op] || n.op}${ps.length ? ': ' + ps.join(', ') : ''}${n.off ? ' (off)' : ''}`;
   }
   const at = (root, path) => path.reduce((n, k) => n[k], root);
@@ -186,7 +204,7 @@ const Features = (() => {
   }
   function recordBoolean(ent, op, A, B) {
     if (!ent) return ent;
-    const a = A.map(childOf), b = B.map(childOf);
+    const node = [...A, ...B].some((e) => valid(e) && threaded(e.feat)) ? nodeOf : childOf, a = A.map(node), b = B.map(node);      // threads stay known as threads
     if (a.some((x) => !x) || b.some((x) => !x)) return ent;
     return stamp(ent, { op, a, b });
   }
@@ -217,7 +235,7 @@ const Features = (() => {
         const n = row.node, div = document.createElement('div');
         div.className = 'feat-row' + (n.off ? ' off' : ''); div.style.paddingLeft = (6 + row.depth * 16) + 'px';
         const head = document.createElement('div'); head.className = 'feat-head';
-        if (row.canOff || n.op === 'fillet' || n.op === 'chamfer') {
+        if (row.canOff || ['fillet', 'chamfer', 'thread', 'letters'].includes(n.op)) {
           const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !n.off; cb.title = 'Feature on / off';
           cb.onchange = () => { root = setParam(root, row.path, 'off', !cb.checked); draw(); };
           head.appendChild(cb);
@@ -233,7 +251,7 @@ const Features = (() => {
           inp.onchange = () => { const v = parseFloat(inp.value); if (!isFinite(v) || (isPos(n.op, k) && v <= 0) || (k === 'sides' && v < 3)) { inp.value = String(at(root, row.path)[k]); return; } root = setParam(root, row.path, k, v); };
           l.appendChild(inp); ps.appendChild(l);
         }
-        if (n.op === 'fillet' || n.op === 'chamfer') { const s = document.createElement('span'); s.className = 'feat-note'; s.textContent = `${n.edges.length} edge(s)`; ps.appendChild(s); }
+        if (n.op === 'fillet' || n.op === 'chamfer' || n.op === 'thread') { const s = document.createElement('span'); s.className = 'feat-note'; s.textContent = n.op === 'thread' ? n.t.call : `${n.edges.length} edge(s)`; ps.appendChild(s); }
         div.appendChild(ps); list.appendChild(div);
       }
     };
@@ -295,7 +313,7 @@ const Features = (() => {
       const row = rows[Math.round(k) - 1];
       if (!row) { api.log('No feature with that number.'); continue; }
       const ps = (PARAMS[row.node.op] || []).filter(([key]) => typeof row.node[key] === 'number');
-      const offOk = row.canOff || row.node.op === 'fillet' || row.node.op === 'chamfer';
+      const offOk = row.canOff || ['fillet', 'chamfer', 'thread', 'letters'].includes(row.node.op);
       const words = [...ps.map(([, lab]) => lab.replace(/\s+/g, '')), ...(offOk ? [row.node.off ? 'On' : 'Off'] : [])];
       if (!words.length) { api.log('This feature has no values to change.'); continue; }
       const w = yield req('keyword', `${describe(row.node)} — change [${words.join('/')}]`, { options: words });
@@ -324,6 +342,6 @@ const Features = (() => {
     Object.assign(Commands.aliases, { FEAT: 'FEATURES', HISTORY: 'FEATURES', SOLIDHISTORY: 'FEATURES' });
   }
 
-  return { stamp, valid, childOf, build, regenerate, flatten, describe, setParam, recordEdges, recordBoolean, profileCopy, fingerprint: fp, openDialog, PARAMS };
+  return { stamp, valid, childOf, nodeOf, plain, build, regenerate, flatten, describe, setParam, recordEdges, recordBoolean, profileCopy, fingerprint: fp, openDialog, PARAMS };
 })();
 window.Features = Features;

@@ -1108,14 +1108,14 @@ const Solid3D = (() => {
     const k = yield req('keyword', 'Include obscured (hidden) lines? [Yes/No] <Yes>', { options: ['Yes', 'No'], default: { option: 'Yes' } });
     const hidden = opt(k) !== 'No';
     const vs = window.View3D ? View3D.state : { dir: [0, 0, 1], up: [0, 1, 0] };
-    const lines = flatLines(es.map(world), vs.dir, vs.up, hidden);
+    const seen = window.ThreadView && window.Kernel && Kernel.ok() ? ThreadView.standIn(es) : { solids: es, threads: [] }, lines = flatLines(seen.solids.map(world), vs.dir, vs.up, hidden), thin = seen.threads.length ? ThreadView.lines(seen.threads, seen.solids.filter((e) => Kernel.hasBrep(e)).map((e) => Kernel.shapeOf(e)), { d: vs.dir, x: CSG3.vec.cross(vs.up, vs.dir) }, hidden) : { visible: [], hidden: [] };
     if (!lines.length) { api.log('Nothing to project.'); return; }
     const L = api.allLayers();
     if (!L.some((l) => l.name === 'FLATSHOT_VISIBLE')) L.push(W().newLayer('FLATSHOT_VISIBLE', 7));
     if (hidden && !L.some((l) => l.name === 'FLATSHOT_HIDDEN')) L.push({ ...W().newLayer('FLATSHOT_HIDDEN', 8), lt: 'HIDDEN' });
     let n = 1; while (api.blocks()['FLATSHOT-' + n]) n++;
     const name = 'FLATSHOT-' + n;
-    api.defineBlock(name, { base: P(0, 0), ents: lines.map(([x1, y1, x2, y2, h]) => ({ type: 'line', x1, y1, x2, y2, layer: h ? 'FLATSHOT_HIDDEN' : 'FLATSHOT_VISIBLE' })) });
+    api.defineBlock(name, { base: P(0, 0), ents: [...lines.map(([x1, y1, x2, y2, h]) => ({ type: 'line', x1, y1, x2, y2, layer: h ? 'FLATSHOT_HIDDEN' : 'FLATSHOT_VISIBLE' })), ...thin.visible, ...thin.hidden.map((e) => ({ ...e, layer: 'FLATSHOT_HIDDEN' }))] });
     api.preview = (c) => [{ type: 'insert', name, x: c.x, y: c.y, sx: 1, sy: 1, rot: 0 }];
     if (window.View3D && View3D.active()) api.log('Tip: switch to the Top view to place the 2D drawing.', 'muted');
     const p = yield req('point', 'Specify insertion point'); if (!isPt(p)) return;

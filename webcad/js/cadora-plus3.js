@@ -43,10 +43,11 @@
   const isoFrom = (base, sx, sy) => { const d = base.d, x = base.x, up = cross(d, x); return { d: addv(d, sx > 0 ? x : neg(x), sy > 0 ? up : neg(up)), x: sx > 0 ? addv(x, neg(d)) : addv(x, d) }; };
   /* 2D geometry of the solids seen from view v: { visible: [...], hidden: [...], exact } in view coordinates (world origin at 0,0) */
   function viewGeometry(solids, v, hidden) {
-    const exact = window.Kernel && Kernel.ok() && solids.every((e) => Kernel.hasBrep(e));
+    const seen = window.Kernel && Kernel.ok() && window.ThreadView ? ThreadView.standIn(solids) : { solids, threads: [], heavy: [] }; solids = seen.solids;
+    const exact = window.Kernel && Kernel.ok() && solids.every((e) => Kernel.hasBrep(e)) && !seen.heavy.length;      // teeth of threads whose history is not known: only their edges
     if (exact) {
-      const r = Kernel.attempt('drawing view', () => Kernel.projectView(solids.map((e) => Kernel.shapeOf(e)), v, hidden));
-      if (r) return { ...r, exact: true };
+      const shapes = solids.map((e) => Kernel.shapeOf(e)), r = Kernel.attempt('drawing view', () => Kernel.projectView(shapes, v, hidden));
+      if (r) { const w = seen.threads.length ? ThreadView.lines(seen.threads, shapes, v, hidden) : null; return { ...r, ...(w ? { visible: [...r.visible, ...w.visible], hidden: [...r.hidden, ...w.hidden] } : {}), exact: true }; }
     }
     // mesh solids: their model edges projected, without hidden-line removal
     const d = nrm(v.d), x = nrm(v.x), y = cross(d, x), out = [];
@@ -61,7 +62,7 @@
     return { visible: out, hidden: [], exact: false };
   }
   function viewBlockEnts(g) {
-    const ents = g.visible.map((e) => ({ ...e, layer: '0' }));
+    const ents = g.visible.map((e) => ({ ...e, layer: e.layer === 'THREAD' ? 'THREAD' : '0' }));
     for (const e of g.hidden) ents.push({ ...e, layer: 'HIDDEN', lt: 'HIDDEN' });
     return ents;
   }
@@ -164,10 +165,10 @@
   /* ---- section views: the solids cut by the plane through the section line, seen along the arrows ---- */
   const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   function sectionGeometry(solids, sec, v) {
-    const shapes = solids.map((e) => Kernel.shapeOf(e));
+    const seen = window.ThreadView ? ThreadView.standIn(solids) : { solids, threads: [] }, shapes = seen.solids.map((e) => Kernel.shapeOf(e));
     const cut = shapes.map((sh) => Kernel.halfSpaceCut(sh, sec.p0, sec.sight)).filter((sh) => !Kernel.isEmpty(sh));
     if (!cut.length) return null;
-    const g = Kernel.projectView(cut, v, false);
+    const g = Kernel.projectView(cut, v, false); if (seen.threads.length) g.visible = [...g.visible, ...ThreadView.lines(seen.threads, cut, v, false).visible];
     const d = nrm(v.d), x = nrm(v.x), y = cross(d, x), ox = dot3(sec.p0, x), oy = dot3(sec.p0, y);
     const faces = [];
     let part = -1; for (const sh of shapes) { const l = Kernel.sectionLoops(sh, sec.p0, d, x); if (l.length) part++; for (const f of l) faces.push({ part, loops: f.map((c) => c.map((q) => P(q.x + ox, q.y + oy))) }); }

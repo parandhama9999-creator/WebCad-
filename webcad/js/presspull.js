@@ -319,5 +319,5 @@
     } finally { clearTimeout(rest); api.preview = null; }
   }
   Commands.defs.PRESSPULL = [PRESSPULL, 'Presses or pulls closed areas, faces of solids (also a part bounded by objects drawn on the face), walls of round holes and open curves. Ctrl + click keeps the slope of the neighbouring faces'];
-  window.PressPull = { finder, pullPreview, show, HOVER, CHOSEN };
+  window.PressPull = { planeOfFace, finder, pullPreview, show, HOVER, CHOSEN };
 })();

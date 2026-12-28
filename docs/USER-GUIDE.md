@@ -207,6 +207,13 @@ Available on the **Parametric** ribbon tab and command line:
 Switch to the **3D Modeling** workspace (or choose a 3D view from the ViewCube / `-VIEW` / `VSCURRENT`):
 - **3D Primitives:** `BOX`, `WEDGE`, `CYLINDER`, `CONE`, `SPHERE`, `TORUS`, `PYRAMID`.
 - **Swept / Profile Solids:** `EXTRUDE` (`EXT`), `REVOLVE` (`REV`), `SWEEP`, `LOFT`, `HELIX`.
+- **Threads (`THREAD`), one command for 3D and 2D:** metric coarse and fine, UNC, UNF, BSW and BSF, right- and left-hand. The window that opens has the standard, the size, the length and the look; the same settings are options on the command line. Sizes can be typed: `M10`, `M20x1`, `1/2-13 UNC`, `1/2 BSW`.
+  - *3D, round rod or hole:* one click cuts the thread. Its size follows from the diameter unless you choose one; without a length the whole rod or hole is threaded, otherwise the end nearest to the click.
+  - *3D, flat face:* choose the size and *rod* or *hole*, click the face, give the centre and the length: a stud or a drilled and tapped hole. In a free place a threaded rod is made.
+  - *2D:* click a circle for the view from the end, or give the free end and the other end for the view from the side, with simplified lines or with its teeth. From the middle of the end line of a rod that is drawn already only the thread is added.
+  - The thread stays in the feature history: its length can be changed and it can be switched off. `3DTO2D`, views and `FLATSHOT` draw it with thin lines and tell its size.
+  - Check the sizes that matter against the edition of the standard you work to. Threads are made with their nominal size, without tolerance.
+- **Letters on solids (`EMBOSS`, `ENGRAVE`):** type the letters (or press `Enter` and click a text of the drawing), click the place on a flat or round face and give the height or depth. The outline moves with the pointer; *Height*, *Rotation* and *Style* change the letters. All fonts, languages, symbols, bold and italic work. In a free place `EMBOSS` makes solid letters. The height can be changed later in the feature history.
 - **Solid Booleans & Editing:** `UNION` (`UNI`), `SUBTRACT` (`SU`), `INTERSECT` (`IN`), `SLICE` (`SL` — executed on Rust worker thread in Desktop), `SHELL`, `FILLETEDGE`, `CHAMFEREDGE`, `SOLIDEDIT`.
 - **3D Transforms:** `3DMOVE` (`3M`), `3DROTATE` (`3R`), `3DSCALE`, `MIRROR3D`, `3DARRAY` (`3A`).
 - **Surfaces & NURBS:** `PLANESURF`, `SURFEXTRUDE`, `SURFREVOLVE`, `SURFLOFT`, `SURFOFFSET`, `CONVTOSURFACE`, `THICKEN`, `NURBSSURF`, `CONVTONURBS`, `CVEDIT`, `CVREBUILD`, `CVSHOW`, `CVHIDE`.

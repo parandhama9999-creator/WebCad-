@@ -55,16 +55,26 @@ const Kernel = (() => {
     const b = shape.boundingBox.bounds;
     return Math.max(1e-6, Math.hypot(b[1][0] - b[0][0], b[1][1] - b[0][1], b[1][2] - b[0][2]));
   }
+  /* the lines to draw, without the edges at which one curved face runs on smoothly into the next (a thread has such a seam at every turn) */
+  function withoutSeams(shape, faces, me) {
+    const at = shapeMap(), skip = new Set(), out = [], n3 = (f, p) => { const n = f.normalAt(p); return [n.x, n.y, n.z]; };
+    for (const f of faces) for (const e of f.edges) { const l = at.get(e); if (l) l.push(f); else at.set(e, [f]); }
+    for (const e of shape.edges) { const l = at.get(e); if (!l || l.length !== 2) continue; try { const p = e.pointAt(0.5), a = n3(l[0], p), b = n3(l[1], p); if (Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) > 0.9998) skip.add(e.hashCode); } catch (x) { /* drawn */ } }
+    for (const g of me.edgeGroups) if (!skip.has(g.edgeId)) for (let i = g.start * 3; i < (g.start + g.count) * 3; i++) out.push(q6(me.lines[i]));
+    return out;
+  }
   /* exact shape -> solid entity fields */
   function toEnt(shape, kind, extra = {}) {
     const size = sizeOf(shape), tol = Math.max(1e-4, size * 5e-4);
-    const ms = shape.mesh({ tolerance: tol, angularTolerance: 0.2 });
-    const me = shape.meshEdges({ tolerance: tol, angularTolerance: 0.2 });
+    const own = shape.faces.filter((f) => f.geomType === 'BSPLINE_SURFACE'), many = own.length > 12, brep = many ? shape.serialize() : null;      // screw threads: written before the triangles are made, which would come along in the file
+    const angularTolerance = many ? 0.5 : 0.2, ms = shape.mesh({ tolerance: tol, angularTolerance });
+    const me = shape.meshEdges({ tolerance: tol, angularTolerance });
+    const lines = many ? withoutSeams(shape, own, me) : Array.from(me.lines, q6);
     const ent = {
       type: 'solid', kind,
       mesh: { v: Array.from(ms.vertices, q6), t: Array.from(ms.triangles) },
-      edges: Array.from(me.lines, q6),
-      brep: shape.serialize(),
+      edges: lines,
+      brep: brep || shape.serialize(),
       ...extra,
     };
     return ent;

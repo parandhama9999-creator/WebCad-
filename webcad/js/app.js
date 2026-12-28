@@ -2760,7 +2760,7 @@
         c('Hatch...', 'HATCH'), c('Gradient...', 'GRADIENT'), c('Boundary...', 'BOUNDARY'), c('Region', 'REGION'), c('Wipeout', 'WIPEOUT'), c('Revision Cloud', 'REVCLOUD'), '-',
         sub('Text', [c('Multiline Text...', 'MTEXT'), c('Single Line Text', 'TEXT')]),
         sub('Modeling', [c('Box', 'BOX'), c('Cylinder', 'CYLINDER'), c('Cone', 'CONE'), c('Sphere', 'SPHERE'), c('Pyramid', 'PYRAMID'), c('Wedge', 'WEDGE'), c('Torus', 'TORUS'), '-',
-          c('Extrude', 'EXTRUDE'), c('Revolve', 'REVOLVE'), c('Sweep', 'SWEEP'), c('Loft', 'LOFT'), c('Presspull', 'PRESSPULL'), '-', c('Section Plane', 'SECTIONPLANE'), c('Flatshot', 'FLATSHOT')])]],
+          c('Extrude', 'EXTRUDE'), c('Revolve', 'REVOLVE'), c('Sweep', 'SWEEP'), c('Loft', 'LOFT'), c('Presspull', 'PRESSPULL'), c('Thread', 'THREAD'), c('Emboss Letters', 'EMBOSS'), c('Engrave Letters', 'ENGRAVE'), '-', c('Section Plane', 'SECTIONPLANE'), c('Flatshot', 'FLATSHOT')])]],
       ['Dimension', [c('Quick Dimension', 'QDIM'), c('Smart Dimension', 'DIM'), '-', c('Linear', 'DIMLINEAR'), c('Aligned', 'DIMALIGNED'), c('Arc Length', 'DIMARC'), c('Ordinate', 'DIMORDINATE'),
         c('Radius', 'DIMRADIUS'), c('Jogged', 'DIMJOGGED'), c('Diameter', 'DIMDIAMETER'), c('Angular', 'DIMANGULAR'), '-', c('Baseline', 'DIMBASELINE'), c('Continue', 'DIMCONTINUE'),
         c('Dimension Space', 'DIMSPACE'), c('Dimension Break', 'DIMBREAK'), c('Multileader', 'MLEADER'), '-', c('Tolerance...', 'TOLERANCE'), c('Center Mark', 'CENTERMARK'), c('Centerline', 'CENTERLINE'),

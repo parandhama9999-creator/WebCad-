@@ -18,7 +18,7 @@
   const span = (l) => l.reduce((r, v) => [Math.min(r[0], v), Math.max(r[1], v)], [Infinity, -Infinity]);
 
   /* ================= what the solids consist of ================= */
-  function recognise(shapes) {
+  function recognise(shapes, threads = []) {
     const faces = shapes.flatMap((s, body) => Kernel.faceInfo(s).map((f) => ({ ...f, body }))), box = [0, 1, 2].map((k) => span(faces.flatMap((f) => f.pts.map((q) => q[k]))));
     // balls and rings bulge out beyond their edges
     for (const f of faces) if ((f.kind === 'ball' && !f.hole) || f.kind === 'ring') for (let k = 0; k < 3; k++) for (const s of [1, -1]) {
@@ -55,6 +55,8 @@
       if (g.span > Math.PI || !info.rounds.includes(g)) continue; const l = info.rounds.filter((o) => o.a === g.a && o.hole === g.hole && near(o.r, g.r) && across(o.c, g.c, g.a) < tol && near(o.lo, g.lo) && near(o.hi, g.hi));
       if (l.length > 1 && l.reduce((q, o) => q + o.span, 0) > 2 * Math.PI - 0.05) { g.span = 2 * Math.PI; g.pts = l.flatMap((o) => o.pts); info.rounds = info.rounds.filter((o) => o === g || !l.includes(o)); }
     }
+    /* a round wall with a thread is told by the size of the thread */
+    for (const w of threads) { const a = axisOf(w.d); if (a < 0) continue; const [z0, z1] = [w.p[a], w.p[a] + w.d[a] * w.L].sort((p, q) => p - q), r = w.inside ? w.bore : w.t.d / 2; const g = info.rounds.filter((o) => o.a === a && !!o.hole === w.inside && Math.abs(o.r - r) < 0.05 * w.t.P && across(o.c, w.p, a) < tol && o.lo < z1 - tol && o.hi > z0 + tol).sort((p, q) => q.hi - q.lo - p.hi + p.lo)[0]; if (g) { const L = w.L, all = g.hi - g.lo; g.thread = `${w.t.call}${w.left ? (/BS/.test(w.t.std) ? ' LH' : '-LH') : ''}${L < all - 0.6 * w.t.P ? ` x ${+L.toFixed(2)}` : ''}`; } }
     /* a hole: which of its ends are closed. Looked at just past the end, near the wall, so a pointed bottom counts too */
     for (const g of info.rounds) {
       g.full = g.span > Math.PI + 0.05; if (!g.hole || !g.full) continue;
@@ -148,8 +150,8 @@
     const coax = (p, q) => p.a === q.a && [0, 1, 2].every((k) => k === p.a || near(p.c[k], q.c[k])), bores = info.rounds.filter((g) => g.hole && g.full), wider = (g) => bores.find((q) => q !== g && q.body === g.body && coax(q, g) && q.r > g.r + tol && (near(q.lo, g.hi) || near(q.hi, g.lo))), sunk = new Set(bores.map(wider).filter(Boolean));
     const long = (g) => { const c = sink(g); return g.hi - g.lo + (c ? c.hi - c.lo : 0); };      // the depth of a hole counts from the face, its chamfer included
     const told = (g) => { if (!g.hole) return ''; const c = sink(g), w = wider(g), deep = g.shut[0] || g.shut[1] ? ` x ${size(long(g))} DEEP` : ' THRU'; return deep + (w ? `, CBORE Ø${size(2 * w.r)} x ${size(long(w))}` : '') + (c ? `, CSK Ø${size(2 * Math.max(c.r0, c.r1))} x ${size(2 * c.half * 180 / Math.PI)}°` : ''); };
-    for (const l of names(info.rounds.filter((g) => g.full && !inline(g) && !(sunk.has(g) && !wider(g))), (g) => [g.a, num(g.r), g.hole, told(g)].join())) {
-      const g = l[0], v = along(g.a) || beside(g.a)[0], cs = sink(g); notes.push({ key: `${v.key} dia ${num(g.r)} ${l.length}${told(g)}`, v: v.key, kind: 'dia', r: g.r, text: `${count(l.length)}<>${told(g)}`, at: l.map((o) => ({ c: v.at(o.c) })) });
+    for (const l of names(info.rounds.filter((g) => g.full && !inline(g) && !(sunk.has(g) && !wider(g))), (g) => [g.a, num(g.r), g.hole, g.thread, told(g)].join())) {
+      const g = l[0], v = along(g.a) || beside(g.a)[0], cs = sink(g); notes.push({ key: `${v.key} dia ${num(g.r)} ${l.length}${told(g)}${g.thread || ''}`, v: v.key, kind: 'dia', r: g.r, text: g.thread ? `${count(l.length)}${g.thread}${g.hole ? `, <>${told(g)}` : ''}` : `${count(l.length)}<>${told(g)}`, at: l.map((o) => ({ c: v.at(o.c) })) });
       if (cs) centres.push(...l.map((o) => ({ v: v.key, c: v.at(o.c), r: Math.max(cs.r0, cs.r1) })));
     }
     const arcOf = (v, o) => { const c = v.at(o.c), m = v.at(o.m); return { c, dir: Math.atan2(m[1] - c[1], m[0] - c[0]), half: o.span / 2, hollow: o.hole && !slotEnd(o) }; }, slotEnd = (g) => g.span > Math.PI - 0.05;
@@ -174,7 +176,7 @@
     for (const g of info.rounds) { const v = along(g.a); if (!v || placed.has(g) || onAxis(g) || !(g.full || g.span > Math.PI - 0.05) || (T && inline(g) && onAxis(g))) continue; where(v, g.a, v.at(g.c), g); }
     /* 5. diameters of shafts, and of the ends of cones, across the axis */
     const across = (a, c, r, l, h, o) => { const v = beside(a)[0], k = other(v, a); place(v, k, c[k] - r, c[k] + r, [l, h], [l, h], { text: 'Ø<>', ...o }); };
-    for (const g of info.rounds.filter(inline)) across(g.a, g.c, g.r, g.lo, g.hi);
+    for (const g of info.rounds.filter(inline)) across(g.a, g.c, g.r, g.lo, g.hi, g.thread ? { text: g.thread } : undefined);
     const tips = (c) => [[c.lo, c.r0], [c.hi, c.r1]], slope = info.cones.filter((c) => !c.hole || (cutOpen && inMiddle(T, c)));
     for (const l of names(slope.filter((q) => !whole(q)), (c) => [c.a, num(c.half), num(Math.max(c.r0, c.r1))].join())) {      // a cone that runs into a hexagon: its wide end and its angle
       const c = l[0], v = beside(c.a)[0], k = other(v, c.a), t = tips(c), e = c.r1 > c.r0 ? 1 : -1, d = [0, 0]; d[v.h === c.a ? 0 : 1] = e * (v.h === c.a ? v.sh : v.sw) * (c.hole ? 1 : -1);
@@ -326,7 +328,7 @@
 
   /* everything for a sheet of these solids; want: { first } and, to renew a sheet, its paper and scale are chosen again */
   function make(api, solids, first) {
-    const doc = W().doc, src = solids.map((e) => e.id), exact = solids.every((e) => Kernel.hasBrep(e)), info = exact ? recognise(solids.map((e) => Kernel.shapeOf(e))) : boxes(solids), views = viewsOf(solids, info, first), unitK = MM[doc.units] || 1; dec = unitK > 10 || Math.max(...info.box.map(([a, b]) => b - a)) < 10 ? 4 : 2; const plan = measure(info, views), sheet = compose(plan, views, { first, unit: unitK });
+    const doc = W().doc, src = solids.map((e) => e.id), exact = solids.every((e) => Kernel.hasBrep(e)), seen = exact && window.ThreadView ? ThreadView.standIn(solids) : { solids, threads: [], heavy: [] }, info = exact ? recognise(seen.solids.map((e) => Kernel.shapeOf(e)), seen.threads) : boxes(solids), views = viewsOf(solids, info, first), unitK = MM[doc.units] || 1; dec = unitK > 10 || Math.max(...info.box.map(([a, b]) => b - a)) < 10 ? 4 : 2; const plan = measure(info, views), sheet = compose(plan, views, { first, unit: unitK });
     const ens = (n, c, lt) => { if (!api.layerExists(n)) api.allLayers().push({ ...W().newLayer(n, c), ...(lt ? { lt } : {}) }); }; ens('HIDDEN', 8, 'HIDDEN'); ens('CENTER', 1, 'CENTER'); ens('DIMS', 3); ens('HATCH', 8);
     if (!doc.dimStyles.SHEET) doc.dimStyles = { ...doc.dimStyles, SHEET: { ...(doc.dimStyles['ISO-25'] || doc.dimStyles.Standard), txt: TXT, asz: TXT, exo: 0.8, exe: 1.25, dec: 2, scale: 1, lfac: 1, zsup: 'trail', anno: false } };
     const ents = [], view = (key, v, g, at, k, sec) => { const name = DV().newViewName(api); api.defineBlock(name, { base: P(0, 0), ents: [...DV().viewBlockEnts(g), ...(g.hatch || []).map((h) => ({ ...h, layer: 'HATCH' }))] }); ents.push({ type: 'insert', name, x: at.x, y: at.y, sx: k, sy: k, rot: 0, layer: '0', view: { src, hidden: g.hidden.length > 0, first, d: v.d, x: v.x, ...(sec ? { section: sec } : {}) }, auto3d: `view ${key}` }); };

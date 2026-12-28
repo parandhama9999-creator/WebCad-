@@ -1334,6 +1334,25 @@
     "options": []
   },
   {
+    "name": "EMBOSS",
+    "aliases": [
+      "TEXT3D",
+      "TEXTEMBOSS"
+    ],
+    "description": "Letters that stand on a flat or round face of a solid (a negative height cuts them in); in free space solid letters",
+    "options": [
+      "a negative height cuts them in"
+    ]
+  },
+  {
+    "name": "ENGRAVE",
+    "aliases": [
+      "TEXTENGRAVE"
+    ],
+    "description": "Letters cut into a flat or round face of a solid",
+    "options": []
+  },
+  {
     "name": "ERASE",
     "aliases": [
       "DEL",
@@ -3106,6 +3125,22 @@
     "aliases": [],
     "description": "Turns surfaces into solids of a given thickness",
     "options": []
+  },
+  {
+    "name": "THREAD",
+    "aliases": [
+      "TAPHOLE",
+      "TAPPEDHOLE",
+      "THREADS"
+    ],
+    "description": "Screw threads after the standard (metric, UNC, UNF, BSW, BSF): real threads on rods and in holes of solids, tapped holes, studs and threaded rods in 3D, end and side views in 2D",
+    "options": [
+      "metric",
+      "UNC",
+      "UNF",
+      "BSW",
+      "BSF"
+    ]
   },
   {
     "name": "TIME",

@@ -87,7 +87,7 @@ ok('3DORBIT restores orbit=false inside finally block', /try \{\s*yield req\([\s
 ok('SOLIDEDIT Shell defers via api.startCommand', /api\.startCommand\('SHELL'\)/.test(plus4Src));
 ok('Kernel.halfSpaceCut uses distance to bounding box center', /b = shape\.boundingBox\.bounds/.test(kernelSrc) && /cx - p\[0\]/.test(kernelSrc));
 ok('CAMERA restore calls View3D.setState and restores style/quality', /View3D\.setState\(/.test(renderSrc) && /View3D\.setStyle/.test(renderSrc));
-ok('Features enforces positive h on cylinder/cone/pyramid', /k === 'h' && op !== 'extrude'/.test(featuresSrc) && /k === 'h' && n\.op === 'extrude'/.test(featMgrSrc));
+ok('Features enforces positive h on cylinder/cone/pyramid', /k === 'h' && op !== 'extrude'/.test(featuresSrc) && /k === 'h' && \(?n\.op === 'extrude'/.test(featMgrSrc));
 
 /* 4. Plane-aware entities, picking, linetype scale & Batch 2/3 runtime tests */
 {

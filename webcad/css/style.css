@@ -433,6 +433,8 @@ button.rp-title.rp-more:hover { background: #3b4453; color: #fff; }
 #mtEditor textarea { display: block; min-height: 44px; min-width: 140px; max-width: 70vw; resize: both; border: none; outline: none; padding: 4px 6px; font-family: Arial, Helvetica, sans-serif; color: #111; background: transparent; tab-size: 4; }
 /* symbols and calculator */
 #palSymbols { width: 372px; height: 420px; resize: both; overflow: hidden; min-width: 240px; min-height: 220px; max-width: 96vw; max-height: 92vh; }
+.pal-body.th { display: flex; flex-direction: column; gap: 6px; } .pal-body.th label { display: grid; grid-template-columns: 82px 1fr; align-items: center; gap: 8px; } .pal-body.th select, .pal-body.th input[type=text] { height: 24px; background: var(--input); border: 1px solid #556073; padding: 0 6px; min-width: 0; width: 100%; }
+.pal-body.th label.chk { display: flex; gap: 7px; } #palThread { width: 262px; height: auto; } #thInfo { line-height: 1.45; min-height: 32px; }
 .pal-body.sy { display: flex; flex-direction: column; gap: 6px; }
 .sy-top { display: flex; gap: 6px; } .sy-top select, .sy-top input { height: 24px; background: var(--input); border: 1px solid #556073; padding: 0 6px; min-width: 0; flex: 1; }
 .sy-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(32px, 1fr)); gap: 3px; align-content: start; }

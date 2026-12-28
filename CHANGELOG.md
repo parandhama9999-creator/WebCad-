@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.164
+- **Threads (`THREAD`)**, one command for 3D and 2D: metric coarse and fine, UNC, UNF, BSW and BSF, right- and left-hand.
+  - In 3D one click on a rod or a hole of a solid cuts a real thread. The size follows from the diameter or is chosen; the pointer shows the turns before the click. On a flat face it makes tapped holes and studs, in a free place threaded rods.
+  - In 2D it draws the view from the end on a circle and the view from the side between two points, with simplified lines or with the teeth, and writes the size.
+  - `3DTO2D`, drawing views and `FLATSHOT` show threads by thin lines and tell their size.
+- **Letters on solids (`EMBOSS`, `ENGRAVE`)**: type the letters or click a text, click the place on a flat or round face, give the height or depth. Every font and language, symbols, bold and italic. `EMBOSS` in a free place makes solid letters.
+- Threads and letters stay in the feature history, where length and height can be changed or the feature switched off.
+
 ## v1.2.163
 **New**
 - **Bold, italic, underline, overline and strikethrough** for every text: single words in the text editor (buttons, `Ctrl+B`, `Ctrl+I`, `Ctrl+U`), whole texts, leaders and dimensions with the new buttons of the *Annotate → Text* panel or in Properties, words in table cells, and text styles. The look is drawn, printed (PDF, SVG) and kept in DXF and DWG. The text editor shows words as they will look, and keeps the sizes, colours, fonts and tabs that a text already has.

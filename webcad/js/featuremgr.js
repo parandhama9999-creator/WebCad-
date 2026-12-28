@@ -427,14 +427,14 @@ const FeatureMgr = (() => {
   }
   function paramEditor(parent, solid, rowInfo, depth) {
     const n = rowInfo.node, params = (Features.PARAMS[n.op] || []).filter(([k]) => typeof n[k] === 'number');
-    if (!params.length && !(n.op === 'fillet' || n.op === 'chamfer')) return;
+    if (!params.length && !['fillet', 'chamfer', 'thread', 'letters'].includes(n.op)) return;
     const box = mk('div', 'fm-params'); box.style.marginLeft = (22 + depth * 14) + 'px';
     for (const [k, lab] of params) {
       const l = mk('label', '', lab); const inp = document.createElement('input'); inp.type = 'number'; inp.step = 'any'; inp.value = String(Math.round(n[k] * 1e6) / 1e6);
       const POS = new Set(['L', 'W', 'H', 'r', 'r1', 'R', 'sides', 'd1', 'd2', 'h']);
       const apply = () => {
         const v = parseFloat(inp.value);
-        if (!isFinite(v) || (POS.has(k) && v <= 0 && !(k === 'h' && n.op === 'extrude')) || (k === 'sides' && v < 3)) { inp.value = String(n[k]); return; }
+        if (!isFinite(v) || (POS.has(k) && v <= 0 && !(k === 'h' && (n.op === 'extrude' || n.op === 'letters'))) || (k === 'sides' && v < 3)) { inp.value = String(n[k]); return; }
         const cur = byId(solid.id); if (!cur || !Features.valid(cur)) return;
         if (v === atPath(cur.feat, rowInfo.path)[k]) return;   // compare with the solid as it is now (the row may be out of date)
         rebuild(solid.id, Features.setParam(cur.feat, rowInfo.path, k, v));
@@ -500,7 +500,7 @@ const FeatureMgr = (() => {
           if (!hasH) row(T, 2, ICON.feat, 'No feature history', { dim: true, note: e.feat ? 'changed by a non-recording command' : 'imported or non-parametric' });
           rows.forEach((r) => {
             const fk = key + ':' + r.path.join('.'), isSel = sel.feat === fk;
-            const canOff = r.canOff || r.node.op === 'fillet' || r.node.op === 'chamfer';
+            const canOff = r.canOff || ['fillet', 'chamfer', 'thread', 'letters'].includes(r.node.op);
             row(T, 2 + r.depth, ICON.feat, Features.describe(r.node).replace(/ \(off\)$/, ''), {
               sel: isSel, dim: !!r.node.off,
               check: canOff ? !r.node.off : undefined, checkTip: 'Feature on / off',
