@@ -29,6 +29,7 @@ const nodes = new Map(block('*NODE, NSET=NALL').map((l) => { const v = l.split('
 eq('the tools touch the workpiece now, the workpiece stays', [Z('*NSET, NSET=NPUNCH')[0], Z('*NSET, NSET=NDIE')[1], Math.max(...[...nodes].filter(([i]) => i <= d.nBillet).map(([, q]) => q[2]))], [20, 0, 20]);
 eq('every element has its nodes, every set its elements', [block('*ELEMENT, TYPE=C3D10, ELSET=EBILLET').length, d.text.match(/\d+(?=, S[1-4]\n)/g).every((x) => new RegExp(`\n${x}, \\d+, \\d+, \\d+, \\d+`).test(d.text))], [48, true]);
 eq('only the side of a tool that can see the workpiece is there', [block('*SURFACE, NAME=SPUNCH, TYPE=ELEMENT').length, block('*SURFACE, NAME=SBILLET, TYPE=ELEMENT').length], [8, 48]);
+eq('the solver gets the limits that bring a closed die to the end', d.text.split('*STEP, NLGEOM, INC=2000\n')[1].split('\n*STATIC')[0].split('\n'), ['*CONTROLS, PARAMETERS=TIME INCREMENTATION', '11, 14, 9, 40, 14, 4, , 25', '0.4, 0.5, 0.75, 0.85, , , 1.5', '*CONTROLS, PARAMETERS=FIELD', '0.02, 0.05, , , 0.2']);
 eq('die stands still, punch goes the stroke', d.text.split('*STATIC')[1].split('*NODE FILE')[0].trim().split('\n').slice(2), ['NDIE, 1, 1, 0.0', 'NDIE, 2, 2, 0.0', 'NDIE, 3, 3, 0', 'NPUNCH, 1, 1, 0.0', 'NPUNCH, 2, 2, 0.0', 'NPUNCH, 3, 3, -6']);
 eq('friction and strain-hardened material', [/\*FRICTION\n0\.12, /.test(d.text), +block('*PLASTIC')[0].split(',')[0] > 550], [true, true]);
 

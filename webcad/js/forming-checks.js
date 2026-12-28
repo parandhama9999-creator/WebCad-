@@ -11,7 +11,8 @@ const FormingChecks = (() => {
   const DISCLAIMER = 'These checks are a guide for the first trial, not a release of the tools. Wear and life use assumed values and were not compared with tests; cracks inside the part are not checked.';
 
   /* a stage as it was solved: the same text means the same job */
-  const stageKey = (p) => JSON.stringify([p.d0, p.l0, p.eps0, p.matKey, p.tempC, p.reduction, p.friction, p.mode]);
+  const matId = (k) => { const o = k === 'OWN' && load('FeaMaterials', './fea-materials.js').DB.OWN; return o ? `OWN ${o.K} ${o.n} ${o.yieldMPa || 0} ${o.E} ${o.nu}` : k; };
+  const stageKey = (p) => JSON.stringify([p.d0, p.l0, p.eps0, matId(p.matKey), p.tempC, p.reduction, p.friction, p.mode]);
 
   /* the few numbers of a 2D result that are kept: never the mesh. nodes: last time step, mesh: with bottomNodes, topNodes, outerNodes */
   function summary({ params, mesh, nodes, peakKN, reached, renewed = 0, good = true, density = '' }) {

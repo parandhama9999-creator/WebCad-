@@ -25,6 +25,9 @@ const FormingStudio = (() => {
   const Mats = typeof FeaMaterials !== 'undefined' ? FeaMaterials : require('./fea-materials.js');
   const MATERIALS = Object.fromEntries(Mats.billetKeys().map((k) => [k, Mats.flowRow(k)]));
   const MAT_KEYS = Object.keys(MATERIALS);
+  /* the user's own material can come, change and go; it is saved with the study (ownMat) */
+  Object.defineProperty(MATERIALS, 'OWN', { enumerable: false, get: () => (Mats.DB.OWN ? Mats.flowRow('OWN') : undefined) });
+  const matKeys = () => (Mats.DB.OWN ? ['OWN', ...MAT_KEYS] : MAT_KEYS);
   const TOOLING_ROLES = ['Upper Punch', 'Lower Die Insert', 'Shrink Ring', 'Ejector Pin', 'Workpiece / Billet', 'Unassigned'];
 
   const TEMPLATES = {
@@ -93,12 +96,13 @@ const FormingStudio = (() => {
   }
 
   /* Said wherever loads are shown, for materials whose curve nobody has confirmed */
-  const matNote = (key) => (MATERIALS[key] && MATERIALS[key].published ? '' : 'The K and n of this material are typical values that are not confirmed by a published source: decide only with the certificate of your bar.');
+  const matNote = (key) => (key === 'OWN' && Mats.DB.OWN ? Mats.ownNote() : MATERIALS[key] && MATERIALS[key].published ? '' : 'The K and n of this material are typical values that are not confirmed by a published source: decide only with the certificate of your bar.');
 
   const checksOf = () => { if (typeof window !== 'undefined' && window.FormingChecks) return window.FormingChecks; try { if (typeof require !== 'undefined') return require('./forming-checks.js'); } catch (e) { /* not there */ } return null; };
 
   function sanitizeProject(raw) {
     const r = raw || {};
+    if (r.ownMat) Mats.setOwn(r.ownMat);
     const matKey = MATERIALS[r.matKey] ? r.matKey : 'C1018';
     const d0 = clamp(num(r.d0, 10), 0.5, 500);
     const l0 = clamp(num(r.l0, 30), 0.5, 1500);
@@ -117,6 +121,7 @@ const FormingStudio = (() => {
       l0,
       heldMm: clamp(num(r.heldMm, 0), 0, l0 * 0.95),      // end of the wire that sits in the die and is not headed
       matKey,
+      ownMat: r.ownMat || matKey === 'OWN' ? Mats.ownDef() : null,
       tempC: clamp(num(r.tempC, 20), -40, 1200),
       moldFit: {
         interferenceMm: clamp(num(mf.interferenceMm, 0.08), 0, 2),
@@ -519,6 +524,8 @@ const FormingStudio = (() => {
   let matSearch = '';
   let matCurveMode = 'hollomon';
   let customMatPts = [];
+  let ownOpen = false;
+  const ownForm = { name: '', kind: 'Steel', from: 'certificate', rm: '', rp: '', ag: '', K: '', n: '', y: '', eng: true, pts: [], msg: '' };
 
 
   const PAGES = [
@@ -632,7 +639,7 @@ const FormingStudio = (() => {
     ctx.fillText('σ (MPa)', 4, 11);
 
     const grp = (MATERIALS[highlightMatKey] || MATERIALS.C1018).group;
-    for (const k of MAT_KEYS.filter((q) => MATERIALS[q].group === grp).sort((x, y) => (x === highlightMatKey) - (y === highlightMatKey))) {
+    for (const k of matKeys().filter((q) => MATERIALS[q].group === grp).sort((x, y) => (x === highlightMatKey) - (y === highlightMatKey))) {
       const m = MATERIALS[k];
       const active = k === highlightMatKey;
       ctx.strokeStyle = m.color;
@@ -895,9 +902,9 @@ const FormingStudio = (() => {
     if (FP) {
       const defl = FP.pressDeflection(step.forceKN, 1500);
       const fm = (typeof window !== 'undefined' && window.FeaMaterials) || null;
-      const cCrit = fm ? fm.get(project.matKey).Ccrit : 0.72;
-      const dmg = FP.cockcroftLatham([{ eps: 0, sigma1: 0, sigmaEq: 1 }, { eps: step.totalEps, sigma1: step.sig * 0.45, sigmaEq: Math.max(1, step.sig) }], cCrit);
-      setTxt('#fsExtraPhys', `Rough guide, assumed values (surface tension 45% of σ, frame 1500 kN/mm): damage ${(dmg.ratio * 100).toFixed(0)}% · frame ${defl.toFixed(2)} mm`);
+      const cCrit = fm && fm.get(project.matKey).Ccrit;
+      const dmg = FP.cockcroftLatham([{ eps: 0, sigma1: 0, sigmaEq: 1 }, { eps: step.totalEps, sigma1: step.sig * 0.45, sigmaEq: Math.max(1, step.sig) }], cCrit || 0.72);
+      setTxt('#fsExtraPhys', `Rough guide, assumed values (surface tension 45% of σ, frame 1500 kN/mm): damage ${cCrit ? `${(dmg.ratio * 100).toFixed(0)}%` : 'not known for this material'} · frame ${defl.toFixed(2)} mm`);
     }
     drawForceChart(modal.querySelector('#fsForceCv'), st, simFrac);
     drawHollomonChart(modal.querySelector('#fsFlowCv'), project.matKey);
@@ -926,10 +933,39 @@ const FormingStudio = (() => {
     ]);
   }
 
+  /* A material of the user: from the certificate, a test curve, or K and n */
+  function ownPanel() {
+    const F = ownForm, set = (k) => ({ oninput: (e) => { F[k] = e.target.value; } }), box = (label, k, tip, w = 70) => el('label', { title: tip }, [`${label} `, el('input', { id: `fsOwn_${k}`, type: 'text', inputmode: 'decimal', value: F[k], style: `width:${w}px;`, ...set(k) })]);
+    const msg = el('div', { id: 'fsOwnMsg', class: 'fs-muted', style: 'margin:4px 0;' }, F.msg), kind = F.kind, o = project.matKey === 'OWN' && MATERIALS.OWN;
+    const E = () => Mats.get(Mats.KIND[F.kind] || 'C1018').E;
+    const use = () => {
+      const v = F.from === 'values' ? { K: F.K, n: F.n, how: 'values' } : F.from === 'curve' ? Mats.fitCurve(F.pts, { engineering: F.eng, E: E() }) : Mats.fromCertificate({ rm: F.rm, rp: F.rp, ag: F.ag, E: E() });
+      if (v.error) { F.msg = v.error; msg.textContent = v.error; return; }
+      const row = Mats.setOwn({ ...v, name: F.name, kind: F.kind, yieldMPa: (F.from === 'values' ? F.y : F.rp) || v.yieldMPa });
+      if (!row) { F.msg = 'K must be between 20 and 6000 MPa and n between 0 and 0.9.'; msg.textContent = F.msg; if (project.matKey === 'OWN') project.matKey = 'C1018'; project.ownMat = null; return; }
+      project.ownMat = Mats.ownDef(); project.matKey = 'OWN'; matGroupFilter = 'All'; matSearch = '';
+      F.msg = `In use: K = ${row.K} MPa, n = ${row.n}; tensile strength of this curve ${(row.K * Math.pow(row.n / Math.E, row.n)).toFixed(0)} MPa.${v.how === 'curve' ? ` Fitted to ${v.points} points up to a strain of ${v.strainTo.toFixed(2)}, at most ${v.offPct.toFixed(1)} % off.${v.percent ? ' The strain was read as percent.' : ''}` : ''}`;
+      renderPage();
+    };
+    const fields = F.from === 'values' ? [box('K (MPa)', 'K', 'Strength coefficient of σ = K·εⁿ'), box('n', 'n', 'Strain hardening exponent'), box('Yield Rp0.2 (MPa)', 'y', 'May stay empty: then the curve at 0.2 % strain')]
+      : F.from === 'curve' ? [el('label', { title: 'Two columns: strain, stress in MPa' }, ['CSV ', el('input', { id: 'fsOwnCsv', type: 'file', accept: '.csv,.txt', style: 'width:150px;', onchange: (e) => { const f = e.target.files && e.target.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { F.pts = Mats.parseMaterialCSV(String(rd.result || '')); F.msg = `${F.pts.length} points read.`; msg.textContent = F.msg; }; rd.readAsText(f); } })]),
+        el('label', { title: 'Tick it for a normal tensile test: force divided by the first cross-section. Leave it off for true stress over true strain.' }, [el('input', { id: 'fsOwnEng', type: 'checkbox', checked: F.eng, onchange: (e) => { F.eng = e.target.checked; } }), ' force / first area']), box('Yield Rp0.2 (MPa)', 'rp', 'May stay empty')]
+        : [box('Tensile strength Rm (MPa)', 'rm', 'From the certificate'), box('Yield Rp0.2 (MPa)', 'rp', 'From the certificate'), box('Uniform elongation Ag (%)', 'ag', 'Elongation at the largest force, not the elongation after fracture (A). Without it stainless steel and brass come out too soft.')];
+    return el('details', { id: 'fsOwn', class: 'fs-own', open: ownOpen || Boolean(o), ontoggle: (e) => { ownOpen = e.target.open; }, style: 'margin:6px 0;border:1px solid #cbd5e1;border-radius:6px;padding:4px 8px;' }, [
+      el('summary', { style: 'cursor:pointer;font-weight:600;' }, 'Own material: from a certificate, a test curve, or K and n'),
+      el('div', { class: 'fs-row', style: 'margin:6px 0;' }, [
+        box('Name', 'name', 'For the list and the report', 130),
+        el('label', { title: 'Gives stiffness, density and heat values' }, ['Kind ', el('select', { id: 'fsOwnKind', onchange: (e) => { F.kind = e.target.value; } }, Object.keys(Mats.KIND).map((k) => el('option', { value: k, selected: kind === k }, k)))]),
+        el('label', {}, ['From ', el('select', { id: 'fsOwnFrom', onchange: (e) => { F.from = e.target.value; F.msg = ''; ownOpen = true; renderPage(); } }, [['certificate', 'certificate'], ['curve', 'test curve (CSV)'], ['values', 'K and n']].map(([v, t]) => el('option', { value: v, selected: F.from === v }, t)))]),
+      ]),
+      el('div', { class: 'fs-row', style: 'margin:6px 0;' }, [...fields, el('button', { id: 'fsOwnUse', class: 'fs-pri', onclick: use }, 'Use this material')]), msg,
+    ]);
+  }
+
   function pageBillet() {
     const FM = Mats;
     const FP = (typeof window !== 'undefined' && window.FeaPhysics) || null;
-    const allKeys = MAT_KEYS;
+    const allKeys = matKeys();
     const groups = ['All', ...new Set(allKeys.map((k) => MATERIALS[k].group))];
     const b = calcBillet(project.d0, project.l0, project.matKey, project.heldMm);
     const tbody = el('tbody', {});
@@ -950,7 +986,7 @@ const FormingStudio = (() => {
           el('td', {}, m.n.toFixed(2)),
           el('td', {}, String(m.density)),
           el('td', {}, `${m.yieldKnown ? '' : '~'}${m.yieldMPa}`),
-          el('td', { title: m.published ? 'K and n agree with a published source' : 'Typical value, not confirmed by a published source' }, m.published ? 'published' : 'not confirmed'),
+          el('td', { title: k === 'OWN' ? Mats.ownNote() : m.published ? 'K and n agree with a published source' : 'Typical value, not confirmed by a published source' }, k === 'OWN' ? 'own' : m.published ? 'published' : 'not confirmed'),
         ]));
       }
     };
@@ -962,6 +998,7 @@ const FormingStudio = (() => {
       ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, w, h);
       const pad = { l: 44, r: 14, t: 18, b: 26 }, pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
       const m = FM.get(project.matKey);
+      if (!m.A) { ctx.fillStyle = '#e2e8f0'; ctx.font = '12px system-ui'; ctx.fillText('No Johnson–Cook values for this material', 24, h / 2); return; }
       const rates = [[1, '#38bdf8', '1/s'], [100, '#f97316', '100/s']];
       let maxS = 500;
       for (const [r] of rates) for (let i = 0; i <= 25; i++) maxS = Math.max(maxS, FP.jcFlowStress(m, (1.2 * i) / 25, r, project.tempC));
@@ -991,7 +1028,7 @@ const FormingStudio = (() => {
       }
     };
     const wrap = el('div', {}, [
-      el('h3', { class: 'fs-h3' }, `Billet Geometry & Material Library (${allKeys.length} billet materials)`),
+      el('h3', { class: 'fs-h3' }, `Billet Geometry & Material Library (${MAT_KEYS.length} billet materials)`),
       el('div', { class: 'fs-row' }, [
         el('label', {}, ['Name ', el('input', { type: 'text', value: project.name, oninput: (e) => { project.name = e.target.value; } })]),
         el('label', {}, ['Ø d₀ (mm) ', el('input', { type: 'number', min: '0.5', step: '0.5', value: String(project.d0), onchange: (e) => { project.d0 = clamp(num(e.target.value, 10), 0.5, 500); renderPage(); } })]),
@@ -1025,6 +1062,7 @@ const FormingStudio = (() => {
           } }),
         ]) : null,
       ]),
+      ownPanel(),
       el('div', { class: 'fs-split' }, [
         el('div', { style: 'overflow:auto;max-height:190px;' }, [
           el('table', { class: 'fs-tbl' }, [

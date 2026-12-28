@@ -107,7 +107,10 @@ const Fea3D = (() => {
     for (const T of tools) out.push(`*CONTACT PAIR, INTERACTION=DIEFACE, TYPE=${job.contact || 'NODE TO SURFACE'}`, `SBILLET, S${T.name}`);
     const fix = (T, move) => [1, 2, 3].map((k) => `N${T.name}, ${k}, ${k}, ${k === p.axis + 1 ? f(move) : '0.0'}`);
     const show = ['*NODE FILE, NSET=NBILLET, FREQUENCY=2', 'U', '*EL FILE, NSET=NBILLET, FREQUENCY=2', 'S, PEEQ', '*NODE PRINT, NSET=NPUNCH, TOTALS=ONLY', 'RF', '*END STEP'];
-    out.push('*STEP, NLGEOM, INC=2000', '*STATIC', '0.005, 1.0, 1e-7, 0.05', '*BOUNDARY', ...fix(tools[1], 0), ...fix(tools[0], p.dir * job.strokeMm), ...show);
+    /* At the edge of a die single nodes keep jumping between two faces of the tool. With the usual limits (0.5 % force, 16 iterations, 5 cuts) the
+     * solver gives up there. Here: 2 % at first; from the 10th iteration on 20 % of the mean nodal force is enough for the worst single node. The
+     * force on the punch stayed the same to 0.4 % with 5 and 20 %. */
+    out.push('*STEP, NLGEOM, INC=2000', '*CONTROLS, PARAMETERS=TIME INCREMENTATION', '11, 14, 9, 40, 14, 4, , 25', '0.4, 0.5, 0.75, 0.85, , , 1.5', '*CONTROLS, PARAMETERS=FIELD', '0.02, 0.05, , , 0.2', '*STATIC', '0.005, 1.0, 1e-7, 0.05', '*BOUNDARY', ...fix(tools[1], 0), ...fix(tools[0], p.dir * job.strokeMm), ...show);
     /* second step: the tools are gone, the part springs back */
     if (job.springback) { out.push('*STEP, NLGEOM, INC=500', '*STATIC', '0.1, 1.0, 1e-7, 0.5'); for (const T of tools) out.push('*MODEL CHANGE, TYPE=CONTACT PAIR, REMOVE', `SBILLET, S${T.name}`); out.push(...show); }
     return { text: out.join('\n') + '\n', nBillet: nB, eBillet: eB, nodes: nodes.length };

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.181
+**Forming Studio: your own material, five more alloys, and closed 3D dies.**
+- **Own material** (page *Billet & Material*): from a test curve (CSV), from a certificate, or from K and n. The formulas, both solvers and `PARTTOFORGE` use it, it is saved with the study in the drawing, and the report says where the values came from. Use it for alloys such as Monel 400, A-286 or 302HQ, for which we found no published curve.
+- A certificate with yield and tensile strength only is accepted, with a warning: for stainless steel and brass the loads can really be up to 30 % higher. Enter the uniform elongation as well, or a test curve.
+- **Five more materials with a published curve:** 1045 hot rolled, 4135 annealed, 2024-T4, 6061-T6 and phosphor bronze C510. 27 in all, 13 of them published.
+- **3D heading dies go to the end of the stroke.** Dies with a bore and a pin stopped at 37 to 88 % before. Three of them were solved to the end with the coarse mesh: chamfered edge with 1018 and with 304 stainless, rounded edge with 1018. The loads are 6 to 10 % above the formula for an open head. Other shapes can still stop early; the page says how far it came. Such a job takes about 5 to 20 minutes.
+- Damage and the Johnson–Cook curve are no longer shown for materials without such values.
+
 ## v1.2.180
 **Forming Studio: the solver result can be looked at, and 3D works for open tools.** Please work out designs of `PARTTOFORGE` made with v1.2.178 or v1.2.179 again.
 - **Result viewer:** click in the section for stress, strain and movement at that place; *Path* draws them along a line between two points; a slider turns everything below a limit grey; all time steps with *Play* and *Save Video*. The part can be shown and probed in the 3D view.

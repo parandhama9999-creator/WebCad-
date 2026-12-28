@@ -2,7 +2,7 @@
 /* Solves the solver files of Forming Studio with the CalculiX that is installed on this computer and compares the results with
  * formulas. Nothing is made up: without ccx it says so and stops.
  *   node tools/run-fea-benchmarks.js            prints the table (about a minute)
- *   node tools/run-fea-benchmarks.js --long     also a heading die with bore, chamfer and pin in 3D (some minutes)
+ *   node tools/run-fea-benchmarks.js --long     also three heading dies with bore and pin in 3D (about 15 minutes)
  *   node tools/run-fea-benchmarks.js --write    also writes it into docs/FEA-VALIDATION.md
  * With gmsh on the computer the 3D cases are solved too.
  *   CCX=C:\path\ccx.exe GMSH=C:\path\gmsh.exe node tools/...     when they are not on the PATH */
@@ -20,7 +20,7 @@ const version = ((ver.stdout || '') + (ver.stderr || '')).match(/Version\s+([\d.
 function solve(inp) {
   return new Promise((done) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadora-bench-')); fs.writeFileSync(path.join(dir, 'job.inp'), inp);
-    const p = spawn(CCX, ['job'], { cwd: dir, env: { ...process.env, OMP_NUM_THREADS: '1' } }), t = setTimeout(() => p.kill(), LONG ? 1200000 : 180000); let log = '';
+    const p = spawn(CCX, ['job'], { cwd: dir, env: { ...process.env, OMP_NUM_THREADS: '1' } }), t = setTimeout(() => p.kill(), LONG ? 5400000 : 180000); let log = '';
     p.stdout.on('data', (d) => { log = (log + d).slice(-20000); }); p.stderr.on('data', () => {});
     p.on('close', () => { clearTimeout(t); const f = (x) => { try { return fs.readFileSync(path.join(dir, 'job.' + x), 'utf8'); } catch { return ''; } }; const r = { frd: f('frd'), dat: f('dat'), ok: /Job finished/.test(log), log }; fs.rmSync(dir, { recursive: true, force: true }); done(r); });
   });
@@ -100,10 +100,13 @@ if (gmsh) {
       let on = false; for (const l of r.frd.split('\n')) { if (l.startsWith('    2C')) on = true; else if (l.startsWith(' -3')) on = false; else if (on && l.startsWith(' -1')) { const v = (l.slice(13).match(/.{12}/g) || []).map(Number), id = +l.slice(3, 13); if (id <= r.nBillet && U[id]) { if (Math.abs(v[2] - 15) < 1e-6) top.push(15 + U[id][2]); else if (Math.abs(v[2]) < 1e-6) top.push(-U[id][2]); } } }
       const h = top.reduce((x, y) => x + y, 0) / (top.length / 2); says('3D: height after springback, 10.5 mm in the dies, without friction', `${h.toFixed(3)} mm (expected ${(10.5 * (1 + load(up({ friction: 0 })) / ((Math.PI * 25 * 15) / 10.5) * 1000 / FD.ELASTIC_PROPS.C1018.E)).toFixed(3)})`, Math.abs(h - 10.5245) < 0.02);
     });
-  if (LONG) jobs.unshift(async () => {      // may stop before the end: then the force where it stopped is compared, and the row says so
-    const r = await press3D('Cylinder(1)={0,0,-22, 0,0,40, 5}; Cylinder(2)={0,0,20, 0,0,8, 14}; Cylinder(3)={0,0,-22, 0,0,22, 15}; Cylinder(10)={0,0,-22, 0,0,22, 5.05}; Cone(11)={0,0,-1, 0,0,1, 5.05, 6.05}; BooleanDifference(20)={Volume{3};Delete;}{Volume{10,11};Delete;}; Cylinder(4)={0,0,-32, 0,0,8, 4.8};',
-      [box3('billet', [10, 10, 40], [0, 0, -2]), box3('punch', [28, 28, 8], [0, 0, 24]), box3('die', [9.6, 9.6, 8], [0, 0, -28]), box3('die', [30, 30, 22], [0, 0, -11])], { strokeMm: 9 }), f = forces3(r), z = f[f.length - 1] || { time: 0, forceKN: 0 }, F = load({ mode: 'heading', d0: 10, l0: 18, matKey: 'C1018', reduction: Math.max(0.05, 0.5 * z.time), friction: 0.1 });
-    says('3D: head on a shank, bore with chamfer, pin; 18 to 9 mm', `${z.time > 0.999 ? 'to the end' : `**stopped at ${(z.time * 100).toFixed(0)} % of the stroke**`}; force there ${z.forceKN.toFixed(1)} kN, formula without the chamfer ${F.toFixed(1)} kN`, z.time > 0.5 && Math.abs(z.forceKN / F - 1) < 0.15);
+  /* dies with a bore and a pin: closed, so the metal can only go up into the head. The force at the end is held against the formula of an open head */
+  const PIN = 'Cylinder(1)={0,0,-22, 0,0,40, 5}; Cylinder(2)={0,0,20, 0,0,8, 14}; Cylinder(4)={0,0,-32, 0,0,8, 4.8};', HEADS = {
+    'bore with chamfer': `${PIN} Cylinder(3)={0,0,-22, 0,0,22, 15}; Cylinder(10)={0,0,-22, 0,0,22, 5.05}; Cone(11)={0,0,-1, 0,0,1, 5.05, 6.05}; BooleanDifference(20)={Volume{3};Delete;}{Volume{10,11};Delete;};`,
+    'bore with rounded edge': `${PIN} Point(101)={5.05,0,-22}; Point(102)={15,0,-22}; Point(103)={15,0,0}; Point(104)={6.55,0,0}; Point(105)={6.55,0,-1.5}; Point(106)={5.05,0,-1.5}; Line(101)={101,102}; Line(102)={102,103}; Line(103)={103,104}; Circle(104)={104,105,106}; Line(105)={106,101}; Curve Loop(101)={101:105}; Plane Surface(101)={101}; Extrude{{0,0,1},{0,0,0},2*Pi}{Surface{101};} Recursive Delete{Surface{101};}` };
+  if (LONG) for (const [name, shapes, matKey, friction] of [['bore with chamfer', HEADS['bore with chamfer'], 'C1018', 0.1], ['bore with chamfer', HEADS['bore with chamfer'], 'SS304', 0.2], ['bore with rounded edge', HEADS['bore with rounded edge'], 'C1018', 0.1]]) jobs.unshift(async () => {
+    const r = await press3D(shapes, [box3('billet', [10, 10, 40], [0, 0, -2]), box3('punch', [28, 28, 8], [0, 0, 24]), box3('die', [9.6, 9.6, 8], [0, 0, -28]), box3('die', [30, 30, 22], [0, 0, -11])], { strokeMm: 9, matKey, friction }), f = forces3(r), z = f[f.length - 1] || { time: 0, forceKN: 0 }, F = load({ mode: 'heading', d0: 10, l0: 18, matKey, reduction: Math.max(0.05, 0.5 * z.time), friction });
+    says(`3D: head on a shank, ${name}, pin; 18 to 9 mm, ${FD.ELASTIC_PROPS[matKey].name}, friction ${friction.toFixed(2)}`, `${z.time > 0.999 ? 'to the end' : `**stopped at ${(z.time * 100).toFixed(0)} % of the stroke**`}; force there ${z.forceKN.toFixed(1)} kN, formula of an open head ${F.toFixed(1)} kN`, z.time > 0.999 && Math.abs(z.forceKN / F - 1) < 0.15);
   });
 }
 /* new elements on the way against one mesh to the end: the limit is set so high that a new mesh is needed */

@@ -12,12 +12,25 @@
 | Page | What to do there |
 |---|---|
 | 1 Start | Choose a template close to your part. |
-| 2 Billet & Material | Wire diameter, length, and the length held in the die (it is not upset). The list says which materials have a published curve. |
+| 2 Billet & Material | Wire diameter, length, and the length held in the die (it is not upset). The list says which materials have a published curve. *Own material* takes your certificate or test curve. |
 | 3 Dies, Punch & Mold | Interference of the shrink ring. For 3D: *Import 3D Solids* and give every solid its role. |
 | 4 Press & Friction | Up to five stages. Hardness is carried on from stage to stage; tick *Annealed before this stage* if it is taken away. |
 | 5 2D Forming View | Load, strain and stress along the stroke, defects and tool life. The coloured part is an illustration. |
 | 6 3D Preview & FEA | Solve a stage and look at the result. |
 | 7 Report & Export | Table, CSV, HTML, print. *Save to Drawing* keeps the study in the drawing. |
+
+## Own material
+
+Use this for every alloy that is not in the list, and for every decision: open *Own material* on page 2.
+
+| From | What you need | How good |
+|---|---|---|
+| test curve (CSV) | Two columns, strain and stress in MPa. Tick *force / first area* for a normal tensile test. | Best. The page says how far the curve is off at most. |
+| certificate | Tensile strength Rm **and** uniform elongation Ag (at the largest force, not the elongation after fracture A) | Good up to that strain. |
+| certificate | Only Rm and yield strength Rp0.2 | Stainless steel and brass can really need up to 30 % more load. |
+| K and n | From a data sheet or your laboratory | As good as its source. |
+
+*Kind* sets stiffness, density and heat values. The formulas, both solvers and `PARTTOFORGE` then use this material, it is saved with the study in the drawing, and the report says where K and n came from. Damage and the Johnson–Cook curve are not shown for it, because nothing is known about them.
 
 ## Defects and tool life
 
@@ -54,7 +67,7 @@ If a program is not found, choose the file yourself on page 6 (*Set ccx Path*, *
 
 1. Page 6 shows both programs with their version.
 2. Press **Run Self-Test**. It presses a bar whose force is known exactly. *PASSED* means within 3 %. After *FAILED*, do not use this solver version.
-3. If you have Node.js and the source of Cadora: `node tools/run-fea-benchmarks.js` solves 39 cases and compares them.
+3. If you have Node.js and the source of Cadora: `node tools/run-fea-benchmarks.js` solves 44 cases and compares them.
 
 ### What the computer needs
 
@@ -65,7 +78,7 @@ Measured on four processor cores under Linux; other computers will differ.
 | 2D, coarse to fine mesh | 1 to 15 s |
 | 2D with a new mesh on the way | 10 to 30 s |
 | 3D bar between plates, coarse / medium | about 15 s / 50 s |
-| 3D heading die with bore and chamfer | ten minutes to more than an hour, and it may stop early |
+| 3D heading die with bore and chamfer or rounded edge, coarse mesh | 5 to 20 minutes; with a finer mesh much longer, not tried to the end by us |
 
 A 3D job may run for up to four hours, then it is stopped. *Cancel* stops it at any time.
 

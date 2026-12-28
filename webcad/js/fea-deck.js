@@ -21,6 +21,8 @@ const FeaDeck = (() => {
   /* Materials come from the one list in fea-materials.js; density in t/mm3 */
   const Mats = typeof FeaMaterials !== 'undefined' ? FeaMaterials : require('./fea-materials.js');
   const ELASTIC_PROPS = Object.fromEntries(Mats.billetKeys().map((k) => { const m = Mats.flowRow(k); return [k, { ...m, density: m.density * 1e-9 }]; }));
+  /* the user's own material can change at any time */
+  Object.defineProperty(ELASTIC_PROPS, 'OWN', { enumerable: false, get: () => { if (!Mats.DB.OWN) return undefined; const m = Mats.flowRow('OWN'); return { ...m, density: m.density * 1e-9 }; } });
 
   /* CalculiX expands an axisymmetric model to a 2 degree slice and prints the forces of that slice:
    * the whole part has 360 / 2 = 180 times as much. */
