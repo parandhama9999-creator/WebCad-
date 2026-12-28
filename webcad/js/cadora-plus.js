@@ -559,9 +559,17 @@
     if (!e || (e.type !== 'circle' && e.type !== 'arc')) { api.log('Select an arc, a circle or an arc segment of a polyline.'); return; }
     const U = typeof window !== 'undefined' && window.WebCADUpdates;
     const assoc = U && U.assocForCurve ? U.assocForCurve([raw], raw.id, e) : null;
-    const mk = (c) => ({ type: 'dim', kind: 'rad', x1: e.cx, y1: e.cy, r: e.r, ...(e.type === 'arc' ? { a1: e.a1, a2: e.a2 } : {}), ox: c.x, oy: c.y, ...(assoc ? { assoc } : {}), dimstyle: api.S.dimStyle });
-    api.preview = (c) => [mk(c)];
-    const p = yield req('point', 'Specify dimension line location', { noSnap: true }); if (isPt(p)) api.add(mk(p));
+    const pl = raw.plane, flat = (p) => (pl ? Ent.planeFromPlan(pl, p) : p);
+    const base = { type: 'dim', kind: 'rad', x1: e.cx, y1: e.cy, r: e.r, ...(e.type === 'arc' ? { a1: e.a1, a2: e.a2 } : {}), ...(pl ? { plane: Ent.clone(pl) } : {}), ...(assoc ? { assoc } : {}), dimstyle: api.S.dimStyle };
+    const mk = (o, centre, jog) => { const q = flat(o), d = { ...base, ox: q.x, oy: q.y }; return { ...d, jogr: Ent.radJogOf(d, centre ? flat(centre) : null, jog ? flat(jog) : null) }; };
+    const start = r.pt || { x: e.cx + e.r, y: e.cy };
+    api.preview = (c) => [mk(start, c)];
+    const cen = yield req('point', 'Specify the place to show as centre <automatic>', { noSnap: true }), centre = isPt(cen) ? cen : null;
+    api.preview = (c) => [mk(c, centre)];
+    const at = yield req('point', 'Specify dimension line location', { noSnap: true }); if (!isPt(at)) return;
+    api.preview = (c) => [mk(at, centre, c)];
+    const jog = yield req('point', 'Specify the place of the jog <in the middle>', { noSnap: true });
+    api.preview = null; api.add(mk(at, centre, isPt(jog) ? jog : null));
   }
   function* QDIM(api) {
     const ids = yield* sel(api, 'Select geometry to dimension'); if (!ids) return;
@@ -832,7 +840,7 @@
   function* CELTSCALE(api) {
     const cur = W().doc.curLtScale != null ? W().doc.curLtScale : 1;
     const v = yield req('number', `Enter new current entity linetype scale <${cur}>`, { default: cur });
-    if (typeof v === 'number' && v > 0) { W().doc.curLtScale = v; W().markDirty(); W().refreshAll(); api.log(`CELTSCALE = ${v}`); }
+    if (typeof v === 'number' && v > 0) { W().doc.curLtScale = v; api.markDirty(); W().refreshAll(); api.log(`CELTSCALE = ${v}`); }
   }
   function* LWEIGHT(api) { yield* currentProp(api, 'lineweight (mm)', 'curLw', (s) => { const w = parseFloat(s); return w >= 0 && w <= 2.11 ? w : null; }); }
   function* COLOR(api) { yield* currentProp(api, 'color (1-255)', 'curColor', (s) => { const c = parseInt(s, 10); return c >= 1 && c <= 255 ? c : null; }); }

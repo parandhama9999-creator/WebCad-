@@ -3647,10 +3647,12 @@ const Commands = (() => {
       const t = String(s == null ? '' : s);
       return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
     };
-    const rows = Array.isArray(e.data) ? e.data : [];
-    const csv = rows.map((row) => (Array.isArray(row) ? row : []).map(escCsv).join(',')).join('\n');
-    const fname = `${(e.title || 'table').replace(/[^\w-]+/g, '_')}.csv`;
-    if (api.download) api.download(fname, csv, 'text/csv');
+    const cells = Array.isArray(e.cells) ? e.cells : e.data || [], n = Math.max(0, (e.cols || []).length, ...cells.map((row) => (row || []).length));
+    const say = (s) => Ent.ctrlCodes(Ent.isRichCell(String(s ?? '')) && typeof MText !== 'undefined' ? MText.plain(String(s)) : String(s ?? ''));      // plain letters, without codes for their look
+    const rows = cells.map((row) => Array.from({ length: Array.isArray(e.cells) ? n : (row || []).length }, (_, i) => say((row || [])[i])));
+    const csv = rows.map((row) => row.map(escCsv).join(',')).join('\n');
+    const fname = `${String(e.title || (e.titleRow && rows[0] && rows[0][0]) || 'table').replace(/[^\w-]+/g, '_')}.csv`;
+    if (api.download) api.download(fname, '\ufeff' + csv, 'text/csv');      // the mark tells spreadsheets that Ø and ± are UTF-8
     else if (typeof IO !== 'undefined' && IO.download) IO.download(fname, csv, 'text/csv');
     api.log(`Exported ${rows.length} table row(s) to ${fname}.`);
   }

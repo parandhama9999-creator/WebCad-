@@ -711,16 +711,88 @@ const Kernel = (() => {
       return R.cast(mk.Shape());
     } finally { mk.delete(); }
   }
-  /* network of curves (SURFNETWORK) */
+  /* Surface through a network of curves (SURFNETWORK). Curves in two directions, each of one crossing each of the other: the surface
+     that contains all of them (sum of the two families of blended curves less the net of their crossing points). Curves in one direction
+     only: a surface from one to the next. Curves joined at their ends: a patch. */
   function networkSurface(ents) {
-    const gen = new oc.BRepFill_Generator();
+    const N = 240, sub = (p, q) => [p[0] - q[0], p[1] - q[1], p[2] - q[2]], dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2], far = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+    const curves = ents.map((e) => {      // points along the curve, evenly by length within each of its parts
+      const w = wireOfEnt(e), edges = w.edges, runs = edges.map((d) => { const n = Math.max(8, Math.ceil(N / edges.length)), l = []; for (let i = 0; i <= n; i++) l.push(d.pointAt(i / n).toTuple()); return l; });
+      const near = (p, q) => far(p, q) < 1e-6 * (1 + Math.hypot(...p));
+      if (runs.length > 1 && !near(runs[0][runs[0].length - 1], runs[1][0]) && !near(runs[0][runs[0].length - 1], runs[1][runs[1].length - 1])) runs[0].reverse();
+      const pts = runs[0].slice(); let corner = false;
+      for (const l of runs.slice(1)) {
+        if (!near(l[0], pts[pts.length - 1])) l.reverse();
+        const u = sub(pts[pts.length - 1], pts[pts.length - 2]), v = sub(l[1], l[0]); if (dot(u, v) < 0.98 * Math.hypot(...u) * Math.hypot(...v)) corner = true;
+        pts.push(...l.slice(1));
+      }
+      const len = [0]; for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + far(pts[i], pts[i - 1]));
+      return { w, pts, len, corner, closed: near(pts[0], pts[pts.length - 1]) };
+    });
+    if (curves.length < 2) throw new Error('select at least 2 curves');
+    const all = curves.flatMap((c) => c.pts), size = Math.hypot(...[0, 1, 2].map((k) => all.reduce((m, p) => Math.max(m, p[k]), -Infinity) - all.reduce((m, p) => Math.min(m, p[k]), Infinity)));
+    const at = (c, s) => { const L = c.len; let lo = 0, hi = L.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (L[m] <= s) lo = m; else hi = m; } const t = (s - L[lo]) / Math.max(L[hi] - L[lo], 1e-15), p = c.pts[lo], q = c.pts[hi]; return [0, 1, 2].map((k) => p[k] + (q[k] - p[k]) * t); };
+    const meet = (A, B) => {      // lengths along both at which they come closest
+      let best = [Infinity, 0, 0];
+      for (let i = 1; i < A.pts.length; i++) for (let j = 1; j < B.pts.length; j++) {
+        const p = A.pts[i - 1], q = B.pts[j - 1], la = A.len[i] - A.len[i - 1], lb = B.len[j] - B.len[j - 1]; if (far(p, q) - la - lb > best[0]) continue;
+        const u = sub(A.pts[i], p), v = sub(B.pts[j], q), w = sub(p, q), a = dot(u, u), b = dot(u, v), c = dot(v, v), d = dot(u, w), e = dot(v, w), D = a * c - b * b, clamp = (x) => Math.max(0, Math.min(1, x));
+        let s = D > 1e-14 * a * c ? clamp((b * e - c * d) / D) : 0, t = c ? clamp((b * s + e) / c) : 0; s = a ? clamp((b * t - d) / a) : 0;
+        const g = far([0, 1, 2].map((k) => p[k] + u[k] * s), [0, 1, 2].map((k) => q[k] + v[k] * t)); if (g < best[0] - 1e-12) best = [g, A.len[i - 1] + la * s, B.len[j - 1] + lb * t];
+      }
+      return best[0] < size * 1e-3 ? best : null;
+    };
+    const X = curves.map((A, i) => curves.map((B, j) => (j > i ? meet(A, B) : null))); X.forEach((row, i) => row.forEach((x, j) => { if (x && j > i) X[j][i] = [x[0], x[2], x[1]]; }));
+    if (X.every((row) => row.every((x) => !x))) return ruledThrough(curves, far);
+    const side = curves.map(() => -1); let two = true;
+    side.forEach((x, s0) => { if (x >= 0) return; side[s0] = 0; const todo = [s0]; while (todo.length) { const i = todo.pop(); X[i].forEach((m, j) => { if (!m) return; if (side[j] < 0) { side[j] = 1 - side[i]; todo.push(j); } else if (side[j] === side[i]) two = false; }); } });
+    let U = curves.map((c, i) => i).filter((i) => side[i] === 0), V = curves.map((c, i) => i).filter((i) => side[i] === 1);
+    const ends = curves.every((c, i) => !c.closed && X[i].filter((x) => x && (x[1] < size * 1e-3 || c.len[c.len.length - 1] - x[1] < size * 1e-3)).length === 2 && X[i].filter(Boolean).length === 2);
+    if (!two || U.length < 2 || V.length < 2) { if (ends) return filledSurface(ents); throw new Error('the curves must run in two directions, at least two each way, or all in one direction without touching'); }
+    if (U.some((i) => V.some((j) => !X[i][j]))) throw new Error('every curve of one direction must cross every curve of the other');
+    if (curves.some((c) => c.corner)) throw new Error('a curve has a sharp corner; use smooth curves, or a separate surface on each side of the corner');
+    if (curves.some((c) => c.closed)) throw new Error('closed curves cannot be used in a network of two directions');
+    // the order of the curves, and the same sense for all of one direction
+    const order = (F, other) => F.slice().sort((i, j) => X[other][i][1] - X[other][j][1]);
+    V = order(V, U[0]); U = order(U, V[0]);
+    const along = (F, O) => new Map(F.map((i) => { const s = O.map((j) => X[i][j][1]), back = s[s.length - 1] < s[0]; if (s.some((x, k) => k && (back ? s[k - 1] - x : x - s[k - 1]) < size * 1e-6)) throw new Error('the curves cross in a different order'); return [i, s]; }));
+    const sU = along(U, V), sV = along(V, U), share = (F, m) => { const n = m.get(F[0]).length, out = Array(n).fill(0); for (const i of F) { const s = m.get(i), L = s[n - 1] - s[0]; s.forEach((x, k) => { out[k] += (x - s[0]) / L / F.length; }); } out[0] = 0; out[n - 1] = 1; return out; };
+    const u = share(U, sU), v = share(V, sV);
+    const on = (i, s, t) => { const f = smooth(t, s), c = curves[i]; return (x) => at(c, f(x)); };
+    const cU = U.map((i) => on(i, sU.get(i), u)), cV = V.map((j) => on(j, sV.get(j), v)), bu = u.map((x, k) => through(u, u.map((y, q) => (q === k ? 1 : 0)))), bv = v.map((x, k) => through(v, v.map((y, q) => (q === k ? 1 : 0))));
+    const net = V.map((j, k) => U.map((i, q) => cU[q](u[k])));
+    const grid = (t) => { const o = [], per = Math.max(3, Math.ceil(30 / (t.length - 1))); t.forEach((x, k) => { if (k) for (let q = 1; q <= per; q++) o.push(t[k - 1] + (x - t[k - 1]) * q / per); else o.push(x); }); return o; }, gu = grid(u), gv = grid(v);
+    const A2 = new oc.NCollection_Array2_gp_Pnt(1, gu.length, 1, gv.length), lu = gu.map((x) => bu.map((b) => b(x))), lv = gv.map((y) => bv.map((b) => b(y))), pu = cU.map((c) => gu.map((x) => c(x))), pv = cV.map((c) => gv.map((y) => c(y)));
+    for (let i = 0; i < gu.length; i++) for (let j = 0; j < gv.length; j++) {
+      const p = [0, 1, 2].map((k) => { let s = 0; for (let q = 0; q < U.length; q++) s += lv[j][q] * pu[q][i][k]; for (let q = 0; q < V.length; q++) { s += lu[i][q] * pv[q][j][k]; for (let w = 0; w < U.length; w++) s -= lu[i][q] * lv[j][w] * net[q][w][k]; } return s; });
+      const g = new oc.gp_Pnt(p[0], p[1], p[2]); A2.SetValue(i + 1, j + 1, g); g.delete();
+    }
+    const fit = new oc.GeomAPI_PointsToBSplineSurface();
     try {
-      for (const e of ents) gen.AddWire(wireOfEnt(e).wrapped);
-      const range = new oc.Message_ProgressRange();
-      gen.Perform(range);
-      range.delete();
-      return R.cast(gen.Shell());
-    } finally { gen.delete(); }
+      fit.Interpolate(A2, false); if (!fit.IsDone()) throw new Error('no surface can be made from those curves');
+      const mk = new oc.BRepBuilderAPI_MakeFace(fit.Surface(), 1e-6); try { return R.cast(mk.Face()); } finally { mk.delete(); }
+    } finally { fit.delete(); A2.delete(); }
+  }
+  /* curves in one direction, none touching another: sorted across, turned to the same sense, a surface from one to the next */
+  function ruledThrough(curves, far) {
+    if (curves.some((c) => c.closed) && curves.some((c) => !c.closed)) throw new Error('closed and open curves cannot be mixed');
+    const mid = (c) => (c.closed ? [0, 1, 2].map((k) => c.pts.reduce((s, p) => s + p[k], 0) / c.pts.length) : c.pts[c.pts.length >> 1]), m = curves.map(mid);
+    let pair = [0, 0, -1]; m.forEach((p, i) => m.forEach((q, j) => { if (far(p, q) > pair[2]) pair = [Math.min(i, j), Math.max(i, j), far(p, q)]; }));
+    const d = [0, 1, 2].map((k) => m[pair[1]][k] - m[pair[0]][k]), place = (p) => [0, 1, 2].reduce((s, k) => s + p[k] * d[k], 0), row = curves.map((c, i) => [c, place(m[i])]).sort((a, b) => a[1] - b[1]).map((a) => ({ c: a[0], a: a[0].pts[0], b: a[0].pts[a[0].pts.length - 1], turn: false }));
+    row.forEach((q, i) => { if (!i || q.c.closed) return; const p = row[i - 1]; if (far(p.a, q.b) + far(p.b, q.a) < far(p.a, q.a) + far(p.b, q.b)) { [q.a, q.b] = [q.b, q.a]; q.turn = true; } });
+    return R.loft(row.map((q) => (q.turn ? reversedWire(q.c.w) : q.c.w)), { ruled: false }, true);
+  }
+  /* smooth curve y(x) through the points (natural cubic spline; two points: a line) */
+  function through(x, y) {
+    const n = x.length, h = x.slice(1).map((q, i) => q - x[i]), m = Array(n).fill(0), c = Array(n).fill(0), z = Array(n).fill(0);
+    for (let i = 1; i < n - 1; i++) { const l = 2 * (h[i - 1] + h[i]) - h[i - 1] * c[i - 1]; c[i] = h[i] / l; z[i] = (6 * ((y[i + 1] - y[i]) / h[i] - (y[i] - y[i - 1]) / h[i - 1]) - h[i - 1] * z[i - 1]) / l; }
+    for (let i = n - 2; i > 0; i--) m[i] = z[i] - c[i] * m[i + 1];
+    return (t) => { let i = 0; while (i < n - 2 && t > x[i + 1]) i++; const a = (x[i + 1] - t) / h[i], b = (t - x[i]) / h[i]; return a * y[i] + b * y[i + 1] + ((a * a * a - a) * m[i] + (b * b * b - b) * m[i + 1]) * h[i] * h[i] / 6; };
+  }
+  /* the same without turning back: y rises or falls all the way (slopes held within three times the neighbouring steps) */
+  function smooth(x, y) {
+    const n = x.length, h = x.slice(1).map((q, i) => q - x[i]), d = h.map((q, i) => (y[i + 1] - y[i]) / q), m = y.map((q, i) => (i === 0 ? d[0] : i === n - 1 ? d[n - 2] : 3 * (h[i - 1] + h[i]) / ((2 * h[i] + h[i - 1]) / d[i - 1] + (h[i] + 2 * h[i - 1]) / d[i])));
+    return (t) => { let i = 0; while (i < n - 2 && t > x[i + 1]) i++; const s = (t - x[i]) / h[i], s2 = s * s, s3 = s2 * s; return (2 * s3 - 3 * s2 + 1) * y[i] + (s3 - 2 * s2 + s) * h[i] * m[i] + (3 * s2 - 2 * s3) * y[i + 1] + (s3 - s2) * h[i] * m[i + 1]; };
   }
   /* profile swept along a path (SURFSWEEP) */
   function sweepSurface(profile, pathEnt) {

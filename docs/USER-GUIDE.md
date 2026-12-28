@@ -145,7 +145,7 @@ Cadora follows standard AutoCAD 2027 drafting ergonomics so existing CAD users f
   - `BREAK` (`BR`), `BREAKATPOINT`, `JOIN` (`J`), `LENGTHEN` (`LEN` — Delta, Percent, Total, Dynamic).
 - **Arrays, Polyline/Spline Editing & Cleanup:**
   - `ARRAYRECT`, `ARRAYPOLAR`, `ARRAYPATH`, `-ARRAY`, `ARRAYCLOSE`.
-  - `PEDIT` (`PE`), `MPEDIT`, `SPLINEDIT` (`SPE`), `MLEDIT`, `EXPLODE` (`X`), `OVERKILL` (remove duplicates & merge collinear segments), `FLATTEN` (`Z=0`), `PURGE` (`PU`).
+  - `PEDIT` (`PE`), `MPEDIT`, `SPLINEDIT` (`SPE`), `MLEDIT` (join, cut, close, open or delete multilines), `EXPLODE` (`X`), `OVERKILL` (remove duplicates & merge collinear segments), `FLATTEN` (`Z=0`), `PURGE` (`PU`).
 - **Visibility & Draw Order:**
   - `DRAWORDER` (`DR`), `TEXTTOFRONT`, `HATCHTOBACK`, `HIDEOBJECTS`, `ISOLATEOBJECTS`, `UNISOLATEOBJECTS` (`UNHIDE`).
 - **Grips & Hover Grip Menu:** Select any object to drag blue square/diamond grips directly (stretch endpoints, move center, resize radius, adjust dimension line/arrows cleanly); hover over a grip for a quick-action context menu.
@@ -156,7 +156,7 @@ Cadora follows standard AutoCAD 2027 drafting ergonomics so existing CAD users f
 
 ### Annotation Dimension Commands
 - **`DIM` (Smart Dimension):** Automatically detects hovered lines, circles, arcs, or polylines to create linear, aligned, radius, or diameter dimensions (or pick two points).
-- **`DIMLINEAR` (`DLI`), `DIMALIGNED` (`DAL`), `DIMANGULAR` (`DAN`), `DIMRADIUS` (`DRA`), `DIMDIAMETER` (`DDI`), `DIMARC` (`DAR`), `DIMORDINATE` (`DOR`), `DIMBASELINE` (`DBA`), `DIMCONTINUE` (`DCO`), `DIMJOGGED` (`DJO`), `DIMJOGLINE`.**
+- **`DIMLINEAR` (`DLI`), `DIMALIGNED` (`DAL`), `DIMANGULAR` (`DAN`), `DIMRADIUS` (`DRA`), `DIMDIAMETER` (`DDI`), `DIMARC` (`DAR`), `DIMORDINATE` (`DOR`), `DIMBASELINE` (`DBA`), `DIMCONTINUE` (`DCO`), `DIMJOGGED` (`DJO`), `DIMJOGLINE`.** `DIMJOGGED` is a radius whose centre lies far away: pick the arc, the place to show as centre, the dimension line and the jog (Enter: automatic).
 - **`DIMSTYLE` (`D`), `DIMOVERRIDE`, `DIMREGEN`, `CENTERMARK` (`CM`), `CENTERLINE` (`CL`):** Full style control (arrowheads, extension offsets, primary/alternate units, zero suppression, symmetric/deviation/limits/basic tolerances with top/middle/bottom justification).
 
 ### Bidirectional Associative Dimensions (`object ↔ dim`)
@@ -191,7 +191,7 @@ All newly placed `DIM`, `DIMLINEAR`, `DIMALIGNED`, `DIMRADIUS`, `DIMDIAMETER`, `
 - **Calculator (`QUICKCALC`, `CALCULATOR`):** normal and scientific, with memory and a list of what was calculated. It takes distances, angles, coordinates, lengths and areas from the drawing, and **Use it** puts the result on the command line or into the text. It can stay open while commands run. `CAL` calculates on the command line.
 - **Text Tools:** `STYLE` (`ST`), `TEXTALIGN`, `TEXTFIT`, `ARCTEXT`, `TXT2MTXT`, `SPELL` (spell checker), `FIND` (find & replace), `SCALETEXT`, `JUSTIFYTEXT`.
 - **Leaders:** `MLEADER` (`MLD`), `MLEADEREDIT`, `MLEADERALIGN`, `MLEADERCOLLECT`, `LEADER` (`LE`), `QLEADER`.
-- **Tables & Fields:** `TABLE` (`TB`), `TABLEDIT`, `TABLEEXPORT` (CSV), `TINSERT`, `MATCHCELL`, `FIELD`, `UPDATEFIELD` (dynamic drawing properties, date, filename, sheet fields).
+- **Tables & Fields:** `TABLE` (`TB`), `TABLEDIT`, `TABLEEXPORT` (CSV), `TINSERT` (a block in a cell), `MATCHCELL`, `FIELD`, `UPDATEFIELD` (dynamic drawing properties, date, filename, sheet fields).
 - **GD&T:** `TOLERANCE` (`TOL` / feature control frames with symbols, datums, and material modifiers `Ⓜ`/`Ⓛ`/`Ⓡ`) and `DATUM` (`DATUMSYMBOL`).
 
 ---
@@ -205,7 +205,7 @@ All newly placed `DIM`, `DIMLINEAR`, `DIMALIGNED`, `DIMRADIUS`, `DIMDIAMETER`, `
   - `INSERT` puts the block exactly at a point that you type. A point that you click close to a line lines the block up with that line.
   - **Smart Blocks & Dynamic Parameters:** `BCONVERT` (detects & converts matching rotated copies), `BREPLACE`, `BPARAMETER2` (Polar/XY/Alignment/Lookup/Scale/Array parameters), `BCOUNT`, `COUNT` / `COUNTLIST`.
   - **Attributes:** `ATTDEF` (`ATT`), `EATTEDIT` (`ATE`), `ATTIPEDIT`, `BATTMAN` (`BMAN`), `BATTORDER`, `ATTREDEF`, `ATTDISP` (`Normal`/`ON`/`OFF`), `ATTOUT`, `ATTIN`, `ATTEXT`, `DATAEXTRACTION` (`EATTEXT`).
-- **References & Underlays:** `XREF` (`XR`), `XBIND`, `BINDXREF`, `XOPEN`, `XCLIP`, `IMAGEATTACH`, `PDFUNDERLAY` (`PDFATTACH`).
+- **References & Underlays:** `XREF` (`XR`), `XBIND`, `BINDXREF`, `XOPEN`, `XCLIP`, `IMAGEATTACH`, `PDFUNDERLAY` (a PDF page as a picture behind the drawing, to scale), `PDFIMPORT` (`PDFATTACH`: lines and text of a PDF page).
 
 ---
 

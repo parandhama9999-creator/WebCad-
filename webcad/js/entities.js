@@ -506,7 +506,7 @@ const Ent = (() => {
     if (e.kind === 'rad' || e.kind === 'dia') {
       const { c, o, dir } = radVisualOut(e, ds);
       const pa = G.add(c, G.mul(dir, e.r)), pb = G.sub(c, G.mul(dir, e.r));
-      const outside = G.dist(o, c) > e.r;
+      const outside = G.dist(o, c) > e.r, jg = e.kind === 'rad' && e.jogr ? radJog(e, dir, ds) : null;
       const al = Math.min(ds.asz, e.r * 0.8);
       // the arrow lands outside the measured arc: continue the arc up to it (thin extension arc)
       if (e.a1 != null && e.a2 != null && G.arcSpan(e.a1, e.a2) < Math.PI * 2 - 1e-6) {
@@ -522,6 +522,10 @@ const Ent = (() => {
         if (e.kind === 'dia') extArc(ang + Math.PI);
       }
       if (e.kind === 'dia') { out.push({ k: 'seg', a: pb, b: outside ? o : pa }); arrow(pa, G.mul(dir, -1), al, 1); arrow(pb, dir, al, 2); }
+      else if (jg) {      // from a centre put nearer by, with a jog, to the arc
+        jg.line.slice(1).forEach((q, i) => out.push({ k: 'seg', a: jg.line[i], b: q })); arrow(pa, G.mul(dir, -1), al, 1);
+        if (outside) out.push({ k: 'seg', a: pa, b: o });
+      }
       else if (outside) { out.push({ k: 'seg', a: pa, b: o }); arrow(pa, dir, al, 1); }
       else { out.push({ k: 'seg', a: c, b: pa }); arrow(pa, G.mul(dir, -1), al, 1); }
       if (ds.cen) {     // centre mark (positive size) or centre lines (negative), as the style asks
@@ -533,7 +537,7 @@ const Ent = (() => {
         const w = measure(plain, h, ds.font, ds.wf, false, false, ds.shx) + h * 0.6;
         out.push({ k: 'seg', a: o, b: P(o.x + sx * w, o.y) });
         txt(P(o.x + sx * h * 0.3, o.y + h * 0.25), 0, label, sx > 0 ? 'left' : 'right');
-      } else txt(P(o.x, o.y + h * 0.25), 0, label, 'center');
+      } else { const q = jg ? jg.on(o) : o; txt(P(q.x, q.y + h * 0.25), 0, label, 'center'); }
       return out;
     }
     if (e.kind === 'ang' || e.kind === 'arcl') {
@@ -1165,6 +1169,16 @@ const Ent = (() => {
 
   /* ================= Tables ================= */
   const CELL_CODES = /\{\\(?:[LOK]|f[^;{}|]*\|b[01]\|)/;
+  /* a block drawn in a table cell: centred and as large as the cell allows */
+  function cellBlock(name, c, w, h) {
+    const def = blockSource()[name]; if (!def || depth > 8) return null;
+    depth++;
+    try {
+      const e = { type: 'insert', name, x: 0, y: 0, sx: 1, sy: 1, rot: 0, layer: '0' }, b = bbox(e); if (!b || !isFinite(b.x1 + b.x2 + b.y1 + b.y2)) return null;
+      const k = Math.min(w / Math.max(b.x2 - b.x1, 1e-9), h / Math.max(b.y2 - b.y1, 1e-9)); if (!(k > 0) || !isFinite(k)) return null;
+      return prims({ ...e, sx: k, sy: k, x: c.x - k * (b.x1 + b.x2) / 2, y: c.y - k * (b.y1 + b.y2) / 2 });
+    } finally { depth--; }
+  }
   function tablePrims(e) {
     const out = [], st = tstyle(e.style), shx = resolveShx(null, st);
     const dd = (typeof window !== 'undefined' && window.WebCAD && window.WebCAD.doc) || {};
@@ -1185,6 +1199,7 @@ const Ent = (() => {
         if (s && (!merged || c === 0)) {
           const th = Math.min(e.th * (merged ? tScale : 1), rh * 0.7), mg = Math.min(cw * 0.1, e.th * 0.6);
           const al = merged ? 'center' : align;
+          const blk = /^\[Block: (.+)\]$/.exec(s), pic = blk && cellBlock(blk[1], P(merged ? x0 + W / 2 : x + cw / 2, y - rh / 2), (merged ? W : cw) * 0.86, rh * 0.8); if (pic) { out.push(...pic); x += cw; return; }
           const cx = merged ? x0 + W / 2 : al === 'left' ? x + mg : al === 'right' ? x + cw - mg : x + cw / 2;
           if (CELL_CODES.test(s)) out.push(...richTextPrims(s, P(cx, y - rh / 2 - th * 0.38), th, 0, { align: al, font: st.font, wf: st.width, shx, bold: !!st.bold, italic: !!st.italic }));      // letters with a look of their own
           else out.push({ k: 'text', p: P(cx, y - rh / 2 - th * 0.38), h: th, rot: 0, s, align: al, font: st.font, wf: st.width, ...(shx ? { shx } : {}), ...(st.bold ? { bold: true } : {}), ...(st.italic ? { italic: true } : {}) });
@@ -2371,6 +2386,20 @@ const Ent = (() => {
     const m = s0 + G.arcSpan(s0, s1) / 2, tr = readable(m - Math.PI / 2), up = P(-Math.sin(tr), Math.cos(tr));
     return G.polar(v, m, R + h * 1.4);   // just outside the text, clear of the arc-middle grip
   }
+  /* Jogged radius: e.jogr = { a, b, j } in shares of the radius, along the dimension's direction (a, j) and across it (b), from the true
+     centre: where the shown centre lies and where the jog is. So it moves, turns and grows with the dimension. */
+  function radJog(e, dir, ds) {
+    const c = P(e.x1, e.y1), v = P(-dir.y, dir.x), { a, b, j } = e.jogr, r = e.r, at = (x, y) => P(c.x + dir.x * x + v.x * y, c.y + dir.y * x + v.y * y);
+    const A = a * r, B = b * r, len = Math.max(r - A, 1e-9), side = Math.abs(B), small = side < ds.asz * 0.5, half = Math.min(small ? ds.asz * 0.5 : side / 2, len * 0.3);
+    const J = Math.max(A + half, Math.min(r - half - Math.min(ds.asz, len * 0.15), j * r));
+    const line = small ? [at(A, B), at(J - half, B), at(J - half / 3, B + half), at(J + half / 3, -half), at(J + half, 0), at(r, 0)] : [at(A, B), at(J - half, B), at(J + half, 0), at(r, 0)];
+    return { line, centre: at(A, B), jog: at(J, B / 2), on: (o) => { const x = (o.x - c.x) * dir.x + (o.y - c.y) * dir.y; return x < J ? at(x, B) : at(x, 0); } };
+  }
+  /* the jog for a shown centre and a jog place; without them: a centre at 45 % of the radius, the jog half way from it to the arc */
+  function radJogOf(e, centre, jog) {
+    const { c, dir } = radVisualOut(e), v = P(-dir.y, dir.x), r = e.r || 1, x = (p) => ((p.x - c.x) * dir.x + (p.y - c.y) * dir.y) / r, y = (p) => ((p.x - c.x) * v.x + (p.y - c.y) * v.y) / r;
+    const a = centre ? Math.min(x(centre), 0.95) : 0.55, b = centre ? y(centre) : Math.min(0.06, 3 * dimStyleOf(e).asz / r); return { a, b, j: jog ? Math.max(a, Math.min(1, x(jog))) : (a + 1) / 2 };
+  }
   function radVisualOut(e, ds) {
     ds = ds || dimStyleOf(e);
     const c = P(e.x1, e.y1);
@@ -2462,10 +2491,12 @@ const Ent = (() => {
           const rawDist = G.dist(c, P(e.ox, e.oy));
           const dist = rawDist > 1e-6 ? rawDist : e.r * 0.6;
           // arrow point(s) on the circle: drag around the centre, the text keeps its distance
-          const turn = (sgn) => (t, p) => { let u = G.norm(G.sub(p, c)); if (G.len(u) < 0.5) return; u = G.mul(u, sgn); t.ox = c.x + u.x * dist; t.oy = c.y + u.y * dist; };
+          const J = e.kind === 'rad' && e.jogr ? radJog(e, dir, dimStyleOf(e)) : null, stay = (t) => { if (J) t.jogr = radJogOf(t, J.centre, J.jog); };      // the shown centre and the jog stay where they are
+          const turn = (sgn) => (t, p) => { let u = G.norm(G.sub(p, c)); if (G.len(u) < 0.5) return; u = G.mul(u, sgn); t.ox = c.x + u.x * dist; t.oy = c.y + u.y * dist; stay(t); };
           tr(c.x + dir.x * e.r, c.y + dir.y * e.r, turn(1));
           if (e.kind === 'dia') tr(c.x - dir.x * e.r, c.y - dir.y * e.r, turn(-1));
-          tr(o.x, o.y, (t, p) => { t.ox = p.x; t.oy = p.y; t._free = true; });   // text/landing bend
+          if (J) { tr(J.centre.x, J.centre.y, (t, p) => { t.jogr = radJogOf(t, p, J.jog); }); tr(J.jog.x, J.jog.y, (t, p) => { t.jogr = radJogOf(t, J.centre, p); }); }
+          tr(o.x, o.y, (t, p) => { t.ox = p.x; t.oy = p.y; t._free = true; stay(t); });   // text/landing bend
           mover(c.x, c.y);                                                        // centre: moves the whole dimension
         } else if (e.kind === 'arcl') {
           const c = P(e.cx, e.cy);
@@ -2621,6 +2652,7 @@ const Ent = (() => {
           const c = mp(e.x1, e.y1), o = mp(e.ox, e.oy);
           Object.assign(t, { x1: c.x, y1: c.y, ox: o.x, oy: o.y, r: e.r * s, h: (e.h || 3.5) * s });
           if (e.a1 != null && e.a2 != null) { let a1 = dirAng(e.a1), a2 = dirAng(e.a2); if (mirrored) [a1, a2] = [a2, a1]; t.a1 = a1; t.a2 = a2; }
+          if (e.jogr && mirrored) t.jogr = { ...e.jogr, b: -e.jogr.b };
         } else if (e.kind === 'ang') {
           const v = mp(e.vx, e.vy), a = mp(e.x1, e.y1), b = mp(e.x2, e.y2), o = mp(e.ox, e.oy);
           Object.assign(t, { vx: v.x, vy: v.y, x1: a.x, y1: a.y, x2: b.x, y2: b.y, ox: o.x, oy: o.y, h: (e.h || 3.5) * s });
@@ -2885,7 +2917,7 @@ const Ent = (() => {
     transform, transformInPlane, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, openCurve, lineVsPrim, circleVsPrim, primInts,
     keepDimText, leaves, geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, arrLevelPlanes, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
     bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, isRichCell: (s) => CELL_CODES.test(s), tstyle, styleLook, faceOf, fontCss, shxOf: resolveShx, dimStyleOf, addFonts, fontNames, dimExtra, dimNum, dimAngText: fmtAng, dimLabel, dimTolerance, arrowShape, insertMatrix, invAff, attribItems, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
-    planGrips, hasPlane, planPrims, levelOf, isRaised, levelPlane, spaceOf, planeOnPlane, planeIn, isTall, planeFromPlan, axesFor, dxfSpace, lineInSpace, placedKids, planeTo3D, planeFrom3D, planeNormal3: planeNorm3, displayPrims, viewPrims, dimPicture, dimPicSig, sealDimPictures,
+    radJogOf, planGrips, hasPlane, planPrims, levelOf, isRaised, levelPlane, spaceOf, planeOnPlane, planeIn, isTall, planeFromPlan, axesFor, dxfSpace, lineInSpace, placedKids, planeTo3D, planeFrom3D, planeNormal3: planeNorm3, displayPrims, viewPrims, dimPicture, dimPicSig, sealDimPictures,
     setStyleSource(fn) { styleSource = fn; },
     get precision() { return precision; }, set precision(v) { precision = v; },
     setBlockSource(fn) { blockSource = fn; },

@@ -77,45 +77,86 @@
     api.log(n ? `${n} object(s) set to BYLAYER (color/linetype/lineweight).` : 'No overrides to clear.');
   }
 
+  /* A multiline drawn with MLINE is two parallel outlines, closed at open ends by a short line across. Found again from any of its
+     parts: by its group, or by its shape when the group is gone (a copy, or a file from another program). */
+  function multilineAt(api, id) {
+    const e = api.get(id); if (!e) return null;
+    const path = (q) => (q.type === 'pline' && !(q.bulges || []).some((v) => v) ? q.pts : q.type === 'line' ? [P(q.x1, q.y1), P(q.x2, q.y2)] : null);
+    const { mitred } = window.CadoraPlus2, near = (p, q, t) => G.dist(p, q) <= t;
+    const group = Object.entries(api.groups()).find(([n, ids]) => n.startsWith('*MLINE') && ids.includes(id));
+    const members = group ? group[1].map((k) => api.get(k)).filter(Boolean) : null;
+    const pool = (members || api.visibleEntities()).filter((q) => q.layer === e.layer && path(q) && path(q).length > 1 && JSON.stringify(q.plane || null) === JSON.stringify(e.plane || null));
+    const lines = pool.filter((q) => q.type === 'line');
+    let best = null;
+    for (const A of pool) {
+      const p = path(A), closed = !!A.closed, u = G.norm(G.sub(p[1], p[0])), n = P(-u.y, u.x);
+      if (A.type === 'line' && !members && A.id !== id) continue;
+      for (const B of pool) {
+        const q = path(B); if (B.id === A.id || q.length !== p.length || !!B.closed !== closed || B.type !== A.type) continue;
+        const d = G.dot(G.sub(q[0], p[0]), n), tol = Math.max(1e-6, Math.abs(d) * 1e-5); if (Math.abs(d) < 1e-9 || best && Math.abs(d) >= Math.abs(best.d)) continue;
+        if (!mitred(p, d, closed).every((w, i) => near(w, q[i], tol))) continue;
+        const across = (i) => lines.find((c) => c.id !== A.id && c.id !== B.id && (near(path(c)[0], p[i], tol) && near(path(c)[1], q[i], tol) || near(path(c)[1], p[i], tol) && near(path(c)[0], q[i], tol)));
+        const caps = closed ? [] : [across(0), across(p.length - 1)].filter(Boolean), parts = [A, B, ...caps];
+        if (!parts.some((q) => q.id === id) || !members && !closed && caps.length < 2) continue;      // two parallel polylines alone are not a multiline
+        best = { a: A, pts: p.map((w) => P(w.x, w.y)), d, closed, capped: closed || caps.length > 0, parts, group: group ? group[0] : null };
+      }
+    }
+    if (best) best.mid = mitred(best.pts, best.d / 2, best.closed);
+    return best;
+  }
   function* MLEDIT(api) {
+    const notOne = 'This is not a multiline. MLEDIT works on multilines drawn with MLINE.';
     const r = yield req('entity', 'Select a multiline edge to edit');
     if (!r || !r.id) return;
-    const e = api.get(r.id);
-    if (e.type !== 'mline') { api.log('MLEDIT works on multilines (MLINE).'); return; }
-    const k = yield req('keyword', 'Multiline edit [Join/Cut/Delete/Close/Open]', { options: ['Join', 'Cut', 'Delete', 'Close', 'Open'] });
-    const o = opt(k); if (!o) return;
-    const t = Ent.clone(e);
-    if (o === 'Delete') { api.remove(e.id); api.log('Multiline deleted.'); return; }
-    if (o === 'Close') { t.closed = true; }
-    else if (o === 'Open') { t.closed = false; }
-    else if (o === 'Cut') {
-      const p = yield req('point', 'Specify cut point on the multiline'); if (!isPt(p)) return;
-      // Split pts at nearest vertex index.
-      let bi = 1, bd = Infinity;
-      t.pts.forEach((q, i) => { const d = G.dist(q, p); if (d < bd) { bd = d; bi = i; } });
-      if (bi <= 0 || bi >= t.pts.length - 1) { api.log('Cut point must be between two vertices.'); return; }
-      const a = { ...t, pts: t.pts.slice(0, bi + 1), closed: false }; delete a.id;
-      const b = { ...t, pts: t.pts.slice(bi), closed: false }; delete b.id;
-      api.remove(e.id); api.add(a); api.add(b);
-      api.log('Multiline cut into two parts.'); return;
-    } else if (o === 'Join') {
-      const r2 = yield req('entity', 'Select the other multiline to join');
-      if (!r2 || !r2.id || r2.id === e.id) return;
-      const e2 = api.get(r2.id);
-      if (!e2 || e2.type !== 'mline') { api.log('Join needs another multiline.'); return; }
-      // Join end-to-start when endpoints are close enough (nearest pairing).
-      const ends = [
-        [t.pts[t.pts.length - 1], e2.pts[0], () => ({ pts: [...t.pts, ...e2.pts] })],
-        [t.pts[t.pts.length - 1], e2.pts[e2.pts.length - 1], () => ({ pts: [...t.pts, ...e2.pts.slice().reverse()] })],
-        [t.pts[0], e2.pts[0], () => ({ pts: [...e2.pts.slice().reverse(), ...t.pts] })],
-        [t.pts[0], e2.pts[e2.pts.length - 1], () => ({ pts: [...e2.pts, ...t.pts] })],
-      ].sort((x, y) => G.dist(x[0], x[1]) - G.dist(y[0], y[1]));
-      const joined = ends[0][2]();
-      api.remove(e.id); api.remove(e2.id);
-      api.add({ ...t, pts: joined.pts, closed: false });
-      api.log('Multilines joined.'); return;
+    const m = multilineAt(api, r.id); if (!m) { api.log(notOne); return; }
+    const o = opt(yield req('keyword', 'Multiline edit [Join/Cut/Delete/Close/Open]', { options: ['Join', 'Cut', 'Delete', 'Close', 'Open'] })); if (!o) return;
+    const flat = (p) => (m.a.plane ? Ent.planeFromPlan(m.a.plane, p) : P(p.x, p.y));
+    const drop = (q) => { for (const e of q.parts) api.remove(e.id); if (q.group) api.setGroup(q.group, null); };
+    const { type, id, pts, closed, bulges, x1, y1, x2, y2, _dxfHandle, ...look } = m.a;
+    const put = (mid, shut) => {
+      const made = window.CadoraPlus2.mlineEnts(mid, 'zero', Math.abs(m.d), shut).filter((e) => m.capped || e.type !== 'line').map((e) => api.add({ ...look, ...e }));
+      let n = 1; while (api.groups()[`*MLINE${n}`]) n++;
+      api.setGroup(`*MLINE${n}`, made.map((e) => e.id));
+    };
+    if (o === 'Delete') { drop(m); api.log('Multiline deleted.'); return; }
+    if (o === 'Close' || o === 'Open') {
+      if (m.closed === (o === 'Close')) { api.log(`The multiline is already ${o === 'Close' ? 'closed' : 'open'}.`); return; }
+      if (o === 'Close' && m.mid.length < 3) { api.log('A multiline needs at least two segments to be closed.'); return; }
+      drop(m); put(m.mid, o === 'Close'); api.log(o === 'Close' ? 'Multiline closed.' : 'Multiline opened.'); return;
     }
-    api.replace(e.id, t); api.log(`Multiline ${o.toLowerCase()}d.`);
+    if (o === 'Cut') {
+      const n = m.mid.length, segs = m.closed ? n : n - 1;
+      const at = (p) => {      // place along the middle line: number of the segment and the share of it
+        let best = null; for (let i = 0; i < segs; i++) { const a = m.mid[i], b = m.mid[(i + 1) % n], v = G.sub(b, a), t = Math.max(0, Math.min(1, G.dot(G.sub(p, a), v) / Math.max(G.dot(v, v), 1e-18))), q = G.add(a, G.mul(v, t)), d = G.dist(q, p); if (!best || d < best.d) best = { d, s: i + t, q }; }
+        return best;
+      };
+      const p1 = yield req('point', 'Specify cut point on the multiline'); if (!isPt(p1)) return;
+      const p2 = yield req('point', 'Specify second point of the gap <no gap>', { base: p1 });
+      let a = at(flat(p1)), b = isPt(p2) ? at(flat(p2)) : a;
+      if (!m.closed && a.s > b.s) [a, b] = [b, a];
+      const piece = (from, to) => {
+        const out = [from.q], end = to.s <= from.s + (m.closed ? 1e-9 : 0) ? to.s + (m.closed ? n : 0) : to.s;
+        for (let k = Math.floor(from.s) + 1; k < end; k++) out.push(m.mid[k % n]);
+        out.push(to.q); return out.filter((q, i) => !i || G.dist(q, out[i - 1]) > 1e-7);
+      };
+      const parts = (m.closed ? [piece(b, a)] : [piece({ s: 0, q: m.mid[0] }, a), piece(b, { s: n - 1, q: m.mid[n - 1] })]).filter((q) => q.length > 1);
+      if (!m.closed && parts.length < 2 && a === b) { api.log('The cut point must lie between the ends of the multiline.'); return; }
+      if (!parts.length) { api.log('Nothing would be left. The multiline is unchanged.'); return; }
+      drop(m); for (const q of parts) put(q, false);
+      api.log(m.closed ? 'The closed multiline is cut open.' : parts.length > 1 ? 'Multiline cut into two parts.' : 'Multiline shortened.'); return;
+    }
+    const r2 = yield req('entity', 'Select the other multiline to join'); if (!r2 || !r2.id) return;
+    const w = multilineAt(api, r2.id);
+    if (!w || w.parts.some((e) => m.parts.some((q) => q.id === e.id))) { api.log(w ? 'Select another multiline.' : notOne); return; }
+    if (m.closed || w.closed) { api.log('A closed multiline has no end to join.'); return; }
+    if (Math.abs(Math.abs(m.d) - Math.abs(w.d)) > Math.max(1e-6, Math.abs(m.d) * 1e-5)) { api.log(`The multilines differ in width (${Ent.fmt(Math.abs(m.d))} and ${Ent.fmt(Math.abs(w.d))}).`); return; }
+    if (JSON.stringify(m.a.plane || null) !== JSON.stringify(w.a.plane || null)) { api.log('The multilines lie on different planes.'); return; }
+    const back = (q) => q.slice().reverse();
+    const [p, q] = [[m.mid, w.mid], [m.mid, back(w.mid)], [w.mid, m.mid], [back(w.mid), m.mid]].sort((s, t) => G.dist(s[0][s[0].length - 1], s[1][0]) - G.dist(t[0][t[0].length - 1], t[1][0]))[0];
+    let mid = [...p, ...(G.dist(p[p.length - 1], q[0]) < 1e-6 ? q.slice(1) : q)];
+    const k = p.length - 1, straight = (i) => i > 0 && i < mid.length - 1 && Math.abs(G.cross(G.norm(G.sub(mid[i], mid[i - 1])), G.norm(G.sub(mid[i + 1], mid[i])))) < 1e-9 && G.dot(G.sub(mid[i], mid[i - 1]), G.sub(mid[i + 1], mid[i])) > 0;
+    for (const i of [k + 1, k]) if (straight(i)) mid = mid.filter((x, j) => j !== i);      // a straight joint needs no corner
+    drop(m); drop(w); put(mid, false); api.log('Multilines joined.');
   }
 
   function scaleEntityZ(e, s, bz = 0) {
@@ -221,7 +262,7 @@
     const head = ['Type', 'Layer', 'Block', 'Kind', 'Color', 'Linetype', ...tags];
     const csv = [head.join(','), ...rows.map((r) => [r.type, r.layer, r.name, r.kind, r.color, r.linetype, ...tags.map((t) => r.attribs[t])].map(escCsv).join(','))].join('\r\n') + '\r\n';
     const name = 'webcad-dataextraction.csv';
-    if (window.IO && IO.download) IO.download(name, csv, 'text/csv');
+    api.download(name, csv, 'text/csv');
     api.log(`DATAEXTRACTION: ${rows.length} row(s) -> ${name} (${tags.length} attribute column(s)).`);
     // Also drop a table on the drawing when asked via on-screen count.
     api.log(`Columns: ${head.join(', ')}`, 'muted');
@@ -240,13 +281,13 @@
   function* ATTEXT(api) {
     const rows = attRows(api, false);
     const csv = ['Block,Layer,Tag,Value', ...rows.flatMap((r) => Object.entries(r.attribs).map(([t, v]) => [r.name, r.layer, t, v].map(escCsv).join(',')))].join('\r\n') + '\r\n';
-    if (window.IO && IO.download) IO.download('webcad-attribs.csv', csv, 'text/csv');
+    api.download('webcad-attribs.csv', csv, 'text/csv');
     api.log(`ATTEXT: ${rows.length} block reference(s) -> webcad-attribs.csv`);
   }
   function* ATTOUT(api) {
     const rows = attRows(api, false);
     const txt = rows.map((r) => `${r.name}  [${r.layer}]  ${Object.entries(r.attribs).map(([k, v]) => `${k}=${v}`).join('  ')}`).join('\n');
-    if (window.IO && IO.download) IO.download('webcad-attribs.txt', txt, 'text/plain');
+    api.download('webcad-attribs.txt', txt, 'text/plain');
     api.log(`ATTOUT: ${rows.length} block reference(s) -> webcad-attribs.txt`);
   }
 
@@ -363,7 +404,7 @@
 
   function* SYSVDLG(api) {
     const w = W();
-    const L = w.Lisp;
+    const L = window.Lisp;
     const names = L && L.varNames ? L.varNames() : [];
     api.log('System variables (SETVAR changes one):', 'muted');
     if (L) for (const n of names) { let v; try { v = L.getvar(n); } catch (e) { v = '?'; } api.log(`  ${n} = ${L.show ? L.show(v, true) : v}`, 'mono'); }
@@ -381,7 +422,7 @@
   }
 
   function* SETVAR(api) {
-    const L = W().Lisp;
+    const L = window.Lisp;
     if (!L || !L.getvar) { api.log('System variables are not available.', 'err'); return; }
     const name = yield req('string', 'Enter variable name or [?] to list');
     if (name == null) return;
@@ -404,16 +445,35 @@
 
   /* ================= Files ================= */
 
+  /* a page of a PDF as a picture behind the drawing: to scale, not editable (PDFIMPORT makes lines and text of it) */
   function* PDFUNDERLAY(api) {
-    const pick = yield req('string', 'PDF file path or pick via file dialog in desktop (browser: use PDFIMPORT)');
-    api.log('PDFUNDERLAY: attach a PDF page as a live underlay reference. In this build use PDFIMPORT for vector geometry; underlay display uses the same page image path from the desktop file dialog when available.', 'muted');
-    // Desktop: open via native dialog if available (async, fire-and-forget from the generator).
-    const invoke = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
-    if (invoke) {
-      invoke('open_drawing').then((path) => {
-        if (path) api.log(`PDFUNDERLAY: "${path}" selected. Import its vector pages with PDFIMPORT, or keep it as a reference file next to the drawing.`);
-      }).catch((e) => api.log('PDFUNDERLAY: ' + ((e && e.message) || e), 'err'));
-    }
+    const { pickFile, readPDF, waitFor } = window.CadoraPlus2;
+    const file = yield* waitFor(pickFile('.pdf,application/pdf')); if (!file) return;
+    api.log(`Reading ${file.name}…`, 'muted');
+    let pdf; try { pdf = yield* waitFor(file.arrayBuffer().then((b) => readPDF(new Uint8Array(b)))); } catch (e) { api.log(`This PDF cannot be read: ${(e && e.message) || e}`, 'err'); return; }
+    try {
+      let no = 1;
+      if (pdf.numPages > 1) { const v = yield req('number', `Enter page number (1-${pdf.numPages}) <1>`, { default: 1 }); if (typeof v !== 'number') return; no = Math.min(pdf.numPages, Math.max(1, Math.round(v))); }
+      let pic; try { pic = yield* waitFor(pageImage(pdf, no)); } catch (e) { api.log(`Page ${no} cannot be shown: ${(e && e.message) || e}`, 'err'); return; }
+      const mk = (p, s) => ({ type: 'image', x: p.x, y: p.y, w: pic.w * s, h: pic.h * s, rot: 0, src: pic.src, name: `${file.name}, page ${no}`, layer: 'PDF_Underlay' });
+      const frame = (p, s) => ({ type: 'pline', closed: true, pts: [P(p.x, p.y), P(p.x + pic.w * s, p.y), P(p.x + pic.w * s, p.y + pic.h * s), P(p.x, p.y + pic.h * s)] });
+      api.preview = (c) => [frame(c, 1)];
+      const at = yield req('point', 'Specify insertion point <0,0>', { default: P(0, 0) }), p = isPt(at) ? at : P(0, 0);
+      api.preview = () => [frame(p, 1)];
+      const sc = yield req('number', 'Specify scale factor (1 = real PDF size in mm) <1>', { default: 1 }), s = typeof sc === 'number' && sc > 0 ? sc : 1;
+      api.preview = null;
+      if (!api.layerExists('PDF_Underlay')) api.addLayer('PDF_Underlay', 8);
+      const e = api.add(mk(p, s)); api.reorder([e.id], 'back');
+      api.log(`PDFUNDERLAY: page ${no} of ${file.name} placed behind the drawing, ${Ent.fmt(pic.w * s)} x ${Ent.fmt(pic.h * s)} mm, layer PDF_Underlay.`);
+    } finally { api.preview = null; if (pdf.destroy) pdf.destroy(); }
+  }
+  async function pageImage(pdf, no) {      // about 200 dots per inch, less for very large sheets: the picture is kept in the drawing file
+    const page = await pdf.getPage(no), v1 = page.getViewport({ scale: 1 }), k = Math.min(200 / 72, 4200 / Math.max(v1.width, v1.height)), vp = page.getViewport({ scale: k });
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(vp.width)); c.height = Math.max(1, Math.round(vp.height));
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: x, viewport: vp }).promise;
+    const png = c.toDataURL('image/png'), jpg = png.length > 1.5e6 ? c.toDataURL('image/jpeg', 0.85) : png;      // line work is smallest as PNG, a photograph as JPEG
+    return { src: jpg.length < png.length ? jpg : png, w: v1.width * 25.4 / 72, h: v1.height * 25.4 / 72 };
   }
 
   function collectMesh(e, out, blocks) {
@@ -423,7 +483,7 @@
       if (def) {
         // Approximate: explode children (2D prims only) — solids inside blocks keep their matrices via Ent.children when available.
         try {
-          const kids = window.Ent && Ent.children ? Ent.children(e) : (def.ents || []);
+          const kids = typeof Ent !== 'undefined' && Ent.children ? Ent.children(e) : (def.ents || []);
           for (const k of kids) collectMesh(k, out, blocks);
         } catch (err) { /* ignore */ }
       }
@@ -470,7 +530,7 @@
       if (ids2.length >= 3) lines.push('f ' + ids2.join(' '));
     }
     const text = lines.join('\n') + '\n';
-    if (window.IO && IO.download) IO.download('webcad-selection.obj', text, 'text/plain');
+    api.download('webcad-selection.obj', text, 'text/plain');
     api.log(`OBJOUT: ${faces.length} face(s), ${idx.size} vertices -> webcad-selection.obj`);
   }
 

@@ -521,7 +521,7 @@
               W(1002, '}');
             }
           }
-          xdOverlay(e, [...(dimText !== (e.text || '') ? ['text'] : []), 'prefix', 'suffix', 'h', 'anno', 'ox', 'oy', 'r', 'kind', 'tolMode', 'tolUpper', 'tolLower', 'tolFac', 'tolDec', 'tolJust', 'dec', 'lfac', 'asz', 'arrow', 'exo', 'exe', 'tad', 'tstyle', 'scale', 'tmove', 'jog', 'plane'], pic || keptPic || ownSet || !e.dimstyle ? { ...(pic || keptPic ? { pic: 1 } : {}), ...(ownSet ? { ov: 1 } : {}), ...(e.dimstyle ? {} : { nostyle: 1 }) } : null);   // pic: the block is the dimension's picture
+          xdOverlay(e, [...(dimText !== (e.text || '') ? ['text'] : []), 'prefix', 'suffix', 'h', 'anno', 'ox', 'oy', 'r', 'kind', 'tolMode', 'tolUpper', 'tolLower', 'tolFac', 'tolDec', 'tolJust', 'dec', 'lfac', 'asz', 'arrow', 'exo', 'exe', 'tad', 'tstyle', 'scale', 'tmove', 'jog', 'jogr', 'plane'], pic || keptPic || ownSet || !e.dimstyle ? { ...(pic || keptPic ? { pic: 1 } : {}), ...(ownSet ? { ov: 1 } : {}), ...(e.dimstyle ? {} : { nostyle: 1 }) } : null);   // pic: the block is the dimension's picture
           break;
         }
         case 'poly3d': {

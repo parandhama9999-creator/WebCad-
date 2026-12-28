@@ -60,9 +60,10 @@ Closed profiles with rounded ends (slot, stadium, rounded rect, cap) must be ONE
       const idx = helpIndex();
       if (!idx.length) return '';
       const up = String(text || '').toUpperCase();
+      const word = (n) => n.length > 1 && !!Help && !Help.tokenize(n).length;      // ARE, DO ... are short names of commands, but in a sentence they are plain words
       for (const e of idx) {
         if (new RegExp(`\\b${e.name}\\b`).test(up)) return e.name;
-        for (const a of e.aliases || []) if (new RegExp(`\\b${a}\\b`).test(up)) return e.name;
+        for (const a of e.aliases || []) if (!word(a) && new RegExp(`\\b${a}\\b`).test(up)) return e.name;
       }
       return '';
     }

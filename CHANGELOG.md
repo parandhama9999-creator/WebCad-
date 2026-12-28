@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.174
+Sixteen commands that did not do what they said now work.
+- **The file arrives**: `ATTEXT`, `ATTOUT`, `DATAEXTRACTION` and `OBJOUT` said that a file was saved, but none came. `OBJOUT` also takes solids that lie in blocks.
+- **Tables made with `TABLE`**: `TABLEDIT`, `MATCHCELL` and `TINSERT` now know them. Click a cell and its row and column are offered. `TINSERT` draws the block in the cell, as large as the cell allows. `TABLEEXPORT` writes every row (it wrote an empty file), with signs such as Ø as letters.
+- **`MLEDIT` and `-MLEDIT`** edit multilines drawn with `MLINE`: *Close*, *Open*, *Delete*, *Cut* at any point, with or without a gap, and *Join* for two of the same width. Copies and multilines from other files are found by their shape.
+- **`DIMJOGGED`** draws the jog. It asks for the place to show as centre, the dimension line and the jog; Enter lets Cadora choose the first and the last. Grips move the centre and the jog. The jog is kept in DXF files.
+- **`SURFNETWORK`** makes a surface through curves in two directions, each crossing each of the other, or through curves in one direction only. Curves with sharp corners are refused with a message.
+- **`PDFUNDERLAY`** places a page of a PDF to scale behind the drawing, as a picture on the layer *PDF_Underlay*. Its lines cannot be snapped to; `PDFIMPORT` makes lines and text of a page. From DXF and DWG files it comes back into Cadora; other programs see an empty frame, as with every inserted picture.
+- **`SETVAR`** and **`SYSVDLG`** show and set variables again, and **`CELTSCALE`** no longer ends with an error.
+- **Help list**: 68 commands that were missing are in it, among them constraints, views, visual styles, scripts and the looks of text.
+
 ## v1.2.173
 - **Fixed `tauri.conf.json` double-comma JSON syntax typo** introduced in `v1.2.172`.
 - **Tier 2 Nonlinear FEA (`M4 + M5`) — Full 3D Pipeline, Exterior-Mesh Parser & Post-Processing:**

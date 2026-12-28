@@ -309,9 +309,39 @@
     "options": []
   },
   {
+    "name": "ACTRECORD",
+    "aliases": [
+      "ARE"
+    ],
+    "description": "Start the action recorder",
+    "options": []
+  },
+  {
+    "name": "ACTSTOP",
+    "aliases": [
+      "AST"
+    ],
+    "description": "Stop recording and show the script",
+    "options": []
+  },
+  {
     "name": "ADDSELECTED",
     "aliases": [],
     "description": "Create a new object with the same type and properties as a selected object",
+    "options": []
+  },
+  {
+    "name": "AI",
+    "aliases": [
+      "ASK"
+    ],
+    "description": "AI Assistant with a service or a local model of your choice: draw, modify and explain by chat",
+    "options": []
+  },
+  {
+    "name": "AIASSIST",
+    "aliases": [],
+    "description": "AI Assistant",
     "options": []
   },
   {
@@ -321,6 +351,12 @@
       "DRAWINGTO3D"
     ],
     "description": "Sends the picture of a drawing, if you say yes, to the AI service you have set up with your own key, and builds a 3D part and its 2D sheet from the answer as a proposal",
+    "options": []
+  },
+  {
+    "name": "AISETUP",
+    "aliases": [],
+    "description": "Choose the AI provider and model and enter its API key",
     "options": []
   },
   {
@@ -454,6 +490,14 @@
     "options": []
   },
   {
+    "name": "ASSISTANT",
+    "aliases": [],
+    "description": "Cadora Assistant: ask, select, check, BOM and draw (local-first)",
+    "options": [
+      "local-first"
+    ]
+  },
+  {
     "name": "ATTDEF",
     "aliases": [
       "ATT"
@@ -522,6 +566,16 @@
     ],
     "description": "Applies coincident, horizontal, vertical, perpendicular, concentric and tangent constraints automatically",
     "options": []
+  },
+  {
+    "name": "AUTOMATION",
+    "aliases": [
+      "AUTO"
+    ],
+    "description": "Open the Automation editor (command scripts and JavaScript)",
+    "options": [
+      "command scripts and JavaScript"
+    ]
   },
   {
     "name": "BALLOON",
@@ -603,6 +657,12 @@
       "B"
     ],
     "description": "Create a block from objects",
+    "options": []
+  },
+  {
+    "name": "BOLD",
+    "aliases": [],
+    "description": "Sets bold for texts, leaders and dimensions, or takes it off",
     "options": []
   },
   {
@@ -1030,15 +1090,57 @@
     "options": []
   },
   {
+    "name": "DCALIGNED",
+    "aliases": [],
+    "description": "Applies an aligned dimensional constraint",
+    "options": []
+  },
+  {
+    "name": "DCANGULAR",
+    "aliases": [],
+    "description": "Applies an angular dimensional constraint",
+    "options": []
+  },
+  {
     "name": "DCCONVERT",
     "aliases": [],
     "description": "Converts dimensions to dimensional constraints",
     "options": []
   },
   {
+    "name": "DCDIAMETER",
+    "aliases": [],
+    "description": "Applies a diameter dimensional constraint",
+    "options": []
+  },
+  {
     "name": "DCDISPLAY",
     "aliases": [],
     "description": "Shows or hides the dimensional constraints",
+    "options": []
+  },
+  {
+    "name": "DCHORIZONTAL",
+    "aliases": [],
+    "description": "Applies a horizontal dimensional constraint",
+    "options": []
+  },
+  {
+    "name": "DCLINEAR",
+    "aliases": [],
+    "description": "Applies a linear dimensional constraint",
+    "options": []
+  },
+  {
+    "name": "DCRADIUS",
+    "aliases": [],
+    "description": "Applies a radial dimensional constraint",
+    "options": []
+  },
+  {
+    "name": "DCVERTICAL",
+    "aliases": [],
+    "description": "Applies a vertical dimensional constraint",
     "options": []
   },
   {
@@ -1448,6 +1550,12 @@
     "options": []
   },
   {
+    "name": "EXTDIE",
+    "aliases": [],
+    "description": "Fastener & Tool library: Forward extrusion die",
+    "options": []
+  },
+  {
     "name": "EXTEND",
     "aliases": [
       "EX"
@@ -1547,6 +1655,42 @@
     "options": []
   },
   {
+    "name": "FL_AERO",
+    "aliases": [],
+    "description": "Fastener library: aerospace",
+    "options": []
+  },
+  {
+    "name": "FL_AUTO",
+    "aliases": [],
+    "description": "Fastener library: automotive",
+    "options": []
+  },
+  {
+    "name": "FL_INSERTS",
+    "aliases": [],
+    "description": "Fastener library: Inserts & studs",
+    "options": []
+  },
+  {
+    "name": "FL_NUTS",
+    "aliases": [],
+    "description": "Fastener library: Nuts",
+    "options": []
+  },
+  {
+    "name": "FL_SCREWS",
+    "aliases": [],
+    "description": "Fastener library: Bolts & screws",
+    "options": []
+  },
+  {
+    "name": "FL_WASHERS",
+    "aliases": [],
+    "description": "Fastener library: Washers",
+    "options": []
+  },
+  {
     "name": "FLATSHOT",
     "aliases": [
       "FSHOT",
@@ -1588,6 +1732,72 @@
       "Front",
       "Right and 3D together"
     ]
+  },
+  {
+    "name": "GCCOINCIDENT",
+    "aliases": [],
+    "description": "Applies a coincident geometric constraint",
+    "options": []
+  },
+  {
+    "name": "GCCOLLINEAR",
+    "aliases": [],
+    "description": "Applies a collinear geometric constraint",
+    "options": []
+  },
+  {
+    "name": "GCCONCENTRIC",
+    "aliases": [],
+    "description": "Applies a concentric geometric constraint",
+    "options": []
+  },
+  {
+    "name": "GCEQUAL",
+    "aliases": [],
+    "description": "Applies an equal geometric constraint",
+    "options": []
+  },
+  {
+    "name": "GCFIX",
+    "aliases": [],
+    "description": "Applies a fix geometric constraint",
+    "options": []
+  },
+  {
+    "name": "GCHORIZONTAL",
+    "aliases": [],
+    "description": "Applies a horizontal geometric constraint",
+    "options": []
+  },
+  {
+    "name": "GCPARALLEL",
+    "aliases": [],
+    "description": "Applies a parallel geometric constraint",
+    "options": []
+  },
+  {
+    "name": "GCPERPENDICULAR",
+    "aliases": [],
+    "description": "Applies a perpendicular geometric constraint",
+    "options": []
+  },
+  {
+    "name": "GCSYMMETRIC",
+    "aliases": [],
+    "description": "Applies a symmetric geometric constraint",
+    "options": []
+  },
+  {
+    "name": "GCTANGENT",
+    "aliases": [],
+    "description": "Applies a tangent geometric constraint",
+    "options": []
+  },
+  {
+    "name": "GCVERTICAL",
+    "aliases": [],
+    "description": "Applies a vertical geometric constraint",
+    "options": []
   },
   {
     "name": "GDTCLASS",
@@ -1683,6 +1893,20 @@
     "aliases": [],
     "description": "Send all hatches behind other objects",
     "options": []
+  },
+  {
+    "name": "HEADDIE",
+    "aliases": [],
+    "description": "Fastener & Tool library: Heading die insert",
+    "options": []
+  },
+  {
+    "name": "HEADPUNCH",
+    "aliases": [],
+    "description": "Fastener & Tool library: Heading punch (head cavity)",
+    "options": [
+      "head cavity"
+    ]
   },
   {
     "name": "HELIX",
@@ -1782,6 +2006,12 @@
     "options": []
   },
   {
+    "name": "ITALIC",
+    "aliases": [],
+    "description": "Sets italic for texts, leaders and dimensions, or takes it off",
+    "options": []
+  },
+  {
     "name": "JOIN",
     "aliases": [
       "J"
@@ -1790,9 +2020,23 @@
     "options": []
   },
   {
+    "name": "JSRUN",
+    "aliases": [],
+    "description": "Run a JavaScript automation file (.js)",
+    "options": [
+      ".js"
+    ]
+  },
+  {
     "name": "JUSTIFYTEXT",
     "aliases": [],
     "description": "Change text justification without moving it",
+    "options": []
+  },
+  {
+    "name": "KOPIN",
+    "aliases": [],
+    "description": "Fastener & Tool library: Knock-out / ejector pin",
     "options": []
   },
   {
@@ -1860,15 +2104,33 @@
     "options": []
   },
   {
+    "name": "LAYLCK",
+    "aliases": [],
+    "description": "Lock an object's layer",
+    "options": []
+  },
+  {
     "name": "LAYMCH",
     "aliases": [],
     "description": "Move objects to the layer of another object",
     "options": []
   },
   {
+    "name": "LAYMCUR",
+    "aliases": [],
+    "description": "Make an object's layer current",
+    "options": []
+  },
+  {
     "name": "LAYMRG",
     "aliases": [],
     "description": "Merge layers into one",
+    "options": []
+  },
+  {
+    "name": "LAYOFF",
+    "aliases": [],
+    "description": "Turn off an object's layer",
     "options": []
   },
   {
@@ -1881,6 +2143,12 @@
     "name": "LAYTHW",
     "aliases": [],
     "description": "Thaw all frozen layers",
+    "options": []
+  },
+  {
+    "name": "LAYULK",
+    "aliases": [],
+    "description": "Unlock an object's layer",
     "options": []
   },
   {
@@ -2000,6 +2268,16 @@
     ],
     "description": "Set the current lineweight",
     "options": []
+  },
+  {
+    "name": "MARKUPIMPORT",
+    "aliases": [
+      "MARKUP"
+    ],
+    "description": "Import a marked-up print (image) and let AI place its notes and clouds",
+    "options": [
+      "image"
+    ]
   },
   {
     "name": "MASSPROP",
@@ -2313,6 +2591,12 @@
       "OV"
     ],
     "description": "Delete duplicate and overlapping objects",
+    "options": []
+  },
+  {
+    "name": "OVERLINE",
+    "aliases": [],
+    "description": "Sets overline for texts, leaders and dimensions, or takes it off",
     "options": []
   },
   {
@@ -2738,6 +3022,16 @@
     "options": []
   },
   {
+    "name": "SCRIPT",
+    "aliases": [
+      "SCR"
+    ],
+    "description": "Run a command script file (.scr)",
+    "options": [
+      ".scr"
+    ]
+  },
+  {
     "name": "SECTIONPLANE",
     "aliases": [
       "SECTION"
@@ -2987,6 +3281,12 @@
       "S"
     ],
     "description": "Stretch objects crossed by a window",
+    "options": []
+  },
+  {
+    "name": "STRIKETHROUGH",
+    "aliases": [],
+    "description": "Sets strikethrough for texts, leaders and dimensions, or takes it off",
     "options": []
   },
   {
@@ -3347,6 +3647,12 @@
     "options": []
   },
   {
+    "name": "UNDERLINE",
+    "aliases": [],
+    "description": "Sets underline for texts, leaders and dimensions, or takes it off",
+    "options": []
+  },
+  {
     "name": "UNGROUP",
     "aliases": [],
     "description": "Remove a group",
@@ -3375,6 +3681,14 @@
     "options": []
   },
   {
+    "name": "UPSETPLAN",
+    "aliases": [],
+    "description": "Fastener & Tool library: Upset stage planner (headed part)",
+    "options": [
+      "headed part"
+    ]
+  },
+  {
     "name": "USERGUIDE",
     "aliases": [
       "GUIDE"
@@ -3389,6 +3703,12 @@
     "options": []
   },
   {
+    "name": "VIEWBACK",
+    "aliases": [],
+    "description": "Back view",
+    "options": []
+  },
+  {
     "name": "VIEWBASE",
     "aliases": [
       "BASEVIEW",
@@ -3399,6 +3719,12 @@
     "options": [
       "hidden lines removed"
     ]
+  },
+  {
+    "name": "VIEWBOTTOM",
+    "aliases": [],
+    "description": "Bottom view",
+    "options": []
   },
   {
     "name": "VIEWCUBESETTINGS",
@@ -3415,6 +3741,34 @@
     "options": []
   },
   {
+    "name": "VIEWFRONT",
+    "aliases": [],
+    "description": "Front view",
+    "options": []
+  },
+  {
+    "name": "VIEWLEFT",
+    "aliases": [],
+    "description": "Left view",
+    "options": []
+  },
+  {
+    "name": "VIEWNEISO",
+    "aliases": [
+      "NEISO"
+    ],
+    "description": "NE Isometric view",
+    "options": []
+  },
+  {
+    "name": "VIEWNWISO",
+    "aliases": [
+      "NWISO"
+    ],
+    "description": "NW Isometric view",
+    "options": []
+  },
+  {
     "name": "VIEWPROJ",
     "aliases": [
       "PROJVIEW",
@@ -3424,11 +3778,39 @@
     "options": []
   },
   {
+    "name": "VIEWRIGHT",
+    "aliases": [],
+    "description": "Right view",
+    "options": []
+  },
+  {
     "name": "VIEWSECTION",
     "aliases": [
       "VS"
     ],
     "description": "Creates a hatched section view from a drawing view and a section line",
+    "options": []
+  },
+  {
+    "name": "VIEWSEISO",
+    "aliases": [
+      "SEISO"
+    ],
+    "description": "SE Isometric view",
+    "options": []
+  },
+  {
+    "name": "VIEWSWISO",
+    "aliases": [
+      "SWISO"
+    ],
+    "description": "SW Isometric view",
+    "options": []
+  },
+  {
+    "name": "VIEWTOP",
+    "aliases": [],
+    "description": "Top view",
     "options": []
   },
   {
@@ -3483,6 +3865,66 @@
     "name": "VPSYNC",
     "aliases": [],
     "description": "Align layout viewports with a master viewport",
+    "options": []
+  },
+  {
+    "name": "VS_2D",
+    "aliases": [],
+    "description": "Visual style: 2D Wireframe",
+    "options": []
+  },
+  {
+    "name": "VS_CONCEPTUAL",
+    "aliases": [],
+    "description": "Visual style: Conceptual",
+    "options": []
+  },
+  {
+    "name": "VS_GRAY",
+    "aliases": [],
+    "description": "Visual style: Shades of Gray",
+    "options": []
+  },
+  {
+    "name": "VS_HIDDEN",
+    "aliases": [],
+    "description": "Visual style: Hidden",
+    "options": []
+  },
+  {
+    "name": "VS_REALISTIC",
+    "aliases": [],
+    "description": "Visual style: Realistic",
+    "options": []
+  },
+  {
+    "name": "VS_SHADED",
+    "aliases": [],
+    "description": "Visual style: Shaded",
+    "options": []
+  },
+  {
+    "name": "VS_SHADEDEDGES",
+    "aliases": [],
+    "description": "Visual style: Shaded with edges",
+    "options": []
+  },
+  {
+    "name": "VS_WIREFRAME",
+    "aliases": [],
+    "description": "Visual style: Wireframe",
+    "options": []
+  },
+  {
+    "name": "VS_XRAY",
+    "aliases": [],
+    "description": "Visual style: X-ray",
+    "options": []
+  },
+  {
+    "name": "VS_ZEBRA",
+    "aliases": [],
+    "description": "Visual style: Zebra",
     "options": []
   },
   {

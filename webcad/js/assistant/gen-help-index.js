@@ -216,6 +216,9 @@ function extractAliasRegistrations(aliases, removed) {
 function build() {
   const { entries, aliases } = extractFromCommandsJs();
   extractRegistrations(entries);
+  /* Commands registered in a loop (constraints, views, visual styles, fastener groups, text looks, ...) have no name to read in the source.
+     help-extra.json lists them; tests/browser/repaired-commands.test.js compares the index with the commands of the running app. */
+  for (const [name, desc] of Object.entries(JSON.parse(fs.readFileSync(path.join(here, 'help-extra.json'), 'utf8')))) if (!entries.has(name)) entries.set(name, { name, aliases: [], description: desc, options: optionsFrom(desc) });
   const removed = new Set();
   extractAliasRegistrations(aliases, removed);
   /* Apply aliases only after every definition is known, so aliases such as AR -> ARRAY (defined

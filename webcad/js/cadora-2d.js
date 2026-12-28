@@ -249,55 +249,45 @@
     api.log(`Hatch origin set to (${Ent.fmt(pt.x)}, ${Ent.fmt(pt.y)}).`);
   }
 
+  /* the cells of a table as full rows (a title row is one wide cell); a clicked cell is offered as the answer */
+  function tableOf(api, r) {
+    const e = r && r.id ? api.get(r.id) : null, key = e && Array.isArray(e.cells) ? 'cells' : 'data';
+    if (!e || e.type !== 'table' || !Array.isArray(e[key]) || !e[key].length) { api.log('Select a table object.'); return null; }
+    const rows = Math.max(e[key].length, (e.rows || []).length), wide = (i) => (e.titleRow && i === 0 ? 1 : Math.max((e.cols || []).length, (e[key][i] || []).length, 1));
+    const cells = Array.from({ length: rows }, (_, i) => Array.from({ length: Math.max(wide(i), (e[key][i] || []).length) }, (_, j) => (e[key][i] || [])[j] ?? ''));
+    const hit = key === 'cells' && r.pt && Ent.tableCellAt ? Ent.tableCellAt(e, r.pt) : null;
+    return { e, cells, rows, wide, hit, save(next) { api.replace(e.id, { ...e, [key]: next }); } };
+  }
+  function* askCell(T, row, col, start) {
+    const pick = function* (what, n, d) { const v = yield req('number', `${what} (1-${n}) <${d}>`, { default: d }); return Math.max(0, Math.min(n - 1, (Math.round(+v) || d) - 1)); };
+    const r = yield* pick(row, T.rows, start ? start.r + 1 : 1), n = T.wide(r);
+    return { r, c: yield* pick(col, n, start && start.r === r ? Math.min(n, start.c + 1) : 1) };
+  }
   function* TABLEDIT(api) {
-    const r = yield req('entity', 'Select a table object');
-    if (!r || !r.id) return;
-    const e = api.get(r.id);
-    if (!e || e.type !== 'table' || !Array.isArray(e.data) || !e.data.length) { api.log('Select a table object.'); return; }
-    const rowN = yield req('number', `Enter row number (1-${e.data.length}) <1>`, { default: 1 });
-    const ri = Math.max(0, Math.min(e.data.length - 1, (Math.round(+rowN) || 1) - 1));
-    const cols = Array.isArray(e.data[ri]) ? e.data[ri].length : 1;
-    const colN = yield req('number', `Enter column number (1-${cols}) <1>`, { default: 1 });
-    const ci = Math.max(0, Math.min(cols - 1, (Math.round(+colN) || 1) - 1));
-    const cur = e.data[ri][ci] || '';
-    const val = String((yield req('string', `Enter cell text <${cur}>`, { default: cur })) ?? cur);
-    const data = e.data.map((row) => row.slice());
-    data[ri][ci] = val;
-    api.replace(e.id, { ...e, data });
-    api.log(`Table cell (${ri + 1}, ${ci + 1}) updated.`);
+    const T = tableOf(api, yield req('entity', 'Select a table object')); if (!T) return;
+    const { r, c } = yield* askCell(T, 'Enter row number', 'Enter column number', T.hit), cur = T.cells[r][c];
+    T.cells[r][c] = String((yield req('string', `Enter cell text <${cur}>`, { default: cur })) ?? cur);
+    T.save(T.cells); api.log(`Table cell (${r + 1}, ${c + 1}) updated.`);
   }
 
   function* MATCHCELL(api) {
-    const r = yield req('entity', 'Select a table object');
-    if (!r || !r.id) return;
-    const e = api.get(r.id);
-    if (!e || e.type !== 'table' || !Array.isArray(e.data) || !e.data.length) { api.log('Select a table object.'); return; }
-    const sr = Math.max(0, Math.min(e.data.length - 1, (Math.round(+(yield req('number', `Source row (1-${e.data.length}) <1>`, { default: 1 }))) || 1) - 1));
-    const sc = Math.max(0, Math.min(e.data[sr].length - 1, (Math.round(+(yield req('number', `Source column (1-${e.data[sr].length}) <1>`, { default: 1 }))) || 1) - 1));
-    const tr = Math.max(0, Math.min(e.data.length - 1, (Math.round(+(yield req('number', `Destination row (1-${e.data.length}) <1>`, { default: 1 }))) || 1) - 1));
-    const tc = Math.max(0, Math.min(e.data[tr].length - 1, (Math.round(+(yield req('number', `Destination column (1-${e.data[tr].length}) <1>`, { default: 1 }))) || 1) - 1));
-    const data = e.data.map((row) => row.slice());
-    data[tr][tc] = data[sr][sc];
-    api.replace(e.id, { ...e, data });
-    api.log(`Copied cell (${sr + 1},${sc + 1}) to (${tr + 1},${tc + 1}).`);
+    const T = tableOf(api, yield req('entity', 'Select a table object')); if (!T) return;
+    const s = yield* askCell(T, 'Source row', 'Source column', T.hit), t = yield* askCell(T, 'Destination row', 'Destination column', null);
+    T.cells[t.r][t.c] = T.cells[s.r][s.c];
+    T.save(T.cells); api.log(`Copied cell (${s.r + 1},${s.c + 1}) to (${t.r + 1},${t.c + 1}).`);
   }
 
+  /* The cell holds [Block: NAME]; the table draws that block in it, as large as the cell allows. */
   function* TINSERT(api) {
-    const r = yield req('entity', 'Select a table object');
-    if (!r || !r.id) return;
-    const e = api.get(r.id);
-    if (!e || e.type !== 'table' || !Array.isArray(e.data) || !e.data.length) { api.log('Select a table object.'); return; }
+    const T = tableOf(api, yield req('entity', 'Select a table object')); if (!T) return;
     const names = Object.keys(api.blocks ? api.blocks() : {}).filter((n) => !n.startsWith('*'));
     if (!names.length) { api.log('No blocks defined.'); return; }
     const nm = String((yield req('string', `Enter block name <${names[0]}>`, { default: names[0] })) || names[0]).trim();
     const hit = names.find((n) => n.toUpperCase() === nm.toUpperCase());
     if (!hit) { api.log(`Block "${nm}" not found.`); return; }
-    const ri = Math.max(0, Math.min(e.data.length - 1, (Math.round(+(yield req('number', `Row (1-${e.data.length}) <1>`, { default: 1 }))) || 1) - 1));
-    const ci = Math.max(0, Math.min(e.data[ri].length - 1, (Math.round(+(yield req('number', `Column (1-${e.data[ri].length}) <1>`, { default: 1 }))) || 1) - 1));
-    const data = e.data.map((row) => row.slice());
-    data[ri][ci] = `[Block: ${hit}]`;
-    api.replace(e.id, { ...e, data });
-    api.log(`Inserted block "${hit}" reference into table cell (${ri + 1},${ci + 1}).`);
+    const { r, c } = yield* askCell(T, 'Row', 'Column', T.hit);
+    T.cells[r][c] = `[Block: ${hit}]`;
+    T.save(T.cells); api.log(`Block "${hit}" placed in table cell (${r + 1},${c + 1}).`);
   }
 
   function* DIMREGEN(api) {
