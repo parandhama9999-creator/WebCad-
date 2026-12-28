@@ -375,7 +375,7 @@ pub fn parse_frd(frd_text: &str) -> FrdResult {
         }
         if line.starts_with("  100C") {
             if let Some(rest) = line.get(6..) {
-                if let Some(t) = parse_floats(rest).first() {
+                if let Some(t) = parse_floats(rest).last() {
                     last_time = *t;
                 }
             }
