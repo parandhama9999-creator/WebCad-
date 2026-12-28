@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.172
+- **Tier 2 Nonlinear FEA Foundation (`M1 + M2 + M3` — external `Gmsh + CalculiX ccx` bridge):**
+  - **New pure deck generator (`webcad/js/fea-deck.js`):** builds monotonic Hollomon `*PLASTIC` tables, built-in structured **2D Axisymmetric `CAX4` `NLGEOM`** meshes (runs real nonlinear FEA with `ccx` alone, zero Gmsh needed!), **Gmsh `.geo`** 3D tetrahedral mesh scripts, **full 3D `*CONTACT PAIR` + `*FRICTION`** CalculiX `.inp` decks, `.dat` reaction-force parser, and `vonMises` stress helper.
+  - **New licence-safe Rust bridge (`webcad-desktop/src-tauri/src/fea.rs`):** auto-detects user-installed `gmsh` and `ccx` (same external-process pattern as `dwg.rs` — zero GPL code bundled, zero new Rust crates/DLLs), runs solves inside isolated temp folders with explicit `Command::args`, cancel flag, timeout guard, live `fea://log` events, and fast Rust `.frd`/`.dat` parsing (`U`, `STRESS` → von Mises, `PEEQ`, `RF`).
+  - **Forming Studio Page 6 (`3D Preview & FEA`):** added External Solver Setup Wizard (`CalculiX`/`Gmsh` badges, custom path pickers, 1-click Self-Test), Mesh Density selector, **Run Real FEA (`ccx`)**, Cancel, live solver log, deformed nodal **von Mises / PEEQ** heatmap canvas, and standalone `.inp` / `.geo` exporters (works even in browser mode).
+  - Added unit tests `webcad/tests/fea-deck.test.js` (`23/23` passed) and Rust unit tests in `fea.rs` (`4` tests).
+
 ## v1.2.171
 - **New command `FORMINGSTUDIO` (`FORMING`, `FORMCALC`, `SIMFORM`):** Cadora Forming Studio (Tier 1 analytical cold-forming engine) on *Fasteners & Tools → Cold Forming*.
   - 7-page white-background / black-text draggable modal with left Process Tree: Start & Templates, Billet & Material Library, Dies/Punch/Mold Setup, Press & Friction, 2D Forming View, 3D Preview & Video, and Report & Export.

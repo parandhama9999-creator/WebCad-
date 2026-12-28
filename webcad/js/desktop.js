@@ -66,6 +66,10 @@
     /* Deterministic T2D DSL engine in Rust (see docs/t2d-dsl-spec.md). Rejects with the
        engine error text; callers fall back to the JS engine. */
     t2dExecute(dsl) { return invoke('t2d_execute', { dsl: String(dsl) }); },
+    feaDetect() { return invoke('fea_detect_tools'); },
+    feaChooseTool(tool) { return invoke('fea_choose_tool', { tool: String(tool) }); },
+    feaRunCcx(jobId, inpText, timeoutSecs) { return invoke('fea_run_ccx', { jobId: String(jobId), inpText: String(inpText), timeoutSecs: timeoutSecs || 300 }); },
+    feaCancel(jobId) { return invoke('fea_cancel_job', { jobId: String(jobId) }); },
     discardBackup(id) { invoke('backup_delete', { id }).catch(() => {}); },
   };
 

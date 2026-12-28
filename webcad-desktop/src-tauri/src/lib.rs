@@ -6,6 +6,7 @@
 mod ai;
 mod csg;
 mod dwg;
+mod fea;
 mod licence;
 mod safe_write;
 
@@ -24,6 +25,11 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, Me
 struct Settings {
     recent: Vec<String>,
     converter_path: Option<String>,
+    /// Optional user-selected paths for external FEA tools (Gmsh / CalculiX ccx).
+    #[serde(default)]
+    gmsh_path: Option<String>,
+    #[serde(default)]
+    ccx_path: Option<String>,
     /// Legacy plaintext Anthropic key — kept only so startup can migrate it into the OS
     /// keychain (see migrate_keys_to_keyring); new keys are never written here.
     #[serde(default)]
@@ -44,6 +50,7 @@ struct AppState {
     /// frontend are only accepted for these paths (or for recent files from settings).
     known_paths: Mutex<HashSet<String>>,
     session_dir: Option<PathBuf>,
+    fea_jobs: fea::FeaJobs,
 }
 
 #[derive(Serialize)]
@@ -328,6 +335,54 @@ async fn choose_converter(app: AppHandle, state: State<'_, AppState>) -> Result<
         save_settings(&app, &s);
     }
     Ok(converter_status(state))
+}
+
+#[tauri::command]
+fn fea_detect_tools(state: State<AppState>) -> fea::FeaTools {
+    let s = state.settings.lock().unwrap();
+    fea::detect_tools(s.gmsh_path.as_deref(), s.ccx_path.as_deref())
+}
+
+#[tauri::command]
+async fn fea_choose_tool(app: AppHandle, state: State<'_, AppState>, tool: String) -> Result<fea::FeaTools, String> {
+    let title = if tool == "gmsh" { "Select Gmsh executable (gmsh / gmsh.exe)" } else { "Select CalculiX executable (ccx / ccx.exe)" };
+    if let Some(fp) = app.dialog().file().set_title(title).blocking_pick_file() {
+        let p = fp.into_path().map_err(|e| e.to_string())?;
+        let mut s = state.settings.lock().unwrap();
+        let val = Some(p.to_string_lossy().to_string());
+        if tool == "gmsh" { s.gmsh_path = val; } else { s.ccx_path = val; }
+        save_settings(&app, &s);
+    }
+    Ok(fea_detect_tools(state))
+}
+
+#[tauri::command]
+async fn fea_run_ccx(app: AppHandle, state: State<'_, AppState>, job_id: String, inp_text: String, timeout_secs: Option<u64>) -> Result<fea::FrdResult, String> {
+    if inp_text.len() > 25 * 1024 * 1024 {
+        return Err("Input deck exceeds 25 MB safety limit.".into());
+    }
+    let tools = {
+        let s = state.settings.lock().unwrap();
+        fea::detect_tools(s.gmsh_path.as_deref(), s.ccx_path.as_deref())
+    };
+    let ccx_path = tools.ccx.path.ok_or_else(|| "CalculiX (ccx) not found. Install CalculiX or set its path in Forming Studio.".to_string())?;
+    let flag = state.fea_jobs.register(&job_id);
+    let jid = job_id.clone();
+    let app_ev = app.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        fea::run_ccx_deck(Path::new(&ccx_path), &inp_text, tools.threads, timeout_secs.unwrap_or(300), flag, |line| {
+            let _ = app_ev.emit("fea://log", serde_json::json!({ "jobId": jid, "line": line }));
+        })
+    })
+    .await
+    .map_err(|e| format!("FEA task failed: {e}"))?;
+    state.fea_jobs.finish(&job_id);
+    res
+}
+
+#[tauri::command]
+fn fea_cancel_job(state: State<AppState>, job_id: String) -> bool {
+    state.fea_jobs.cancel(&job_id)
 }
 
 #[tauri::command]
@@ -647,6 +702,7 @@ pub fn run() {
                 dirty: Mutex::new(false),
                 known_paths: Mutex::new(HashSet::new()),
                 session_dir,
+                fea_jobs: fea::FeaJobs::default(),
             });
             Ok(())
         })
@@ -678,7 +734,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_drawing, save_text, save_dwg, save_binary, quit_app, converter_status, choose_converter, recent_files, startup_file,
             set_dirty, ask_user, occ_resource_path, t2d_execute, ai_set_key, ai_key_status, ai_allow_host, ai_call, ai_request, mesh_boolean, backup_write, backup_delete, recover_list, recover_read, recover_discard,
-            licence_status, licence_machine_id, licence_verify_key, licence_activate, licence_remove_key
+            licence_status, licence_machine_id, licence_verify_key, licence_activate, licence_remove_key,
+            fea_detect_tools, fea_choose_tool, fea_run_ccx, fea_cancel_job
         ])
         .build(tauri::generate_context!())
         .expect("error while building Cadora");

@@ -393,6 +393,13 @@ const FormingStudio = (() => {
   let simPlaying = false;
   let simTimer = 0;
   let lastTick = 0;
+  let feaTools = null;
+  let feaBusy = false;
+  let feaJobId = '';
+  let feaLog = [];
+  let feaResult = null;
+  let feaField = 'mises';
+  let feaDensity = 'coarse';
 
   const PAGES = [
     { id: 'start',    label: '1. Start & Templates' },
@@ -400,7 +407,7 @@ const FormingStudio = (() => {
     { id: 'mold',     label: '3. Dies, Punch & Mold' },
     { id: 'press',    label: '4. Press & Friction' },
     { id: 'view2d',   label: '5. 2D Forming View' },
-    { id: 'view3d',   label: '6. 3D Preview & Video' },
+    { id: 'view3d',   label: '6. 3D Preview & FEA' },
     { id: 'report',   label: '7. Report & Export' },
   ];
 
@@ -924,29 +931,156 @@ const FormingStudio = (() => {
     return wrap;
   }
 
+  function drawFeaCanvas(canvas) {
+    if (!canvas || !feaResult || !Array.isArray(feaResult.nodes) || !feaResult.nodes.length) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, w, h);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const n of feaResult.nodes) {
+      const px = n.x + n.ux, py = n.y + n.uy;
+      minX = Math.min(minX, px); maxX = Math.max(maxX, px);
+      minY = Math.min(minY, py); maxY = Math.max(maxY, py);
+    }
+    const span = Math.max(1e-3, maxX - minX, maxY - minY);
+    const scale = Math.min((w - 76) / span, (h - 36) / span);
+    const ox = (w - 40) * 0.5 - ((minX + maxX) * 0.5) * scale;
+    const oy = h * 0.5 + ((minY + maxY) * 0.5) * scale;
+    const vmax = Math.max(1e-6, feaField === 'peeq' ? feaResult.max_peeq : feaResult.max_mises);
+    for (const n of feaResult.nodes) {
+      const px = ox + (n.x + n.ux) * scale;
+      const py = oy - (n.y + n.uy) * scale;
+      const val = feaField === 'peeq' ? n.peeq : n.mises;
+      ctx.fillStyle = jetRGB(val / vmax);
+      ctx.beginPath();
+      ctx.arc(px, py, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      /* Mirror across axisymmetric centerline r=0 for full section look */
+      const mx = ox - (n.x + n.ux) * scale;
+      ctx.beginPath();
+      ctx.arc(mx, py, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const lx = w - 24, ly = 16, lh = h - 36;
+    for (let i = 0; i < lh; i++) {
+      ctx.fillStyle = jetRGB(1 - i / lh);
+      ctx.fillRect(lx, ly + i, 10, 1.5);
+    }
+    ctx.strokeStyle = '#cbd5e1'; ctx.strokeRect(lx, ly, 10, lh);
+    ctx.fillStyle = '#e2e8f0'; ctx.font = '10px system-ui';
+    ctx.fillText(feaField === 'peeq' ? 'PEEQ' : 'MPa', lx - 14, ly - 4);
+    ctx.fillText(vmax.toFixed(feaField === 'peeq' ? 2 : 0), lx - 28, ly + 10);
+    ctx.fillText('0', lx - 10, ly + lh);
+  }
+
   function pageView3D() {
+    const D = (typeof window !== 'undefined' && window.WebCADDesktop) || null;
+    const FD = (typeof window !== 'undefined' && window.FeaDeck) || (typeof FeaDeck !== 'undefined' ? FeaDeck : null);
+    const hasBridge = Boolean(D && typeof D.feaDetect === 'function');
+    const st = project.stages[clamp(activeStageIdx, 0, project.stages.length - 1)];
+
     const launch = (cmd) => {
       if (typeof AssemblyAnim !== 'undefined' && AssemblyAnim.openPanel) {
         AssemblyAnim.openPanel({ explode: cmd === 'EXPLODEVIEW' });
         if (W() && W().log) W().log(`Opened ${cmd} for 3D motion & WebM video export.`);
       } else if (W() && W().run) W().run(cmd);
     };
-    return el('div', {}, [
-      el('h3', { class: 'fs-h3' }, '3D Assembly Preview & WebM Video Export'),
-      el('div', { class: 'fs-card', style: 'margin-bottom:10px;' }, [
+
+    const refreshTools = async () => {
+      if (!hasBridge) return;
+      try { feaTools = await D.feaDetect(); } catch (e) { feaLog.push(`Detect error: ${e}`); }
+      renderPage();
+    };
+    const chooseTool = async (tool) => {
+      if (!hasBridge) return;
+      try { feaTools = await D.feaChooseTool(tool); } catch (e) { feaLog.push(`Select error: ${e}`); }
+      renderPage();
+    };
+    const runCcxDeck = async (inpText, label) => {
+      if (!hasBridge || feaBusy) return;
+      feaBusy = true;
+      feaJobId = `fea-${Date.now()}`;
+      feaLog = [`Starting CalculiX (${label})...`];
+      renderPage();
+      try {
+        const res = await D.feaRunCcx(feaJobId, inpText, 300);
+        feaResult = res;
+        feaLog.push(`Solved in ${(res.elapsed_ms / 1000).toFixed(2)} s · ${res.nodes.length} nodes · Max von Mises ${res.max_mises.toFixed(1)} MPa · Max PEEQ ${res.max_peeq.toFixed(3)}`);
+        if (W() && W().log) W().log(`CalculiX finished: max von Mises ${res.max_mises.toFixed(1)} MPa.`);
+      } catch (e) {
+        feaLog.push(`Error: ${e}`);
+      } finally {
+        feaBusy = false;
+        feaJobId = '';
+        renderPage();
+      }
+    };
+
+    if (hasBridge && !feaTools) setTimeout(refreshTools, 0);
+
+    const toolBadge = (t, name) => {
+      const ok = t && t.found;
+      return el('span', { class: `fs-badge ${ok ? 'pass' : 'warn'}` }, `${name}: ${ok ? (t.version || 'Found') : 'Not found'}`);
+    };
+
+    const wrap = el('div', {}, [
+      el('h3', { class: 'fs-h3' }, '3D Assembly Preview & Nonlinear FEA (Tier 2)'),
+      el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [
         el('div', { class: 'fs-card-t' }, 'Live 3D Motion & Exploded Tooling Video'),
-        el('div', { class: 'fs-card-d' }, `Currently mapped ${project.tooling.length} solid(s). Launch Cadora's built-in ANIMATE / EXPLODEVIEW engine to play punch strokes, explode dies/shrink rings, and export offline cadora-assembly.webm video or PNG snapshots.`),
-        el('div', { class: 'fs-row', style: 'margin-top:8px;' }, [
-          el('button', { class: 'fs-pri', onclick: () => launch('ANIMATE') }, '▶ Open ANIMATE (WebM Export)'),
-          el('button', { onclick: () => launch('EXPLODEVIEW') }, '⤢ Open EXPLODEVIEW'),
+        el('div', { class: 'fs-card-d' }, `Currently mapped ${project.tooling.length} solid(s). Launch ANIMATE / EXPLODEVIEW for exploded views and offline cadora-assembly.webm video export.`),
+        el('div', { class: 'fs-row', style: 'margin-top:6px;' }, [
+          el('button', { class: 'fs-pri', onclick: () => launch('ANIMATE') }, '▶ Open ANIMATE (WebM)'),
+          el('button', { onclick: () => launch('EXPLODEVIEW') }, '⤢ EXPLODEVIEW'),
           el('button', { onclick: syncSolidsFrom3D }, '↻ Refresh 3D Solids'),
         ]),
       ]),
-      el('div', { class: 'fs-card' }, [
-        el('div', { class: 'fs-card-t' }, 'Tier 2 Roadmap — Optional External 3D FEA Bridge'),
-        el('div', { class: 'fs-card-d' }, 'Full 3D nonlinear plastic stress/strain heatmaps (mesh remeshing, ductile damage, die elastic stress) are outside Tier 1 analytical math. A future optional CLI bridge can connect external Gmsh + CalculiX processes without adding DLLs to Cadora.'),
+      el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [
+        el('div', { class: 'fs-card-t' }, 'Tier 2 External FEA Setup (Gmsh + CalculiX ccx — User-Installed, Licence-Safe)'),
+        el('div', { class: 'fs-card-d' }, hasBridge
+          ? 'External CLI solvers run in isolated temp folders — zero GPL code bundled in Cadora. Install CalculiX (ccx) for fast 2D axisymmetric nonlinear FEA; add Gmsh for full 3D STEP meshing.'
+          : 'Desktop Tauri bridge is unavailable in browser mode. You can still export ready-to-run CalculiX (.inp) and Gmsh (.geo) decks below.'),
+        hasBridge ? el('div', { class: 'fs-row', style: 'margin-top:6px;' }, [
+          toolBadge(feaTools && feaTools.ccx, 'CalculiX'),
+          toolBadge(feaTools && feaTools.gmsh, 'Gmsh'),
+          el('button', { onclick: () => chooseTool('ccx') }, 'Set ccx Path'),
+          el('button', { onclick: () => chooseTool('gmsh') }, 'Set gmsh Path'),
+          el('button', { onclick: refreshTools }, '↻ Re-detect'),
+          el('button', { disabled: feaBusy || !(feaTools && feaTools.ready_axisym), onclick: () => FD && runCcxDeck(FD.buildSelfTestDeck(), 'Self-Test') }, 'Run Self-Test'),
+        ]) : null,
+      ]),
+      el('div', { class: 'fs-card', style: 'cursor:default;' }, [
+        el('div', { class: 'fs-card-t' }, 'Real 2D Axisymmetric Nonlinear FEA (CAX4, NLGEOM) & Deck Export'),
+        el('div', { class: 'fs-row', style: 'margin-top:6px;' }, [
+          el('label', {}, ['Mesh ', el('select', { onchange: (e) => { feaDensity = e.target.value; } }, ['coarse', 'medium', 'fine'].map((d) => el('option', { value: d, selected: feaDensity === d }, d)))]),
+          hasBridge ? el('button', {
+            class: 'fs-pri',
+            disabled: feaBusy || !(feaTools && feaTools.ready_axisym),
+            onclick: () => FD && runCcxDeck(FD.buildAxisymDeck({ d0: project.d0, l0: project.l0, matKey: project.matKey, tempC: project.tempC, reduction: st.reduction, friction: st.friction, meshDensity: feaDensity }), `Stage ${activeStageIdx + 1}`),
+          }, feaBusy ? 'Solving...' : '▶ Run Real FEA (ccx)') : null,
+          feaBusy && hasBridge ? el('button', { onclick: () => D.feaCancel(feaJobId) }, 'Cancel') : null,
+          el('button', { onclick: () => FD && downloadFile('cadora-axisym.inp', FD.buildAxisymDeck({ d0: project.d0, l0: project.l0, matKey: project.matKey, tempC: project.tempC, reduction: st.reduction, friction: st.friction, meshDensity: feaDensity }), 'text/plain') }, 'Export 2D .inp'),
+          el('button', { onclick: () => FD && downloadFile('cadora-mesh3d.geo', FD.buildGmshGeo({ d0: project.d0, meshDensity: feaDensity }), 'text/plain') }, 'Export 3D .geo'),
+          el('button', { onclick: () => FD && downloadFile('cadora-3d.inp', FD.build3DDeck({ matKey: project.matKey, tempC: project.tempC, friction: st.friction, strokeMm: project.l0 * st.reduction }), 'text/plain') }, 'Export 3D .inp'),
+        ]),
+        feaResult ? el('div', { style: 'margin-top:8px;' }, [
+          el('div', { class: 'fs-row', style: 'margin-bottom:6px;' }, [
+            el('div', { class: 'fs-badge pass' }, `Max von Mises: ${feaResult.max_mises.toFixed(1)} MPa`),
+            el('div', { class: 'fs-badge warn' }, `Max PEEQ: ${feaResult.max_peeq.toFixed(3)}`),
+            el('div', { class: 'fs-badge' }, `Max Disp: ${feaResult.max_disp.toFixed(2)} mm`),
+            el('select', { onchange: (e) => { feaField = e.target.value; drawFeaCanvas(wrap.querySelector('#fsFeaCv')); } }, [
+              el('option', { value: 'mises', selected: feaField === 'mises' }, 'von Mises Stress'),
+              el('option', { value: 'peeq', selected: feaField === 'peeq' }, 'Plastic Strain (PEEQ)'),
+            ]),
+          ]),
+          el('canvas', { id: 'fsFeaCv', width: 420, height: 170, class: 'fs-cv' }),
+        ]) : null,
+        feaLog.length ? el('pre', { style: 'margin:8px 0 0;padding:6px;background:#0f172a;color:#e2e8f0;font:10.5px/1.35 monospace;border-radius:4px;max-height:92px;overflow:auto;' }, feaLog.slice(-12).join('\n')) : null,
       ]),
     ]);
+    if (feaResult) setTimeout(() => drawFeaCanvas(wrap.querySelector('#fsFeaCv')), 0);
+    return wrap;
   }
 
   function pageReport() {
