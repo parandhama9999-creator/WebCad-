@@ -540,10 +540,13 @@ const UI = (() => {
       ] },
     ] },
     { tab: 'Annotate', panels: [
-      { name: 'Text', launch: X('STYLE', 'Text Style', 'textstyle', 'Creates and modifies text styles (font, width factor).'), items: [
+      { name: 'Text', launch: X('STYLE', 'Text Style', 'textstyle', 'Creates and modifies text styles (font, bold, italic, width factor).'), items: [
         L('MTEXT', 'Multiline\nText', 'mtext', 'Creates a paragraph of text that wraps inside a width.'),
         { t: 'col', items: [S('TEXT', 'Single Line', 'text', 'Creates single-line text.'), S('FIELD', 'Field', 'field', 'Inserts text that updates itself: date, file name, sheet number, area or length of an object…')] },
         { t: 'custom', html: '<div class="rb-stack text-stack">' +
+          '<div class="rb-row rb-look">' + [['BOLD', '<b>B</b>', 'Bold'], ['ITALIC', '<i>I</i>', 'Italic'], ['UNDERLINE', '<u>U</u>', 'Underline'], ['OVERLINE', '<span style="text-decoration:overline">O</span>', 'Overline'], ['STRIKETHROUGH', '<s>S</s>', 'Strikethrough']]
+            .map(([c, h, n]) => `<button class="rb-ib rb-lk" data-cmd="${c}" data-name="${n}" data-tip="${n} for the selected texts and dimensions, or for the words marked in the text editor.">${h}</button>`).join('') +
+          '<button class="rb-ib rb-lk" data-cmd="SYMBOL" data-name="Symbols" data-tip="Symbols for texts: drafting, tolerances, mathematics, Greek, arrows, units and more.">Ω</button></div>' +
           `<div class="rb-prow">${svg('textstyle')}<select id="rbTextStyle" class="dd" title="Text Style"></select></div>` +
           `<div class="rb-prow">${svg('textheight')}<input id="rbTextH" class="dd" type="number" step="any" title="Text Height"></div></div>` },
       ], drawer: [

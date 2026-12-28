@@ -5,14 +5,23 @@
 'use strict';
 
 (() => {
-  // text values (codes 1, 3, 1000) use DXF caret notation: ^I tab, ^J line feed, "^ " literal caret
+  // text values and names use DXF caret notation: ^I tab, ^J line feed, "^ " literal caret
   const dxfVal = (c, v) => {
     const s = String(v), n = +c;
-    if (n !== 1 && n !== 3 && n !== 1000) return s;
+    if (n !== 1 && n !== 3 && n !== 1000 && n !== 2 && !(n >= 6 && n <= 8) && n !== 1003) return s;
     return s.replace(/\^/g, '^ ').replace(/[\x00-\x1f]/g, (ch) => '^' + String.fromCharCode(ch.charCodeAt(0) + 64));
   };
 
-  function toDXF2000(doc) {
+  /* The Cadora part of an object as plain letters: every other letter by its number, no caret and no space at the ends of a piece,
+     so that no program on the way changes it. */
+  const plainJson = (o) => JSON.stringify(o).replace(/\\\\|\\.|[^\x20-\x7e]|\^/g, (m) => (m === '\\\\' ? '\\u005c' : m === '^' ? '\\u005e' : m[0] === '\\' ? m : '\\u' + m.charCodeAt(0).toString(16).padStart(4, '0')));
+  const PIECE = 240;
+  const pieces = (s) => { const L = []; for (let i = 0; i < s.length; i += PIECE) L.push(s.slice(i, i + PIECE).replace(/^ | $/g, '\\u0020')); return L; };
+  /* a long text in pieces of 250 letters, never cut inside a letter told by its number */
+  const cutText = (s) => { const L = []; while (s.length > 250) { let n = 250; const k = s.lastIndexOf('\\', n - 1); if (k > n - 8 && k > 0) n = k; L.push(s.slice(0, n)); s = s.slice(n); } L.push(s); return L; };
+
+  /* ver: the version the text is turned into afterwards (DWG 2000 has no true colours, so they are noted) */
+  function toDXF2000(doc, ver) {
     if (doc.refEdit || doc.entities.some((e) => e._refedit || e._refHidden)) doc = { ...doc, entities: doc.entities.filter((e) => !e._refedit).map((e) => { if (!e._refHidden) return e; const t = { ...e }; delete t._refHidden; delete t.visible; return t; }) };   // saved as before REFEDIT
     if (Ent.flattenArr) doc = Ent.flattenArr(doc);
     if (Ent.flattenDyn) doc = Ent.flattenDyn(doc);
@@ -64,7 +73,20 @@
       }
       return lwCode(e.lw == null ? 0.25 : e.lw);
     };
-    const styles = doc.textStyles && Object.keys(doc.textStyles).length ? doc.textStyles : { Standard: { font: 'Arial', height: 0, width: 1 } };
+    const styles = doc.textStyles && Object.keys(doc.textStyles).length ? { ...doc.textStyles } : { Standard: { font: 'Arial', height: 0, width: 1 } };
+    /* A single-line text cannot say that it is bold or slanted, its text style can: a style is made for it, so that other programs show it, too. */
+    const madeStyle = new Map(), styleFor = (e) => {
+      const st = styles[e.style] || styles.Standard; if (!st || (e.bold == null && e.italic == null)) return null;
+      const bold = e.bold != null ? !!e.bold : !!st.bold, italic = e.italic != null ? !!e.italic : !!st.italic, font = e.font || st.font;
+      if ((bold === !!st.bold && italic === !!st.italic) || (Ent.shxOf && Ent.shxOf(e.font, st))) return null;
+      const from = styles[e.style] ? e.style : 'Standard', key = JSON.stringify([from, font, bold, italic]); let name = madeStyle.get(key);
+      if (!name) {
+        name = `${from}${font !== st.font ? ' ' + font : ''}${bold ? ' Bold' : ''}${italic ? ' Italic' : ''}${bold || italic ? '' : ' Regular'}`.replace(/[<>/\\":;?*|,=`]/g, ' '); while (styles[name]) name += '+';
+        const s = { font, height: st.height || 0, width: st.width || 1, oblique: st.oblique, gen: st.gen, lastH: st.lastH, bold, italic, _made: true }; if (Ent.faceOf) { const F = Ent.faceOf(s); if (!F) s.fontFile = font === st.font ? st.fontFile : undefined; }
+        styles[name] = s; stH[name] = handleTable('style', name); madeStyle.set(key, name);
+      }
+      return name;
+    };
     const dimStyles = doc.dimStyles || {};
     const fontFile = (st) => {
       if (st && st.fontFile) return st.fontFile;
@@ -74,8 +96,9 @@
       if (shxUi[f]) return shxUi[f];
       return ({ 'Times New Roman': 'times.ttf', 'Courier New': 'cour.ttf', Verdana: 'verdana.ttf', Georgia: 'georgia.ttf', Tahoma: 'tahoma.ttf', 'Arial Narrow': 'arialn.ttf' }[f] || 'arial.ttf');
     };
+    const widthOf = (name) => { const st = styles[name] || styles.Standard; return (st && +st.width > 0 && +st.width) || 1; };
     const cleanPayload = (e) => {
-      const o = { ...e }; delete o.id; delete o._dxfHandle; delete o._af; delete o._src; delete o._srcSig;
+      const o = { ...e }; delete o.id; delete o._hidden; delete o._dxfHandle; delete o._af; delete o._src; delete o._srcSig;
       return o;
     };
 
@@ -86,11 +109,11 @@
     /* ---------- handles for tables / records ---------- */
     const h = {
       vportT: H(), ltypeT: H(), layerT: H(), styleT: H(), viewT: H(), ucsT: H(), appidT: H(), dimT: H(), brT: H(),
-      vport: H(), ltByBlock: H(), ltByLayer: H(), appAcad: H(), appWebcad: H(), rootDict: H(), groupDict: H(),
+      vport: H(), ltByBlock: handleTable('ltype', 'BYBLOCK'), ltByLayer: handleTable('ltype', 'BYLAYER'), appAcad: H(), appWebcad: H(), rootDict: H(), groupDict: H(),
       msRec: H(), psRec: H(), msBlk: H(), msEnd: H(), psBlk: H(), psEnd: H(),
     };
     const allLtypes = { ...LINETYPES, ...(meta.linetypes || {}) };
-    const ltH = {}; Object.keys(allLtypes).forEach((k) => { ltH[k] = handleTable('ltype', k); });
+    const ltH = {}; Object.keys(allLtypes).filter((k) => !/^BY(BLOCK|LAYER)$/i.test(k)).forEach((k) => { ltH[k] = handleTable('ltype', k); });
     const layH = {}; doc.layers.forEach((l) => { layH[l.name] = handleTable('layer', l.name); });
     const stH = {}; Object.keys(styles).forEach((k) => { stH[k] = handleTable('style', k); });
     const dsH = {}; const dsNames = ['Standard', ...Object.keys(dimStyles).filter((n) => n !== 'Standard')]; dsNames.forEach((k) => { dsH[k] = handleTable('dimstyle', k); });
@@ -112,9 +135,34 @@
       userBlocks[name] = { name, rec: handleTable('blockRec', name), blk: handleTable('block', name), end: H(), base: def.base, flags: def.flags != null ? def.flags : (name.startsWith('*') ? 1 : 0), ents: def.ents, raw: def.raw, body: null, xrefPath: def.xrefPath || '' };
       blocks.push(userBlocks[name]);
     }
+    /* the arrowheads of the dimension styles, as blocks under the names every CAD program knows (closed: no block) */
+    const ARROWS = {
+      dot: ['_Dot', [{ type: 'hatch', pattern: 'SOLID', loops: [Array.from({ length: 24 }, (_, k) => ({ x: 0.5 * Math.cos(k * Math.PI / 12), y: 0.5 * Math.sin(k * Math.PI / 12) }))] }, { type: 'line', x1: -0.5, y1: 0, x2: -1, y2: 0 }]],
+      open: ['_Open30', [{ type: 'line', x1: -1, y1: 0.26794919, x2: 0, y2: 0 }, { type: 'line', x1: 0, y1: 0, x2: -1, y2: -0.26794919 }, { type: 'line', x1: 0, y1: 0, x2: -1, y2: 0 }]],
+      none: ['_None', []],
+      oblique: ['_Oblique', [{ type: 'line', x1: -0.5, y1: -0.5, x2: 0.5, y2: 0.5 }]],
+    };
+    const arrowRecs = {};
+    const arrowRec = (kind) => {      // the handle of its block, 0 for the closed one
+      const A = ARROWS[kind]; if (!A) return '0';
+      if (arrowRecs[kind]) return arrowRecs[kind];
+      let b = Object.values(userBlocks).find((q) => q.name.toUpperCase() === A[0].toUpperCase());
+      if (!b) {
+        const ents = A[1].map((e) => ({ layer: '0', color: 0, ...e }));
+        b = { name: A[0], rec: H(), blk: H(), end: H(), base: { x: 0, y: 0 }, flags: 0, ents, raw: [], body: null, xrefPath: '' };
+        blocks.push(b);
+      }
+      return (arrowRecs[kind] = b.rec);
+    };
+    const dimArrows = {};
+    for (const name of dsNames) {
+      const s = dimStyles[name]; if (!s) continue; const a = s.arrow || 'closed', b = s.arrow2 || a;
+      dimArrows[name] = a === 'oblique' && b === a ? { tick: true, one: '0', two: '0' } : { one: arrowRec(a), two: arrowRec(b) };
+    }
     let dimCount = 0;
     let ancCount = 0;
     let inactiveLayout = false;   // set while the objects of a layout other than the first are written
+    const PART = 7200;      // letters in one part
     const COMPLEX = new Set(['leader', 'table', 'gdtol', 'datum', 'wipeout', 'region', 'solid', 'helix', 'image']);
 
     /* the scale of the heights of a reference: only told when its block has heights in it */
@@ -144,10 +192,10 @@
         if (!payload) return false;
         if (payload.x && payload.x.plane) payload = { ...payload, a: 1 };      // written in the axes of DXF, see O3
         let s;
-        try { s = JSON.stringify(payload).replace(/\\\\U\+/g, '\\u005cU+'); } catch (err) { return false; }
-        if (s.length > 15000) return false;   // stay under AutoCAD's per-entity XDATA limit
+        try { s = plainJson(payload); } catch (err) { return false; }
+        if (s.length > 15000) return false;   // stay under the limit of what one object may carry
         W(1001, 'WEBCAD');
-        for (let i = 0; i < s.length; i += 240) W(1000, s.slice(i, i + 240));
+        for (const t of pieces(s)) W(1000, t);
         xdDone = true;
         return true;
       };
@@ -157,6 +205,7 @@
         for (const k of keys) if (obj[k] != null) { o[k] = obj[k]; any = true; }
         /* Some DWG codecs drop the ACI fallback when a true colour is present. */
         if (obj.color != null && obj.trueColor != null) { o.color = obj.color; any = true; }
+        if (ver === 'AC1015' && obj.trueColor != null) { o.trueColor = obj.trueColor; any = true; }
         return any ? o : null;
       };
       const xdOverlay = (obj, keys, extra) => {
@@ -167,6 +216,7 @@
       const psCode = () => { if (ps) W(67, 1); };
       const head = (type, sub) => {
         W(0, type); W(5, takeHandle(e._dxfHandle)); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, e.layer || '0');
+        if (e._hidden) W(60, 1);
         if (e.lt) W(6, e.lt);
         if (e.ltScale != null && e.ltScale !== 1) W(48, num(e.ltScale));
         if (e.color != null) W(62, e.color);
@@ -190,8 +240,8 @@
         if (layerEnt.color != null) W(62, layerEnt.color);
         if (layerEnt.trueColor != null) W(420, layerEnt.trueColor);
         W(100, 'AcDbText'); O3(10, pr.p); W(40, num(pr.h)); W(1, txt(pr.s)); W(50, deg((pr.rot || 0) + TURN));
-        if (pr.wf && pr.wf !== 1) W(41, num(pr.wf));
-        W(7, style && styles[style] ? style : 'Standard');
+        { const wf = pr.wf > 0 ? pr.wf : widthOf(style); if (wf !== 1) W(41, num(wf)); }
+        W(7, styleFor({ style, bold: !!pr.bold, italic: !!pr.italic }) || (style && styles[style] ? style : 'Standard'));
         if (pr.align === 'center' || pr.align === 'right') { W(72, pr.align === 'center' ? 1 : 2); O3(11, pr.p); }
         facing(); W(100, 'AcDbText');
       };
@@ -204,7 +254,7 @@
         else if (pr.k === 'text') textEnt(pr, base, base.style);
       };
       function head2(E, type, sub) {
-        W(0, type); W(5, takeHandle(E._dxfHandle)); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, E.layer || '0');
+        W(0, type); W(5, takeHandle(E._dxfHandle)); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, E.layer || '0'); if (E._hidden) W(60, 1);
         if (E.lt) W(6, E.lt);
         if (E.ltScale != null && E.ltScale !== 1) W(48, num(E.ltScale));
         if (E.color != null) W(62, E.color);
@@ -249,23 +299,24 @@
       /* Complex Cadora objects: draw their geometry inside an anonymous block (so every CAD
          shows the right picture) and attach the exact Cadora object as private XDATA on the
          INSERT. Re-opening in Cadora restores the object and discards the placeholder block. */
-      const isComplex = (COMPLEX.has(e.type) && !(e.type === 'gdtol' && Array.isArray(e.rows) && typeof DxfProxy !== 'undefined')) || (e.type === 'dim' && (e.kind === 'arcl' || e.breaks));
+      const isComplex = !e._asShape && (COMPLEX.has(e.type) && !(e.type === 'gdtol' && Array.isArray(e.rows) && typeof DxfProxy !== 'undefined')) || (!e._asShape && e.type === 'dim' && (e.kind === 'arcl' || e.breaks));
       const payload = isComplex ? { full: true, v: cleanPayload(e), ps: ps || undefined } : null;
-      if (isComplex && e.type === 'image' && payload.v.src && String(payload.v.src).length > 12000) { payload.v.src = ''; payload.v.lost = 'image-data'; }
-      const payloadFits = payload && (() => { try { return JSON.stringify(payload).replace(/\\\\U\+/g, '\\u005cU+').length <= 15000; } catch (_) { return false; } })();
-      if (isComplex && (payloadFits || (e.type !== 'solid' && e.type !== 'helix'))) {
+      if (isComplex) {
+        /* What does not fit into one object is told in parts, by hidden lines inside the block (see longParts in io.js). */
+        let long = null; try { if (plainJson(payload).length > 15000) long = plainJson(payload.v); } catch (_) { long = null; }
         const name = `*W${++ancCount}`;
-        const blk = { name, rec: H(), blk: H(), end: H(), base: { x: 0, y: 0 }, flags: 1, ents: null, prims: Ent.prims(e), src: e };
+        const shape = e.type === 'solid' || e.type === 'helix' ? [{ ...cleanPayload(e), _asShape: true }] : null;      // its faces or its path in space
+        const blk = { name, rec: H(), blk: H(), end: H(), base: { x: 0, y: 0 }, flags: 1, ents: shape, prims: shape ? null : Ent.prims(e), src: e, long };
         blocks.push(blk);
         const ih = takeHandle(e._dxfHandle);
-        W(0, 'INSERT'); W(5, ih); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, e.layer || '0');
+        W(0, 'INSERT'); W(5, ih); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, e.layer || '0'); if (e._hidden) W(60, 1);
         if (e.lt) W(6, e.lt);
         if (e.color != null) W(62, e.color);
         if (e.trueColor != null) W(420, e.trueColor);
         if (e.lw != null) W(370, lwRaw(e));
         W(100, 'AcDbBlockReference'); W(2, name); O3(10, { x: 0, y: 0 });
         W(41, 1); W(42, 1); W(43, 1); W(50, deg(TURN)); facing();
-        if (payloadFits) xd(payload);
+        xd(long ? { full: true, parts: Math.ceil(long.length / PART), ...(ps ? { ps: true } : {}) } : payload);
         return;
       }
 
@@ -284,6 +335,13 @@
         }
         case 'line': head('LINE', 'AcDbLine'); P3(10, { x: e.x1, y: e.y1 }); P3(11, { x: e.x2, y: e.y2 }); break;
         case 'circle': head('CIRCLE', 'AcDbCircle'); O3(10, { x: e.cx, y: e.cy }); W(40, num(e.r)); facing(); break;
+        case 'solid2d': case 'trace2d': {
+          if (!e.pts || e.pts.length < 3 || e.pts.length > 4) { Ent.prims(e).forEach((pr) => primToEnts(pr, { layer: e.layer, color: e.color, trueColor: e.trueColor })); break; }
+          head(e.type === 'trace2d' && e.pts.length === 4 ? 'TRACE' : 'SOLID', 'AcDbTrace');
+          O3(10, e.pts[0]); O3(11, e.pts[1]); O3(12, e.pts[3] || e.pts[2]); O3(13, e.pts[2]); facing();
+          if (e.type === 'trace2d') xdOverlay(e, [], { trace: 1 });      // (some converters write it as a SOLID)
+          break;
+        }
         case 'point': head('POINT', 'AcDbPoint'); P3(10, { x: e.x, y: e.y }); break;
         case 'xline': case 'ray': { const u = G.norm({ x: e.dx, y: e.dy }); head(e.type === 'ray' ? 'RAY' : 'XLINE', e.type === 'ray' ? 'AcDbRay' : 'AcDbXline'); P3(10, { x: e.x, y: e.y }); along(11, u); break; }
         case 'wipeout': head('LWPOLYLINE', 'AcDbPolyline'); W(90, e.pts.length); W(70, 1); W(43, 0); if (SP) W(38, num(SP.z)); e.pts.map(flat).forEach((p) => { W(10, num(p.x)); W(20, num(p.y)); }); facing(); break;
@@ -321,24 +379,22 @@
           break;
         }
         case 'text': {
-          const st = e.style && styles[e.style] ? e.style : 'Standard';
+          const made = styleFor(e), st = made || (e.style && styles[e.style] ? e.style : 'Standard');
           const al = e.align === 'center' ? 1 : e.align === 'right' ? 2 : 0;
           const body = txt(e.field && Ent.fieldText ? Ent.fieldText(e) : e.text);   // fields are written with their current value
           if (body.length > 250) {      // TEXT is limited to 255 bytes; use MTEXT so long labels stay readable
             head('MTEXT', 'AcDbMText'); P3(10, { x: e.x, y: e.y }); W(40, num(e.h));
             W(71, e.align === 'center' ? 8 : e.align === 'right' ? 9 : 7); W(72, 1);
-            let rest = body;
-            while (rest.length > 250) { W(3, rest.slice(0, 250)); rest = rest.slice(250); }
-            W(1, rest); W(7, st); facing(); along(11, { x: Math.cos(e.rot || 0), y: Math.sin(e.rot || 0) });
+            cutText(body).forEach((s, k, all) => W(k < all.length - 1 ? 3 : 1, s)); W(7, st); facing(); along(11, { x: Math.cos(e.rot || 0), y: Math.sin(e.rot || 0) });
             xd({ full: true, v: cleanPayload(e), ps: ps || undefined });
             break;
           }
           head('TEXT', 'AcDbText'); O3(10, { x: e.x, y: e.y }); W(40, num(e.h)); W(1, body); W(50, deg((e.rot || 0) + TURN));
-          if (e.wf != null) W(41, num(e.wf));
+          { const wf = e.wf != null ? e.wf : widthOf(st); if (e.wf != null || wf !== 1) W(41, num(wf)); }
           W(7, st);
           if (al) { W(72, al); O3(11, { x: e.x, y: e.y }); }
           facing(); W(100, 'AcDbText');
-          xdOverlay(e, ['anno', 'font', 'bold', 'italic', ...(rawText(e.text) ? ['text'] : [])]);
+          xdOverlay(made && !e.style ? { ...e, style: 'Standard' } : e, ['anno', 'font', 'bold', 'italic', ...(made ? ['style'] : []), ...(rawText(e.text) ? ['text'] : [])]);
           break;
         }
         case 'mtext': {
@@ -346,10 +402,9 @@
           const ca = Math.cos(e.rot || 0), sa = Math.sin(e.rot || 0);
           head('MTEXT', 'AcDbMText'); P3(10, { x: e.x + off * ca, y: e.y + off * sa }); W(40, num(e.h)); W(41, num(e.w || 0));
           W(71, e.align === 'center' ? 2 : e.align === 'right' ? 3 : 1); W(72, 1);
-          let s = mtxt(e.text);
-          while (s.length > 250) { W(3, s.slice(0, 250)); s = s.slice(250); }
-          W(1, s); W(7, e.style && styles[e.style] ? e.style : 'Standard'); facing(); along(11, { x: Math.cos(e.rot || 0), y: Math.sin(e.rot || 0) });
-          xdOverlay(e, ['anno', 'wf', ...(rawText(e.text) ? ['text'] : [])]);
+          const seen = typeof TextFmt !== 'undefined' ? TextFmt.outside(e, styles[e.style] || styles.Standard || {}) : e.text;      // bold and slanted written out for other programs
+          cutText(mtxt(seen)).forEach((s, k, all) => W(k < all.length - 1 ? 3 : 1, s)); W(7, e.style && styles[e.style] ? e.style : 'Standard'); facing(); along(11, { x: Math.cos(e.rot || 0), y: Math.sin(e.rot || 0) });
+          xdOverlay(e, ['anno', 'wf', 'font', 'bold', 'italic', ...(rawText(e.text) || (seen !== e.text && String(e.text).length < 6000) ? ['text'] : [])]);
           break;
         }
         case 'hatch': {
@@ -362,7 +417,7 @@
           const st = e.style && styles[e.style] ? e.style : 'Standard';
           const al = e.align === 'center' ? 1 : e.align === 'right' ? 2 : 0;
           head('ATTDEF', 'AcDbText'); O3(10, { x: e.x, y: e.y }); W(40, num(e.h)); W(1, txt(e.def || '')); W(50, deg((e.rot || 0) + TURN)); W(7, st);
-          if (e.wf != null) W(41, num(e.wf));
+          { const wf = e.wf != null ? e.wf : widthOf(st); if (e.wf != null || wf !== 1) W(41, num(wf)); }
           if (al) { W(72, al); O3(11, { x: e.x, y: e.y }); }
           facing(); W(100, 'AcDbAttributeDefinition'); W(3, txt(e.prompt || e.tag)); W(2, e.tag); W(70, e.invisible ? 1 : 0);
           xdOverlay(e, ['anno', ...(rawText(e.def) ? ['def'] : []), ...(rawText(e.prompt) ? ['prompt'] : [])]);
@@ -372,13 +427,18 @@
           const def = (doc.blocks || {})[e.name];
           const atts = def ? Ent.attribItems(e, def) : [];
           const insH = takeHandle(e._dxfHandle);
-          W(0, 'INSERT'); W(5, insH); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, e.layer || '0');
+          W(0, 'INSERT'); W(5, insH); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, e.layer || '0'); if (e._hidden) W(60, 1);
           if (e.color != null) W(62, e.color);
           if (e.trueColor != null) W(420, e.trueColor);
           if (e.lt) W(6, e.lt);
           if (e.lw != null) W(370, lwRaw(e));
           W(100, 'AcDbBlockReference'); if (atts.length) W(66, 1);
-          W(2, e.name); if (SP) O3(10, { x: e.x, y: e.y }); else { W(10, num(e.x)); W(20, num(e.y)); W(30, num(e.z || 0)); } W(41, num(e.sx == null ? 1 : e.sx)); W(42, num(e.sy == null ? 1 : e.sy)); W(43, num(zScale(e))); W(50, deg((e.rot || 0) + TURN)); facing();
+          W(2, e.name); if (SP) O3(10, { x: e.x, y: e.y }); else { W(10, num(e.x)); W(20, num(e.y)); W(30, num(e.z || 0)); } W(41, num(e.sx == null ? 1 : e.sx)); W(42, num(e.sy == null ? 1 : e.sy)); W(43, num(zScale(e))); W(50, deg((e.rot || 0) + TURN));
+          {
+            const a = e.arr, rep = a && a.mi ? [a.cols, a.rows, a.dx * (e.sx == null ? 1 : e.sx), a.dy * (e.sy == null ? 1 : e.sy)] : e._repeat;
+            if (rep && !a === !(a && a.mi)) { W(70, Math.max(1, rep[0] | 0)); W(71, Math.max(1, rep[1] | 0)); W(44, num(rep[2])); W(45, num(rep[3])); }
+          }
+          facing();
           xdOverlay(e, ['anno'], Ent.isTall && Ent.isTall(e, doc.blocks || {}) ? { a: 1 } : null);
           if (atts.length) {
             const co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0), sx = e.sx == null ? 1 : e.sx, sy = e.sy == null ? 1 : e.sy;
@@ -391,7 +451,7 @@
               const al = a.align === 'center' ? 1 : a.align === 'right' ? 2 : 0;
               W(0, 'ATTRIB'); W(5, H()); W(330, insH); W(100, 'AcDbEntity'); W(8, a.layer === '0' || !a.layer ? (e.layer || '0') : a.layer);
               if (a.color != null) W(62, a.color);
-              W(100, 'AcDbText'); if (SP) O3(10, p); else { W(10, num(p.x)); W(20, num(p.y)); W(30, num(e.z || 0)); } W(40, num(a.h * Math.abs(sy))); W(1, txt(a.value)); W(50, deg(rot + TURN)); if (a.wf != null) W(41, num(a.wf)); W(7, a.style && styles[a.style] ? a.style : 'Standard');
+              W(100, 'AcDbText'); if (SP) O3(10, p); else { W(10, num(p.x)); W(20, num(p.y)); W(30, num(e.z || 0)); } W(40, num(a.h * Math.abs(sy))); W(1, txt(a.value)); W(50, deg(rot + TURN)); { const wf = a.wf != null ? a.wf : widthOf(a.style); if (wf !== 1) W(41, num(wf)); } W(7, a.style && styles[a.style] ? a.style : 'Standard');
               if (al) { W(72, al); if (SP) O3(11, p); else { W(11, num(p.x)); W(21, num(p.y)); W(31, num(e.z || 0)); } }
               facing(); W(100, 'AcDbAttribute'); W(2, a.tag); W(70, a.inv ? 1 : 0);
             }
@@ -414,50 +474,59 @@
           const ds = dsH[e.dimstyle] ? e.dimstyle : 'Standard';
           const tp = pic && Array.isArray(pic.tm) ? { x: pic.tm[0], y: pic.tm[1] } : (Ent.prims(e).find((p) => p.k === 'text') || { p: { x: e.ox, y: e.oy } }).p;
           head('DIMENSION', 'AcDbDimension'); W(2, name);
+          const dimText = typeof TextFmt !== 'undefined' ? TextFmt.outside({ text: e.text || '' }, styles[(dimStyles[ds] || {}).tstyle] || styles.Standard || {}) : e.text || '';
           let type, def10;
           if (e.kind === 'rad' || e.kind === 'dia') {
             const c = { x: e.x1, y: e.y1 }, o = { x: e.ox, y: e.oy };
             const d = G.norm(G.sub(o, c)), pa = G.add(c, G.mul(d.x || d.y ? d : { x: 1, y: 0 }, e.r)), pb = G.sub(c, G.mul(d.x || d.y ? d : { x: 1, y: 0 }, e.r));
             type = e.kind === 'rad' ? 4 : 3; def10 = e.kind === 'rad' ? c : pb;
-            P3(10, def10); O3(11, tp); W(70, type | 32); W(1, e.text || ''); W(3, ds); facing();
+            P3(10, def10); O3(11, tp); W(70, type | 32); W(1, dimText); W(3, ds); facing();
             W(100, e.kind === 'rad' ? 'AcDbRadialDimension' : 'AcDbDiametricDimension'); P3(15, pa); W(40, 0);
           } else if (e.kind === 'ang') {
-            P3(10, { x: e.x2, y: e.y2 }); O3(11, e.tpx != null ? { x: e.tpx, y: e.tpy } : tp); W(70, 2 | 32 | (e.tpx != null ? 128 : 0)); W(1, e.text || ''); W(3, ds); facing();
+            P3(10, { x: e.x2, y: e.y2 }); O3(11, e.tpx != null ? { x: e.tpx, y: e.tpy } : tp); W(70, 2 | 32 | (e.tpx != null ? 128 : 0)); W(1, dimText); W(3, ds); facing();
             W(100, 'AcDb2LineAngularDimension'); P3(13, { x: e.vx, y: e.vy }); P3(14, { x: e.x1, y: e.y1 }); P3(15, { x: e.vx, y: e.vy }); O3(16, { x: e.ox, y: e.oy });
           } else if (e.kind === 'ord') {
-            P3(10, { x: e.bx || 0, y: e.by || 0 }); O3(11, tp); W(70, 6 | 32 | (e.axis === 'y' ? 0 : 64)); W(1, e.text || ''); W(3, ds); facing();
+            P3(10, { x: e.bx || 0, y: e.by || 0 }); O3(11, tp); W(70, 6 | 32 | (e.axis === 'y' ? 0 : 64)); W(1, dimText); W(3, ds); facing();
             W(100, 'AcDbOrdinateDimension'); P3(13, { x: e.x1, y: e.y1 }); P3(14, { x: e.ox, y: e.oy });
           } else {
             const g = Ent.dimGeom(e);
             const aligned = e.rot == null;
-            P3(10, g.d2); O3(11, e.tpx != null ? { x: e.tpx, y: e.tpy } : tp); W(70, (aligned ? 1 : 0) | 32 | (e.tpx != null ? 128 : 0)); W(1, e.text || ''); W(3, ds); facing();
+            P3(10, g.d2); O3(11, e.tpx != null ? { x: e.tpx, y: e.tpy } : tp); W(70, (aligned ? 1 : 0) | 32 | (e.tpx != null ? 128 : 0)); W(1, dimText); W(3, ds); facing();
             W(100, 'AcDbAlignedDimension'); P3(13, g.p1); P3(14, g.p2);
             if (!aligned) { W(50, deg(e.rot + TURN)); W(100, 'AcDbRotatedDimension'); }
           }
+          let ownSet = false;
           // tolerance / precision set on this dimension only: AutoCAD's per-object DSTYLE overrides
           // (the same codes as the DIMSTYLE table), so AutoCAD and Cadora both show them after a save
           {
-            const ov = [];
+            const ov = [], ds0 = dimStyles[ds] || {}, sym = (e.tolMode != null ? e.tolMode : ds0.tolMode) === 'symmetric', up = e.tolUpper != null ? e.tolUpper : ds0.tolUpper;
             if (e.tolMode != null) { ov.push([71, 1070, e.tolMode === 'symmetric' || e.tolMode === 'deviation' ? 1 : 0], [72, 1070, e.tolMode === 'limits' ? 1 : 0]); }
             if (e.tolUpper != null) ov.push([47, 1040, Math.abs(+e.tolUpper || 0)]);
-            if (e.tolLower != null) ov.push([48, 1040, Math.abs(+e.tolLower || 0)]);
+            if (sym && (e.tolMode != null || e.tolUpper != null || e.tolLower != null)) ov.push([48, 1040, Math.abs(+up || 0)]); else if (e.tolLower != null) ov.push([48, 1040, Math.abs(+e.tolLower || 0)]);
             if (e.tolFac != null) ov.push([146, 1040, +e.tolFac || 1]);
             if (e.tolJust != null) ov.push([283, 1070, e.tolJust === 'bottom' ? 0 : e.tolJust === 'top' ? 2 : 1]);
             if (e.tolDec != null) ov.push([272, 1070, Math.round(+e.tolDec)]);
             if (e.dec != null) ov.push([271, 1070, Math.round(+e.dec)]);
             if (e.lfac != null) ov.push([144, 1040, +e.lfac || 1]);
+            if (e.h != null && e.h > 0) ov.push([140, 1040, +e.h]);
+            if (e.asz != null) ov.push([41, 1040, +e.asz || 0]);
+            if (e.exo != null) ov.push([42, 1040, +e.exo || 0]);
+            if (e.exe != null) ov.push([44, 1040, +e.exe || 0]);
+            if (e.scale > 0) ov.push([40, 1040, +e.scale]);
+            if (e.tad != null) ov.push([77, 1070, e.tad === 'centered' ? 0 : e.tad === 'below' ? 4 : 1]);
+            ownSet = ov.length > 0;
             if (ov.length) {
               W(1001, 'ACAD'); W(1000, 'DSTYLE'); W(1002, '{');
               for (const [c, k, v] of ov) { W(1070, c); W(k, k === 1070 ? v : num(v)); }
               W(1002, '}');
             }
           }
-          xdOverlay(e, ['prefix', 'suffix', 'h', 'anno', 'ox', 'oy', 'r', 'kind', 'tolMode', 'tolUpper', 'tolLower', 'tolFac', 'tolDec', 'tolJust', 'dec', 'lfac', 'plane'], (pic || keptPic) ? { pic: 1 } : null);   // pic: the block is the dimension's picture
+          xdOverlay(e, [...(dimText !== (e.text || '') ? ['text'] : []), 'prefix', 'suffix', 'h', 'anno', 'ox', 'oy', 'r', 'kind', 'tolMode', 'tolUpper', 'tolLower', 'tolFac', 'tolDec', 'tolJust', 'dec', 'lfac', 'asz', 'arrow', 'exo', 'exe', 'tad', 'tstyle', 'scale', 'tmove', 'jog', 'plane'], pic || keptPic || ownSet || !e.dimstyle ? { ...(pic || keptPic ? { pic: 1 } : {}), ...(ownSet ? { ov: 1 } : {}), ...(e.dimstyle ? {} : { nostyle: 1 }) } : null);   // pic: the block is the dimension's picture
           break;
         }
         case 'poly3d': {
           const plH = takeHandle(e._dxfHandle);
-          W(0, 'POLYLINE'); W(5, plH); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, e.layer || '0');
+          W(0, 'POLYLINE'); W(5, plH); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, e.layer || '0'); if (e._hidden) W(60, 1);
           if (e.color != null) W(62, e.color);
           if (e.trueColor != null) W(420, e.trueColor);
           W(100, 'AcDb3dPolyline'); W(66, 1); W(10, 0); W(20, 0); W(30, 0); W(70, (e.closed ? 1 : 0) | 8);
@@ -494,10 +563,11 @@
         }
         default: Ent.prims(e).forEach((pr) => primToEnts(pr, { layer: e.layer, color: e.color }));
       }
-      if (!xdDone && (ps || (e.color != null && e.trueColor != null) || (Ent.hasPlane && Ent.hasPlane(e)))) {
+      if (!xdDone && (ps || (e.trueColor != null && (e.color != null || ver === 'AC1015')) || (Ent.hasPlane && Ent.hasPlane(e)))) {
         const extra = {};
         if (e.type === 'vport' && ps) { extra.locked = !!e.locked; if (e.clipN && e.clipN.length >= 3) extra.clipN = e.clipN; }
         if (e.color != null && e.trueColor != null) extra.color = e.color;
+        if (e.trueColor != null && ver === 'AC1015') extra.trueColor = e.trueColor;
         if (Ent.hasPlane && Ent.hasPlane(e) && e.type !== 'solid') extra.plane = e.plane;
         xd({ ...(Object.keys(extra).length ? { x: extra } : {}), ...(ps ? { ps: true } : {}) });
       }
@@ -543,15 +613,15 @@
     /* Drawings with more than one layout in use keep every layout: layouts after the first are written
        as *Paper_Space0, *Paper_Space1 ... blocks with their own LAYOUT objects (names, tab order, paper). */
     const allLayouts = doc.layouts || [];
-    const multiLayout = allLayouts.length > 1 && allLayouts.slice(1).some((L) => (L.ents || []).length || L.dxfRec);
+    const multiLayout = (allLayouts.length > 1 && allLayouts.slice(1).some((L) => (L.ents || []).length || L.dxfRec)) || allLayouts.some((L, i) => L.name !== `Layout${i + 1}`);      // (names of the user's own are kept, too)
     const extraLayouts = multiLayout ? allLayouts.slice(1).map((L, k) => ({ L, name: `*Paper_Space${k}`, rec: H(), blk: H(), end: H(), lay: H(), body: [] })) : [];
     if (multiLayout) { h.layModel = H(); h.layFirst = H(); h.layoutDict = H(); }
     if (psLayout && psLayout.dxfRec) ownerMap[String(psLayout.dxfRec).toUpperCase()] = h.psRec;
     for (const x of extraLayouts) if (x.L.dxfRec) ownerMap[String(x.L.dxfRec).toUpperCase()] = x.rec;
-    const sheetVp = (buf, L, owner) => {   // the layout's own sheet viewport, written first as AutoCAD does
+    const sheetVp = (buf, L, owner, current) => {   // the layout's own sheet viewport, written first as AutoCAD does
       const [pw, ph] = paperMM(L);
       buf.push('0', 'VIEWPORT', '5', H(), '330', owner, '100', 'AcDbEntity', '67', '1', '8', '0', '100', 'AcDbViewport',
-        '10', String(num(pw / 2)), '20', String(num(ph / 2)), '30', '0', '40', String(num(pw)), '41', String(num(ph)), '68', '0', '69', '0',
+        '10', String(num(pw / 2)), '20', String(num(ph / 2)), '30', '0', '40', String(num(pw)), '41', String(num(ph)), '68', current ? '1' : '0', '69', current ? '1' : '0',
         '12', String(num(pw / 2)), '22', String(num(ph / 2)), '13', '0', '23', '0', '14', '10', '24', '10', '15', '10', '25', '10',
         '16', '0', '26', '0', '36', '1', '17', '0', '27', '0', '37', '0', '42', '50', '43', '0', '44', '0', '45', String(num(ph)), '50', '0', '51', '0', '72', '100', '90', '32768');
     };
@@ -563,12 +633,18 @@
       } finally { inactiveLayout = false; }
     }
     const isSheet = (rec) => rec.type === 'VIEWPORT' && (rec.sheet || String(((rec.groups || []).find((p) => +p[0] === 69) || [])[1] || '').trim() === '1');
+    const front = [];      // the sheet of the first layout: before its other viewports, which DWG readers tell apart by their order only
     for (const rec of raw.paper || []) {
-      if (multiLayout && isSheet(rec)) continue;   // every layout gets its own sheet viewport written above
       const own = String(rec.owner || '').toUpperCase();
       const x = own && extraLayouts.find((t) => t.L.dxfRec && String(t.L.dxfRec).toUpperCase() === own);
+      if (isSheet(rec)) {      // (the other layouts have theirs from above)
+        if (!x && !front.length) { const gs = (rec.groups || []).filter((p) => +p[0] !== 69), at = gs.findIndex((p) => +p[0] === 68); if (at >= 0) gs.splice(at, 1, [68, 1], [69, 1]); else gs.push([68, 1], [69, 1]); emitRaw(front, { ...rec, groups: gs }, h.psRec, ownerMap, true); }
+        continue;
+      }
       if (x) emitRaw(x.body, rec, x.rec, ownerMap, true); else emitRaw(psBody, rec, h.psRec, ownerMap, true);
     }
+    if (!front.length && psLayout && (psLayout.ents || []).some((e) => e.type === 'vport')) sheetVp(front, psLayout, h.psRec, true);
+    psBody.unshift(...front);
     const picOn = new Map();      // the kept pictures of dimensions that lie at a height or on a plane: they lie there too
     for (const list of [doc.entities, ...(doc.layouts || []).map((L) => L && L.ents), ...Object.values(doc.blocks || {}).map((b) => b && b.ents)]) for (const e of list || []) if (e.type === 'dim' && e._pic && e._pic.name && Ent.hasPlane && Ent.hasPlane(e)) picOn.set(e._pic.name, e.plane);
     const buildBody = (b) => {
@@ -583,29 +659,34 @@
           else if (pr.k === 'arc') tmp.push({ ...base, type: 'arc', cx: pr.c.x, cy: pr.c.y, r: pr.r, a1: pr.a1, a2: pr.a2 });
           else if (pr.k === 'tri') tmp.push({ ...base, type: 'hatch', pattern: 'SOLID', loops: [pr.pts] });
           else if (pr.k === 'fill') tmp.push({ ...base, type: 'hatch', pattern: 'SOLID', loops: pr.loops });
-          else if (pr.k === 'text') tmp.push({ ...base, type: 'text', x: pr.p.x, y: pr.p.y, h: pr.h, rot: pr.rot, text: pr.s, align: pr.align });
+          else if (pr.k === 'text') tmp.push({ ...base, type: 'text', x: pr.p.x, y: pr.p.y, h: pr.h, rot: pr.rot, text: pr.s, align: pr.align, ...(pr.wf > 0 ? { wf: pr.wf } : {}), ...(pr.bold ? { bold: true } : {}), ...(pr.italic ? { italic: true } : {}) });
         }
         if (b.on) for (const t of tmp) t.plane = b.on;
         tmp.forEach((t) => emit(b.body, t, b.rec));
       } else (b.ents || []).forEach((t) => emit(b.body, picOn.has(b.name) && !t.plane && !t.z && t.type !== 'poly3d' ? { ...t, plane: picOn.get(b.name) } : t, b.rec));
       for (const rec of b.raw || []) emitRaw(b.body, rec, b.rec, ownerMap);
+      if (b.long) for (let k = 0; k * PART < b.long.length; k++) {
+        b.body.push('0', 'LINE', '5', H(), '330', b.rec, '100', 'AcDbEntity', '8', '0', '60', '1', '100', 'AcDbLine', '10', '0', '20', '0', '30', '0', '11', '0', '21', '0', '31', '0', '1001', 'WEBCAD');
+        for (const s of pieces(`PART ${k} ${b.long.slice(k * PART, (k + 1) * PART)}`)) b.body.push('1000', s);
+      }
     };
     for (let k = 0; k < blocks.length; k++) buildBody(blocks[k]);   // emit() may append anonymous blocks
 
     /* ---------- HEADER ---------- */
     const hv = new Map();
-    const putHV = (k, groups) => hv.set(k, groups);
+    const putHV = (k, groups) => hv.set(k, groups), headerSet = new Set();
     putHV('$ACADVER', [[1, 'AC1015']]);
     putHV('$DWGCODEPAGE', [[3, 'ANSI_1252']]);
     putHV('$INSUNITS', [[70, String(units)]]);
     putHV('$MEASUREMENT', [[70, units === 1 || units === 2 ? '0' : '1']]);
     putHV('$LTSCALE', [[40, String(num(doc.ltScale == null ? 1 : doc.ltScale))]]);
     if (doc.curLtScale != null && doc.curLtScale !== 1) putHV('$CELTSCALE', [[40, String(num(doc.curLtScale))]]);
+    { const S = typeof WebCAD !== 'undefined' && WebCAD && WebCAD.S; if (S) { headerSet.add('$PDMODE').add('$PDSIZE'); putHV('$PDMODE', [[70, String(S.pdmode != null ? S.pdmode | 0 : 3)]]); putHV('$PDSIZE', [[40, String(num(S.pdsize > 0 ? S.pdsize : 2))]]); } }      // how points look
     putHV('$DIMSTYLE', [[2, 'Standard']]);
     putHV('$TEXTSTYLE', [[7, 'Standard']]);
     putHV('$CLAYER', [[8, doc.currentLayer || '0']]);
     for (const [k, groups] of Object.entries(headerCodes)) {
-      if (k === '$HANDSEED' || k === '$ACADVER' || k === '$INSUNITS' || k === '$CLAYER' || k === '$LTSCALE' || k === '$MEASUREMENT') continue;
+      if (headerSet.has(k) || k === '$HANDSEED' || k === '$ACADVER' || k === '$INSUNITS' || k === '$CLAYER' || k === '$LTSCALE' || k === '$MEASUREMENT') continue;
       if (Array.isArray(groups) && groups.length) putHV(k, groups);
     }
     if (doc.units) putHV('$INSUNITS', [[70, String(units)]]);
@@ -641,20 +722,22 @@
     });
     table('LAYER', h.layerT, doc.layers.length, () => {
       for (const l of doc.layers) {
-        const flags = (l._flags != null ? l._flags & ~4 : 0) | (l.locked ? 4 : 0);
-        rec('LAYER', layH[l.name], h.layerT, 'AcDbLayerTableRecord', l.name, flags);
-        w(62, l.visible === false ? -Math.abs(l.color || 7) : (l.color || 7));
+        rec('LAYER', layH[l.name], h.layerT, 'AcDbLayerTableRecord', l.name, ((l._flags || 0) & ~5) | (l.frozen ? 1 : 0) | (l.locked ? 4 : 0));
+        w(62, l.visible === false && (!l.frozen || l._offToo) ? -Math.abs(l.color || 7) : (l.color || 7));      // (a frozen layer is only off when it was switched off, too)
         if (l.trueColor != null) w(420, l.trueColor);
         w(6, !l.lt || l.lt === 'CONTINUOUS' ? 'Continuous' : l.lt);
+        if (l.plot === false) w(290, 0);
         w(370, lwRaw(l)); w(390, 'F');
         for (const [c, v] of l._codes || []) w(c, v);
+        if (l.transp > 0) { w(1001, 'AcCmTransparency'); w(1071, 0x02000000 | Math.round(255 * (1 - Math.min(90, +l.transp) / 100))); }
+        if (l.desc) { w(1001, 'AcAecLayerStandard'); w(1000, ''); w(1000, txt(l.desc)); }
         if (l.trueColor != null || l._flags != null) {
           const lx = {};
           if (l.color != null) lx.color = l.color;
           if (l._flags != null) lx.flags = l._flags;
-          const s = JSON.stringify({ x: lx });
+          if (l.trueColor != null && ver === 'AC1015') lx.trueColor = l.trueColor;
           w(1001, 'WEBCAD');
-          for (let i = 0; i < s.length; i += 240) w(1000, s.slice(i, i + 240));
+          for (const t of pieces(plainJson({ x: lx }))) w(1000, t);
         }
       }
     });
@@ -663,13 +746,15 @@
       for (const [name, st] of stEntries) {
         rec('STYLE', stH[name], h.styleT, 'AcDbTextStyleTableRecord', name, st.flags || 0);
         w(40, num(st.height || 0)); w(41, num(st.width || 1)); w(50, num(st.oblique || 0)); w(71, st.gen == null ? 0 : st.gen);
-        w(42, num(st.lastH == null ? 2.5 : st.lastH)); w(3, st.fontFile || fontFile(st.font)); w(4, st.bigFont || '');
-        for (const [c, v] of st._codes || []) w(c, v);
+        const face = Ent.faceOf ? Ent.faceOf(st) : null;
+        w(42, num(st.lastH == null ? 2.5 : st.lastH)); w(3, (face && face.file) || st.fontFile || fontFile(st.font)); w(4, st.bigFont || '');
+        for (const [c, v] of (face ? face.codes : st._codes) || []) w(c, v);
+        if (st._made) { w(1001, 'WEBCAD'); w(1000, '{"made":1}'); }
       }
     });
     table('VIEW', h.viewT, 0, () => {});
     table('UCS', h.ucsT, 0, () => {});
-    const appidNames = [...new Set(['ACAD', 'WEBCAD', ...((raw.appIds || []))])];
+    const appidNames = [...new Set(['ACAD', 'WEBCAD', ...(doc.layers.some((l) => l.transp > 0) ? ['AcCmTransparency'] : []), ...(doc.layers.some((l) => l.desc) ? ['AcAecLayerStandard'] : []), ...((raw.appIds || []))])];
     w(0, 'TABLE'); w(2, 'APPID'); w(5, h.appidT); w(330, 0); w(100, 'AcDbSymbolTable'); w(70, appidNames.length);
     for (const name of appidNames) {
       const ah = name === 'ACAD' ? h.appAcad : name === 'WEBCAD' ? h.appWebcad : handleTable('appid', name);
@@ -682,31 +767,33 @@
       const d = dimStyles[name] || DEFAULT_DIM_STYLES().Standard;
       const sc = d.scale || 1;
       w(0, 'DIMSTYLE'); w(105, dsH[name]); w(330, h.dimT); w(100, 'AcDbSymbolTableRecord'); w(100, 'AcDbDimStyleTableRecord'); w(2, name); w(70, 0);
-      if (d.prefix || d.suffix) w(3, `${txt(d.prefix || '')}<>${txt(d.suffix || '')}`);
-      w(40, num(sc)); w(41, num(d.asz)); w(42, num(d.exo)); w(44, num(d.exe)); w(140, num(d.txt)); w(144, num(d.lfac || 1));
-      w(77, d.tad === 'centered' ? 0 : d.tad === 'below' ? 4 : 1); w(271, d.dec == null ? 2 : d.dec); w(279, d.tmove === 'free' ? 2 : d.tmove0 ? 0 : 1);
-      w(47, num(Math.abs(+d.tolUpper || 0))); w(48, num(Math.abs(+d.tolLower || 0))); w(146, num(d.tolFac == null ? 1 : +d.tolFac)); w(71, d.tolMode === 'symmetric' || d.tolMode === 'deviation' ? 1 : 0); w(72, d.tolMode === 'limits' ? 1 : 0); if (d.tolDec != null) w(272, Math.round(+d.tolDec));
-      w(283, d.tolJust === 'bottom' ? 0 : d.tolJust === 'top' ? 2 : 1);
-      if (d.arrow === 'oblique') w(141, 0);
-      if (d.arrow === 'oblique') { w(173, 0); w(176, 0); }
-      if (d.arrow === 'oblique') w(142, num(d.asz)); // tick size
-      { // the style dialog's Lines / Symbols / Text / Units settings that DXF has codes for
-        const X = Ent.dimExtra(d);
-        if (X.se1) w(75, 1); if (X.se2) w(76, 1); if (X.sd1) w(281, 1); if (X.sd2) w(282, 1);
-        if (X.cen && d.arrow !== 'oblique') w(141, num(X.cen));
-        if (X.gap != null || X.frame) w(147, num((X.frame ? -1 : 1) * (X.gap != null ? X.gap : 0.625)));
-        if (X.talign !== 'aligned') { w(73, X.talign === 'horizontal' ? 1 : 0); w(74, 1); }
-        if (X.ufmt !== 'decimal') w(277, { scientific: 1, engineering: 3, architectural: 4, fractional: 5 }[X.ufmt]);
-        if (X.dsep !== '.') w(278, X.dsep.charCodeAt(0));
-        if (X.rnd) w(45, num(X.rnd));
-        if (X.zsup) w(78, X.zsup === 'both' ? 12 : X.zsup === 'lead' ? 4 : 8);
-        if (X.afmt !== 'deg') w(275, ['deg', 'dms', 'grad', 'rad'].indexOf(X.afmt));
-        if (X.adec != null) w(179, X.adec);
-        if (X.alt) { w(170, 1); w(143, num(X.altf)); w(171, X.altd); if (X.altPre || X.altSuf) w(4, `${txt(X.altPre)}<>${txt(X.altSuf)}`); }
-        if (X.bsp) w(43, num(X.bsp));
-      }
+      /* Every setting is told, also when it is the usual one: programs differ in what they take for a setting that is left out.
+         What DXF has no code for (or only one that says less) is noted beside it: [setting, code, what is written there]. */
+      const X = Ent.dimExtra(d), sym = d.tolMode === 'symmetric', notes = {}, note = (k, v, c, wrote) => { notes[k] = c == null ? [v] : [v, c, wrote]; }, A = dimArrows[name] || { one: '0', two: '0' };
+      const clr = (k, c) => { const hex = X[k], i = hex ? IO.aciOf(hex) : 0; w(c, i); if (hex && (i === 7 || String(ACI[i]).toLowerCase() !== String(hex).toLowerCase())) note(k, hex, c, i); };
+      w(3, d.prefix || d.suffix ? `${txt(d.prefix || '')}<>${txt(d.suffix || '')}` : ''); w(4, X.altPre || X.altSuf ? `${txt(X.altPre)}<>${txt(X.altSuf)}` : '');
+      w(40, num(sc)); w(41, num(d.asz)); w(42, num(d.exo)); w(43, num(X.bsp || 3.75)); if (!X.bsp) note('bsp', 0, 43, 3.75);
+      w(44, num(d.exe)); w(45, num(X.rnd)); w(47, num(Math.abs(+d.tolUpper || 0))); w(48, num(Math.abs(+(sym ? d.tolUpper : d.tolLower) || 0)));
+      if (sym && (+d.tolLower || 0) !== (+d.tolUpper || 0)) note('tolLower', +d.tolLower || 0, 48, num(Math.abs(+d.tolUpper || 0)));
+      w(71, sym || d.tolMode === 'deviation' ? 1 : 0); w(72, d.tolMode === 'limits' ? 1 : 0);
+      if (d.tolMode === 'deviation' && Math.abs((+d.tolUpper || 0) - (+d.tolLower || 0)) < 1e-9) note('tolMode', 'deviation', 71, 1); else if (d.tolMode === 'basic') note('tolMode', 'basic', 71, 0);
+      w(73, X.talign === 'horizontal' ? 1 : 0); w(74, X.talign === 'aligned' ? 0 : 1); w(75, X.se1 ? 1 : 0); w(76, X.se2 ? 1 : 0); w(77, d.tad === 'centered' ? 0 : d.tad === 'below' ? 4 : 1);
+      const zeros = (z) => (z === 'both' ? 12 : z === 'lead' ? 4 : z === 'trail' ? 8 : 0); w(78, zeros(X.zsup));
+      w(140, num(d.txt)); w(141, num(X.cen)); w(142, A.tick ? num(d.asz) : 0); w(143, num(X.altf)); w(144, num(d.lfac || 1)); w(146, num(d.tolFac == null ? 1 : +d.tolFac));
+      const gap = X.gap != null ? X.gap : Math.max(0.01, num((d.txt || 2.5) * 0.25)), gapW = num((X.frame || d.tolMode === 'basic' ? -1 : 1) * gap); w(147, gapW); if (X.gap == null) note('gap', null, 147, gapW); if (d.tolMode === 'basic' && !X.frame) note('frame', false, 147, gapW);
+      w(170, X.alt ? 1 : 0); w(171, X.altd); w(173, A.one !== A.two ? 1 : 0); clr('clrD', 176); clr('clrE', 177); clr('clrT', 178);
+      const dec = d.dec == null ? 2 : d.dec; w(179, X.adec != null ? X.adec : dec); if (X.adec == null) note('adec', null, 179, dec);
+      w(271, dec); w(272, d.tolDec != null ? Math.round(+d.tolDec) : dec); if (d.tolDec == null) note('tolDec', null, 272, dec);
+      w(275, Math.max(0, ['deg', 'dms', 'grad', 'rad'].indexOf(X.afmt))); w(277, { scientific: 1, engineering: 3, architectural: 4, fractional: 5 }[X.ufmt] || 2); w(278, X.dsep.charCodeAt(0));
+      w(279, d.tmove === 'free' ? 2 : d.tmove0 ? 0 : 1); w(281, X.sd1 ? 1 : 0); w(282, X.sd2 ? 1 : 0); w(283, d.tolJust === 'bottom' ? 0 : d.tolJust === 'top' ? 2 : 1); w(284, zeros(X.tolZsup)); if (X.tolZsup) note('tolZsup', X.tolZsup);
       w(340, stH[d.tstyle] || stH.Standard || stH[Object.keys(stH)[0]]);
-      for (const [c, v] of d._codes || []) w(c, v);
+      if (A.one === A.two) { if (A.one !== '0') w(342, A.one); } else { if (A.one !== '0') w(343, A.one); if (A.two !== '0') w(344, A.two); }
+      if (X.arrow1) note('arrow1', X.arrow1); if (d.arrow2 && d.arrow2 === (d.arrow || 'closed')) note('arrow2', d.arrow2);
+      if (X.arcSym !== 'above') note('arcSym', X.arcSym); if (d.anno) note('anno', true);
+      const own = d._codes || [], cut = own.findIndex(([c]) => +c === 1001);
+      for (const [c, v] of cut < 0 ? own : own.slice(0, cut)) w(c, v);
+      for (const [c, v] of cut < 0 ? [] : own.slice(cut)) w(c, v);
+      if (Object.keys(notes).length) { w(1001, 'WEBCAD'); for (const t of pieces(plainJson({ d: notes }))) w(1000, t); }
     }
     w(0, 'ENDTAB');
     table('BLOCK_RECORD', h.brT, blocks.length + 2 + extraLayouts.length, () => {
@@ -791,7 +878,7 @@
     let maxH = hseed;
     for (const hh of [...reserved, ...used]) { const n = parseInt(hh, 16); if (isFinite(n) && n > maxH) maxH = n; }
     out[seedIdx] = (maxH + 1).toString(16).toUpperCase();
-    return out.join('\r\n') + '\r\n';
+    return IO.asciiDxf(out.join('\r\n') + '\r\n');
   }
   IO.toDXF2000 = toDXF2000;
 })();

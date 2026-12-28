@@ -482,24 +482,6 @@
   }
 
   /* ---------------- Parametric, Info & Hyperlinks ---------------- */
-  function* DCCONVERT(api) {
-    const ids = yield* sel(api, 'Select associative dimensions to convert');
-    if (!ids) return;
-    const d = W().doc || {};
-    d.constraints = d.constraints || [];
-    let n = 0;
-    for (const id of ids) {
-      const e = api.get(id);
-      if (e && e.type === 'dim' && e.x1 != null && e.x2 != null) {
-        const val = G.dist(P(e.x1, e.y1), P(e.x2, e.y2));
-        d.constraints.push({ kind: 'dist', id: e.id, value: val });
-        n++;
-      }
-    }
-    if (api.markDirty) api.markDirty();
-    api.log(n ? `Converted ${n} dimension(s) to dimensional constraints.` : 'No linear/aligned dimensions selected.');
-  }
-
   function* DBLIST(api) {
     const all = api.allEntities ? api.allEntities() : [];
     api.log(`DBLIST: ${all.length} object(s) in current space`, 'mono');
@@ -595,7 +577,6 @@
     BATTORDER: [BATTORDER, 'Inspect attribute order in a block definition'],
     RESETBLOCK: [RESETBLOCK, 'Reset block references to default scale and rotation'],
     XOPEN: [XOPEN, 'Open an attached external reference in a new tab'],
-    DCCONVERT: [DCCONVERT, 'Convert linear dimensions to dimensional constraints'],
     DBLIST: [DBLIST, 'List database details for every object in the drawing'],
     HYPERLINK: [HYPERLINK, 'Attach or remove a URL hyperlink on objects'],
     DETACHURL: [DETACHURL, 'Remove hyperlinks from selected objects'],

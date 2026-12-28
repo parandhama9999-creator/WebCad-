@@ -107,11 +107,11 @@
   }
   function* PASTECLIP(api) {
     const clip = read(api); if (!clip) return; const put = placing(clip), all = (face, p) => { const M = put(face).at(p); return clip.map((e) => moved(e, M)); };
-    const r = yield* ask(all); if (!r) return;
-    addAll(api, all(...r));
+    const back = api.bringDefs(); let done = false;
+    try { const r = yield* ask(all); if (r) { addAll(api, all(...r)); done = true; } } finally { if (!done) back(); }      // (also after Esc)
   }
   function* PASTEORIG(api) {
-    const clip = read(api); if (!clip) return; addAll(api, clip); api.log(`${clip.length} object(s) pasted at their original coordinates.`);
+    const clip = read(api); if (!clip) return; api.bringDefs(); addAll(api, clip); api.log(`${clip.length} object(s) pasted at their original coordinates.`);
   }
   function* PASTEBLOCK(api) {
     const clip = read(api); if (!clip) return;
@@ -122,8 +122,8 @@
     const define = (w) => { const T = w.at([0, 0, 0]), M = flat ? S3().mmul(flatOut(w.f), T) : T; api.defineBlock(name, { base: { x: 0, y: 0 }, ents: clip.map((e) => strip(moved(e, M))) }); };
     const insert = (w, p) => (flat ? settle({ type: 'insert', name, x: 0, y: 0, sx: 1, sy: 1, rot: 0, plane: { o: obj(p), x: obj(w.f.x), y: obj(w.f.y) } }) : { type: 'insert', name, x: p[0], y: p[1], ...(Math.abs(p[2]) > 1e-9 ? { z: p[2] } : {}), sx: 1, sy: 1, rot: 0 });
     let key = ''; const show = (face, p) => { const w = put(face), k = JSON.stringify([w.f, w.src]); if (k !== key) { key = k; define(w); } return [insert(w, p)]; };
-    const r = yield* ask(show); if (!r) return;
-    api.add(show(...r)[0]); api.log(`Pasted as block ${name}.`);
+    const back = api.bringDefs(); let done = false;
+    try { const r = yield* ask(show); if (r) { api.add(show(...r)[0]); done = true; api.log(`Pasted as block ${name}.`); } } finally { if (!done) back(); }
   }
 
   Object.assign(Commands.defs, {

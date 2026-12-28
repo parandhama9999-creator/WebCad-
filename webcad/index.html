@@ -258,6 +258,15 @@
 
     <!-- in-place text editor -->
     <div id="mtEditor" hidden>
+      <div id="mtLook" class="mt-fmt" role="toolbar" aria-label="Text format">
+        <button type="button" class="btn mt-look" data-look="bold" title="Bold (Ctrl+B)" aria-pressed="false"><b>B</b></button>
+        <button type="button" class="btn mt-look" data-look="italic" title="Italic (Ctrl+I)" aria-pressed="false"><i>I</i></button>
+        <button type="button" class="btn mt-look" data-look="underline" title="Underline (Ctrl+U)" aria-pressed="false"><u>U</u></button>
+        <button type="button" class="btn mt-look" data-look="overline" title="Overline" aria-pressed="false"><span style="text-decoration:overline">O</span></button>
+        <button type="button" class="btn mt-look" data-look="strike" title="Strikethrough" aria-pressed="false"><s>S</s></button>
+        <button type="button" class="btn" id="mtStack" title="Stack: mark 1/2, +0.2^-0.1 or 3#4 first">a/b</button>
+        <button type="button" class="btn" id="mtSymbol" title="Insert a symbol">Ω Symbols…</button>
+      </div>
       <div id="mtFmt" class="mt-fmt">
         <span class="muted small">Align:</span>
         <button type="button" class="btn mt-align" data-align="left" title="Align Left">Left</button>
@@ -265,6 +274,7 @@
         <button type="button" class="btn mt-align" data-align="right" title="Align Right">Right</button>
       </div>
       <textarea spellcheck="false"></textarea>
+      <div id="mtRich" class="mt-rich" contenteditable="true" spellcheck="false" role="textbox" aria-multiline="true" aria-label="Text"></div>
       <div class="mt-bar"><span class="muted small">Ctrl+Enter = OK · Esc = Cancel</span><button id="mtCancel" class="btn">Cancel</button><button id="mtOk" class="btn primary">OK</button></div>
     </div>
 
@@ -328,6 +338,7 @@
           <div class="muted" style="margin:-2px 0 6px"><span id="tsFontCount"></span> <button id="tsAllFonts" class="btn" title="Lists every font installed on this computer (the browser asks for permission once)">All installed fonts…</button></div>
           <label>Fixed height (0 = variable) <input id="tsHeight" type="number" step="any" min="0"></label>
           <label>Width factor <input id="tsWidth" type="number" step="any" min="0.1"></label>
+          <div class="ts-look"><label><input id="tsBold" type="checkbox"> <b>Bold</b></label><label><input id="tsItalic" type="checkbox"> <i>Italic</i></label></div>
           <div id="tsPreview" class="spreview">AaBbCc 123 Ø25 ±0.1 45°</div>
         </div>
         <div class="dlg-buttons"><button id="tsNew" class="btn">New…</button><button id="tsDel" class="btn">Delete</button><button id="tsCur" class="btn">Set Current</button><button id="tsClose" class="btn primary">Close</button></div>
@@ -436,7 +447,7 @@
         <div class="about-title" id="aboutTitle">Cadora</div>
         <div class="about-by">by Parandama Systems</div>
         <div class="about-tagline">Precision CAD for engineering and manufacturing</div>
-        <div class="about-sub" id="aboutSub">Version 1.2.162 · Commercial Edition</div>
+        <div class="about-sub" id="aboutSub">Version 1.2.163 · Commercial Edition</div>
       </div></div>
       <button class="about-x" data-about-close aria-label="Close">&times;</button>
     </div>
@@ -516,6 +527,7 @@
 <script src="js/csg.js"></script>
 <script src="js/geometry.js"></script>
 <script src="js/mtext.js"></script>
+<script src="js/textfmt.js"></script>
 <script src="js/shxfonts.js"></script>
 <script src="js/entities.js"></script>
 <script src="js/core.js"></script>
@@ -532,6 +544,10 @@
 <script src="js/ui.js"></script>
 <!-- licence.js must load before app.js (boot gate) and plugins.js (plugins need a licence or trial) -->
 <script src="js/licence.js"></script>
+<script src="js/history.js"></script>
+<script src="js/textedit.js"></script>
+<script src="js/symbols.js"></script>
+<script src="js/calculator.js"></script>
 <script src="js/app.js"></script>
 <script src="js/kernel.js"></script>
 <script src="js/solids.js"></script>

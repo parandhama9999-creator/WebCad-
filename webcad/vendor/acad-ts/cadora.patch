@@ -1,0 +1,828 @@
+diff --git a/dist/Blocks/Block.js b/dist/Blocks/Block.js
+index 4d77711..b97c90c 100644
+--- a/dist/Blocks/Block.js
++++ b/dist/Blocks/Block.js
+@@ -7,7 +7,7 @@ import { XYZ } from '../Math/XYZ.js';
+ import { BlockRecord } from '../Tables/BlockRecord.js';
+ export const XYZ_Zero = new XYZ(0, 0, 0);
+ export class Block extends Entity {
+-    basePoint = XYZ_Zero;
++    basePoint = new XYZ(0, 0, 0); // Cadora: was one shared object, so every block got the base point of the last one read
+     get blockOwner() {
+         return this.owner;
+     }
+diff --git a/dist/IO/DWG/DwgReader.js b/dist/IO/DWG/DwgReader.js
+index 9b8b636..22caffb 100644
+--- a/dist/IO/DWG/DwgReader.js
++++ b/dist/IO/DWG/DwgReader.js
+@@ -682,6 +682,8 @@ export class DwgReader extends CadReaderBase {
+             // 0x38  NumPages (64-bit)
+             section.pageCount = readSmULong();
+             // Read the name
++            if (sectionNameLength > arr2.length - smPos)
++                throw new Error('Invalid DWG section name.');
+             if (sectionNameLength > 0) {
+                 let name = '';
+                 for (let i = 0; i < sectionNameLength; i += 2) {
+diff --git a/dist/IO/DWG/DwgStreamReaders/DwgLZ77AC21Decompressor.js b/dist/IO/DWG/DwgStreamReaders/DwgLZ77AC21Decompressor.js
+index e89924b..c396ea5 100644
+--- a/dist/IO/DWG/DwgStreamReaders/DwgLZ77AC21Decompressor.js
++++ b/dist/IO/DWG/DwgStreamReaders/DwgLZ77AC21Decompressor.js
+@@ -31,6 +31,8 @@ export class DwgLZ77AC21Decompressor {
+         if (DwgLZ77AC21Decompressor._m_length === 0) {
+             DwgLZ77AC21Decompressor._readLiteralLength(source);
+         }
++        if (DwgLZ77AC21Decompressor._m_length > dest.length - index)
++            throw new Error('Invalid AC21 decompression size.');
+         DwgLZ77AC21Decompressor._copyRaw(source, DwgLZ77AC21Decompressor._m_sourceIndex, dest, index, DwgLZ77AC21Decompressor._m_length);
+         DwgLZ77AC21Decompressor._m_sourceIndex += DwgLZ77AC21Decompressor._m_length;
+         index += DwgLZ77AC21Decompressor._m_length;
+@@ -42,6 +44,8 @@ export class DwgLZ77AC21Decompressor {
+         ++DwgLZ77AC21Decompressor._m_sourceIndex;
+         DwgLZ77AC21Decompressor._readInstructions(src);
+         while (true) {
++            if (DwgLZ77AC21Decompressor._m_length > dst.length - destIndex)
++                throw new Error('Invalid AC21 decompression size.');
+             DwgLZ77AC21Decompressor._copyBytes(dst, destIndex, DwgLZ77AC21Decompressor._m_length, DwgLZ77AC21Decompressor._m_sourceOffset);
+             destIndex += DwgLZ77AC21Decompressor._m_length;
+             DwgLZ77AC21Decompressor._m_length = DwgLZ77AC21Decompressor._m_opCode & 0x07;
+diff --git a/dist/IO/DWG/DwgStreamReaders/DwgStreamReaderBase.js b/dist/IO/DWG/DwgStreamReaders/DwgStreamReaderBase.js
+index 7e1e684..b463452 100644
+--- a/dist/IO/DWG/DwgStreamReaders/DwgStreamReaderBase.js
++++ b/dist/IO/DWG/DwgStreamReaders/DwgStreamReaderBase.js
+@@ -3,7 +3,7 @@ import { Color } from '../../../Color.js';
+ import { Transparency } from '../../../Transparency.js';
+ import { ACadVersion } from '../../../ACadVersion.js';
+ import { CadUtils, CodePage } from '../../../CadUtils.js';
+-import { getDecoderEncodingLabel } from '../../TextEncoding.js';
++import { getDecoderEncodingLabel, decodeNumberedLetters } from '../../TextEncoding.js';
+ import { CadNotSupportedException } from '../../../Exceptions/CadNotSupportedException.js';
+ import { DwgException } from '../../../Exceptions/DwgException.js';
+ const _readerFactories = new Map();
+@@ -81,6 +81,9 @@ export class DwgStreamReaderBase {
+     }
+     // --- Base stream read methods ---
+     readByte() {
++        // Cadora: a little beyond the end is read as nothing, far beyond it the file is cut off
++        if (this._position < 0 || this._position > this._stream.length + 4096)
++            throw new DwgException('The file ends too early.');
+         if (this.bitShift === 0) {
+             this._lastByte = this._stream[this._position++];
+             return this._lastByte;
+@@ -407,7 +410,7 @@ export class DwgStreamReaderBase {
+         }
+         else {
+             const codePage = CadUtils.getCodePage(encodingKey);
+-            value = this.readStringEncoded(textLength, codePage === CodePage.Unknown ? this.encoding : getDecoderEncodingLabel(codePage)).replace(/\0+$/, '');
++            value = decodeNumberedLetters(this.readStringEncoded(textLength, codePage === CodePage.Unknown ? this.encoding : getDecoderEncodingLabel(codePage)).replace(/\0+$/, ''));
+         }
+         return value;
+     }
+@@ -415,7 +418,7 @@ export class DwgStreamReaderBase {
+         const length = this.readBitShort();
+         let str;
+         if (length > 0) {
+-            str = this.readStringEncoded(length, this.encoding).replace(/\0/g, '');
++            str = decodeNumberedLetters(this.readStringEncoded(length, this.encoding).replace(/\0/g, ''));
+         }
+         else {
+             str = '';
+@@ -564,6 +567,8 @@ export class DwgStreamReaderBase {
+         this.advanceByte();
+     }
+     advanceByte() {
++        if (this._position < 0 || this._position > this._stream.length + 4096)
++            throw new DwgException('The file ends too early.');
+         this._lastByte = this._stream[this._position++];
+     }
+     advance(offset) {
+diff --git a/dist/IO/DWG/DwgStreamWriters/DwgObjectWriter.js b/dist/IO/DWG/DwgStreamWriters/DwgObjectWriter.js
+index 5506121..ade2090 100644
+--- a/dist/IO/DWG/DwgStreamWriters/DwgObjectWriter.js
++++ b/dist/IO/DWG/DwgStreamWriters/DwgObjectWriter.js
+@@ -175,7 +175,7 @@ import { SmoothSurfaceType } from '../../../Entities/SmoothSurfaceType.js';
+ import { AttributeType } from '../../../Entities/AttributeBase.js';
+ import { OrthographicType } from '../../../Types/OrthographicType.js';
+ import { GroupCodeValueType } from '../../../GroupCodeValueType.js';
+-import { encodeCadString, encodeUtf16Le } from '../../TextEncoding.js';
++import { encodeLegacyDwgText, encodeUtf16Le } from '../../TextEncoding.js';
+ export class DwgObjectWriter extends DwgSectionIO {
+     get sectionName() { return DwgSectionDefinition.acDbObjects; }
+     /** Key: handle, Value: Offset */
+@@ -399,23 +399,28 @@ export class DwgObjectWriter extends DwgSectionIO {
+         const ownedObjectHandles = record.layout == null && record.ownedObjectHandles.length > 0
+             ? [...record.ownedObjectHandles]
+             : [...ownedEntityHandles];
++        const ownedSet = new Set(ownedObjectHandles); // Cadora: sets instead of list searches (100 000 objects: 70 s -> 1.5 s)
+         for (const handle of ownedEntityHandles) {
+-            if (!ownedObjectHandles.includes(handle)) {
++            if (!ownedSet.has(handle)) {
++                ownedSet.add(handle);
+                 ownedObjectHandles.push(handle);
+             }
+         }
+         const flags = record.combinedFlags;
+         const inserts = this.insertsByBlockName.get(record.name) ?? [];
+         const insertHandles = inserts.map((insert) => insert.handle);
++        const insertSet = new Set(insertHandles);
+         if (record.name.toUpperCase().startsWith('*T')) {
+             for (const handle of record.insertHandles) {
+-                if (!insertHandles.includes(handle)) {
++                if (!insertSet.has(handle)) {
++                    insertSet.add(handle);
+                     insertHandles.push(handle);
+                 }
+             }
+         }
+         for (const insert of inserts) {
+-            if (!insertHandles.includes(insert.handle)) {
++            if (!insertSet.has(insert.handle)) {
++                insertSet.add(insert.handle);
+                 insertHandles.push(insert.handle);
+             }
+         }
+@@ -487,8 +492,14 @@ export class DwgObjectWriter extends DwgSectionIO {
+         }
+         //R2004+:
+         if (this.r2004Plus) {
++            const entitiesByHandle = new Map();
++            for (const entity of entities) {
++                if (!entitiesByHandle.has(entity.handle)) {
++                    entitiesByHandle.set(entity.handle, entity);
++                }
++            }
+             for (const handle of ownedObjectHandles) {
+-                const entity = entities.find((item) => item.handle === handle);
++                const entity = entitiesByHandle.get(handle);
+                 if (entity) {
+                     this._writer.handleReferenceTyped(DwgReferenceType.HardOwnership, entity);
+                 }
+@@ -2808,6 +2819,9 @@ export class DwgObjectWriter extends DwgSectionIO {
+     }
+     _writeSpline(spline) {
+         let scenario;
++        if (spline.isClosed) { // Cadora: both flag sets say "closed" (DXF sets only the first one)
++            spline.flags1 |= SplineFlags1.Closed;
++        }
+         if (this.r2013Plus) {
+             if (spline.knotParametrization === KnotParametrization.Custom || spline.fitPoints.length === 0) {
+                 scenario = 1;
+@@ -2823,8 +2837,8 @@ export class DwgObjectWriter extends DwgSectionIO {
+         }
+         else {
+             scenario = spline.fitPoints.length <= 0 ? 1 : 2;
+-            if (scenario === 2 && spline.knotParametrization !== 0) {
+-                scenario = 1;
++            if (scenario === 2 && (spline.knotParametrization !== 0 || spline.isClosed) && spline.controlPoints.length > 0) {
++                scenario = 1; // Cadora: before R2013 only the control point form can say "closed"
+             }
+             this._writer.writeBitLong(scenario);
+         }
+@@ -4675,7 +4689,7 @@ export class DwgObjectWriter extends DwgSectionIO {
+         return encodeUtf16Le(text);
+     }
+     _encodeText(text) {
+-        return encodeCadString(text, this._writer.encoding);
++        return encodeLegacyDwgText(text, this._writer.encoding);
+     }
+ }
+ //# sourceMappingURL=DwgObjectWriter.js.map
+\ No newline at end of file
+diff --git a/dist/IO/DXF/DxfStreamReader/DxfSectionReaderBase.js b/dist/IO/DXF/DxfStreamReader/DxfSectionReaderBase.js
+index b3b243d..e58c3b8 100644
+--- a/dist/IO/DXF/DxfStreamReader/DxfSectionReaderBase.js
++++ b/dist/IO/DXF/DxfStreamReader/DxfSectionReaderBase.js
+@@ -29,8 +29,8 @@ import { LwPolyline } from '../../../Entities/LwPolyline.js';
+ import { Mesh } from '../../../Entities/Mesh.js';
+ import { MLine } from '../../../Entities/MLine.js';
+ import { MText } from '../../../Entities/MText.js';
+-import { MultiLeader } from '../../../Entities/MultiLeader.js';
+-import { MultiLeaderObjectContextData, LeaderRoot } from '../../../Objects/MultiLeaderObjectContextData.js';
++import { MultiLeader, MultiLeaderBlockAttribute } from '../../../Entities/MultiLeader.js';
++import { LeaderRoot, BreakInfo, StartEndPointPair } from '../../../Objects/MultiLeaderObjectContextData.js';
+ import { Point } from '../../../Entities/Point.js';
+ import { Polyline2D } from '../../../Entities/Polyline2D.js';
+ import { Polyline3D } from '../../../Entities/Polyline3D.js';
+@@ -1361,130 +1361,213 @@ export class DxfSectionReaderBase {
+                 return true;
+         }
+     }
+-    _readMLeader(template, map, subclass) {
+-        const tmp = template;
+-        switch (this._reader.code) {
+-            case 270:
+-                return true;
+-            case 300:
+-                this._readMultiLeaderObjectContextData(tmp.cadMLeaderAnnotContextTemplate);
+-                return true;
+-            case 340:
+-                tmp.leaderStyleHandle = this._reader.valueAsHandle;
+-                return true;
+-            case 341:
+-                tmp.leaderLineTypeHandle = this._reader.valueAsHandle;
+-                return true;
+-            case 343:
+-                tmp.mTextStyleHandle = this._reader.valueAsHandle;
+-                return true;
+-            default:
+-                return this.tryAssignCurrentValue(template.cadObject, map.subClasses.get(tmp.cadObject.subclassMarker));
++    /* Cadora: MULTILEADER with all of its data. The three nested groups are read by their own group codes. */
++    _rawColor(value) {
++        const v = Number(value) >>> 0;
++        switch (v >>> 24) {
++            case 0xC0: return Color.byLayer;
++            case 0xC1: return Color.byBlock;
++            case 0xC2: return new Color((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF);
++            case 0xC3: return new Color(v & 0xFF);
++            case 0xC8: return Color.byEntity;
++            default: return v <= 256 ? new Color(v) : Color.byBlock;
+         }
+     }
+-    _readMultiLeaderObjectContextData(template) {
+-        this._reader.readNext();
+-        const map = DxfClassMap.create(MultiLeaderObjectContextData);
+-        const contextData = template.cadObject;
+-        let end = false;
+-        while (this._reader.dxfCode !== DxfCode.Start) {
+-            switch (this._reader.code) {
+-                case 301:
+-                    if (this._reader.valueAsString === '}') {
+-                        end = true;
+-                    }
+-                    break;
+-                case 302:
+-                    if (this._reader.valueAsString === 'LEADER{') {
+-                        contextData.leaderRoots.push(this._readMultiLeaderLeader(template));
+-                    }
+-                    break;
+-                case 340:
+-                    template.textStyleHandle = this._reader.valueAsHandle;
+-                    break;
+-                default:
+-                    if (!this.tryAssignCurrentValue(contextData, map)) {
+-                        this._builder.notify(`[AcDbMLeaderObjectContextData] Unhandled dxf code ${this._reader.code} with value ${this._reader.valueAsString}`, NotificationType.None);
+-                    }
+-                    break;
++    /* sets x, y or z of the point kept under `name` (group codes base, base + 10, base + 20) */
++    _mleaderPoint(target, name, axis) {
++        const p = target[name] ?? new XYZ(0, 0, 0);
++        const v = this._reader.valueAsDouble;
++        target[name] = new XYZ(axis === 0 ? v : p.x, axis === 1 ? v : p.y, axis === 2 ? v : p.z);
++    }
++    _readMLeader(template) {
++        const r = this._reader;
++        const m = template.cadObject;
++        const attribute = () => m.blockAttributes[m.blockAttributes.length - 1];
++        switch (r.code) {
++            case 100: template.inMLeader = r.valueAsString === DxfSubclassMarker.multiLeader; break;
++            case 270: break;
++            case 300: this._readMultiLeaderObjectContextData(template.cadMLeaderAnnotContextTemplate); break;
++            case 340: template.leaderStyleHandle = r.valueAsHandle; break;
++            case 90: m.propertyOverrideFlags = r.valueAsInt; break;
++            case 170: m.pathType = r.valueAsShort; break;
++            case 91: m.lineColor = this._rawColor(r.value); break;
++            case 341: template.leaderLineTypeHandle = r.valueAsHandle; break;
++            case 171: m.leaderLineWeight = r.valueAsShort; break;
++            case 290: m.enableLanding = r.valueAsBool; break;
++            case 291: m.enableDogleg = r.valueAsBool; break;
++            case 41: m.landingDistance = r.valueAsDouble; break;
++            case 342: template.arrowheadHandle = r.valueAsHandle; break;
++            case 42: m.arrowheadSize = r.valueAsDouble; break;
++            case 172: m.contentType = r.valueAsShort; break;
++            case 343: template.mTextStyleHandle = r.valueAsHandle; break;
++            case 173: m.textLeftAttachment = r.valueAsShort; break;
++            case 95: m.textRightAttachment = r.valueAsInt; break;
++            case 174: m.textAngle = r.valueAsShort; break;
++            case 175: m.textAlignment = r.valueAsShort; break;
++            case 92: m.textColor = this._rawColor(r.value); break;
++            case 292: m.textFrame = r.valueAsBool; break;
++            case 344: template.blockContentHandle = r.valueAsHandle; break;
++            case 93: m.blockContentColor = this._rawColor(r.value); break;
++            case 10: case 20: case 30: this._mleaderPoint(m, 'blockContentScale', r.code / 10 - 1); break;
++            case 43: m.blockContentRotation = r.valueAsDouble; break;
++            case 176: m.blockContentConnection = r.valueAsShort; break;
++            case 293: m.enableAnnotationScale = r.valueAsBool; break;
++            case 330: {
++                if (!template.inMLeader) {
++                    return false;
++                }
++                const a = new MultiLeaderBlockAttribute();
++                m.blockAttributes.push(a);
++                template.blockAttributeHandles.set(a, r.valueAsHandle);
++                break;
+             }
+-            if (end) {
++            case 177: if (attribute()) attribute().index = r.valueAsShort; break;
++            case 44: if (attribute()) attribute().width = r.valueAsDouble; break;
++            case 302: if (attribute()) attribute().text = r.valueAsString; break;
++            case 294: m.textDirectionNegative = r.valueAsBool; break;
++            case 178: m.textAligninIPE = r.valueAsShort !== 0; break;
++            case 179: m.textAttachmentPoint = r.valueAsShort; break;
++            case 45: m.scaleFactor = r.valueAsDouble; break;
++            case 271: m.textAttachmentDirection = r.valueAsShort; break;
++            case 272: m.textBottomAttachment = r.valueAsShort; break;
++            case 273: m.textTopAttachment = r.valueAsShort; break;
++            case 295: m.extendedToText = r.valueAsBool; break;
++            case 94: case 345: break;
++            default: return false;
++        }
++        return true;
++    }
++    _readMultiLeaderObjectContextData(template) {
++        const r = this._reader;
++        const c = template.cadObject;
++        const matrix = [];
++        r.readNext();
++        while (r.dxfCode !== DxfCode.Start && !(r.code === 301 && r.valueAsString === '}')) {
++            switch (r.code) {
++                case 40: c.scaleFactor = r.valueAsDouble; break;
++                case 10: case 20: case 30: this._mleaderPoint(c, 'contentBasePoint', r.code / 10 - 1); break;
++                case 41: c.textHeight = r.valueAsDouble; break;
++                case 140: c.arrowheadSize = r.valueAsDouble; break;
++                case 145: c.landingGap = r.valueAsDouble; break;
++                case 174: c.textLeftAttachment = r.valueAsShort; break;
++                case 175: c.textRightAttachment = r.valueAsShort; break;
++                case 176: c.textAlignment = r.valueAsShort; break;
++                case 177: c.blockContentConnection = r.valueAsShort; break;
++                case 290: c.hasTextContents = r.valueAsBool; break;
++                case 304: c.textLabel = r.valueAsString; break;
++                case 11: case 21: case 31: this._mleaderPoint(c, 'textNormal', Math.floor(r.code / 10) - 1); break;
++                case 340: template.textStyleHandle = r.valueAsHandle; break;
++                case 12: case 22: case 32: this._mleaderPoint(c, 'textLocation', Math.floor(r.code / 10) - 1); break;
++                case 13: case 23: case 33: this._mleaderPoint(c, 'direction', Math.floor(r.code / 10) - 1); break;
++                case 42: c.textRotation = r.valueAsDouble; break;
++                case 43: c.boundaryWidth = r.valueAsDouble; break;
++                case 44: c.boundaryHeight = r.valueAsDouble; break;
++                case 45: c.lineSpacingFactor = r.valueAsDouble; break;
++                case 170: c.lineSpacing = r.valueAsShort; break;
++                case 90: c.textColor = this._rawColor(r.value); break;
++                case 171: c.textAttachmentPoint = r.valueAsShort; break;
++                case 172: c.flowDirection = r.valueAsShort; break;
++                case 91: c.backgroundFillColor = this._rawColor(r.value); break;
++                case 141: c.backgroundScaleFactor = r.valueAsDouble; break;
++                case 92: c.backgroundTransparency = r.valueAsInt; break;
++                case 291: c.backgroundFillEnabled = r.valueAsBool; break;
++                case 292: c.backgroundMaskFillOn = r.valueAsBool; break;
++                case 173: c.columnType = r.valueAsShort; break;
++                case 293: c.textHeightAutomatic = r.valueAsBool; break;
++                case 142: c.columnWidth = r.valueAsDouble; break;
++                case 143: c.columnGutter = r.valueAsDouble; break;
++                case 294: c.columnFlowReversed = r.valueAsBool; break;
++                case 144: c.columnSizes.push(r.valueAsDouble); break;
++                case 295: c.wordBreak = r.valueAsBool; break;
++                case 296: c.hasContentsBlock = r.valueAsBool; break;
++                case 341: template.blockRecordHandle = r.valueAsHandle; break;
++                case 14: case 24: case 34: this._mleaderPoint(c, 'blockContentNormal', Math.floor(r.code / 10) - 1); break;
++                case 15: case 25: case 35: this._mleaderPoint(c, 'blockContentLocation', Math.floor(r.code / 10) - 1); break;
++                case 16: case 26: case 36: this._mleaderPoint(c, 'blockContentScale', Math.floor(r.code / 10) - 1); break;
++                case 46: c.blockContentRotation = r.valueAsDouble; break;
++                case 93: c.blockContentColor = this._rawColor(r.value); break;
++                case 47: matrix.push(r.valueAsDouble); break;
++                case 110: case 120: case 130: this._mleaderPoint(c, 'basePoint', r.code / 10 - 11); break;
++                case 111: case 121: case 131: this._mleaderPoint(c, 'baseDirection', Math.floor(r.code / 10) - 11); break;
++                case 112: case 122: case 132: this._mleaderPoint(c, 'baseVertical', Math.floor(r.code / 10) - 11); break;
++                case 297: c.normalReversed = r.valueAsBool; break;
++                case 302: if (r.valueAsString === 'LEADER{') c.leaderRoots.push(this._readMultiLeaderLeader(template)); break;
++                case 272: c.textTopAttachment = r.valueAsShort; break;
++                case 273: c.textBottomAttachment = r.valueAsShort; break;
++                default: break;
++            }
++            if (r.dxfCode === DxfCode.Start) {
+                 break;
+             }
+-            this._reader.readNext();
++            r.readNext();
++        }
++        if (matrix.length === 16) {
++            const m = c.transformationMatrix;
++            [m.m00, m.m10, m.m20, m.m30, m.m01, m.m11, m.m21, m.m31, m.m02, m.m12, m.m22, m.m32, m.m03, m.m13, m.m23, m.m33] = matrix;
++        }
++        if (r.dxfCode === DxfCode.Start) {
++            this.lockPointer = true; // a cut-off record: the next object starts here
+         }
+     }
+     _readMultiLeaderLeader(template) {
++        const r = this._reader;
+         const root = new LeaderRoot();
+-        const map = DxfClassMap.create(root.constructor, 'LeaderRoot');
+-        this._reader.readNext();
+-        let end = false;
+-        while (this._reader.dxfCode !== DxfCode.Start) {
+-            switch (this._reader.code) {
+-                case 303:
+-                    if (this._reader.valueAsString === '}') {
+-                        end = true;
+-                    }
+-                    break;
++        let start = null;
++        r.readNext();
++        while (r.dxfCode !== DxfCode.Start && !(r.code === 303 && r.valueAsString === '}')) {
++            switch (r.code) {
++                case 290: root.contentValid = r.valueAsBool; break;
++                case 291: root.unknown = r.valueAsBool; break;
++                case 10: case 20: case 30: this._mleaderPoint(root, 'connectionPoint', r.code / 10 - 1); break;
++                case 11: case 21: case 31: this._mleaderPoint(root, 'direction', Math.floor(r.code / 10) - 1); break;
++                case 12: start = new StartEndPointPair(); root.breakStartEndPointsPairs.push(start); start.startPoint.x = r.valueAsDouble; break;
++                case 22: if (start) start.startPoint.y = r.valueAsDouble; break;
++                case 32: if (start) start.startPoint.z = r.valueAsDouble; break;
++                case 13: if (start) start.endPoint.x = r.valueAsDouble; break;
++                case 23: if (start) start.endPoint.y = r.valueAsDouble; break;
++                case 33: if (start) start.endPoint.z = r.valueAsDouble; break;
++                case 90: root.leaderIndex = r.valueAsInt; break;
++                case 40: root.landingDistance = r.valueAsDouble; break;
++                case 271: root.textAttachmentDirection = r.valueAsShort; break;
+                 case 304:
+-                    if (this._reader.valueAsString === 'LEADER_LINE{') {
++                    if (r.valueAsString === 'LEADER_LINE{') {
+                         const lineTemplate = new CadMLeaderAnnotContextTemplate.LeaderLineTemplate();
+                         template.leaderLineTemplates.push(lineTemplate);
+                         root.lines.push(this._readMultiLeaderLine(lineTemplate));
+                     }
+                     break;
+-                default:
+-                    if (!this.tryAssignCurrentValue(root, map)) {
+-                        this._builder.notify(`[LeaderRoot] Unhandled dxf code ${this._reader.code} with value ${this._reader.valueAsString}`, NotificationType.None);
+-                    }
+-                    break;
++                default: break;
+             }
+-            if (end) {
++            if (r.dxfCode === DxfCode.Start) {
+                 break;
+             }
+-            this._reader.readNext();
++            r.readNext();
+         }
+         return root;
+     }
+     _readMultiLeaderLine(template) {
++        const r = this._reader;
+         const line = template.leaderLine;
+-        const map = DxfClassMap.create(line.constructor, 'LeaderLine');
+-        this._reader.readNext();
+-        let end = false;
+-        while (this._reader.dxfCode !== DxfCode.Start) {
+-            switch (this._reader.code) {
+-                case 10: {
+-                    const pt = new XYZ(this._reader.valueAsDouble, 0, 0);
+-                    line.points.push(pt);
+-                    break;
+-                }
+-                case 20: {
+-                    const pt = line.points[line.points.length - 1];
+-                    pt.y = this._reader.valueAsDouble;
+-                    line.points[line.points.length - 1] = pt;
+-                    break;
+-                }
+-                case 30: {
+-                    const pt = line.points[line.points.length - 1];
+-                    pt.z = this._reader.valueAsDouble;
+-                    line.points[line.points.length - 1] = pt;
+-                    break;
+-                }
+-                case 305:
+-                    if (this._reader.valueAsString === '}') {
+-                        end = true;
+-                    }
+-                    break;
+-                default:
+-                    if (!this.tryAssignCurrentValue(line, map)) {
+-                        this._builder.notify(`[LeaderLine] Unhandled dxf code ${this._reader.code} with value ${this._reader.valueAsString}`, NotificationType.None);
+-                    }
+-                    break;
+-            }
+-            if (end) {
+-                break;
+-            }
+-            this._reader.readNext();
++        let info = null;
++        let pair = null;
++        r.readNext();
++        while (r.dxfCode !== DxfCode.Start && !(r.code === 305 && r.valueAsString === '}')) {
++            const last = line.points[line.points.length - 1];
++            switch (r.code) {
++                case 10: line.points.push(new XYZ(r.valueAsDouble, 0, 0)); break;
++                case 20: if (last) last.y = r.valueAsDouble; break;
++                case 30: if (last) last.z = r.valueAsDouble; break;
++                case 90: info = new BreakInfo(); info.segmentIndex = r.valueAsInt; line.breakInfoEntries.push(info); break;
++                case 11: if (info) { pair = new StartEndPointPair(); info.startEndPoints.push(pair); pair.startPoint.x = r.valueAsDouble; } break;
++                case 21: if (pair) pair.startPoint.y = r.valueAsDouble; break;
++                case 31: if (pair) pair.startPoint.z = r.valueAsDouble; break;
++                case 12: if (pair) pair.endPoint.x = r.valueAsDouble; break;
++                case 22: if (pair) pair.endPoint.y = r.valueAsDouble; break;
++                case 32: if (pair) pair.endPoint.z = r.valueAsDouble; break;
++                case 91: line.index = r.valueAsInt; break;
++                default: break;
++            }
++            r.readNext();
+         }
+         return line;
+     }
+diff --git a/dist/IO/DXF/DxfStreamReader/DxfStreamReaderBase.js b/dist/IO/DXF/DxfStreamReader/DxfStreamReaderBase.js
+index a65644f..1d4a6dd 100644
+--- a/dist/IO/DXF/DxfStreamReader/DxfStreamReaderBase.js
++++ b/dist/IO/DXF/DxfStreamReader/DxfStreamReaderBase.js
+@@ -17,17 +17,13 @@ export class DxfStreamReaderBase {
+     position = 0;
+     valueRaw = '';
+     get valueAsString() {
+-        return String(this.value)
+-            .replace(/\^J/g, '\n')
+-            .replace(/\^M/g, '\r')
+-            .replace(/\^I/g, '\t')
+-            .replace(/\^ /g, '^');
++        return String(this.value);
+     }
+     get valueAsBool() {
+         return Boolean(this.value);
+     }
+     get valueAsShort() {
+-        return Number(this.value) & 0xFFFF;
++        return (Number(this.value) << 16) >> 16; // Cadora: signed, a layer that is off has a negative colour number
+     }
+     get valueAsUShort() {
+         return (Number(this.value) & 0xFFFF) >>> 0;
+@@ -95,7 +91,10 @@ export class DxfStreamReaderBase {
+             case GroupCodeValueType.String:
+             case GroupCodeValueType.Comment:
+             case GroupCodeValueType.ExtendedDataString:
+-                return this.readStringLine().replace(/\\U\+([0-9a-f]{4})/gi, (_escape, code) => String.fromCharCode(parseInt(code, 16)));
++                // Cadora: caret notation and \U+XXXX are decoded here, once, for every string value
++                return this.readStringLine().replace(/\^([JMI ])|\\U\+([0-9a-f]{4})/gi, (all, caret, code) => code
++                    ? String.fromCharCode(parseInt(code, 16))
++                    : (caret === 'J' ? '\n' : caret === 'M' ? '\r' : caret === 'I' ? '\t' : caret === ' ' ? '^' : all));
+             case GroupCodeValueType.Point3D:
+             case GroupCodeValueType.Double:
+             case GroupCodeValueType.ExtendedDataDouble:
+diff --git a/dist/IO/DXF/DxfStreamWriter/DxfSectionWriterBase.js b/dist/IO/DXF/DxfStreamWriter/DxfSectionWriterBase.js
+index 193de1c..daece8e 100644
+--- a/dist/IO/DXF/DxfStreamWriter/DxfSectionWriterBase.js
++++ b/dist/IO/DXF/DxfStreamWriter/DxfSectionWriterBase.js
+@@ -27,7 +27,6 @@ import { Mesh } from '../../../Entities/Mesh.js';
+ import { MLine } from '../../../Entities/MLine.js';
+ import { MText } from '../../../Entities/MText.js';
+ import { MultiLeader } from '../../../Entities/MultiLeader.js';
+-import { MultiLeaderObjectContextData } from '../../../Objects/MultiLeaderObjectContextData.js';
+ import { Ole2Frame } from '../../../Entities/Ole2Frame.js';
+ import { PdfUnderlay } from '../../../Entities/PdfUnderlay.js';
+ import { Point } from '../../../Entities/Point.js';
+@@ -381,7 +380,7 @@ export class DxfSectionWriterBase {
+             this._writeMText(entity, map);
+         }
+         else if (entity instanceof MultiLeader) {
+-            this._writeMultiLeader(entity, map);
++            this._writeMultiLeader(entity);
+         }
+         else if (entity instanceof Ole2Frame) {
+             this._writeOle2Frame(entity, map);
+@@ -1028,71 +1027,181 @@ export class DxfSectionWriterBase {
+             }
+         }
+     }
+-    _writeMultiLeader(mleader, map) {
+-        const subclass = map.subClasses.get(DxfSubclassMarker.leader);
+-        this._writer.write(DxfCode.Subclass, DxfSubclassMarker.leader);
+-        this._writer.write(270, mleader.contentType, subclass);
+-        this._writer.writeHandle(340, mleader.style);
+-        this._writer.writeHandle(341, mleader.leaderLineType);
+-        this._writer.writeCmColor(91, mleader.lineColor, subclass);
+-        this._writer.write(170, mleader.pathType, subclass);
+-        this._writer.write(171, mleader.lineColor, subclass);
+-        this._writer.writeHandle(343, mleader.textStyle);
+-        this._writer.write(173, mleader.textLeftAttachment, subclass);
+-        this._writer.write(95, mleader.textRightAttachment, subclass);
+-        if (mleader.contextData) {
+-            this._writer.write(300, "CONTEXT_DATA{");
+-            this._writeAnnotContext(mleader.contextData, map);
+-            this._writer.write(301, "}");
+-        }
+-        this._writer.write(44, mleader.scaleFactor, subclass);
+-        this._writer.write(294, mleader.textDirectionNegative, subclass);
+-        this._writer.write(274, mleader.textAligninIPE, subclass);
+-        this._writer.write(178, mleader.textAttachmentDirection, subclass);
+-        this._writer.write(175, mleader.textAttachmentDirection, subclass);
+-        this._writer.write(176, mleader.textAttachmentDirection, subclass);
++    /* Cadora: MULTILEADER with all of its data (text, landing, branches, block content, styles). */
++    _rawColor(color) {
++        const c = color ?? Color.byBlock;
++        if (c.isTrueColor) {
++            return ((0xC2 << 24) | (c.r << 16) | (c.g << 8) | c.b) | 0;
++        }
++        if (c.isByLayer) {
++            return 0xC0000000 | 0;
++        }
++        if (c.isByBlock) {
++            return 0xC1000000 | 0;
++        }
++        return (c.index === 257 ? 0xC8000000 : 0xC3000000 | c.index) | 0;
++    }
++    _writeMultiLeader(mleader) {
++        const w = this._writer;
++        const handle = (code, value) => w.write(code, value?.handle ?? 0);
++        w.write(DxfCode.Subclass, DxfSubclassMarker.multiLeader);
++        if (this.version >= ACadVersion.AC1024) {
++            w.write(270, 2);
++        }
++        w.write(300, 'CONTEXT_DATA{');
++        this._writeAnnotContext(mleader.contextData);
++        w.write(301, '}');
++        handle(340, mleader.style);
++        w.write(90, mleader.propertyOverrideFlags);
++        w.write(170, mleader.pathType);
++        w.write(91, this._rawColor(mleader.lineColor));
++        handle(341, mleader.leaderLineType);
++        w.write(171, mleader.leaderLineWeight);
++        w.write(290, mleader.enableLanding);
++        w.write(291, mleader.enableDogleg);
++        w.write(41, mleader.landingDistance);
++        if (mleader.arrowhead) {
++            handle(342, mleader.arrowhead);
++        }
++        w.write(42, mleader.arrowheadSize);
++        w.write(172, mleader.contentType);
++        handle(343, mleader.textStyle);
++        w.write(173, mleader.textLeftAttachment);
++        w.write(95, mleader.textRightAttachment);
++        w.write(174, mleader.textAngle);
++        w.write(175, mleader.textAlignment);
++        w.write(92, this._rawColor(mleader.textColor));
++        w.write(292, mleader.textFrame);
++        if (mleader.blockContentId) {
++            handle(344, mleader.blockContentId);
++        }
++        w.write(93, this._rawColor(mleader.blockContentColor));
++        w.writeVector(10, mleader.blockContentScale);
++        w.write(43, mleader.blockContentRotation);
++        w.write(176, mleader.blockContentConnection);
++        w.write(293, mleader.enableAnnotationScale);
++        for (const attribute of mleader.blockAttributes) {
++            handle(330, attribute.attributeDefinition);
++            w.write(177, attribute.index);
++            w.write(44, attribute.width);
++            w.write(302, attribute.text);
++        }
++        w.write(294, mleader.textDirectionNegative);
++        w.write(178, mleader.textAligninIPE ? 1 : 0);
++        w.write(179, mleader.textAttachmentPoint);
++        w.write(45, mleader.scaleFactor);
++        if (this.version >= ACadVersion.AC1024) {
++            w.write(271, mleader.textAttachmentDirection);
++            w.write(272, mleader.textBottomAttachment);
++            w.write(273, mleader.textTopAttachment);
++        }
++        if (this.version >= ACadVersion.AC1027) {
++            w.write(295, mleader.extendedToText);
++        }
+     }
+-    _writeAnnotContext(contextData, map) {
+-        const ctxMap = DxfClassMap.create(MultiLeaderObjectContextData);
+-        this._writer.writeVector(10, contextData.contentBasePoint, ctxMap);
+-        this._writer.write(41, contextData.textHeight, ctxMap);
+-        this._writer.write(140, contextData.arrowheadSize, ctxMap);
+-        this._writer.write(145, contextData.landingGap, ctxMap);
+-        this._writer.write(174, contextData.textLeftAttachment, ctxMap);
+-        this._writer.write(175, contextData.textRightAttachment, ctxMap);
+-        this._writer.write(176, contextData.textAlignment, ctxMap);
+-        this._writer.write(177, contextData.blockContentConnection, ctxMap);
+-        this._writer.write(290, contextData.hasTextContents, ctxMap);
+-        this._writer.writeVector(110, contextData.contentBasePoint, ctxMap);
+-        this._writer.writeVector(111, contextData.baseDirection, ctxMap);
+-        this._writer.writeVector(112, contextData.baseVertical, ctxMap);
+-        this._writer.write(297, contextData.normalReversed, ctxMap);
+-        this._writer.writeVector(12, contextData.textLocation, ctxMap);
+-        this._writer.writeVector(13, contextData.direction, ctxMap);
+-        for (const root of contextData.leaderRoots) {
+-            this._writer.write(302, "LEADER{");
++    _writeAnnotContext(c) {
++        const w = this._writer;
++        w.write(40, c.scaleFactor);
++        w.writeVector(10, c.contentBasePoint);
++        w.write(41, c.textHeight);
++        w.write(140, c.arrowheadSize);
++        w.write(145, c.landingGap);
++        w.write(174, c.textLeftAttachment);
++        w.write(175, c.textRightAttachment);
++        w.write(176, c.textAlignment);
++        w.write(177, c.blockContentConnection);
++        w.write(290, c.hasTextContents);
++        if (c.hasTextContents) {
++            w.write(304, c.textLabel ?? '');
++            w.writeVector(11, c.textNormal);
++            w.write(340, c.textStyle?.handle ?? 0);
++            w.writeVector(12, c.textLocation);
++            w.writeVector(13, c.direction);
++            w.write(42, c.textRotation);
++            w.write(43, c.boundaryWidth);
++            w.write(44, c.boundaryHeight);
++            w.write(45, c.lineSpacingFactor);
++            w.write(170, c.lineSpacing);
++            w.write(90, this._rawColor(c.textColor));
++            w.write(171, c.textAttachmentPoint);
++            w.write(172, c.flowDirection);
++            w.write(91, this._rawColor(c.backgroundFillColor));
++            w.write(141, c.backgroundScaleFactor);
++            w.write(92, c.backgroundTransparency);
++            w.write(291, c.backgroundFillEnabled);
++            w.write(292, c.backgroundMaskFillOn);
++            w.write(173, c.columnType);
++            w.write(293, c.textHeightAutomatic);
++            w.write(142, c.columnWidth);
++            w.write(143, c.columnGutter);
++            w.write(294, c.columnFlowReversed);
++            for (const size of c.columnSizes) {
++                w.write(144, size);
++            }
++            w.write(295, c.wordBreak ?? false);
++        }
++        const block = !c.hasTextContents && c.hasContentsBlock;
++        w.write(296, block);
++        if (block) {
++            w.write(341, c.blockContent?.handle ?? 0);
++            w.writeVector(14, c.blockContentNormal);
++            w.writeVector(15, c.blockContentLocation);
++            w.writeVector(16, c.blockContentScale);
++            w.write(46, c.blockContentRotation);
++            w.write(93, this._rawColor(c.blockContentColor));
++            const m = c.transformationMatrix;
++            for (const value of [m.m00, m.m10, m.m20, m.m30, m.m01, m.m11, m.m21, m.m31, m.m02, m.m12, m.m22, m.m32, m.m03, m.m13, m.m23, m.m33]) {
++                w.write(47, value);
++            }
++        }
++        w.writeVector(110, c.basePoint);
++        w.writeVector(111, c.baseDirection);
++        w.writeVector(112, c.baseVertical);
++        w.write(297, c.normalReversed);
++        for (const root of c.leaderRoots) {
++            w.write(302, 'LEADER{');
+             this._writeLeaderRoot(root);
+-            this._writer.write(303, "}");
++            w.write(303, '}');
++        }
++        if (this.version >= ACadVersion.AC1024) {
++            w.write(272, c.textTopAttachment ?? 9);
++            w.write(273, c.textBottomAttachment ?? 9);
+         }
+-        this._writer.writeHandle(340, contextData.textStyle);
+     }
+     _writeLeaderRoot(root) {
+-        const rootMap = DxfClassMap.create(root.constructor, 'LeaderRoot');
+-        this._writer.write(290, root.contentValid, rootMap);
+-        this._writer.writeVector(10, root.connectionPoint, rootMap);
+-        this._writer.writeVector(11, root.direction, rootMap);
++        const w = this._writer;
++        w.write(290, root.contentValid);
++        w.write(291, root.unknown);
++        w.writeVector(10, root.connectionPoint);
++        w.writeVector(11, root.direction);
++        for (const pair of root.breakStartEndPointsPairs) {
++            w.writeVector(12, pair.startPoint);
++            w.writeVector(13, pair.endPoint);
++        }
++        w.write(90, root.leaderIndex);
++        w.write(40, root.landingDistance);
+         for (const line of root.lines) {
+-            this._writer.write(304, "LEADER_LINE{");
++            w.write(304, 'LEADER_LINE{');
+             this._writeLeaderLine(line);
+-            this._writer.write(305, "}");
++            w.write(305, '}');
++        }
++        if (this.version >= ACadVersion.AC1024) {
++            w.write(271, root.textAttachmentDirection);
+         }
+-        this._writer.write(271, root.textAttachmentDirection, rootMap);
+     }
+     _writeLeaderLine(line) {
++        const w = this._writer;
+         for (const pt of line.points) {
+-            this._writer.writeVector(10, pt);
++            w.writeVector(10, pt);
++        }
++        for (const entry of line.breakInfoEntries) {
++            w.write(90, entry.segmentIndex);
++            for (const pair of entry.startEndPoints) {
++                w.writeVector(11, pair.startPoint);
++                w.writeVector(12, pair.endPoint);
++            }
+         }
+-        this._writer.write(91, line.breakInfoEntries.length);
++        w.write(91, line.index);
+     }
+     _writeOle2Frame(ole, map) {
+         const subclass = map.subClasses.get(DxfSubclassMarker.ole2Frame);
+diff --git a/dist/IO/TextEncoding.js b/dist/IO/TextEncoding.js
+index c3c3144..79bb0e7 100644
+--- a/dist/IO/TextEncoding.js
++++ b/dist/IO/TextEncoding.js
+@@ -160,6 +160,11 @@ export function encodeLegacyDwgText(text, codePage) {
+     }
+     return encodeCadString(text, codePage);
+ }
++/** Cadora: the reverse of encodeLegacyDwgText. */
++export function decodeNumberedLetters(text) {
++    return text.includes('\\U+') || text.includes('\\u+')
++        ? text.replace(/\\U\+([0-9a-f]{4})/gi, (all, code) => String.fromCharCode(parseInt(code, 16))) : text;
++}
+ export function decodeCadString(bytes, codePage) {
+     if (!bytes || bytes.length === 0) {
+         return '';

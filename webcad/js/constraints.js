@@ -553,6 +553,37 @@ const Cons = (() => {
     api.log(`${name} = ${expr}`);
   }
 
+  /* DCCONVERT: a dimension that measures points of lines, circles, arcs or polylines becomes the constraint that holds that size */
+  function convertDim(api, d) {
+    const doc = W().doc, es = doc.entities.filter((e) => SUPPORTED.has(e.type)), kind = d.kind || 'ali', near = (x, y) => {
+      const tol = 1e-6 * Math.max(1, Math.abs(x), Math.abs(y)), out = []; for (const e of es) for (const [p, q] of pointsOf(e)) if (Math.hypot(q.x - x, q.y - y) <= tol) out.push({ id: e.id, p }); return out;
+    };
+    const put = (prefix, value, c, first) => { const name = nextParamName(doc, prefix), n = doc.constraints ? doc.constraints.length : 0; addParam(doc, name, String(+value.toFixed(8))); if (!addConstraint(api, { ...c, param: name }, first, true)) { doc.params.pop(); return null; } return doc.constraints.length > n ? name : null; };
+    if (kind === 'rad' || kind === 'dia') {
+      const e = es.find((q) => (q.type === 'circle' || q.type === 'arc') && Math.hypot(q.cx - d.x1, q.cy - d.y1) < 1e-6 * Math.max(1, q.r) && Math.abs(q.r - d.r) < 1e-6 * Math.max(1, q.r)); if (!e) return null;
+      return put(kind === 'dia' ? 'dia' : 'rad', kind === 'dia' ? 2 * e.r : e.r, { type: kind === 'dia' ? 'dimDiameter' : 'dimRadius', refs: [{ id: e.id }], ang: Math.atan2(d.oy - e.cy, d.ox - e.cx) }, null);
+    }
+    if (kind === 'ang') {
+      const V = P(d.vx, d.vy), line = (x, y) => { for (const e of es) for (let s = 0; s < segCount(e); s++) if (isStraightSeg(e, s)) { const [a, b] = segOf(e, getVars(e), s), A = P(a[0], a[1]), B = P(b[0], b[1]), L = G.dist(A, B), off = (q) => Math.abs((B.x - A.x) * (q.y - A.y) - (B.y - A.y) * (q.x - A.x)) / (L || 1); if (L > 1e-9 && off(V) < 1e-6 * L && off(P(x, y)) < 1e-6 * L) return { id: e.id, ...(e.type === 'line' ? {} : { seg: s }), a, b }; } return null; };
+      const u = line(d.x1, d.y1), v = line(d.x2, d.y2); if (!u || !v || (u.id === v.id && u.seg === v.seg)) return null;
+      const d1 = sub(u.b, u.a), d2 = sub(v.b, v.a), ang = Math.atan2(cross(d1, d2), dot(d1, d2)), R = ({ id, seg }) => (seg != null ? { id, seg } : { id });
+      return put('ang', Math.abs(ang) * 180 / Math.PI, { type: 'dimAngular', refs: [R(u), R(v)], sign: ang < 0 ? -1 : 1 }, u.id);
+    }
+    const rot = (((d.rot || 0) % Math.PI) + Math.PI) % Math.PI, type = kind === 'ali' ? 'dimAligned' : kind !== 'lin' ? null : Math.min(rot, Math.PI - rot) < 1e-6 ? 'dimHorizontal' : Math.abs(rot - Math.PI / 2) < 1e-6 ? 'dimVertical' : null; if (!type) return null;
+    const A = near(d.x1, d.y1), B = near(d.x2, d.y2); let a = null, b = null; for (const p of A) for (const q of B) if (!a && !(p.id === q.id && p.p === q.p)) { a = p; b = q; } if (!a) return null;
+    const delta = type === 'dimHorizontal' ? d.x2 - d.x1 : type === 'dimVertical' ? d.y2 - d.y1 : Math.hypot(d.x2 - d.x1, d.y2 - d.y1); if (Math.abs(delta) < 1e-9) return null;
+    return put('d', Math.abs(delta), { type, refs: [a, b], sign: delta < 0 ? -1 : 1, off: [d.ox - (d.x1 + d.x2) / 2, d.oy - (d.y1 + d.y2) / 2] }, a.id);
+  }
+  function* DCCONVERT(api) {
+    if (api.inLayout()) { api.log('DCCONVERT works in model space.'); return; }
+    const ids = yield* Commands.selectObjects(api, 'Select associative dimensions to convert'); if (!ids) return;
+    const dims = ids.map((id) => api.get(id)).filter((e) => e && e.type === 'dim'); if (!dims.length) { api.log('No dimensions selected.'); return; }
+    const made = [], left = [];
+    for (const d of dims) { const name = convertDim(api, d); if (name) { made.push(name); api.remove(d.id); } else left.push(d); }
+    if (made.length) api.log(`${made.length} dimension(s) converted to dimensional constraints: ${made.join(', ')}.`);
+    if (left.length) api.log(`${left.length} dimension(s) stay as they are: they do not measure points of lines, arcs, circles or polylines, or the size is held already.`);
+  }
+
   /* ---------------- parameters, deletion, auto constraints ---------------- */
   function* PARAMETERS(api, preset) {
     const doc = W().doc;
@@ -738,6 +769,7 @@ const Cons = (() => {
   const D = Commands.defs, A = Commands.aliases;
   Object.assign(D, {
     GEOMCONSTRAINT: [GEOMCONSTRAINT, 'Applies a geometric constraint (horizontal, parallel, tangent, coincident…)'],
+    DCCONVERT: [DCCONVERT, 'Converts dimensions to dimensional constraints'],
     DIMCONSTRAINT: [DIMCONSTRAINT, 'Applies a dimensional constraint (linear, aligned, angular, radial, diameter)'],
     PARAMETERS: [PARAMETERS, 'Lists and edits the dimensional constraint parameters (e.g. d1=50, d2=d1/2)'],
     '-PARAMETERS': [PARAMETERS, 'Edits parameters from the command line'],

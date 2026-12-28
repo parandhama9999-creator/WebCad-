@@ -17,7 +17,7 @@
   const newState = () => ({
     font: null, bold: false, italic: false, height: null, relHeight: null,
     colorIndex: null, color: null, width: null, align: null, paraAlign: null, paraFmt: null,
-    underline: false, overline: false, strike: false,
+    underline: false, overline: false, strike: false, setBI: false, track: null, oblique: null,
   });
 
   function sameState(run, st) {
@@ -25,7 +25,8 @@
       run.height === st.height && run.relHeight === st.relHeight &&
       run.colorIndex === st.colorIndex && run.color === st.color &&
       run.width === st.width && run.align === st.align && run.paraAlign === st.paraAlign && run.paraFmt === st.paraFmt &&
-      run.underline === st.underline && run.overline === st.overline && run.strike === st.strike;
+      run.underline === st.underline && run.overline === st.overline && run.strike === st.strike &&
+      !!run.setBI === !!st.setBI && (run.track == null ? null : run.track) === st.track && (run.oblique == null ? null : run.oblique) === st.oblique;
   }
 
   /* \p paragraph format: i (first-line indent, relative to l), l (left indent), t (tab stops).
@@ -72,13 +73,17 @@
   }
 
   function makeRun(text, st, stack) {
+    const more = {};      // only where they are given: bold / italic said explicitly, letter spacing, slant
+    if (st.setBI) more.setBI = true;
+    if (st.track != null) more.track = st.track;
+    if (st.oblique != null) more.oblique = st.oblique;
     return {
       text: text || '',
       font: st.font, bold: !!st.bold, italic: !!st.italic, height: st.height, relHeight: st.relHeight,
       colorIndex: st.colorIndex, color: st.color,
       width: st.width, align: st.align, paraAlign: st.paraAlign, paraFmt: st.paraFmt,
       underline: st.underline, overline: st.overline, strike: st.strike,
-      stack: stack || null,
+      stack: stack || null, ...more,
     };
   }
 
@@ -128,8 +133,8 @@
       if (name) st.font = name;
       for (let j = 1; j < parts.length; j++) {
         const flag = parts[j].trim().toLowerCase();
-        if (flag === 'b0' || flag === 'b1') st.bold = flag === 'b1';
-        else if (flag === 'i0' || flag === 'i1') st.italic = flag === 'i1';
+        if (flag === 'b0' || flag === 'b1') { st.bold = flag === 'b1'; st.setBI = true; }
+        else if (flag === 'i0' || flag === 'i1') { st.italic = flag === 'i1'; st.setBI = true; }
       }
     }
 
@@ -145,6 +150,7 @@
         const low = (k || '').toLowerCase();
         if (low === 'u') { flush(); st.underline = !st.underline; i += 3; continue; }
         if (low === 'o') { flush(); st.overline = !st.overline; i += 3; continue; }
+        if (low === 'k') { flush(); st.strike = !st.strike; i += 3; continue; }
         if (low === 'c') { buf += 'Ø'; i += 3; continue; }
         if (low === 'd') { buf += '°'; i += 3; continue; }
         if (low === 'p') { buf += '±'; i += 3; continue; }
@@ -211,8 +217,9 @@
             const m = /^[012]/.exec(v);
             if (m) st.align = +m[0];
           } else if (n === 'p' || n === 'P') {
-            const m = /(?:^|[,x])q([lcrj])/i.exec(v);
-            if (m) {
+            const m = /(?:^|[,x])q([lcrj*])/i.exec(v);
+            if (m && m[1] === '*') st.paraAlign = null;      // as the whole text
+            else if (m) {
               const q = m[1].toLowerCase();
               st.paraAlign = q === 'c' ? 'center' : q === 'r' ? 'right' : 'left';
             }
@@ -220,7 +227,10 @@
             const fmt = paraFormat(v);
             if (fmt) st.paraFmt = fmt;
           }
-          // T (tracking), Q (obliquing) are accepted and stripped.
+          else if (n === 'T' || n === 't' || n === 'Q' || n === 'q') {      // letter spacing and slant: kept for editing and saving, not drawn
+            const m = /^[-+]?\d*\.?\d+/.exec(v);
+            if (m) st[n === 'T' || n === 't' ? 'track' : 'oblique'] = +m[0];
+          }
           i = end + 1;
           continue;
         }

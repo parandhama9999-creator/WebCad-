@@ -14,6 +14,7 @@ const DxfProxy = (() => {
     const tc = first(g, 420); if (tc != null && String(tc).trim() && Number.isInteger(+tc) && +tc >= 0 && +tc <= 0xffffff) o.trueColor = +tc;
     return o;
   }
+  const styleName = (g) => String(first(g, 3, '')).trim().replace(/\\U\+([0-9a-f]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))) || 'Standard';
   const plain = (s) => String(s || '')
     .replace(/\\P/g, ' ').replace(/\\[A-Za-z][^;\\{}]*;/g, '').replace(/[{}]/g, '').replace(/\\~/g, ' ')
     .replace(/%%v/gi, ' | ').replace(/%%[cdp]/gi, (m) => ({ c: '⌀', d: '°', p: '±' })[m[2].toLowerCase()]).trim();
@@ -127,7 +128,7 @@ const DxfProxy = (() => {
     if (pts.length < 2) return;
     out.push({ ...o, type: 'pline', pts, closed: false });
     if ((parseInt(first(g, 71, '1'), 10) || 0) === 0) return;   // no arrowhead
-    const ds = doc && doc.dimStyles ? (doc.dimStyles[first(g, 3, 'Standard')] || doc.dimStyles.Standard) : null;
+    const ds = doc && doc.dimStyles ? (doc.dimStyles[styleName(g)] || doc.dimStyles.Standard) : null;
     let asz = ds ? (+ds.asz || 2.5) * (+ds.scale || 1) : 2.5;
     for (let k = 0; k < g.length - 1; k++) if (g[k][0] === 1070 && String(g[k][1]) === '41' && g[k + 1][0] === 1040) asz = num(g[k + 1][1]) * (ds ? +ds.scale || 1 : 1);   // DIMASZ override
     const a = pts[0], b = pts[1], L = Math.hypot(b.x - a.x, b.y - a.y);
@@ -147,7 +148,7 @@ const DxfProxy = (() => {
   const GDT = { a: '\u2220', b: '\u27c2', c: '\u23e5', d: '\u2313', e: '\u25cb', f: '\u2225', g: '\u232d', h: '\u2197', i: '\u232f', j: '\u2316', k: '\u2312', l: '\u24c1', m: '\u24c2', n: '\u2300', p: '\u24c5', r: '\u25ce', s: '\u24c8', t: '\u2330', u: '\u23e4' };
   function tolerance(g, o, out) {
     const src = String(first(g, 1, '')).replace(/\{\\Fgdt;([a-z])\}/gi, (m, ch) => GDT[ch.toLowerCase()] || ch);
-    const rows = src.split('^J').map((r) => plain(r).replace(/(\s*\|\s*)+$/, '').replace(/\|\s*(?=\|)/g, '')).filter(Boolean);
+    const rows = src.split(/\^ ?J|\r?\n/).map((r) => plain(r).replace(/(\s*\|\s*)+$/, '').replace(/\|\s*(?=\|)/g, '')).filter(Boolean);
     if (!rows.length) return;
     const dx = num(first(g, 11, 1)), dy = num(first(g, 21, 0)), rot = Math.atan2(dy, dx || 1);
     const x0 = num(first(g, 10)), y0 = num(first(g, 20)), h = 2.5;
@@ -162,7 +163,7 @@ const DxfProxy = (() => {
      datum 1-3); empty cells are kept so the frame is written back with the same layout.
      GD&T font codes ({\Fgdt;j}) become the Unicode GD&T characters; Ø is the diameter sign. */
   function tolCells(src) {
-    return String(src || '').split(/\^J|\r?\n/).map((row) => row.split(/%%v/i).map((cell) => plain(
+    return String(src || '').split(/\^ ?J|\r?\n/).map((row) => row.split(/%%v/i).map((cell) => plain(
       cell.replace(/\{\\Fgdt;([a-z])\}/gi, (m, ch) => (ch.toLowerCase() === 'n' ? 'Ø' : (GDT[ch.toLowerCase()] || ch)))
         .replace(/%%c/gi, 'Ø')).replace(/⌀/g, 'Ø').trim()));
   }
@@ -178,7 +179,7 @@ const DxfProxy = (() => {
     const rows = tolCells(first(g, 1, ''));
     if (!rows.some((r) => r.some(Boolean))) return null;
     const dx = num(first(g, 11, 1)), dy = num(first(g, 21, 0));
-    const name = String(first(g, 3, 'Standard'));
+    const name = styleName(g);
     const ds = doc && doc.dimStyles ? (doc.dimStyles[name] || doc.dimStyles.Standard) : null;
     const txt = (dsOver && dsOver.txt) || (ds ? +ds.txt || 2.5 : 2.5);
     const sc = (dsOver && dsOver.scale) || (ds ? +ds.scale || 1 : 1);
@@ -195,7 +196,7 @@ const DxfProxy = (() => {
       const pts = [];
       for (let k = 0; k < g.length; k++) if (g[k][0] === 10) pts.push(pt(num(g[k][1]), k + 1 < g.length && g[k + 1][0] === 20 ? num(g[k + 1][1]) : 0));
       if (pts.length < 2) return null;
-      const ds = doc && doc.dimStyles ? (doc.dimStyles[first(g, 3, 'Standard')] || doc.dimStyles.Standard) : null;
+      const ds = doc && doc.dimStyles ? (doc.dimStyles[styleName(g)] || doc.dimStyles.Standard) : null;
       let asz = ds ? (+ds.asz || 2.5) * (+ds.scale || 1) : 2.5;
       for (let k = 0; k < g.length - 1; k++) if (g[k][0] === 1070 && String(g[k][1]) === '41' && g[k + 1][0] === 1040) asz = num(g[k + 1][1]) * (ds ? +ds.scale || 1 : 1);
       const none = (parseInt(first(g, 71, '1'), 10) || 0) === 0;

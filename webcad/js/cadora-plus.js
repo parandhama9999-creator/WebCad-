@@ -1051,12 +1051,12 @@
     TOLERANCE: [TOLERANCE, 'Geometric tolerance (GD&T feature control frame)'], DATUM: [DATUM, 'Datum feature symbol (GD&T)'], DIMTOL: [DIMTOL, 'Set dimensional tolerance (symmetric/deviation/limits/basic) on dimensions'], DIMINSPECT: [DIMINSPECT, 'Inspect a dimension value and its tolerance range'], DIMEDIT: [DIMEDIT, 'Override or restore dimension text'], DIMTEDIT: [DIMTEDIT, 'Move dimension text'],
     LAYFRZ: [LAYFRZ, 'Freeze the layer of selected objects'], LAYTHW: [LAYTHW, 'Thaw all frozen layers'], LAYUNISO: [LAYUNISO, 'Restore layers hidden by LAYISO'],
     LAYCUR: [LAYCUR, 'Move objects to the current layer'], LAYMCH: [LAYMCH, 'Move objects to the layer of another object'], LAYMRG: [LAYMRG, 'Merge layers into one'], LAYDEL: [LAYDEL, 'Delete a layer and its objects'],
-    AUDIT: [AUDIT, 'Check the drawing for errors and fix them'], CAL: [CAL, 'Calculator'], QUICKCALC: [CAL, 'Calculator'], LIMITS: [LIMITS, 'Set drawing limits'],
+    AUDIT: [AUDIT, 'Check the drawing for errors and fix them'], CAL: [CAL, 'Calculator'], LIMITS: [LIMITS, 'Set drawing limits'],
     RENAME: [RENAME, 'Rename layers or blocks'], LINETYPE: [LINETYPE, 'Set the current linetype'], LTSCALE: [LTSCALE, 'Global linetype scale'], CELTSCALE: [CELTSCALE, 'Current entity linetype scale'], LWEIGHT: [LWEIGHT, 'Set the current lineweight'],
     COLOR: [COLOR, 'Set the current color'], XREF: [XREF, 'List, attach or detach referenced drawings'], WBLOCK: [WBLOCK, 'Write objects or a block to a new DWG/DXF file'],
     ATTSYNC: [ATTSYNC, 'Update block references to match their attribute definitions'], BATTMAN: [BATTMAN, 'Block Attribute Manager: add/edit/delete attribute definitions'], VIEW: [VIEW, 'Save and restore named views'], '3DARRAY': [ARRAY3D, 'Rectangular or polar array of solids in 3D'],
   });
   Object.assign(A, { PO: 'POINT', DIV: 'DIVIDE', ME: 'MEASURE', DO: 'DONUT', BO: 'BOUNDARY', LI: 'LIST', LS: 'LIST', MEA: 'MEASUREGEOM', DJO: 'DIMJOGGED', JOG: 'DIMJOGGED',
-    TOL: 'TOLERANCE', GDTOL: 'TOLERANCE', DDIM: 'DIMSTYLE', DED: 'DIMEDIT', LTS: 'LTSCALE', LW: 'LWEIGHT', COL: 'COLOR', REN: 'RENAME', W: 'WBLOCK', XR: 'XREF', ED: 'TEXTEDIT', '3A': '3DARRAY', LT: 'LINETYPE', QC: 'QUICKCALC', DATUMSYMBOL: 'DATUM', BMAN: 'BATTMAN',
+    TOL: 'TOLERANCE', GDTOL: 'TOLERANCE', DDIM: 'DIMSTYLE', DED: 'DIMEDIT', LTS: 'LTSCALE', LW: 'LWEIGHT', COL: 'COLOR', REN: 'RENAME', W: 'WBLOCK', XR: 'XREF', ED: 'TEXTEDIT', '3A': '3DARRAY', LT: 'LINETYPE', DATUMSYMBOL: 'DATUM', BMAN: 'BATTMAN',
     MLD: 'MLEADER', XC: 'XCLIP', ICL: 'IMAGECLIP' });
 })();

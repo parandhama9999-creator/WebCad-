@@ -17,7 +17,7 @@ apply.
 | --- | --- | --- | --- | --- | --- |
 | Open CASCADE Technology (OCCT) | V8_0_1 (commit `b8f597c`) | LGPL-2.1 (with the OCCT exception) | `webcad/vendor/occ/replicad_single.wasm`, `webcad/vendor/occ/LICENSE-opencascade.txt`, `webcad/vendor/occ/OCCT_LGPL_EXCEPTION.txt` | Yes — compiled into the replicad WebAssembly build as a separate replaceable file | https://github.com/Open-Cascade-SAS/OCCT |
 | replicad | 1.2.1 | MIT | `webcad/vendor/occ/replicad.bundle.js`, `replicad_single.js`, `replicad_single.wasm`, `LICENSE-replicad.txt` | Yes | https://github.com/sgenoud/replicad |
-| acad-ts | Not recorded in the bundle | MIT | `webcad/vendor/acad-ts/` | Yes | https://github.com/node-projects/acad-ts |
+| acad-ts | 3.11.0 with local changes | MIT | `webcad/vendor/acad-ts/` | Yes | https://github.com/node-projects/acad-ts |
 | pdf.js | 4.10.38 | Apache-2.0 | `webcad/vendor/pdfjs/` | Yes | https://github.com/mozilla/pdf.js |
 | three.js | r147 | MIT | `webcad/vendor/three.min.js`, `webcad/vendor/three.LICENSE` | Yes | https://github.com/mrdoob/three.js |
 | csg.js (BSP CSG algorithm) | 2011 algorithm | MIT | `webcad/js/csg.js`, `webcad-desktop/src-tauri/src/csg.rs` | Yes — source transliteration of the BSP-tree algorithm | https://github.com/evanw/csg.js |
@@ -48,7 +48,8 @@ distributed file even though they do not have a separate file in `webcad/vendor/
 `mlightcad/acad-ts` name. The minified build has no in-file banner, so the MIT text is
 shipped next to it in `webcad/vendor/acad-ts/LICENSE` and in the installed app's
 `licenses/acad-ts/LICENSE` resource (see `webcad-desktop/src-tauri/tauri.conf.json`).
-The local performance patch is documented in `webcad/vendor/acad-ts/PATCHES.md`.
+Cadora ships its own build of version 3.11.0; the local changes are described in
+`webcad/vendor/acad-ts/PATCHES.md` and kept as a readable diff in `webcad/vendor/acad-ts/cadora.patch`.
 
 The OCCT and replicad versions above were determined from build evidence, not guessed:
 `replicad_single.js` and `replicad_single.wasm` are byte-identical (SHA-256) to

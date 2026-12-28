@@ -85,13 +85,13 @@
   const lastBackup = new Map();   // only drawings that changed since the last backup are written
   async function backupAll() {
     try {
-      if (W().busy) return;
       for (const t of W().dirtyTabs()) {
         if (lastBackup.get(t.id) === t.json) continue;
         await invoke('backup_write', { id: t.id, name: t.name, content: t.json });
         lastBackup.set(t.id, t.json);
       }
-    } catch (e) { /* ignore */ }
+      return true;
+    } catch (e) { return false; }
   }
   setInterval(backupAll, 60000);
 
@@ -117,10 +117,13 @@
     try {
       const list = await invoke('recover_list');
       if (list.length && await window.WebCADDesktop.ask(`Cadora did not close normally last time.\n\nRecover ${list.length} unsaved drawing(s)?\n\n${list.map((r) => '• ' + r.name).join('\n')}`, 'Recover')) {
-        for (const r of list) W().openRecovered(r.name, await invoke('recover_read', { path: r.path }));
-        say(`Recovered ${list.length} drawing(s). Save them to keep the changes.`, 'echo');
+        let n = 0; for (const r of list) { try { if (W().openRecovered(r.name, await invoke('recover_read', { path: r.path }))) n++; } catch (e) { say(`Could not recover ${r.name}: ${e}`, 'err'); } }
+        say(`Recovered ${n} of ${list.length} drawing(s). Save them to keep the changes.`, n === list.length ? 'echo' : 'err');
+        // the old backups go only when every drawing is open here and has a backup of its own again
+        if (n === list.length && await backupAll()) await invoke('recover_discard');
+      } else if (list.length) {
+        if (await window.WebCADDesktop.ask(`Delete the backup of ${list.length === 1 ? 'this drawing' : `these ${list.length} drawings`} for good?\n\n${list.map((r) => '• ' + r.name).join('\n')}\n\nCancel keeps it, and Cadora asks again at the next start.`, 'Delete')) await invoke('recover_discard');
       }
-      if (list.length) await invoke('recover_discard');
     } catch (e) { /* ignore */ }
     try { const f = await invoke('startup_file'); if (f) window.WebCADDesktop.open(f); } catch (e) { /* ignore */ }
     window.WebCADDesktop.converter(false);

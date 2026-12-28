@@ -1,5 +1,32 @@
 # Changelog
 
+## v1.2.163
+**New**
+- **Bold, italic, underline, overline and strikethrough** for every text: single words in the text editor (buttons, `Ctrl+B`, `Ctrl+I`, `Ctrl+U`), whole texts, leaders and dimensions with the new buttons of the *Annotate → Text* panel or in Properties, words in table cells, and text styles. The look is drawn, printed (PDF, SVG) and kept in DXF and DWG. The text editor shows words as they will look, and keeps the sizes, colours, fonts and tabs that a text already has.
+- **Symbols (`SYMBOL`)**: a window with more than 500 signs in twelve kinds, to find by name or number. It writes into the text editor, the command line and fields, or places the sign in the drawing.
+- **Calculator (`QUICKCALC`, `CALCULATOR`)**: normal and scientific, with memory, a list of what was calculated, and distances, angles, coordinates, lengths and areas taken from the drawing. The calculator on the command line is still there as `CAL`.
+
+**Saving and opening DWG and DXF** — drawings that were saved with an earlier version should be compared with their original.
+- **Ellipses no longer vanish** after Undo, Redo, opening or recovery. This fault was in Cadora since v1.2.70.
+- 3D solids and inserted pictures come back into Cadora from DWG and DXF. Other programs still see solids as faces and such pictures as empty frames.
+- Signs such as Ø ± ° and letters of all languages stay right in leaders, tables, dimensions, long texts and in the names of layers, blocks and styles, also in DWG 2000 and 2004.
+- Blocks stay where they are when they have different base points, and blocks in rows and columns (MINSERT) are read whole.
+- Leaders with several arms from other programs keep their arrows and their text, filled arrows no longer get more lines with every save, and tolerance boxes with two rows stay so.
+- Dimensions keep their decimals and what was changed for one dimension: arrows, colours, sizes, text place and style. Dimension styles do, too.
+- Layers keep Off, Frozen, No Plot, transparency and description. "No plot" of other programs is obeyed.
+- Texts keep their width, and closed splines stay closed.
+- **Layouts:** a drawing from another program no longer loses the view in its layout when it is saved as DWG, the sheet of a layout is no longer shown as a view, and a single layout keeps its name.
+- Desktop: DXF 2004 to 2018 can be saved again; it always ended with "Save failed".
+- **Damaged DWG files** no longer freeze the program. They are read on a thread of their own and given up with a message.
+
+**Working**
+- **Copy and paste between drawings** brings blocks, layers, text styles and dimension styles along.
+- **Undo** goes back many more steps in big drawings and drawings with pictures.
+- `Ctrl+R`, `Ctrl+Shift+R` and `F5` no longer load the program again, which closed all drawings without asking.
+- After a crash: backups are deleted only after a clear yes, and a backup is also written while a command runs.
+- `DCCONVERT` makes real dimensional constraints. Before, no command worked in that drawing any more.
+- **PDF:** letters that the fonts of a PDF do not have (Telugu, Hindi, ₹ ⌀ ≤ ≥ Ω ½ and others) are printed as they look on the screen, not as "?". Parts of a dimension keep their own colours.
+
 ## v1.2.162
 - **PDFTO3D: a flat on one side of a turned part is a flat.** When only one side of the section steps in, the part got a groove all around. Now it gets a flat on that side, in the depth and length that are written, and the command line says so. A slot or a keyway can look the same in such a view, so check it. What is too short or too deep for a flat, such as a hole in one side, is not made, and the command line says where.
 - PDFTO3D: an insert with crossed hatching stays a part of its own. It could be joined to the holder around it.

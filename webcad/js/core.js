@@ -28,6 +28,8 @@
    * strings are built for it. `fast` describes those entities; see fromDXF in io.js. */
   const FAST_PAIR = Object.freeze([-1, '']);
   C.FAST_PAIR = FAST_PAIR;
+  /* names (layers, linetypes, styles, blocks) can hold letters told by their number: \U+0C24 */
+  const unName = (s) => (s.includes('\\U+') || s.includes('\\u+') ? s.replace(/\\U\+([0-9a-f]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))) : s);
   C.dxfParse = function (text) {
     if (!X) return null;
     const b = enc.encode(text), p = X.cc_alloc(b.length);
@@ -41,7 +43,7 @@
       let totalV = 0; for (let r = 0; r < nr; r++) if (u[r * 12 + 2] === 5) totalV += num[r * 16 + 5];
       const vx = new Float64Array(mem, X.dxf_vx_ptr(), totalV).slice(), vy = new Float64Array(mem, X.dxf_vy_ptr(), totalV).slice(), vb = new Float64Array(mem, X.dxf_vb_ptr(), totalV).slice();
       const so = new Uint32Array(mem, X.dxf_str_offs_ptr(), ns), sl = new Uint32Array(mem, X.dxf_str_lens_ptr(), ns), strs = new Array(ns);
-      for (let k = 0; k < ns; k++) strs[k] = dec.decode(b.subarray(so[k], so[k] + sl[k]));
+      for (let k = 0; k < ns; k++) strs[k] = unName(dec.decode(b.subarray(so[k], so[k] + sl[k])));
       const pairs = new Array(n); let r = 0;
       for (let i = 0; i < n; i++) {
         while (r < nr && u[r * 12 + 1] <= i) r++;
@@ -56,7 +58,7 @@
         /* the group as [code, value] pairs (without its type pair), for the rare case JavaScript needs it */
         group: (rec) => {
           const lines = str(u[rec * 12 + 10], u[rec * 12 + 11] - u[rec * 12 + 10]).split(/\r?\n/), g = [];
-          for (let k = 1; k + 1 < lines.length; k += 2) g.push([parseInt(lines[k].trim(), 10), lines[k + 1].trim()]);
+          for (let k = 1; k + 1 < lines.length; k += 2) { const c = parseInt(lines[k].trim(), 10), v = lines[k + 1]; g.push([c, c === 1 || c === 3 || c === 1000 ? v : c === 2 || (c >= 6 && c <= 8) ? unName(v.trim()) : v.trim()]); }   // texts keep their spaces
           return g;
         } } };
     } finally { X.cc_free(p, b.length); }

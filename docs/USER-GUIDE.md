@@ -159,6 +159,9 @@ All newly placed `DIM`, `DIMLINEAR`, `DIMALIGNED`, `DIMRADIUS`, `DIMDIAMETER`, `
 ## 7. Text, Leaders, Tables, Fields & GD&T
 
 - **Single & Multiline Text:** `MTEXT` (`T`/`MT`) with rich inline MTEXT editor (alignment, bold/italic, fonts, paragraphs, stacking) and `TEXT` (`DT`). Edit anytime with double-click or `TEXTEDIT` (`ED`).
+- **Bold, Italic, Underline, Overline, Strikethrough:** in the text editor mark the words and use its buttons (or `Ctrl+B`, `Ctrl+I`, `Ctrl+U`). For whole texts, leaders and dimensions select them and use the buttons of the *Annotate → Text* panel, the Properties palette, or `BOLD`, `ITALIC`, `UNDERLINE`, `OVERLINE`, `STRIKETHROUGH`; a second time takes the look off. A text style can be bold and italic, too (`STYLE`).
+- **Symbols (`SYMBOL`):** more than 500 signs in twelve kinds (drafting, geometric tolerance, mathematics, Greek, powers and fractions, arrows, units, money, shapes, marks, electrical, letters), found by name or number (`2205`). A click puts the sign where you write; when you write nothing, it is placed in the drawing. A pale sign is in no font of your computer.
+- **Calculator (`QUICKCALC`, `CALCULATOR`):** normal and scientific, with memory and a list of what was calculated. It takes distances, angles, coordinates, lengths and areas from the drawing, and **Use it** puts the result on the command line or into the text. It can stay open while commands run. `CAL` calculates on the command line.
 - **Text Tools:** `STYLE` (`ST`), `TEXTALIGN`, `TEXTFIT`, `ARCTEXT`, `TXT2MTXT`, `SPELL` (spell checker), `FIND` (find & replace), `SCALETEXT`, `JUSTIFYTEXT`.
 - **Leaders:** `MLEADER` (`MLD`), `MLEADEREDIT`, `MLEADERALIGN`, `MLEADERCOLLECT`, `LEADER` (`LE`), `QLEADER`.
 - **Tables & Fields:** `TABLE` (`TB`), `TABLEDIT`, `TABLEEXPORT` (CSV), `TINSERT`, `MATCHCELL`, `FIELD`, `UPDATEFIELD` (dynamic drawing properties, date, filename, sheet fields).
@@ -169,7 +172,7 @@ All newly placed `DIM`, `DIMLINEAR`, `DIMALIGNED`, `DIMRADIUS`, `DIMDIAMETER`, `
 ## 8. Layers, Blocks, Attributes & External References
 
 - **Layer Properties Manager (`LAYER` / `LA`):** Create, rename, set current, On/Off, Freeze, **VP Freeze**, Lock, Color (ACI 255 / true color), Linetype, Lineweight, **Transparency**, **Plot / No-Plot**, and Description.
-- **Layer Commands:** `LAYOFF`, `LAYISO`, `LAYON`, `LAYMCUR`, `LAYLCK`, `LAYULK`, `LAYMCH`, `LAYMRG`, `LAYDEL`, `LAYWALK`, `LAYTRANSLATOR`, `VPLAYER`, `SETBYLAYER`, `MATCHPROP` (`MA`).
+- **Layer Commands:** `LAYOFF`, `LAYISO`, `LAYON`, `LAYMCUR`, `LAYLCK`, `LAYULK`, `LAYMCH`, `LAYMRG`, `LAYDEL`, `LAYWALK`, `LAYERTRANSLATOR`, `VPLAYER`, `SETBYLAYER`, `MATCHPROP` (`MA`).
 - **Blocks & Attributes:**
   - `BLOCK` (`B`), `WBLOCK` (`W`), `INSERT` (`I`), `MINSERT`, `BEDIT` (`BE` — visual Block Editor tab), `BSAVEAS`, `BCLOSE`, `RESETBLOCK`.
   - `INSERT` puts the block exactly at a point that you type. A point that you click close to a line lines the block up with that line.

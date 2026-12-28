@@ -23,7 +23,7 @@ const load = (rel) => {
   load('dwg.js');
   const DWG = vm.runInThisContext('DWG');
 
-  /* ---------- escapeDxfText only touches group 1/3 values ---------- */
+  /* ---------- escapeDxfText: every value is plain letters, texts and names alike ---------- */
   const sample = [
     '0', 'SECTION', '2', 'TABLES',
     '0', 'TABLE', '2', 'LAYER',
@@ -42,13 +42,13 @@ const load = (rel) => {
   }
   const values = (code) => pairs.filter((p) => p[0] === code).map((p) => p[1]);
 
-  assert.deepStrictEqual(values('2'), ['TABLES', 'LAYER', 'Ø25', 'ENTITIES'], 'table names are unchanged');
-  assert.deepStrictEqual(values('8'), ['Ø25', 'Ø25'], 'layer names are not escaped');
+  assert.deepStrictEqual(values('2'), ['TABLES', 'LAYER', '\\U+00D825', 'ENTITIES'], 'table names are told by numbers');
+  assert.deepStrictEqual(values('8'), ['\\U+00D825', '\\U+00D825'], 'layer names are written like the names in the table');
   assert.ok(escaped.includes('\\U+0C24\\U+0C46'), 'Telugu text is escaped by group 1');
   assert.ok(!escaped.includes('తెలుగు'), 'raw Telugu is removed from group 1');
   assert.ok(values('3').includes('\\U+0C38\\U+0C39\\U+0C3E\\U+0C2F\\U+0C02'), 'group 3 text is escaped');
-  assert.ok(values('1').includes('\\U+1F600 emoji'), 'astral characters become one code point');
-  assert.ok(!escaped.includes('\\U+D83D') && !escaped.includes('\\U+DE00'), 'no surrogate halves');
+  assert.ok(values('1').includes('\\U+D83D\\U+DE00 emoji'), 'a letter beyond four digits is written as its two halves, as the format wants it');
+  assert.ok(!/[^\x00-\x7f]/.test(escaped), 'nothing beyond plain letters is left');
   assert.deepStrictEqual(values('40'), ['2.5', '2.5'], 'numeric values are untouched');
 
   /* ---------- fromDXF / dxfAs use the scoped escaping ---------- */

@@ -151,7 +151,7 @@
   let undoStack = [], redoStack = [];
   let cmd = null, lastCmd = null, lastPoint = null;
   const recentCmds = [];
-  let clipboard = [];
+  let clipboard = [], clipDefs = null;      // the objects, and the definitions they use in their own drawing
 
   const mouse = { sx: -1, sy: -1, inside: false, raw: P(0, 0) };
   let cursor = P(0, 0), snapHit = null, polarHit = null, hoverId = null, hoverGrip = null;
@@ -230,7 +230,7 @@
   /* An object from a damaged or hand-edited file: missing or non-numeric coordinates, a point list that is
      not a list, NaN or infinite numbers. Such objects are left out when a drawing loads (and counted), because one
      of them would otherwise stop zooming, snapping or drawing for the whole drawing. */
-  const ENT_NUM = { line: ['x1', 'y1', 'x2', 'y2'], circle: ['cx', 'cy', 'r'], arc: ['cx', 'cy', 'r', 'a1', 'a2'], point: ['x', 'y'], ellipse: ['cx', 'cy', 'rx', 'ry'] };
+  const ENT_NUM = { line: ['x1', 'y1', 'x2', 'y2'], circle: ['cx', 'cy', 'r'], arc: ['cx', 'cy', 'r', 'a1', 'a2'], point: ['x', 'y'], ellipse: ['cx', 'cy', 'ra', 'rb'] };
   const ENT_ARR = { pline: 'pts', spline: 'pts', leader: 'pts', poly3d: 'pts', wipeout: 'pts', hatch: 'loops', region: 'loops', table: 'cells' };
   const loadPtOk = (q) => q && typeof q === 'object' && Number.isFinite(q.x) && Number.isFinite(q.y);
   function entityValid(e) {
@@ -272,6 +272,7 @@
     d.textStyles = { ...DEFAULT_TEXT_STYLES(), ...(d.textStyles && typeof d.textStyles === 'object' ? d.textStyles : {}) };
     d.dimStyles = { ...DEFAULT_DIM_STYLES(), ...(d.dimStyles && typeof d.dimStyles === 'object' ? d.dimStyles : {}) };
     if (!d.groups || typeof d.groups !== 'object' || Array.isArray(d.groups)) d.groups = {};
+    if (d.constraints) d.constraints = (Array.isArray(d.constraints) ? d.constraints : []).filter((c) => c && typeof c.type === 'string' && Array.isArray(c.refs) && c.refs.length && c.refs.every((r) => r && r.id != null));      // (DCCONVERT wrote incomplete ones up to 1.2.162)
     if (!Array.isArray(d.layouts) || !d.layouts.length) d.layouts = [newLayout('Layout1'), newLayout('Layout2')];
     d.layouts = d.layouts.filter((L) => L && typeof L === 'object').map((L) => {
       const name = String(L.name == null ? 'Layout' : L.name);
@@ -398,31 +399,15 @@
   }
   /* The undo and redo lists hold the drawing before a change (as text), and views: { view, length: 0 } is where the user was looking from
      before the view was changed. So U goes back through both, in the order in which they happened. */
-  const UNDO_MAX_ENTRIES = 200, UNDO_MAX_CHARS = 32 * 1024 * 1024;   // ~64 MB of UTF-16 strings
-  let undoBytes = 0, redoBytes = 0;
-  function trimUndo() {
-    while (undoStack.length > UNDO_MAX_ENTRIES || undoBytes > UNDO_MAX_CHARS) {
-      const old = undoStack.shift();
-      if (old == null) break;
-      undoBytes -= old.length;
-    }
-  }
-  function trimRedo() {
-    while (redoStack.length > UNDO_MAX_ENTRIES || redoBytes > UNDO_MAX_CHARS) {
-      const old = redoStack.shift();
-      if (old == null) break;
-      redoBytes -= old.length;
-    }
-  }
-  function historyBytes(stack) { let n = 0; for (const s of stack) n += s ? s.length : 0; return n; }
+  const UNDO_MAX_ENTRIES = 200, UNDO_MAX_CHARS = 64 * 1024 * 1024;      // for the differences; the newest state is always kept whole (js/history.js)
+  const trimUndo = () => UndoList.trim(undoStack, UNDO_MAX_ENTRIES, UNDO_MAX_CHARS);
+  const trimRedo = () => UndoList.trim(redoStack, UNDO_MAX_ENTRIES, UNDO_MAX_CHARS);
   function pushUndo(snap) {
     markView();      // a view change that has just been made comes first
     docTick++;
-    undoStack.push(snap);
-    undoBytes += snap.length;
+    UndoList.push(undoStack, snap);
     trimUndo();
     redoStack = [];
-    redoBytes = 0;
     setModified(true);
   }
   /* Autosave: settings are written immediately; the (potentially large) drawing is written after a
@@ -599,11 +584,9 @@
     if (cmd) cancelCommand();
     markView(); dropStale(undoStack);
     if (!undoStack.length) { log('Nothing to undo.'); return; }
-    const snap = undoStack.pop();
+    const top = undoStack[undoStack.length - 1], snap = top.view ? undoStack.pop() : UndoList.take(undoStack);
     if (snap.view) { const now = viewNow(); if (showView(snap.view)) { redoStack.push({ view: now, length: 0 }); log('Undo: view.'); } return; }
-    undoBytes -= snap ? snap.length : 0;
-    const cur = serialize();
-    redoStack.push(cur); redoBytes += cur.length; trimRedo();
+    UndoList.push(redoStack, serialize()); trimRedo();
     restore(snap);
     setModified(true); autosave(); log('Undo.');
   }
@@ -611,13 +594,40 @@
     if (cmd) cancelCommand();
     markView(); dropStale(redoStack);
     if (!redoStack.length) { log('Nothing to redo.'); return; }
-    const snap = redoStack.pop();
+    const top = redoStack[redoStack.length - 1], snap = top.view ? redoStack.pop() : UndoList.take(redoStack);
     if (snap.view) { const now = viewNow(); if (showView(snap.view)) { undoStack.push({ view: now, length: 0 }); log('Redo: view.'); } return; }
-    redoBytes -= snap ? snap.length : 0;
-    const cur = serialize();
-    undoStack.push(cur); undoBytes += cur.length; trimUndo();
+    UndoList.push(undoStack, serialize()); trimUndo();
     restore(snap);
     setModified(true); autosave(); log('Redo.');
+  }
+
+  /* what objects need besides themselves: blocks (with the blocks inside them), layers, linetypes, text styles and dimension styles */
+  function defsUsed(list) {
+    const out = { blocks: {}, layers: {}, textStyles: {}, dimStyles: {}, linetypes: {} }, lts = { ...((doc.dxfMeta || {}).linetypes || {}), ...(doc.linetypes || {}) };
+    /* no handles, and no codes that point at records of the other drawing */
+    const copy = (o) => JSON.parse(JSON.stringify(o, (k, v) => (k === '_dxfHandle' || k === '_codes' || k === '_raw' || k === '_tstyleHandle' || k === '_annot' ? undefined : v)));
+    const lt = (n) => { if (n && Object.hasOwn(lts, n)) out.linetypes[n] = copy(lts[n]); };
+    const textStyle = (n) => { if (n && Object.hasOwn(doc.textStyles, n) && !Object.hasOwn(out.textStyles, n)) out.textStyles[n] = copy(doc.textStyles[n]); };
+    const walk = (e) => {
+      const l = e.layer && doc.layers.find((x) => x.name === e.layer); if (l && !Object.hasOwn(out.layers, l.name)) { out.layers[l.name] = copy(l); lt(l.lt); }
+      lt(e.lt); textStyle(e.style); textStyle(e.tstyle);
+      if (e.dimstyle && Object.hasOwn(doc.dimStyles, e.dimstyle) && !Object.hasOwn(out.dimStyles, e.dimstyle)) { const s = out.dimStyles[e.dimstyle] = copy(doc.dimStyles[e.dimstyle]); textStyle(s.tstyle); }
+      if (e.type === 'insert' && Object.hasOwn(doc.blocks, e.name) && !Object.hasOwn(out.blocks, e.name)) { out.blocks[e.name] = copy(doc.blocks[e.name]); (doc.blocks[e.name].ents || []).forEach(walk); }
+    };
+    list.forEach(walk); return out;
+  }
+  /* adds the definitions this drawing does not have; what it has under the same name stays. Returns a function that takes them back. */
+  function bringDefs(defs) {
+    const had = { blocks: doc.blocks, layers: doc.layers, textStyles: doc.textStyles, dimStyles: doc.dimStyles, linetypes: doc.linetypes }, kept = [], C = (o) => JSON.parse(JSON.stringify(o)); if (!defs) return () => {};
+    const more = (k) => { const own = doc[k] || {}, add = Object.keys(defs[k]).filter((n) => !Object.hasOwn(own, n)); if (add.length) doc[k] = { ...own, ...Object.fromEntries(add.map((n) => [n, C(defs[k][n])])) }; };
+    const bare = (d) => JSON.stringify([d.base, (d.ents || []).map(({ id, _dxfHandle, ...e }) => e)]);
+    for (const n of Object.keys(defs.blocks)) if (Object.hasOwn(doc.blocks, n) && bare(doc.blocks[n]) !== bare(defs.blocks[n])) kept.push(n);
+    const lay = Object.values(defs.layers).filter((l) => !doc.layers.some((x) => x.name.toLowerCase() === l.name.toLowerCase())); if (lay.length) doc.layers = [...doc.layers, ...lay.map(C)];
+    ['blocks', 'textStyles', 'dimStyles', 'linetypes'].forEach(more);
+    const lts = doc.dxfMeta && Object.keys(defs.linetypes).filter((n) => !Object.hasOwn(doc.dxfMeta.linetypes || {}, n)); if (lts && lts.length) doc.dxfMeta.linetypes = { ...(doc.dxfMeta.linetypes || {}), ...Object.fromEntries(lts.map((n) => [n, C(defs.linetypes[n])])) };
+    if (kept.length) log(`Block ${kept.map((n) => `"${n}"`).join(', ')} is already in this drawing with other contents: the definition of this drawing is used.`, 'hint');
+    styleVersion++;
+    return () => { Object.assign(doc, had); if (had.linetypes === undefined) delete doc.linetypes; styleVersion++; };
   }
 
   /* ================================ Command API ================================ */
@@ -642,7 +652,8 @@
     setCurrentLayer: (n) => { doc.currentLayer = n; },
     removeLayers: (names) => { doc.layers = doc.layers.filter((l) => !names.includes(l.name)); },
     markDirty,
-    setClipboard: (ents) => { clipboard = ents.map((e) => Ent.clone(e)); },
+    setClipboard: (ents) => { clipboard = ents.map((e) => Ent.clone(e)); clipDefs = defsUsed(clipboard); },
+    bringDefs: () => bringDefs(clipDefs),
     getClipboard: () => clipboard.map((e) => Ent.clone(e)),
     log,
     zoomExtents, zoomWindow, zoomFactor: (f) => zoomAt(W / 2, H / 2, f), get zoom() { return zoomCmd; },
@@ -718,8 +729,8 @@
     updatePrompt(); updateCursor(); updateTooltip(); render();
     if (cmd.req.type === 'mtext') {
       const r = cmd.req, c = cmd;
-      openTextEditor({ at: r.at, w: r.w, h: r.h, align: r.align, allowAlign: !!r.allowAlign, value: r.value || '', plane: r.plane || cmd.plane || null }, (v, meta) => {
-        if (cmd === c) { if (meta && meta.align) r.align = meta.align; step(v); }
+      openTextEditor({ at: r.at, w: r.w, h: r.h, align: r.align, allowAlign: !!r.allowAlign, raw: r.value || '', font: (Ent.tstyle(S.textStyle) || {}).font, look: TextFmt.defOf({ type: r.allowAlign ? 'mtext' : 'leader', style: S.textStyle }), plane: r.plane || cmd.plane || null }, (v, meta) => {
+        if (cmd === c) { if (meta && meta.align) r.align = meta.align; step(v == null ? v : TextFmt.fromModel(trimEnd(meta.model), TextFmt.defOf({ type: r.allowAlign ? 'mtext' : 'leader', style: S.textStyle })).text); }
       });
     }
   }
@@ -728,7 +739,7 @@
   function commitStep(undoOpt) {
     if (!cmd || !cmd.dirty) return;
     if (undoOpt && cmd.steps > 0) {   // the command's own Undo took back its last step: drop that step's undo entry too
-      for (let i = undoStack.length - 1; i >= 0; i--) if (!undoStack[i].view) { undoBytes -= undoStack[i].length; undoStack.splice(i, 1); break; }
+      UndoList.take(undoStack);
       cmd.steps--; docTick++;
       cmd.snapshot = serialize(); cmd.dirty = false; autosave();
       return;
@@ -738,7 +749,7 @@
     cmd.snapshot = serialize(); cmd.dirty = false; cmd.steps = (cmd.steps || 0) + 1;
   }
   /* 'ZOOM or 'PAN while another command waits for an answer: that command is held and goes on afterwards */
-  const VIEW_CMDS = new Set(['ZOOM', 'PAN']), VIEW_NOW = new Set(['ZE', 'ZI', 'ZO', 'REDRAW', 'REDRAWALL', 'REGEN', 'REGENALL']);
+  const VIEW_CMDS = new Set(['ZOOM', 'PAN']), VIEW_NOW = new Set(['ZE', 'ZI', 'ZO', 'REDRAW', 'REDRAWALL', 'REGEN', 'REGENALL', 'QUICKCALC', 'CALCULATOR', 'SYMBOL', 'SYMBOLS']);
   const canHold = () => !!(cmd && !cmd.held && cmd.req && !['mtext', 'string', 'pan'].includes(cmd.req.type) && cmd.name !== 'GRIP');
   function runInside(name, gen) {
     const held = { cmd, preview: api.preview, highlight: api.highlight, previewHide: api.previewHide, gripIds: api.gripIds, ptMod, oneShot, tracked, lastPoint, sel: [...selection] };
@@ -779,6 +790,8 @@
     NEW: [newDrawing, 'Creates a new drawing'], QNEW: [newDrawing, 'Creates a new drawing'],
     CLOSE: [() => closeTab(activeTab), 'Closes the current drawing (asks to save changes)'],
     TOOLPALETTES: [() => { togglePalette('#palTools'); if (!$('#palTools').hidden) buildToolPalette(); }, 'Shows or hides the Tool Palettes (draw, modify, annotate, blocks)'], TP: [() => { togglePalette('#palTools', true); buildToolPalette(); }, 'Tool Palettes'],
+    QUICKCALC: [() => CalcPanel.toggle(), 'Opens or closes the calculator, normal and scientific'], QC: [() => CalcPanel.toggle(), 'Calculator'], CALCULATOR: [() => CalcPanel.toggle(), 'Opens or closes the calculator, normal and scientific'],
+    SYMBOL: [() => SymbolPanel.toggle(), 'Symbols for texts: drafting, mathematics, Greek, arrows, units and more'], SYMBOLS: [() => SymbolPanel.toggle(), 'Symbols for texts'],
     TOOLPALETTESCLOSE: [() => togglePalette('#palTools', false), 'Closes the Tool Palettes'],
     OOPS: [oops, 'Restores the objects removed by the last ERASE'],
     REGEN: [() => { styleVersion++; render(); }, 'Regenerates the drawing and redraws the view'], REGENALL: [() => { styleVersion++; render(); }, 'Regenerates the drawing'],
@@ -2732,7 +2745,7 @@
       ['Format', [c('Layer...', 'LAYER'), c('Layer States Manager...', 'LAYERSTATE'), sub('Layer Tools', [c('Make Object\'s Layer Current', 'LAYMCUR'), c('Layer Match', 'LAYMCH'), c('Layer Isolate', 'LAYISO'), c('Layer Unisolate', 'LAYUNISO'),
           c('Layer Off', 'LAYOFF'), c('Turn All Layers On', 'LAYON'), c('Layer Freeze', 'LAYFRZ'), c('Thaw All Layers', 'LAYTHW'), c('Layer Lock', 'LAYLCK'), c('Layer Unlock', 'LAYULK'), c('Layer Merge', 'LAYMRG'), c('Layer Delete', 'LAYDEL')]), '-',
         c('Color...', 'COLOR'), c('Linetype...', 'LINETYPE'), c('Lineweight...', 'LWEIGHT'), c('Linetype Scale', 'LTSCALE'), c('Scale List...', 'SCALELISTEDIT'), '-',
-        c('Text Style...', 'STYLE'), c('Dimension Style...', 'DIMSTYLE'), c('Table Style...', 'TABLESTYLE'), c('Multileader Style...', 'MLEADERSTYLE'), c('Plot Style...', 'PLOTSTYLE'), c('Point Style...', 'PTYPE'), '-',
+        c('Text Style...', 'STYLE'), c('Symbols...', 'SYMBOL'), c('Dimension Style...', 'DIMSTYLE'), c('Table Style...', 'TABLESTYLE'), c('Multileader Style...', 'MLEADERSTYLE'), c('Plot Style...', 'PLOTSTYLE'), c('Point Style...', 'PTYPE'), '-',
         c('Drawing Limits', 'LIMITS'), c('Rename...', 'RENAME')]],
       ['Tools', [c('Quick Select...', 'QSELECT'), c('Draw Order', 'DRAWORDER'), sub('Inquiry', [c('Distance', 'DIST'), c('Radius / Angle / Area', 'MEASUREGEOM'), c('Area', 'AREA'), c('Mass Properties', 'MASSPROP'),
           c('List', 'LIST'), c('ID Point', 'ID'), c('Time', 'TIME'), c('Status', 'STATUS'), c('Quick Measure', 'QUICKMEASURE')]), '-',
@@ -2980,6 +2993,8 @@
   });
   cmdInput.addEventListener('input', () => { updateAC(); updateTooltip(); if (!S.cmdLine) { S.cmdLine = true; syncStatus(); } syncCmdMini(); });
 
+  /* F5 and Ctrl+R (with Shift too) would load the page again and close every drawing: never, wherever the cursor is */
+  window.addEventListener('keydown', (ev) => { if (ev.key === 'F5' || ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.code === 'KeyR' || /^r$/i.test(ev.key)))) ev.preventDefault(); }, true);
   document.addEventListener('keydown', (ev) => {
     const t = ev.target;
     const inField = (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA') && t !== cmdInput;
@@ -3129,6 +3144,8 @@
     set: (t, v) => { t[k] = v; },
   });
   const roF = (label, fn) => ({ label, kind: 'ro', get: fn });
+  const lookRows = [['bold', 'Bold'], ['italic', 'Italic'], ['underline', 'Underline'], ['overline', 'Overline'], ['strike', 'Strikethrough']].map(([k, label]) => ({      // of all letters of a text
+    k, label, kind: 'bool', get: (e) => (TextFmt.state(e, k) ? '1' : '0'), set: (t, v) => TextFmt.apply(t, k, v === '1') }));
 
   /* A feature control frame read from AutoCAD keeps its cells per row (e.rows, empty cells kept).
      The editor shows one row per line, cells separated by " | ", empty cells left out. */
@@ -3235,6 +3252,7 @@
           { k: 'tad', label: 'Text pos vert', kind: 'enum', opts: TAD_OPTS, get: (e) => e.tad || dimBase(e).tad || 'above', set: (t, v) => { t.tad = v; } },
           { k: 'h', label: 'Text height', kind: 'num', get: (e) => (e.h != null ? e.h : dimBase(e).txt), set: (t, v) => { if (v <= 0) return false; t.h = v; } },
           { ...strF('text', 'Text override'), ph: dimDefaultText, shown: dimTextShown, tip: 'The dimension text. Edit it to override; text around the measured value is kept with the measurement (shown as <>). Clear it to go back to the measured value.' },
+          ...lookRows,
           { k: 'prefix', label: 'Text prefix', kind: 'str', get: (e) => (e.prefix != null ? e.prefix : (dimBase(e).prefix || '')), set: (t, v) => { t.prefix = v; } },
           { k: 'suffix', label: 'Text suffix', kind: 'str', get: (e) => (e.suffix != null ? e.suffix : (dimBase(e).suffix || '')), set: (t, v) => { t.suffix = v; } },
         ],
@@ -3394,8 +3412,7 @@
           enumF('align', 'Justify', ALIGN_OPTS, 'left'),
           numF('h', 'Height', 0, true),
           degF('rot', 'Rotation'),
-          boolF('bold', 'Bold'),
-          boolF('italic', 'Italic'),
+          ...lookRows,
           boolF('anno', 'Annotative'),
         ],
       },
@@ -3411,15 +3428,14 @@
           numF('h', 'Text height', 0, true),
           numF('w', 'Defined width', 0),
           degF('rot', 'Rotation'),
-          boolF('bold', 'Bold'),
-          boolF('italic', 'Italic'),
+          ...lookRows,
           boolF('anno', 'Annotative'),
         ],
       },
       { sec: 'Geometry', rows: [numF('x', 'Position X'), numF('y', 'Position Y')] },
     ],
     leader: () => [
-      { sec: 'Text', rows: [strF('text', 'Contents', true), numF('h', 'Text height', 0, true), numF('w', 'Defined width', 0)] },
+      { sec: 'Text', rows: [strF('text', 'Contents', true), numF('h', 'Text height', 0, true), numF('w', 'Defined width', 0), ...lookRows] },
       { sec: 'Misc', rows: [{ k: 'landingDist', label: 'Landing dist', kind: 'num', get: (e) => (e.landingDist != null ? e.landingDist : (e.h || 3.5)), set: (t, v) => { if (v < 0) return false; t.landingDist = v; } }, boolF('anno', 'Annotative')] },
       { sec: 'Geometry', rows: [roF('Vertices', (e) => e.pts.length), { k: 'lx0', label: 'Arrow X', kind: 'num', get: (e) => (e.pts[0] ? e.pts[0].x : 0), set: (t, v) => { if (t.pts[0]) t.pts[0].x = v; } }, { k: 'ly0', label: 'Arrow Y', kind: 'num', get: (e) => (e.pts[0] ? e.pts[0].y : 0), set: (t, v) => { if (t.pts[0]) t.pts[0].y = v; } }] },
     ],
@@ -4099,7 +4115,6 @@
     activeTab = i;
     const t = tabs[i];
     doc = t.doc; fileName = t.fileName; undoStack = t.undo; redoStack = t.redo; space = t.space || { mode: 'model' };
-    undoBytes = historyBytes(undoStack); redoBytes = historyBytes(redoStack);
     if (t.view) Object.assign(view, t.view);
     viewsFrom = performance.now() + 1500; for (const h of Object.values(viewHists.get(t) || {})) { clearTimeout(h.timer); h.cur = h.next = null; }
     selection.clear(); styleVersion++;
@@ -4258,12 +4273,7 @@
     stashTab();
     const pt = tabs[pi], pdoc = pt.doc;
     const pSnap = JSON.stringify(pdoc);
-    pt.undo.push(pSnap); pt.redo = [];
-    if (pt === tabs[activeTab]) { undoBytes += pSnap.length; redoBytes = 0; trimUndo(); }
-    else {
-      let b = historyBytes(pt.undo);
-      while (pt.undo.length > UNDO_MAX_ENTRIES || b > UNDO_MAX_CHARS) { const old = pt.undo.shift(); if (old == null) break; b -= old.length; }
-    }
+    UndoList.push(pt.undo, pSnap); pt.redo = []; UndoList.trim(pt.undo, UNDO_MAX_ENTRIES, UNDO_MAX_CHARS);
     pdoc.blocks = { ...pdoc.blocks };
     /* new blocks, and blocks changed in a Block Editor opened from this one (a title block inside a
        border block), go to the parent too; otherwise the parent keeps its old copy of the nested block */
@@ -4336,9 +4346,9 @@
   }
   function* LAYERP() {
     const curLayers = JSON.stringify(doc.layers);
-    for (let i = undoStack.length - 1; i >= 0; i--) {
+    for (const state of UndoList.states(undoStack)) {
       try {
-        const snap = JSON.parse(undoStack[i]);
+        const snap = JSON.parse(state);
         if (JSON.stringify(snap.layers) !== curLayers || snap.currentLayer !== doc.currentLayer) {
           doc.layers = snap.layers;
           doc.currentLayer = snap.currentLayer || '0';
@@ -4446,7 +4456,7 @@
     || (tab.path && { dwg: SAVE_TYPES[0], dxf: SAVE_TYPES.find((t) => t.id === 'dxf2000'), json: SAVE_TYPES[SAVE_TYPES.length - 1] }[(tab.path.match(/\.([a-z]+)$/i) || [])[1]?.toLowerCase()]) || null;
   async function contentFor(t) {
     if (t.ext === 'json') return JSON.stringify({ app: 'WebCAD', version: 3, ...doc });
-    const dxf = IO.toDXF2000(doc);
+    const dxf = IO.toDXF2000(doc, t.ver);
     if (t.ext === 'dwg') return DWG.fromDXF(dxf, t.ver);
     if (t.ver === '2000') return dxf;
     if (t.ver === 'R12') return IO.toDXF(doc);
@@ -4465,14 +4475,14 @@
         const inv = window.__TAURI__.core.invoke;
         let p;
         if (t.ext === 'dwg') {
-          const dxf = IO.toDXF2000(doc);
+          const dxf = IO.toDXF2000(doc, t.ver);
           const bytes = await DWG.fromDXF(dxf, t.ver || 'AC1032');
           p = await inv('save_dwg', { path, suggested, dxf, bytesB64: bytesToB64(bytes) });
         } else if (t.ext === 'json') {
           p = await inv('save_text', { path, suggested, ext: 'json', content: JSON.stringify({ app: 'WebCAD', version: 3, ...doc }) });
         } else {
-          const dxf = IO.toDXF2000(doc);
-          const content = t.ver === '2000' ? dxf : (t.ver === 'R12' ? IO.toDXF(doc) : DWG.dxfAs(dxf, t.ver));
+          const dxf = IO.toDXF2000(doc, t.ver);
+          const content = t.ver === '2000' ? dxf : (t.ver === 'R12' ? IO.toDXF(doc) : await DWG.dxfAs(dxf, t.ver));
           p = await inv('save_text', { path, suggested, ext: t.ext, content });
         }
         if (!p) return false;
@@ -4751,7 +4761,10 @@
 
   /* ---------- in-place text editor ---------- */
   let textEd = null;
-  const edEl = $('#mtEditor'), edTa = edEl.querySelector('textarea'), edFmt = $('#mtFmt');
+  const edEl = $('#mtEditor'), edTa = edEl.querySelector('textarea'), edFmt = $('#mtFmt'), edLook = $('#mtLook'), edRich = $('#mtRich');
+  const richEd = RichEdit(edRich, () => syncLook());
+  const edNow = () => (textEd && textEd.rich ? edRich : edTa);
+  function syncLook() { if (textEd && textEd.rich) edLook.querySelectorAll('.mt-look').forEach((b) => { const on = richEd.state(b.dataset.look); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); }
   const replaceCtrlCodes = (s) => String(s == null ? '' : s)
     .replace(/%%[cC]/g, 'Ø')
     .replace(/%%[dD]/g, '°')
@@ -4805,7 +4818,7 @@
   }
 
   function syncEditorAlign(align) {
-    edTa.style.textAlign = align;
+    edTa.style.textAlign = align; edRich.style.textAlign = align;
     if (edFmt) edFmt.querySelectorAll('.mt-align').forEach((b) => b.classList.toggle('on', b.dataset.align === align));
   }
   function openTextEditor(o, done) {
@@ -4824,12 +4837,14 @@
     let align = o.align || 'left';
     const styleMeta = o.styleMeta || null;
     if (edFmt) edFmt.hidden = !o.allowAlign;
-    edTa.style.fontSize = px + 'px';
-    edTa.style.lineHeight = (px * 1.4) + 'px';
+    const isRich = o.raw != null, box = isRich ? edRich : edTa;
+    edTa.hidden = isRich; edRich.hidden = !isRich; edLook.hidden = !isRich;
+    box.style.fontSize = px + 'px'; box.style.lineHeight = isRich ? '1.4' : (px * 1.4) + 'px'; box.style.height = '';
+    if (isRich) { box.style.fontFamily = Ent.fontCss(o.font); box.style.width = (o.w ? Math.max(200, o.w * sc) : 280) + 'px'; }
     edTa.style.fontWeight = (styleMeta && styleMeta.bold) ? 'bold' : 'normal';
     edTa.style.fontStyle = (styleMeta && styleMeta.italic) ? 'italic' : 'normal';
     edTa.style.width = (o.w ? Math.max(140, o.w * sc) : 280) + 'px';
-    edTa.value = o.value || '';
+    if (isRich) richEd.open(o.raw, o.look, o.h, o.oneLine); else edTa.value = o.value || '';
     syncEditorAlign(align);
     edEl.hidden = false;
     const position = () => {
@@ -4843,15 +4858,20 @@
     textEd = {
       done,
       styleMeta,
+      rich: isRich,
+      ownAlign: true,
       get align() { return align; },
-      setAlign(a) { align = a || 'left'; syncEditorAlign(align); position(); },
+      setAlign(a) { align = a || 'left'; this.ownAlign = false; syncEditorAlign(align); position(); },
     };
-    edTa.focus();
-    setTimeout(() => { edTa.focus(); edTa.setSelectionRange(edTa.value.length, edTa.value.length); }, 0);
+    const toEnd = () => { if (isRich) { richEd.focus(); const n = [...richEd.sel().chars].length; richEd.select(n); syncLook(); } else { edTa.focus(); edTa.setSelectionRange(edTa.value.length, edTa.value.length); } };
+    toEnd();
+    const mine = textEd; setTimeout(() => { if (textEd === mine && document.activeElement !== edNow()) toEnd(); }, 0);
   }
   function closeTextEditor(commit, silent) {
     if (!textEd) return false;
-    const d = textEd.done, v = edTa.value, meta = { align: textEd.align, styleMeta: textEd.styleMeta };
+    const d = textEd.done, isRich = textEd.rich, meta = { align: textEd.align, styleMeta: textEd.styleMeta };
+    if (isRich) meta.model = richEd.model(textEd.ownAlign);
+    const v = isRich ? TextFmt.plainOf(meta.model.chars) : edTa.value;
     textEd = null;
     edEl.hidden = true;
     cmdInput.focus({ preventScroll: true });
@@ -4860,9 +4880,21 @@
   }
   if (edFmt) {
     edFmt.querySelectorAll('.mt-align').forEach((b) => {
-      b.onclick = () => { if (textEd) textEd.setAlign(b.dataset.align); edTa.focus({ preventScroll: true }); };
+      b.onclick = () => { if (textEd) textEd.setAlign(b.dataset.align); edNow().focus({ preventScroll: true }); };
     });
   }
+  edEl.querySelectorAll('.mt-fmt button').forEach((b) => b.addEventListener('mousedown', (ev) => ev.preventDefault()));      // the marked words stay marked
+  edLook.querySelectorAll('.mt-look').forEach((b) => { b.onclick = () => { richEd.focus(); richEd.toggle(b.dataset.look); syncLook(); }; });
+  $('#mtStack').onclick = () => { richEd.focus(); if (!richEd.stack()) log('Stack: mark a text such as 1/2, +0.2^-0.1 or 3#4 first.', 'muted'); };
+  $('#mtSymbol').onclick = () => { if (window.SymbolPanel) SymbolPanel.toggle(true); };
+  document.addEventListener('selectionchange', () => { if (textEd && textEd.rich && document.activeElement === edRich) syncLook(); });
+  edRich.addEventListener('keydown', (ev) => {
+    ev.stopPropagation();
+    if (ev.isComposing) return;
+    if (ev.key === 'Escape') { ev.preventDefault(); closeTextEditor(false); }
+    else if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); closeTextEditor(true); }
+    else if (ev.key === 'Tab' && !ev.ctrlKey && !ev.altKey && !ev.metaKey) { ev.preventDefault(); richEd.insert('\t'); }
+  });
   edTa.addEventListener('input', () => {
     const v = edTa.value;
     if (!/%%[cdp]/i.test(v)) return;
@@ -4905,21 +4937,18 @@
     let at, rawValue, h = e.h || S.textHeight, w = 0, align = 'left', allowAlign = false, styleMeta = null;
     if (e.type === 'mtext') {
       at = P(e.x, e.y); rawValue = e.text; w = e.w; allowAlign = true;
-      const m = extractMTextMeta(e, e.text);
-      align = (e.align && e.align !== 'left') ? e.align : (m.paraAlign || e.align || 'left');
-      styleMeta = { font: m.font, bold: m.bold, italic: m.italic };
+      align = (e.align && e.align !== 'left') ? e.align : (extractMTextMeta(e, e.text).paraAlign || e.align || 'left');
     } else if (e.type === 'text') {
       at = P(e.x, e.y + e.h * 1.3); rawValue = e.text; allowAlign = true;
-      const m = extractMTextMeta(e, e.text);
       align = e.align || 'left';
-      styleMeta = { font: m.font, bold: m.bold, italic: m.italic };
     } else if (e.type === 'leader') {
       const l = e.pts[e.pts.length - 1]; at = P(l.x + h * 1.4, l.y + h * 0.5); rawValue = e.text || '';
     } else if (e.type === 'dim') {
       const tp = Ent.prims(e).find((pr) => pr.k === 'text');
       if (tp) { h = tp.h || h; at = P(tp.p.x, tp.p.y + h * 1.3); align = tp.align || 'center'; }
       else { at = P(e.ox, e.oy + h * 1.5); align = 'center'; }
-      return { at, w, h, align, allowAlign, styleMeta, value: dimTextShown(e), plane: e.plane || null };
+      const d = dimDefaultText(e), ds = Ent.dimStyleOf(e);
+      return { at, w, h, align, allowAlign, styleMeta, raw: String(e.text || '<>').replace('<>', () => d.replace(/([\\{}])/g, '\\$1')), font: ds.font, look: { bold: !!ds.bold, italic: !!ds.italic }, oneLine: false, plane: e.plane || null };
     } else if (e.type === 'gdtol' && Array.isArray(e.rows)) {
       const b = Ent.bbox(e);
       at = P(b.x1, b.y2 + h * 0.3); h = (e.h || h) * 0.5;
@@ -4933,6 +4962,7 @@
       at = P(e.x, e.y + h * 1.6); align = 'center';
       rawValue = e.letter || 'A';
     } else return null;
+    if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader') return { at, w, h, align, allowAlign, raw: e.type !== 'leader' && e.field ? Ent.fieldText(e) : rawValue || '', font: e.font || (Ent.tstyle(e.style) || {}).font, look: TextFmt.baseOf(e), oneLine: e.type === 'text', plane: e.plane || null };
     const value = (typeof MText !== 'undefined') ? replaceCtrlCodes(MText.plain(rawValue || '')) : replaceCtrlCodes(rawValue || '');
     return { at, w, h, align, allowAlign, styleMeta, value, plane: e.plane || null };
   }
@@ -4945,6 +4975,16 @@
         if (meta.styleMeta.bold) t.bold = true;
         if (meta.styleMeta.italic) t.italic = true;
       }
+    }
+    if (meta && meta.model && ['text', 'mtext', 'leader', 'dim'].includes(t.type)) {      // written in the rich editor: words with a look of their own
+      const m = trimEnd(meta.model);
+      if (t.type === 'dim') {
+        const stored = dimTextStored(t, clean), d = dimDefaultText(t), esc = d.replace(/([\\{}])/g, '\\$1');
+        const own = m.chars.some((c) => TextFmt.FLAGS.some((k) => !!c[k] !== !!Ent.dimStyleOf(t)[k]) || c.stack || ['font', 'height', 'relHeight', 'color', 'colorIndex', 'width'].some((k) => c[k] != null));
+        const ds = Ent.dimStyleOf(t); t.text = own ? TextFmt.fromModel(m, { bold: ds.bold, italic: ds.italic }).text.replace(esc, '<>') : stored;
+        if (t.text === '<>') t.text = '';
+      } else { if (t.field) { if (clean === Ent.fieldText(t)) return; delete t.field; } TextFmt.put(t, m); }
+      return;
     }
     if (t.type === 'text') t.text = clean.replace(/\s*\n\s*/g, ' ');
     else if (t.type === 'dim') t.text = dimTextStored(t, clean);
@@ -4969,6 +5009,8 @@
       t.text = (pcode ? pcode[0] : '') + clean.replace(/\s+$/, '');
     }
   }
+  /* blanks and empty lines at the end are left out */
+  const trimEnd = (m) => { const chars = m.chars.slice(); let paras = m.paras; while (chars.length && !chars[chars.length - 1].stack && /\s/.test(chars[chars.length - 1].ch)) if (chars.pop().ch === '\n') paras = paras.slice(0, -1); return { chars, paras }; };
   const editTextOf = (e) => {
     if (e && e.type === 'leader' && !String(e.text || '').trim() && e._annot) {
       const an = ents().find((x) => x._dxfHandle && String(x._dxfHandle).toUpperCase() === String(e._annot).toUpperCase());
@@ -5053,6 +5095,7 @@
     if ((ins.name.startsWith('*D') && textCands.length) || textCands.length === 1) return textCands[0];
     return null;
   }
+  const cellRaw = (s) => (Ent.isRichCell(s) ? s : String(s).replace(/([\\{}])/g, '\\$1'));      // a cell without codes is meant as it stands
   function editEntityAt(id, wpt) {
     const e = byId(id);
     if (!e || !isEditable(e)) return false;
@@ -5136,8 +5179,9 @@
         let cx = e.x; for (let c = 0; c < cell.c; c++) cx += e.cols[c];
         let cy = e.y; for (let r = 0; r < cell.r; r++) cy -= e.rows[r];
         const W0 = e.titleRow && cell.r === 0 ? e.cols.reduce((x, y) => x + y, 0) : e.cols[cell.c];
-        openTextEditor({ at: P(cx, cy), w: W0, h: e.th, align: 'center', value: (e.cells[cell.r] && e.cells[cell.r][cell.c]) || '' }, (v) => {
+        openTextEditor({ at: P(cx, cy), w: W0, h: e.th, align: 'center', raw: cellRaw((e.cells[cell.r] && e.cells[cell.r][cell.c]) || ''), oneLine: true, font: (Ent.tstyle(e.style) || {}).font, look: { bold: !!(Ent.tstyle(e.style) || {}).bold, italic: !!(Ent.tstyle(e.style) || {}).italic } }, (v, meta) => {
           if (v == null) return;
+          const st = Ent.tstyle(e.style) || {}, m = meta.model; if (m.chars.some((c) => TextFmt.FLAGS.some((k) => !!c[k] !== !!st[k]) || c.stack)) v = TextFmt.fromModel(trimEnd(m), { bold: st.bold, italic: st.italic }).text;
           recordChange(() => { const t = Ent.clone(e); while (t.cells.length <= cell.r) t.cells.push([]); t.cells[cell.r][cell.c] = v.replace(/\s*\n\s*/g, ' ').trim(); replaceEntity(e.id, t); });
         });
         return;
@@ -5515,12 +5559,15 @@
   function runUiCmd(c) {
     hideMenus();
     rec(c);
-    const n = c.split(':')[0];
+    const n = c.split(':')[0], look = { BOLD: 'bold', ITALIC: 'italic', UNDERLINE: 'underline', OVERLINE: 'overline', STRIKETHROUGH: 'strike' }[n];
+    if (textEd && look) { window.WebCAD.textEdit.toggle(look); return; }      // the words marked in the text editor
+    if (textEd && n === 'SYMBOL') { SymbolPanel.toggle(true); return; }
     if (cmd && viewCommand(c)) { /* the running command goes on */ }
     else if (IMMEDIATE[n] && !c.includes(':')) { if (cmd) cancelCommand(); IMMEDIATE[n][0](); }
     else startCommand(c);
     if (!document.activeElement || document.activeElement === document.body || document.activeElement.tagName === 'BUTTON') cmdInput.focus({ preventScroll: true });
   }
+  document.addEventListener('mousedown', (ev) => { if (ev.target.closest && ev.target.closest('.rb-lk')) ev.preventDefault(); });
   document.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-cmd]');
     if (b && !b.closest('#ribbonBody .rb-arrow')) { ev.preventDefault(); runUiCmd(b.dataset.cmd); }
@@ -6057,15 +6104,15 @@
     const f = typeof st === 'string' ? st : (st && st.font) || 'Arial';
     const shx = Ent.shxOf ? Ent.shxOf(null, typeof st === 'string' ? { font: f } : st) : (typeof SHXFonts !== 'undefined' ? SHXFonts.match(f, st && st.fontFile) : null);
     if (shx && typeof SHXFonts !== 'undefined') {
-      const lay = SHXFonts.layout('AaBbCc 123 Ø25', 16, shx, { wf: w || 1, x: 0, y: 0 });
+      const lay = SHXFonts.layout('AaBbCc 123 Ø25', 16, shx, { wf: w || 1, x: 0, y: 0, italic: !!st.italic });
       const d = lay.polylines.map((pl) => 'M' + pl.map((p) => `${(p.x + 6).toFixed(1)} ${(22 - p.y).toFixed(1)}`).join('L')).join(' ');
       const vw = Math.max(140, Math.ceil(lay.width + 12));
       pv.style.fontFamily = '';
       pv.style.transform = '';
-      pv.innerHTML = `<svg width="100%" height="30" viewBox="0 0 ${vw} 30" preserveAspectRatio="xMidYMid meet" style="display:block"><path d="${d}" fill="none" stroke="currentColor" stroke-width="${Math.max(0.8, 16 * lay.strokeRatio).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+      pv.innerHTML = `<svg width="100%" height="30" viewBox="0 0 ${vw} 30" preserveAspectRatio="xMidYMid meet" style="display:block"><path d="${d}" fill="none" stroke="currentColor" stroke-width="${Math.max(0.8, 16 * (st.bold ? 0.095 : lay.strokeRatio)).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
     } else {
       pv.textContent = 'AaBbCc 123 Ø25';
-      pv.style.fontFamily = Ent.fontCss(f);
+      pv.style.fontFamily = Ent.fontCss(f); pv.style.fontWeight = st && st.bold ? 'bold' : 'normal'; pv.style.fontStyle = st && st.italic ? 'italic' : 'normal';
       pv.style.transform = `scaleX(${w || 1})`;
     }
   };
@@ -6075,7 +6122,7 @@
     const st = doc.textStyles[tsSel];
     $('#tsList').innerHTML = Object.keys(doc.textStyles).map((n) => `<div class="sitem ${n === tsSel ? 'on' : ''}" data-n="${esc(n)}">${n === S.textStyle ? '▶ ' : ''}${esc(n)}</div>`).join('');
     fillFontList(st.font);
-    $('#tsHeight').value = st.height || 0; $('#tsWidth').value = st.width || 1;
+    $('#tsHeight').value = st.height || 0; $('#tsWidth').value = st.width || 1; $('#tsBold').checked = !!st.bold; $('#tsItalic').checked = !!st.italic;
     renderTsPreview(st, st.width || 1);
     togglePalette('#dlgTextStyle', true);
   }
@@ -6086,6 +6133,7 @@
     const f = $('#tsFont').value, w = Math.max(0.1, +$('#tsWidth').value || 1), h = Math.max(0, +$('#tsHeight').value || 0);
     const prev = doc.textStyles[tsSel] || {};
     const ns = { ...prev, font: f, height: h, width: w };
+    for (const [k, id] of [['bold', '#tsBold'], ['italic', '#tsItalic']]) if ($(id).checked) ns[k] = true; else delete ns[k];
     if (f !== prev.font) delete ns.fontFile;   // a different font writes its own font file, not the imported one
     doc.textStyles = { ...doc.textStyles, [tsSel]: ns };
     styleVersion++;
@@ -6093,7 +6141,7 @@
     render();
   };
   const tsApply = () => recordChange(tsPreviewUpdate);
-  ['#tsFont', '#tsHeight', '#tsWidth'].forEach((id) => {
+  ['#tsFont', '#tsHeight', '#tsWidth', '#tsBold', '#tsItalic'].forEach((id) => {
     $(id).addEventListener('input', tsPreviewUpdate);
     $(id).addEventListener('change', () => { tsApply(); openTextStyleDlg(); });
   });
@@ -6455,11 +6503,15 @@
     get path() { return tabs[activeTab].path; },
     set path(v) { tabs[activeTab].path = v; renderFileTabs(); },
     get tabId() { return tabs[activeTab].id; },
-    dirtyTabs: () => { stashTab(); return tabs.filter((t) => t.modified).map((t) => ({ id: t.id, name: t.fileName, json: JSON.stringify({ app: 'WebCAD', version: 3, ...t.doc }) })); },
-    openRecovered: (name, json) => { try { const j = JSON.parse(json); openInNewTab(j, name + ' (recovered)', null, true); } catch (e) { log('Could not recover ' + name + ': ' + e.message, 'err'); } },
+    /* while a command runs, the drawing as it was after its last finished step */
+    dirtyTabs: () => { stashTab(); return tabs.filter((t) => t.modified).map((t) => ({ id: t.id, name: t.fileName, json: cmd && t === tabs[activeTab] ? '{"app":"WebCAD","version":3,' + cmd.snapshot.slice(1) : JSON.stringify({ app: 'WebCAD', version: 3, ...t.doc }) })); },
+    openRecovered: (name, json) => { try { const j = JSON.parse(json); openInNewTab(j, name + ' (recovered)', null, true); return true; } catch (e) { log('Could not recover ' + name + ': ' + e.message, 'err'); return false; } },
     newDrawing, switchTab, closeTab, saveAll, get tabCount() { return tabs.length; },
     api, recordChange, refreshAll, runGen, cancelCommand, togglePalette, showHistory, listed,
     isImmediate: (n) => Object.prototype.hasOwnProperty.call(IMMEDIATE, n),
+    /* the text being written now */
+    textEdit: { active: () => !!textEd, insert: (t) => { if (textEd && textEd.rich) { richEd.focus(); richEd.insert(t); } else if (textEd) { edTa.focus(); edTa.setRangeText(t, edTa.selectionStart, edTa.selectionEnd, 'end'); edTa.dispatchEvent(new Event('input')); } },
+      toggle: (k) => { if (!textEd || !textEd.rich) return false; richEd.focus(); richEd.toggle(k); syncLook(); return true; }, focus: () => { if (textEd) (textEd.rich ? richEd : edTa).focus(); }, close: (ok) => closeTextEditor(ok), get rich() { return textEd && textEd.rich ? richEd : null; } },
     get busy() { return !!cmd; }, get prompt() { return cmd && cmd.req ? promptText() : ''; },
     viewRect: () => api.viewRect(), extents: () => extents(), colorOf, layerOf, newLayer, newLayout, isVisible,
     _int: { oneShot: () => oneShot, askText, clearOneShot: () => { oneShot = null; }, editorSpecFor, applyTextEdit,

@@ -16,7 +16,7 @@ const DWG = (() => {
   const loadAcad = () => {
     if (!acadP) {
       if (typeof window !== 'undefined' && window.__ACAD_TS__) return (acadP = Promise.resolve(window.__ACAD_TS__));
-      const url = new URL('vendor/acad-ts/acad-ts.min.js', document.baseURI).href;
+      const url = typeof document === 'undefined' ? new URL('../vendor/acad-ts/acad-ts.min.js', self.location.href).href : new URL('vendor/acad-ts/acad-ts.min.js', document.baseURI).href;
       acadP = import(url).catch((e) => { acadP = null; throw e; });
     }
     return acadP;
@@ -154,10 +154,28 @@ const DWG = (() => {
     return lines.join(eol);
   }
 
-  /* DWG bytes -> DXF text using built-in acad-ts DwgReader + DxfWriter (MIT). */
-  async function toDXF(bytes) {
-    const A = await loadAcad();
+  /* DWG bytes -> DXF text. A file is read on a thread of its own (js/dwg-worker.js): the program stays usable meanwhile, and a damaged file
+     that would be read for ever is given up after a while. Where there are no threads it is read here. */
+  const LIMIT = (size) => Math.min(300, 30 + size / 1e5) * 1000;      // 30 s, and 10 s more for every MB
+  async function toDXF(bytes, limit) {
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (typeof Worker === 'undefined' || typeof document === 'undefined' || (typeof window !== 'undefined' && window.__ACAD_TS__)) return readHere(u8);
+    let w; try { w = new Worker(new URL('js/dwg-worker.js', document.baseURI).href); } catch (e) { return readHere(u8); }
+    let timer = 0;
+    try {
+      const r = await new Promise((done) => {
+        const ms = limit || LIMIT(u8.length); timer = setTimeout(() => done({ error: `This DWG file could not be read: it is damaged (stopped after ${Math.round(ms / 1000)} seconds).` }), ms);
+        w.onmessage = (ev) => done(ev.data); w.onerror = (e) => { if (e.preventDefault) e.preventDefault(); done({ none: true }); };
+        w.postMessage(u8);
+      });
+      if (r.none) return await readHere(u8);
+      if (r.error) throw new Error(r.error);
+      return r.dxf;
+    } finally { clearTimeout(timer); w.terminate(); }
+  }
+  /* the reading itself, with the built-in DwgReader + DxfWriter of acad-ts (MIT) */
+  async function readHere(u8) {
+    const A = await loadAcad();
     try {
       const doc = A.DwgReader.readFromStream(u8, () => {});
       const parts = [];
@@ -172,28 +190,9 @@ const DWG = (() => {
     }
   }
 
-  /* DXF text values are only valid as ASCII. Escape group 1/3 text by code point
-     (so astral characters stay one \U+1F600 sequence instead of a surrogate pair),
-     and leave table/name values untouched. */
-  function escapeUnicode(s) {
-    let out = '';
-    for (const ch of s) {
-      const cp = ch.codePointAt(0);
-      out += cp > 0x7f ? '\\U+' + cp.toString(16).toUpperCase().padStart(4, '0') : ch;
-    }
-    return out;
-  }
-  function escapeDxfText(dxfText) {
-    const lines = String(dxfText == null ? '' : dxfText).split('\n');
-    for (let i = 0; i + 1 < lines.length; i += 2) {
-      const code = lines[i].replace(/\r$/, '').trim();
-      if (code !== '1' && code !== '3') continue;
-      const value = lines[i + 1];
-      const cr = value.endsWith('\r') ? '\r' : '';
-      lines[i + 1] = escapeUnicode(cr ? value.slice(0, -1) : value) + cr;
-    }
-    return lines.join('\n');
-  }
+  /* DXF up to version 2004 is a file of one byte per letter: every other letter, in texts and in names, is told
+     by its number (\U+0C24; a letter beyond FFFF by its two halves). */
+  const escapeDxfText = (s) => String(s == null ? '' : s).replace(/[^\x00-\x7f]/g, (c) => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
 
   /* DXF text -> DWG bytes (AC1015 .. AC1032) using built-in acad-ts DxfReader + DwgWriter (MIT). */
   async function fromDXF(dxfText, ver) {
@@ -212,8 +211,9 @@ const DWG = (() => {
     doc.header.version = A.ACadVersion[ver];
     const parts = [];
     new A.DxfWriter({ write: (s) => parts.push(s) }, doc, false).write();
-    return parts.join('');
+    const out = parts.join('');
+    return ver === 'AC1015' || ver === 'AC1018' ? escapeDxfText(out) : out;
   }
 
-  return { version, toDXF, fromDXF, dxfAs, escapeDxfText };
+  return { version, toDXF, readHere, fromDXF, dxfAs, escapeDxfText };
 })();

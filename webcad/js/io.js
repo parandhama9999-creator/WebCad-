@@ -10,7 +10,17 @@ const IO = (() => {
      ====================================================================== */
   /* DXF caret notation for control characters in strings: ^I = tab, ^J = line feed, ^M = CR,
      "^ " = a literal caret (AutoCAD also writes tolerance stacks as \S+0.1^ -0.2;). */
-  const TEXT_CODES = new Set([1, 3, 1000]);
+  const TEXT_CODES = new Set([1, 3, 1000]);      // texts keep their spaces, also at the start and end of a piece
+  const NAME_CODES = new Set([2, 6, 7, 8, 1003]);      // names of blocks, linetypes, styles and layers
+  /* a letter can be told by its number (\U+0C24); names are decoded at once, the texts of objects when they are read */
+  const unName = (s) => (/\\U\+/i.test(s) ? String(s).replace(/\\U\+([0-9a-f]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))) : s);
+  /* DXF up to version 2004 is a file of one byte per letter: every other letter is told by its number */
+  const asciiDxf = (s) => (/[^\x00-\x7f]/.test(s) ? s.replace(/[^\x00-\x7f]/g, (c) => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')) : s);
+  /* the colour number nearest to #rrggbb, and whether number k can stand for the true colour c */
+  const rgbOf = (hex) => { const m = /^#([0-9a-f]{6})$/i.exec(hex || ''); return m ? parseInt(m[1], 16) : null; };
+  const apart = (a, b) => ((a >> 16) - (b >> 16)) ** 2 + (((a >> 8) & 255) - ((b >> 8) & 255)) ** 2 + ((a & 255) - (b & 255)) ** 2;
+  const aciOf = (hex) => { const c = rgbOf(hex); let best = 7, bd = Infinity; if (c != null) for (let k = 1; k < 256; k++) { const v = rgbOf(ACI[k]); if (v != null && apart(v, c) < bd) { bd = apart(v, c); best = k; } } return best; };
+  const standsFor = (k, c) => { const v = rgbOf(ACI[k]), n = rgbOf(ACI[aciOf('#' + c.toString(16).padStart(6, '0'))]); return v != null && n != null && apart(v, c) <= 2 * apart(n, c) + 900; };
   const dxfUncaret = (s) => String(s).replace(/\^([ @-_])/g, (m, c) => (c === ' ' ? '^' : String.fromCharCode(c.charCodeAt(0) - 64)));
   const dxfCaret = (s) => String(s).replace(/\^/g, '^ ').replace(/[\x00-\x1f]/g, (c) => '^' + String.fromCharCode(c.charCodeAt(0) + 64));
 
@@ -64,7 +74,7 @@ const IO = (() => {
         case 'circ': common(e, 'CIRCLE'); w(10, num(pr.c.x)); w(20, num(pr.c.y)); w(30, Z); w(40, num(pr.r)); facing(); break;
         case 'arc': common(e, 'ARC'); w(10, num(pr.c.x)); w(20, num(pr.c.y)); w(30, Z); w(40, num(pr.r)); w(50, deg(pr.a1)); w(51, deg(pr.a2)); facing(); break;
         case 'text':
-          common(e, 'TEXT'); w(10, num(pr.p.x)); w(20, num(pr.p.y)); w(30, Z); w(40, num(pr.h)); w(1, safeTxt(pr.s)); w(50, deg(pr.rot));
+          common(e, 'TEXT'); w(10, num(pr.p.x)); w(20, num(pr.p.y)); w(30, Z); w(40, num(pr.h)); w(1, safeTxt(pr.s)); w(50, deg(pr.rot)); if (pr.wf > 0 && pr.wf !== 1) w(41, num(pr.wf));
           if (pr.align === 'center' || pr.align === 'right') { w(72, pr.align === 'center' ? 1 : 2); w(11, num(pr.p.x)); w(21, num(pr.p.y)); w(31, Z); }
           facing(); break;
         case 'tri': {
@@ -99,7 +109,15 @@ const IO = (() => {
       const drawn = () => (sp && sp.m ? Ent.prims({ ...e0, plane: undefined }).map(turned) : Ent.prims(e));      // as it looks on its plane
       if (sp) { e = sp.m ? Ent.transform({ ...e, plane: undefined }, sp.m) : { ...e }; delete e.plane; Z = num(sp.z); if (!sp.up) face = sp; } else if (e.type === 'insert') Z = num(e.z || 0);
       switch (e.type) {
-        case 'line': case 'text': case 'circle': case 'arc':
+        case 'text': {      // as it was typed, not in the pieces it is drawn with
+          const body = safeTxt(e.field && Ent.fieldText ? Ent.fieldText(e) : e.text), st = (doc.textStyles || {})[e.style], wf = e.wf != null ? +e.wf : (st && +st.width) || 1;
+          if (body.includes('\t') || asciiDxf(body).length > 250) {      // a tab stop is a place, and a line holds 255 letters
+            for (const pr of drawn()) emitPrim(e, pr); break; }
+          common(e, 'TEXT'); w(10, num(e.x)); w(20, num(e.y)); w(30, Z); w(40, num(e.h)); w(1, body); w(50, deg(e.rot || 0)); if (wf > 0 && wf !== 1) w(41, num(wf));
+          if (e.align === 'center' || e.align === 'right') { w(72, e.align === 'center' ? 1 : 2); w(11, num(e.x)); w(21, num(e.y)); w(31, Z); }
+          facing(); break;
+        }
+        case 'line': case 'circle': case 'arc':
           for (const pr of drawn()) emitPrim(e, pr);
           break;
         case 'poly3d':
@@ -128,9 +146,17 @@ const IO = (() => {
         case 'attdef': emitAttr('ATTDEF', null, e, e.def || '', null); break;
         case 'image': break;
         case 'ellipse': emitPolyline(e, Ent.ellipsePts(e, 96), e.a1 == null); break;
+        case 'solid2d': case 'trace2d': {
+          if (!e.pts || e.pts.length < 3 || e.pts.length > 4) { for (const pr of drawn()) emitPrim(e, pr); break; }
+          common(e, e.type === 'trace2d' && e.pts.length === 4 ? 'TRACE' : 'SOLID');
+          [e.pts[0], e.pts[1], e.pts[3] || e.pts[2], e.pts[2]].forEach((p, k) => { w(10 + k, num(p.x)); w(20 + k, num(p.y)); w(30 + k, Z); });
+          facing(); break;
+        }
         case 'insert':
           common(e, 'INSERT'); w(2, e.name); w(10, num(e.x)); w(20, num(e.y)); w(30, Z);
-          w(41, num(e.sx == null ? 1 : e.sx)); w(42, num(e.sy == null ? 1 : e.sy)); w(43, num(!(Ent.isTall && Ent.isTall(e, doc.blocks || {})) ? 1 : e.sz != null ? e.sz : Math.abs(e.sy == null ? 1 : e.sy))); w(50, deg(e.rot || 0)); facing();
+          w(41, num(e.sx == null ? 1 : e.sx)); w(42, num(e.sy == null ? 1 : e.sy)); w(43, num(!(Ent.isTall && Ent.isTall(e, doc.blocks || {})) ? 1 : e.sz != null ? e.sz : Math.abs(e.sy == null ? 1 : e.sy))); w(50, deg(e.rot || 0));
+          if (e.arr && e.arr.mi) { w(70, e.arr.cols); w(71, e.arr.rows); w(44, num(e.arr.dx * (e.sx == null ? 1 : e.sx))); w(45, num(e.arr.dy * (e.sy == null ? 1 : e.sy))); } else if (e._repeat) { w(70, e._repeat[0]); w(71, e._repeat[1]); w(44, num(e._repeat[2])); w(45, num(e._repeat[3])); }
+          facing();
           {
             const def = (doc.blocks || {})[e.name];
             const atts = def ? Ent.attribItems(e, def) : [];
@@ -173,8 +199,8 @@ const IO = (() => {
     w(0, 'ENDTAB');
     w(0, 'TABLE'); w(2, 'LAYER'); w(70, doc.layers.length);
     for (const l of doc.layers) {
-      w(0, 'LAYER'); w(2, l.name); w(70, l.locked ? 4 : 0);
-      w(62, l.visible === false ? -Math.abs(l.color) : l.color); w(6, l.lt || 'CONTINUOUS');
+      w(0, 'LAYER'); w(2, l.name); w(70, (l.locked ? 4 : 0) | (l.frozen ? 1 : 0));
+      w(62, l.visible === false && (!l.frozen || l._offToo) ? -Math.abs(l.color) : l.color); w(6, l.lt || 'CONTINUOUS');
     }
     w(0, 'ENDTAB');
     w(0, 'ENDSEC');
@@ -191,7 +217,7 @@ const IO = (() => {
     for (const e of doc.entities) emitEntity(e);
     w(0, 'ENDSEC');
     w(0, 'EOF');
-    return out.join('\r\n') + '\r\n';
+    return asciiDxf(out.join('\r\n') + '\r\n');
   }
 
   /* ======================================================================
@@ -241,19 +267,21 @@ const IO = (() => {
     if (verts.some((v) => v.b && Math.abs(v.b) > 1e-12)) o.bulges = verts.map((v) => v.b || 0);
     return o;
   }
+  const MAX_REPEAT = 10000;      // a reference repeated more often than this shows its first place only (all of it is saved again)
   function fromDXF(text, opts = {}) {
     const dimEditable = opts.dimBlocks !== true;
     const parsed = typeof CadoraCore !== 'undefined' && CadoraCore.ready && text.length > 20000 ? CadoraCore.dxfParse(text) : null;   // Rust parser for big files
     let pairs = parsed ? parsed.pairs : null;
     const fastRecs = parsed ? parsed.fast : null;
     let fastAt = 0;
-    if (pairs) { for (let i = 0; i < pairs.length; i++) { const q = pairs[i]; if (TEXT_CODES.has(q[0]) && q[1].includes('^')) q[1] = dxfUncaret(q[1]); } }
+    const plainValue = (code, v) => { if (TEXT_CODES.has(code)) return v.includes('^') ? dxfUncaret(v) : v; return NAME_CODES.has(code) ? unName(v.includes('^') ? dxfUncaret(v) : v) : v; };
+    if (pairs) { for (let i = 0; i < pairs.length; i++) { const q = pairs[i], v = q[0] > 0 ? plainValue(q[0], q[1]) : q[1]; if (v !== q[1]) q[1] = v; } }
     else {
       pairs = [];
       const lines = text.split(/\r?\n/);
       for (let i = 0; i + 1 < lines.length; i += 2) {
-        const code = parseInt(lines[i].trim(), 10), v = lines[i + 1].trim();
-        pairs.push([code, TEXT_CODES.has(code) && v.includes('^') ? dxfUncaret(v) : v]);
+        const code = parseInt(lines[i].trim(), 10), v = lines[i + 1];
+        pairs.push([code, plainValue(code, TEXT_CODES.has(code) ? v : v.trim())]);
       }
     }
 
@@ -307,6 +335,7 @@ const IO = (() => {
       const lts = get(g, 48); if (lts != null && +lts > 0 && +lts !== 1) o.ltScale = +lts;
       const lw = get(g, 370); if (lw != null && +lw > 0) { o.lw = lwOf(lw); o._lwDxf = +lw; }
       const h = get(g, 5); if (h) o._dxfHandle = h;
+      if (+get(g, 60, 0) === 1) o._hidden = true;      // hidden by the program that made the file (also the states of a block that are not shown)
       return o;
     };
     /* Keep inline MTEXT codes and grouping braces: MText.parse handles grouping & stacks. */
@@ -340,6 +369,11 @@ const IO = (() => {
       if (/\.(ttf|otf|ttc)$/i.test(raw)) return low.replace(/[_-]+/g, ' ').trim() || 'Arial';
       return 'Arial';   // an unknown SHX font still falls back to Arial
     };
+    /* names are the same whatever their capitals: STANDARD is Standard */
+    const nameIn = (all, n) => { if (Object.prototype.hasOwnProperty.call(all, n)) return n; const u = String(n).toUpperCase(); return Object.keys(all).find((k) => k.toUpperCase() === u) || n; };
+    const styleCache = new Map(), styleOf = (n) => { if (!n) return 'Standard'; let r = styleCache.get(n); if (r == null || !textStyles[r]) { r = nameIn(textStyles, n); if (r.toUpperCase() === 'STANDARD') r = 'Standard'; styleCache.set(n, r); } return r; };
+    /* The width of a text that tells none is 1, whatever its style says. (Cadora itself left it out up to 1.2.162 when the style's width was meant.) */
+    const widthOf = (g, style) => { const s = (textStyles[style] && textStyles[style].width) || 1, w = getN(g, 41, fromCadora ? s : 1); return isFinite(w) && w > 0 && Math.abs(w - s) > 1e-9 ? { wf: w } : null; };
     /* Cadora private XDATA: 1001 WEBCAD + JSON split over 1000 chunks (chunks are kept in order). */
     /* entity record r of the Rust fast lane -> the same object parseEntity would have built from its group */
     const NONE32 = 0xFFFFFFFF;
@@ -362,7 +396,7 @@ const IO = (() => {
         case 3: return { ...b, type: 'arc', cx: N[o + 4], cy: N[o + 5], r: N[o + 6], a1: G.rad(N[o + 7]), a2: G.rad(N[o + 8]) };
         case 4: return { ...b, type: 'point', x: N[o + 4], y: N[o + 5] };
         case 6: {   // TEXT (same rules as parseEntity)
-          const al = N[o + 12], val = N[o + 13], style = U[u + 7] === NONE32 ? 'Standard' : f.strs[U[u + 7]] || 'Standard';
+          const al = N[o + 12], val = N[o + 13], style = styleOf(U[u + 7] === NONE32 ? '' : f.strs[U[u + 7]]);
           const sh = textStyles[style] && textStyles[style].height ? textStyles[style].height : 0;
           const h = (N[o + 8] === N[o + 8] ? N[o + 8] : (sh || 2.5)) || 2.5;
           let rot = G.rad(N[o + 9]);
@@ -377,14 +411,14 @@ const IO = (() => {
           const dyOff = (al === 4 || val === 2) ? -0.35 * h : (val === 3 ? -0.75 * h : 0);
           if (dyOff) { x -= dyOff * Math.sin(rot); y += dyOff * Math.cos(rot); }
           const out = { ...b, type: 'text', x, y, h, rot, text: decodeEsc(cleanText(f.text(r))), align: al === 2 ? 'right' : (al === 1 || al === 4) ? 'center' : 'left', style };
-          const wf = N[o + 10];
-          if (wf === wf && Math.abs(wf - ((textStyles[style] && textStyles[style].width) || 1)) > 1e-9) out.wf = wf;
+          const sw = (textStyles[style] && textStyles[style].width) || 1, wf = N[o + 10] === N[o + 10] ? N[o + 10] : fromCadora ? sw : 1;
+          if (wf > 0 && Math.abs(wf - sw) > 1e-9) out.wf = wf;
           return out;
         }
         case 7: {   // MTEXT
           const txt = decodeEsc(cleanMText(f.text(r)));
           const att = N[o + 12] || 1;
-          const style = U[u + 7] === NONE32 ? 'Standard' : f.strs[U[u + 7]] || 'Standard';
+          const style = styleOf(U[u + 7] === NONE32 ? '' : f.strs[U[u + 7]]);
           const sh = textStyles[style] && textStyles[style].height ? textStyles[style].height : 0;
           const h = (N[o + 6] === N[o + 6] ? N[o + 6] : (sh || 2.5)) || 2.5;
           let rot = G.rad(N[o + 8]);
@@ -565,16 +599,42 @@ const IO = (() => {
       if (Math.abs(m[0] - 1) < 1e-12 && Math.abs(m[1]) < 1e-12 && Math.abs(m[4]) < 1e-12 && Math.abs(m[5]) < 1e-12) return e;
       return Object.assign(Ent.transform({ ...e, plane: undefined }, m), { plane: pl });
     };
-    const sidecar = (g) => {
+    const sidecarText = (g) => {
       const i0 = g.findIndex((p) => p[0] === 1001 && p[1] === 'WEBCAD');
-      if (i0 < 0) return null;
+      if (i0 < 0) return '';
       let s = '';
       for (let k = i0 + 1; k < g.length; k++) {
         if (g[k][0] === 1001) break;
         if (g[k][0] === 1000) s += g[k][1];
       }
+      return s;
+    };
+    /* A 3D solid or a picture can be longer than what one object may carry: it is told in pieces by hidden lines in the block that shows it */
+    const longParts = new Map();      // block name -> [piece, piece, ...]
+    if (text.includes('PART ')) {
+      let blk = '';
+      for (let q = 0; q < pairs.length; q++) {
+        if (pairs[q][0] !== 0) continue;
+        const v = pairs[q][1];
+        if (v === 'BLOCK') { for (let r = q + 1; r < pairs.length && pairs[r][0] !== 0; r++) if (pairs[r][0] === 2) { blk = pairs[r][1]; break; } }
+        else if (v === 'ENDBLK') blk = '';
+        else if (v === 'LINE' && blk[0] === '*') {
+          const g = []; for (let r = q + 1; r < pairs.length && pairs[r][0] !== 0; r++) g.push(pairs[r]);
+          const m = /^PART (\d+) /.exec(sidecarText(g)); if (!m) continue;
+          if (!longParts.has(blk)) longParts.set(blk, []);
+          longParts.get(blk)[+m[1]] = sidecarText(g).slice(m[0].length);
+        }
+      }
+    }
+    const sidecar = (g) => {
+      const s = sidecarText(g);
       if (!s) return null;
-      try { return JSON.parse(s); } catch (e) { return null; }
+      if (s.startsWith('PART ')) return { skip: true };
+      try {
+        const o = JSON.parse(s);
+        if (o && o.parts) { const L = longParts.get(get(g, 2, '')); if (!L || L.length !== o.parts || L.includes(undefined)) return null; o.v = JSON.parse(Array.from(L).join('')); }
+        return o;
+      } catch (e) { return null; }
     };
     const stripWebcad = (groups) => {
       const out = []; let skip = false;
@@ -596,6 +656,9 @@ const IO = (() => {
         if (o.lt == null && get(g, 6) != null && LINETYPES[String(get(g, 6)).toUpperCase()]) o.lt = String(get(g, 6)).toUpperCase();
         return o;
       }
+      if (s.trace && e && e.type === 'solid2d') e.type = 'trace2d';
+      if (s.nostyle && e && e.type === 'dim') delete e.dimstyle;
+      if (s.x && s.x.trueColor != null && (get(g, 420) != null || !standsFor(+get(g, 62, 0), +s.x.trueColor))) { delete s.x.trueColor; if (get(g, 420) == null) delete s.x.color; }      // the colour was changed by another program
       if (s.x && e) { const { plane, ...x } = s.x; if (plane && !Ent.hasPlane(e) && e.type === 'dim') { delete x.ox; delete x.oy; } Object.assign(e, x); }      // (its plane is already taken into account, see readPlaced)
       return e;
     };
@@ -623,6 +686,18 @@ const IO = (() => {
         140: H('$DIMTXT', metric ? 2.5 : 0.18), 144: H('$DIMLFAC', 1), 271: H('$DIMDEC', metric ? 2 : 4), 77: H('$DIMTAD', metric ? 1 : 0), 142: H('$DIMTSZ', 0), 3: hdr.$DIMPOST || '',
         47: H('$DIMTP', 0), 48: H('$DIMTM', 0), 146: H('$DIMTFAC', 1), 283: H('$DIMTOLJ', 1), 71: H('$DIMTOL', 0), 72: H('$DIMLIM', 0), 272: H('$DIMTDEC', null) };
     };
+    const DIM_CODES = new Set([3, 4, 40, 41, 42, 43, 44, 45, 47, 48, 71, 72, 73, 74, 75, 76, 77, 78, 140, 141, 142, 143, 144, 146, 147, 170, 171, 173, 176, 177, 178, 179, 271, 272, 275, 277, 278, 279, 281, 282, 283, 284, 342, 343, 344]);
+    /* the arrowheads that Cadora has under the names every CAD program knows */
+    const ARROW_BLOCKS = { _DOT: 'dot', _OPEN30: 'open', _NONE: 'none', _OBLIQUE: 'oblique' };
+    const arrowsOf = (st, v) => {      // 342: both ends; 173 = 1: 343 the first and 344 the second end
+      const kind = (h) => { if (!h || String(h) === '0') return 'closed'; const nm = recNameByHandle[String(h).toUpperCase()]; return nm ? ARROW_BLOCKS[nm.toUpperCase()] || null : 'closed'; };
+      const keep = (c) => { if (v[c] && String(v[c]) !== '0' && kind(v[c]) == null) (st._codes = st._codes || []).push([c, v[c]]); };
+      if (+v[142] > 0) return;
+      if (+v[173] === 1) {
+        const a = kind(v[343]), b = kind(v[344]);
+        if (a && b) { st.arrow = a; if (b !== a) st.arrow2 = b; } else { (st._codes = st._codes || []).push([173, '1']); keep(343); keep(344); }
+      } else { const a = kind(v[342]); if (a) st.arrow = a; else keep(342); }
+    };
     /* settings of the style dialog's Lines / Symbols / Text / Units tabs that DXF has codes for */
     const extraFrom = (v, n) => {
       const o = {};
@@ -640,7 +715,8 @@ const IO = (() => {
       if (n(170)) o.alt = true;
       if (n(143) > 0) o.altf = n(143);
       if (n(171) != null) o.altd = Math.max(0, Math.min(8, Math.round(n(171))));
-      if (v[4]) { const [pre, suf] = String(v[4]).includes('<>') ? String(v[4]).split('<>') : ['', String(v[4])]; o.altPre = cleanText(pre || ''); o.altSuf = cleanText(suf || ''); }
+      if (v[4]) { const [pre, suf] = String(v[4]).includes('<>') ? String(v[4]).split('<>') : ['', String(v[4])]; o.altPre = decodeEsc(pre || ''); o.altSuf = decodeEsc(suf || ''); }
+      if (n(284) != null) { const z = n(284); o.tolZsup = (z & 4) && (z & 8) ? 'both' : (z & 4) ? 'lead' : (z & 8) ? 'trail' : ''; }
       if (n(43) > 0) o.bsp = n(43);
       if (n(279) === 2) o.tmove = 'free'; else if (n(279) === 0) o.tmove0 = true;      // 2: text moved by hand gets no leader; 0 is written back as it was
       // colours of the dimension line, extension lines and text (ACI; 0 = by block, 256 = by layer and 7 = white/black follow the object)
@@ -654,11 +730,14 @@ const IO = (() => {
       const n = (c) => (v[c] != null && isFinite(+v[c]) ? +v[c] : null);
       const sc = n(40) || 1, tsz = n(142) || 0, post = String(v[3] || '');
       const [pre, suf] = post.includes('<>') ? post.split('<>') : ['', post];
-      return { txt: n(140) || 2.5, asz: tsz > 0 ? tsz : (n(41) != null ? n(41) : 2.5), arrow: tsz > 0 ? 'oblique' : 'closed', exo: n(42) != null ? n(42) : 0.625, exe: n(44) != null ? n(44) : 1.25,
-        dec: n(271) != null ? Math.max(0, Math.min(8, Math.round(n(271)))) : 2, prefix: cleanText(pre || ''), suffix: cleanText(suf || ''), scale: sc, tstyle: 'Standard',
+      const st = { txt: n(140) || 2.5, asz: tsz > 0 ? tsz : (n(41) != null ? n(41) : 2.5), arrow: tsz > 0 ? 'oblique' : 'closed', exo: n(42) != null ? n(42) : 0.625, exe: n(44) != null ? n(44) : 1.25,
+        dec: n(271) != null ? Math.max(0, Math.min(8, Math.round(n(271)))) : 2, prefix: decodeEsc(pre || ''), suffix: decodeEsc(suf || ''), scale: sc, tstyle: 'Standard',
         tad: n(77) === 0 ? 'centered' : 'above', lfac: n(144) > 0 ? n(144) : 1,
         tolMode: n(72) === 1 ? 'limits' : (n(71) === 1 ? (Math.abs((n(47) || 0) - (n(48) || 0)) > 1e-12 ? 'deviation' : 'symmetric') : ''), tolUpper: n(47) || 0, tolLower: n(48) || 0, tolFac: n(146) == null ? 1 : Math.abs(n(146)), tolDec: n(272) == null ? null : Math.max(0, Math.min(8, Math.round(n(272)))), tolJust: n(283) === 0 ? 'bottom' : n(283) === 2 ? 'top' : 'middle',
         ...extraFrom(v, n), _raw: v };
+      /* settings that DXF has no code for, noted by Cadora: [setting, code, what was written there]; they hold as long as that is unchanged */
+      for (const [k, t] of Object.entries(v._notes || {})) if (Array.isArray(t) && /^\w+$/.test(k) && k[0] !== '_' && (t[1] == null || (n(t[1]) != null && Math.abs(n(t[1]) - t[2]) < 1e-6 * (1 + Math.abs(t[2]))))) st[k] = t[0];
+      return st;
     };
     const xdataStyle = (g) => {   // ACAD DSTYLE overrides: 1070 code, then its value
       const i0 = g.findIndex((p) => p[0] === 1000 && p[1] === 'DSTYLE');
@@ -671,10 +750,11 @@ const IO = (() => {
       return Object.keys(o).length ? o : null;
     };
     const dimStyleFor = (g) => {
-      let name = get(g, 3, 'Standard') || 'Standard';
-      if (!dimStyles[name]) { const k = Object.keys(dimStyles).find((x) => x.toUpperCase() === name.toUpperCase()); if (k) name = k; else dimStyles[name] = styleFrom(dimDefaults()); }
+      let name = unName(String(get(g, 3, '')).trim()) || 'Standard';
+      if (!dimStyles[name]) { name = nameIn(dimStyles, name); if (!dimStyles[name]) dimStyles[name] = styleFrom(dimDefaults()); }
       const ov = xdataStyle(g);
       if (!ov) return name;
+      const own = sidecar(g); if (own && own.ov) return name;      // Cadora notes what is set on this dimension alone in the dimension itself
       const key = name + JSON.stringify(ov);
       if (!dimOverrides.has(key)) {
         let nm = `${name}$${dimOverrides.size + 1}`;
@@ -691,7 +771,7 @@ const IO = (() => {
       const has = (c) => get(g, c) != null;
       const raw = get(g, 1, '');
       const o = { ...base(g), type: 'dim', dimstyle: dimStyleFor(g) };
-      if (raw && raw !== '<>') o.text = cleanMText(raw);
+      if (raw && raw !== '<>') o.text = unName(cleanMText(raw));
       const m = has(42) ? getN(g, 42) : null;
       let e;
       if (kindN === 0 || kindN === 1) {
@@ -813,7 +893,7 @@ const IO = (() => {
         case 'TEXT': case 'ATTRIB': {
           if (type === 'ATTRIB' && (parseInt(get(g, 70, '0'), 10) & 1)) return null;
           const al = parseInt(get(g, 72, '0'), 10) || 0, val = parseInt(get(g, 73, '0'), 10) || 0;
-          const style = get(g, 7, 'Standard') || 'Standard';
+          const style = styleOf(get(g, 7));
           const sh = textStyles[style] && textStyles[style].height ? textStyles[style].height : 0;
           const h = getN(g, 40, sh || 2.5) || 2.5;
           let rot = G.rad(getN(g, 50));
@@ -831,9 +911,7 @@ const IO = (() => {
             ...base(g), type: 'text', x, y, h, rot, text: decodeEsc(cleanText(get(g, 1, ''))),
             align: al === 2 ? 'right' : (al === 1 || al === 4) ? 'center' : 'left', style,
           };
-          const wf = getN(g, 41, null);
-          if (wf != null && Math.abs(wf - ((textStyles[style] && textStyles[style].width) || 1)) > 1e-9) out.wf = wf;
-          return out;
+          return Object.assign(out, widthOf(g, style));
         }
         case 'TOLERANCE': {
           // an editable feature control frame; the record is kept so an unchanged one is saved back exactly as it was
@@ -863,7 +941,7 @@ const IO = (() => {
         case 'MTEXT': {
           const txt = decodeEsc(cleanMText(g.filter((p) => p[0] === 3).map((p) => p[1]).join('') + get(g, 1, '')));
           const att = parseInt(get(g, 71, '1'), 10) || 1;
-          const style = get(g, 7, 'Standard') || 'Standard';
+          const style = styleOf(get(g, 7));
           const sh = textStyles[style] && textStyles[style].height ? textStyles[style].height : 0;
           const h = getN(g, 40, sh || 2.5) || 2.5;
           let rot = G.rad(getN(g, 50));
@@ -894,7 +972,7 @@ const IO = (() => {
         }
         case 'ATTDEF': {
           const al = parseInt(get(g, 72, '0'), 10) || 0, val = parseInt(get(g, 73, '0'), 10) || 0;
-          const style = get(g, 7, 'Standard') || 'Standard';
+          const style = styleOf(get(g, 7));
           const sh = textStyles[style] && textStyles[style].height ? textStyles[style].height : 0;
           const h = getN(g, 40, sh || 2.5) || 2.5, rot = G.rad(getN(g, 50));
           const useAlignPt = get(g, 11) != null && (al === 1 || al === 2 || al === 4 || (al === 0 && val !== 0));
@@ -903,9 +981,7 @@ const IO = (() => {
           if (dyOff) { x -= dyOff * Math.sin(rot); y += dyOff * Math.cos(rot); }
           const out = { ...base(g), type: 'attdef', tag: get(g, 2, 'TAG'), prompt: decodeEsc(get(g, 3, '')), def: decodeEsc(cleanText(get(g, 1, ''))), x, y,
             h, rot, align: al === 2 ? 'right' : (al === 1 || al === 4) ? 'center' : 'left', invisible: (parseInt(get(g, 70, '0'), 10) & 1) === 1, style };
-          const wf = getN(g, 41, null);
-          if (wf != null && Math.abs(wf - ((textStyles[style] && textStyles[style].width) || 1)) > 1e-9) out.wf = wf;
-          return out;
+          return Object.assign(out, widthOf(g, style));
         }
         case 'SPLINE': {
           const fit = [], ctrl = [], knots = [];
@@ -922,6 +998,13 @@ const IO = (() => {
           if (fit.length >= 2) return { ...base(g), type: 'spline', pts: fit, closed };
           const deg = parseInt(get(g, 71, '3'), 10);
           if (ctrl.length < 2 || knots.length !== ctrl.length + deg + 1) return ctrl.length >= 2 ? { ...base(g), type: 'pline', pts: ctrl, closed: false } : null;
+          /* the curve through points that Cadora draws, told by its control points only: found again when it is the very same curve */
+          if (deg === 3 && ctrl.length >= 4 && (ctrl.length - 1) % 3 === 0 && knots.every((k, i) => i < 4 || i >= ctrl.length || knots[1 + 3 * Math.floor((i - 1) / 3)] === k)) {
+            const ends = ctrl.filter((_, i) => i % 3 === 0), size = 1e-6 * (1 + ctrl.reduce((m, p) => Math.max(m, Math.abs(p.x), Math.abs(p.y)), 0));
+            const same = (s) => { const bz = Ent.splineBeziers(s); return bz.length === ends.length - 1 && bz.every((b, i) => b.every((p, j) => G.dist(p, ctrl[3 * i + j]) <= size)); };
+            const loop = G.dist(ends[0], ends[ends.length - 1]) <= size && ends.length > 3 ? { type: 'spline', pts: ends.slice(0, -1), closed: true } : null, open = { type: 'spline', pts: ends, closed: false };
+            for (const s of [loop, open]) if (s && same(s)) return { ...base(g), ...s };
+          }
           const pts = [], t0 = knots[deg], t1 = knots[ctrl.length], n = Math.max(16, ctrl.length * 12);
           for (let k = 0; k <= n; k++) pts.push(deBoor(deg, ctrl, knots, Math.min(t0 + (t1 - t0) * k / n, t1 - 1e-12)));
           return { ...base(g), type: 'pline', pts, closed };
@@ -961,7 +1044,13 @@ const IO = (() => {
           let rot = isIns ? G.rad(getN(g, 50)) : 0;
           if (sy < 0) { sy = -sy; sx = -sx; rot += Math.PI; }
           const z = isIns ? getN(g, 30) : 0;
-          return { ...base(g), type: 'insert', name, x: isIns ? getN(g, 10) : 0, y: isIns ? getN(g, 20) : 0, sx, sy, rot, ...(z ? { z } : {}) };
+          /* repeated in columns and rows: an array of it (the distances do not grow with its scale) */
+          const cols = Math.max(1, parseInt(get(g, 70, '1'), 10) || 1), rows = Math.max(1, parseInt(get(g, 71, '1'), 10) || 1), rep = {};
+          if (cols * rows > 1) {
+            const dx = getN(g, 44), dy = getN(g, 45), kx = getN(g, 41, 1) || 1, ky = getN(g, 42, 1) || 1;
+            if (cols * rows <= MAX_REPEAT) rep.arr = { kind: 'rect', cols, rows, dx: dx / kx, dy: dy / ky, mi: true }; else rep._repeat = [cols, rows, dx, dy];
+          }
+          return { ...base(g), type: 'insert', name, x: isIns ? getN(g, 10) : 0, y: isIns ? getN(g, 20) : 0, sx, sy, rot, ...(z ? { z } : {}), ...rep };
         }
         case 'SOLID': case 'TRACE': {
           const pts = [P(getN(g, 10), getN(g, 20)), P(getN(g, 11), getN(g, 21)), P(getN(g, 13), getN(g, 23)), P(getN(g, 12), getN(g, 22))];
@@ -993,6 +1082,7 @@ const IO = (() => {
           const name = val, groups = [];
           let k = i + 1;
           while (k < pairs.length && pairs[k][0] !== 9 && pairs[k][0] !== 0) { groups.push([pairs[k][0], pairs[k][1]]); k++; }
+          if (!/^\$DIMA?POST$/.test(name)) for (const p of groups) if (p[0] === 1 || p[0] === 3) p[1] = p[1].trim();
           headerCodes[name] = groups;
           if (groups.length) hdr[name] = groups[0][1];
           i = k; continue;
@@ -1007,11 +1097,12 @@ const IO = (() => {
         const name = get(g, 2);
         if (name) {
           const v = dimDefaults();
-          for (const [c, x] of g) if ([3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272, 283, 4,43,45,73,74,75,76,78,141,143,147,170,171,176,177,178,179,275,277,278,279,281,282].includes(c)) v[c] = x;
+          for (const [c, x] of g) if (DIM_CODES.has(c)) v[c] = x;
+          const nt = sidecar(g); if (nt && nt.d && typeof nt.d === 'object') v._notes = nt.d;
           const tsh = get(g, 340); if (tsh) v._tstyleHandle = String(tsh).toUpperCase();
           const st = styleFrom(v);
           if (v._tstyleHandle) st._tstyleHandle = v._tstyleHandle;
-          st._codes = g.filter(([c]) => ![0, 2, 5, 70, 100, 105, 330, 340, 3, 40, 41, 42, 44, 47, 48, 71, 72, 77, 140, 142, 144, 146, 271, 272, 283, 4,43,45,73,74,75,76,78,141,143,147,170,171,176,177,178,179,275,277,278,279,281,282].includes(c));
+          st._codes = stripWebcad(g.filter(([c]) => ![0, 2, 5, 70, 100, 105, 330, 340].includes(c) && !DIM_CODES.has(c)));
           if (!st._codes.length) delete st._codes;
           dimStyles[name] = st;
           const h = get(g, 105) || get(g, 5); if (h) tableHandles.dimstyle[name] = h;
@@ -1020,8 +1111,9 @@ const IO = (() => {
       }
       if (section === 'TABLES' && val === 'STYLE') {
         const { g } = readEntity();
-        const name = get(g, 2);
+        const name = String(get(g, 2, '')).toUpperCase() === 'STANDARD' ? 'Standard' : get(g, 2);
         if (name) {
+          for (const p of g) if (p[0] === 3 || p[0] === 4) p[1] = String(p[1]).trim();
           const st = { font: fontName(get(g, 3)), height: Math.max(0, getN(g, 40)), width: getN(g, 41, 1) || 1 };
           const ff = get(g, 3), bf = get(g, 4);
           if (ff) st.fontFile = ff;
@@ -1029,6 +1121,9 @@ const IO = (() => {
           st.oblique = getN(g, 50); st.flags = parseInt(get(g, 70, '0'), 10) || 0; st.gen = parseInt(get(g, 71, '0'), 10) || 0; st.lastH = getN(g, 42, 2.5);
           st._codes = g.filter(([c]) => ![0, 2, 5, 100, 330, 3, 4, 40, 41, 42, 50, 70, 71].includes(c));
           if (!st._codes.length) delete st._codes;
+          const look = Ent.styleLook ? Ent.styleLook(st) : null; if (look && look.bold) st.bold = true; if (look && look.italic) st.italic = true;
+          const note = (st._codes || []).findIndex(([c, v]) => +c === 1001 && v === 'WEBCAD');
+          if (note >= 0) { st._codes.length = note; st._made = true; if (!st._codes.length) delete st._codes; }      // made while saving, for a text with a look of its own
           textStyles[name] = st;
           const h = get(g, 5); if (h) { tableHandles.style[name] = h; styleByHandle[String(h).toUpperCase()] = name; }
         }
@@ -1039,7 +1134,7 @@ const IO = (() => {
         const name = (get(g, 2) || '').toUpperCase();
         if (name) {
           const pat = g.filter((p) => p[0] === 49).map((p) => parseFloat(p[1])).filter((v) => isFinite(v));
-          const def = { desc: get(g, 3, name) || name, pat, _codes: g.filter(([c]) => ![0, 2, 5, 70, 100, 330].includes(c)) };
+          const def = { desc: unName(String(get(g, 3, name)).trim()) || name, pat, _codes: g.filter(([c]) => ![0, 2, 5, 70, 100, 330].includes(c)) };
           linetypes[name] = def;
           if (!LINETYPES[name]) LINETYPES[name] = { desc: def.desc, pat };
           const h = get(g, 5); if (h) tableHandles.ltype[name] = h;
@@ -1069,12 +1164,19 @@ const IO = (() => {
           const tc = get(g, 420); if (tc != null && String(tc).trim() && Number.isInteger(+tc) && +tc >= 0 && +tc <= 0xffffff) l.trueColor = +tc;
           const lwv = get(g, 370); if (lwv != null && +lwv > 0) l._lwDxf = +lwv;
           l._flags = f;
+          if (c < 0 && (f & 1)) l._offToo = true;      // off and frozen
+          if (get(g, 290) != null && +get(g, 290) === 0) l.plot = false;
+          const app = (a) => { const i0 = g.findIndex((p) => p[0] === 1001 && String(p[1]).toUpperCase() === a.toUpperCase()); if (i0 < 0) return []; let k = i0 + 1; while (k < g.length && g[k][0] !== 1001) k++; return g.slice(i0 + 1, k); };
+          const tr = app('AcCmTransparency').find((p) => p[0] === 1071); if (tr && ((+tr[1] >>> 24) & 3) === 2) { const t = Math.round((1 - (+tr[1] & 255) / 255) * 100); if (t > 0) l.transp = Math.min(90, t); }
+          const ds = app('AcAecLayerStandard').filter((p) => p[0] === 1000)[1]; if (ds && ds[1]) l.desc = decodeEsc(ds[1]);
           const ls = sidecar(g);
           if (ls && ls.x) {
+            if (ls.x.trueColor != null && l.trueColor == null) { if (standsFor(l.color, +ls.x.trueColor)) l.trueColor = +ls.x.trueColor; else delete ls.x.color; }
             if (ls.x.color != null) l.color = +ls.x.color;
-            if (ls.x.flags != null) l._flags = +ls.x.flags;
+            if (ls.x.flags != null) l._flags = (+ls.x.flags & ~5) | (f & 5);
           }
-          const codes = stripWebcad(g.filter(([cc]) => ![0, 2, 5, 100, 330, 62, 6, 370, 420, 390, 70].includes(cc)));
+          let ownApp = false;
+          const codes = stripWebcad(g).filter(([cc, x]) => { if (cc === 1001) ownApp = /^(AcCmTransparency|AcAecLayerStandard)$/i.test(x); return !(ownApp && cc >= 1000) && ![0, 2, 5, 100, 330, 62, 6, 370, 420, 390, 70, 290].includes(cc); });
           if (codes.length) l._codes = codes;
           const h = get(g, 5); if (h) tableHandles.layer[name] = h;
           layers.set(name, l);
@@ -1097,7 +1199,7 @@ const IO = (() => {
           const name = get(g, 2, '');
           const ps = /^[*$]paper_space/i.test(name), ms = /^[*$]model_space/i.test(name);   // R12 writes $MODEL_SPACE / $PAPER_SPACE
           curBlock = { name, base: P(getN(g, 10), getN(g, 20)), flags: parseInt(get(g, 70, '0'), 10) || 0, ents: [], raw: [], ps, ms, handle: get(g, 5), vps: 0 };
-          if ((curBlock.flags & 4) && !ps && !ms) { curBlock.xref = String(get(g, 1, '') || ''); }
+          if ((curBlock.flags & 4) && !ps && !ms) { curBlock.xref = unName(String(get(g, 1, '') || '').trim()); }
           if (name && curBlock.handle) tableHandles.block[name] = curBlock.handle;
           continue;
         }
@@ -1133,9 +1235,10 @@ const IO = (() => {
       if (type === 'VIEWPORT') {
         // paper-space viewport into model space; id 1 is the layout's own sheet, status 0 means off
         // some converters leave the viewport id (69) out: the first viewport of a layout is then its sheet
+        // (one by itself is the sheet when it shows the paper 1:1; versions before 1.2.163 wrote one of the user's own with flags 0)
         let id = parseInt(get(g, 69, ''), 10);
-        if (isNaN(id)) { id = section === 'ENTITIES' && (vpNoId.get(owner) || 0) > 1 && !sheetSeen.has(owner) ? 1 : 2; if (section === 'ENTITIES') sheetSeen.add(owner); }
         const status = parseInt(get(g, 68, '1'), 10), w = getN(g, 40), h = getN(g, 41), vh = getN(g, 45);
+        if (isNaN(id)) { const own1 = (parseInt(get(g, 90, '0'), 10) || 0) !== 0 && Math.abs(vh - h) < 1e-6 * h; id = section === 'ENTITIES' && ((vpNoId.get(owner) || 0) > 1 || own1) && !sheetSeen.has(owner) ? 1 : 2; if (section === 'ENTITIES') sheetSeen.add(owner); }
         // a layout that is not the current one keeps its viewports in its *Paper_SpaceN block, all switched off
         // (status 0, id 0); the first one there is the sheet itself
         const inBlk = section === 'BLOCKS' && curBlock && curBlock.ps, inLayoutBlock = inBlk && curBlock.vps++ > 0;
@@ -1246,6 +1349,8 @@ const IO = (() => {
       for (const [e, sz] of insertZ) if (Ent.isTall(e, blocks)) e.sz = sz;
     }
     if (!savedPlanes) allEnts = laidFlat(allEnts);
+    const layerUp = new Map([...layers.keys()].map((k) => [k.toUpperCase(), k]));
+    for (const e of [...allEnts, ...paperEnts, ...Object.values(blocks).flatMap((b) => b.ents)]) if (e.layer && !layers.has(e.layer) && layerUp.has(e.layer.toUpperCase())) e.layer = layerUp.get(e.layer.toUpperCase());
     for (const e of [...allEnts, ...paperEnts, ...Object.values(blocks).flatMap((b) => b.ents)]) {
       if (e.layer && !layers.has(e.layer)) layers.set(e.layer, { name: e.layer, color: 7, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 });
     }
@@ -1278,14 +1383,16 @@ const IO = (() => {
     };
     [...allEnts, ...paperEnts].forEach(mark);
     for (const [n, b] of Object.entries(blocks)) if (!n.startsWith('*')) b.ents.forEach(mark);
+    const pointedAt = (h) => { h = String(h || '').toUpperCase(); const by = (g) => (g || []).some(([c, v]) => c > 330 && c < 370 && String(v).toUpperCase() === h); return !!h && (Object.values(dimStyles).some((s) => by(s._codes)) || [...raw.entities, ...raw.paper, ...objectRecs, ...allEnts.map((e) => e._src).filter(Boolean)].some((r) => by(r.groups))); };
     const keep = {};
     for (const [n, b] of Object.entries(blocks)) {
-      const anon = /^\*D\d*$/i.test(n) || /^\*W\d+$/i.test(n);   // orphaned dimension / Cadora placeholder blocks
+      const anon = /^\*D\d*$/i.test(n) || /^\*W\d+$/i.test(n) || (fromCadora && ARROW_BLOCKS[n.toUpperCase()] && !pointedAt(tableHandles.blockRec[n]));   // orphaned dimension / Cadora placeholder blocks, arrowheads that are written again when needed
       if (!anon || used.has(n)) keep[n] = b;
     }
     const styles = {};
     for (const [n, st] of Object.entries(dimStyles)) {
       if (st._tstyleHandle && styleByHandle[st._tstyleHandle]) st.tstyle = styleByHandle[st._tstyleHandle];
+      if (st._raw) arrowsOf(st, st._raw);
       const { _raw, _tstyleHandle, ...rest } = st; styles[n] = rest;
     }
     /* Paper-space layouts by name and tab order (LAYOUT objects point at their *Paper_SpaceN block record). */
@@ -1296,7 +1403,7 @@ const IO = (() => {
         if (r.type !== 'LAYOUT') continue;
         const k0 = r.groups.findIndex((p) => p[0] === 100 && p[1] === 'AcDbLayout');
         const gs = k0 >= 0 ? r.groups.slice(k0) : r.groups;
-        const nm = get(gs, 1), rec = get(gs, 330), tab = parseInt(get(gs, 71, '0'), 10) || 0;
+        const nm = unName(String(get(gs, 1, '')).trim()), rec = get(gs, 330), tab = parseInt(get(gs, 71, '0'), 10) || 0;
         const recName = rec != null ? recNameByHandle[String(rec).toUpperCase()] : null;
         if (!nm || !recName || /^[*$]model_space$/i.test(recName)) continue;
         byRec[/^[*$]paper_space$/i.test(recName) ? '*Paper_Space' : recName] = { name: nm, tab };
@@ -1317,6 +1424,10 @@ const IO = (() => {
     for (const l of paperLayouts) if (l && Array.isArray(l.ents)) l.ents = keepFinite(l.ents);
     for (const b of Object.values(keep)) if (b && Array.isArray(b.ents)) b.ents = keepFinite(b.ents);
     const unitsCode = hdr.$INSUNITS != null ? +hdr.$INSUNITS : null;
+    if (Object.values(textStyles).some((s) => s._made)) {      // styles made while saving go again, unless another program has put a text on one
+      const inUse = new Set(); for (const l of [allEnts, paperEnts, ...paperLayouts.map((L) => L.ents || L.entities || []), ...Object.values(keep).map((b) => (b && b.ents) || [])]) for (const e of l) if (e && e.style) inUse.add(e.style);
+      for (const n of Object.keys(textStyles)) if (textStyles[n]._made) { if (inUse.has(n)) delete textStyles[n]._made; else { delete textStyles[n]; delete tableHandles.style[n]; } }
+    }
     const units = unitsCode == null ? null : (({ 1: 'in', 2: 'ft', 4: 'mm', 5: 'cm', 6: 'm' })[unitsCode] || null);
     return {
       layers: [...layers.values()], entities: allEnts, paper: paperEnts, paperLayouts, xrefs: xrefs.filter((x) => keep[x.name]), blocks: keep, dimStyles: styles,
@@ -1391,8 +1502,13 @@ const IO = (() => {
       const dash = def && def.pat.length && !['dim', 'text', 'mtext', 'leader', 'hatch'].includes(it.e.type)
         ? def.pat.map((v) => Math.max(0.1, Math.abs(v) * (geom.ltScale || 1) * es * k)) : null;
       const stroke = { kind: 'stroke', color, width, dash, d: [], clip };
-      const X = X2;
+      const X = X2, own = new Map();
+      // a part with a colour of its own (coloured words, the colours of a dimension style); in a black or grey plot it is black or grey as well
+      const clr = (c) => { c = String(c || '').toLowerCase(); if (!c || geom.ctb) return color; if (geom.mono || c === '#ffffff') return '#000000'; if (!geom.gray) return c;
+        const n = parseInt(c.slice(1), 16), l = Math.min(200, Math.round(0.3 * (n >> 16 & 255) + 0.59 * (n >> 8 & 255) + 0.11 * (n & 255))).toString(16).padStart(2, '0'); return '#' + l + l + l; };
+      const base = stroke, strokeOf = (pr) => { const c = pr.color ? clr(pr.color) : color; if (c === color) return base; if (!own.has(c)) own.set(c, { ...base, color: c, d: [] }); return own.get(c); };
       for (const pr of Ent.prims(it.e)) {
+        const stroke = strokeOf(pr), color = stroke.color;
         switch (pr.k) {
           case 'seg': stroke.d.push(['M', X(pr.a)], ['L', X(pr.b)]); break;
           case 'circ': case 'arc': {
@@ -1414,15 +1530,16 @@ const IO = (() => {
                 sd.push(['M', X(pl[0])]);
                 for (let i = 1; i < pl.length; i++) sd.push(['L', X(pl[i])]);
               }
-              if (sd.length) ops.push({ kind: 'stroke', color: pr.color || color, width: Math.max(0.08, pr.h * k * (pr.bold ? 0.095 : lay.strokeRatio)), d: sd, clip });
+              if (sd.length) ops.push({ kind: 'stroke', color, width: Math.max(0.08, pr.h * k * (pr.bold ? 0.095 : lay.strokeRatio)), d: sd, clip });
             } else {
-              ops.push({ kind: 'text', color: pr.color || color, p: X(pr.p), size: pr.h * k, rot: pr.rot, s: pr.s, align: pr.align, font: pr.font, wf: pr.wf || 1, clip });
+              ops.push({ kind: 'text', color, p: X(pr.p), size: pr.h * k, rot: pr.rot, s: pr.s, align: pr.align, font: pr.font, wf: pr.wf || 1, clip, ...(pr.bold ? { bold: true } : {}), ...(pr.italic ? { italic: true } : {}) });
             }
             break;
           }
         }
       }
       if (stroke.d.length) ops.push(stroke);
+      for (const o of own.values()) if (o.d.length) ops.push(o);
     }
     if (Ent.setAnnoFactor) Ent.setAnnoFactor(af0);
     if (geom.stamp) ops.push({ kind: 'text', p: P(5, 1.5), size: 2.5, s: geom.stamp, color: '#000000', rot: 0, align: 'left' });
@@ -1432,22 +1549,54 @@ const IO = (() => {
   /* Helvetica widths (1/1000 em) for ASCII 32..126 */
   const HELV = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
   const helvWidth = (s, size) => { let w = 0; for (const ch of String(s)) { const c = ch.charCodeAt(0); w += c >= 32 && c <= 126 ? HELV[c - 32] : 556; } return w / 1000 * size; };
-  const WINANSI = { '°': '\\260', 'Ø': '\\330', '±': '\\261', 'ø': '\\370', '²': '\\262', '³': '\\263', 'µ': '\\265', 'é': '\\351', 'è': '\\350', 'à': '\\340', 'ü': '\\374', 'ö': '\\366', 'ä': '\\344', 'É': '\\311', '×': '\\327' };
+  /* the letters a PDF font has by itself besides those: the place in the font (WinAnsi) and the width */
+  const WINANSI = new Map([...'€128 556,‚130 222,ƒ131 556,„132 333,…133 1000,†134 556,‡135 556,ˆ136 333,‰137 1000,Š138 667,‹139 333,Œ140 1000,Ž142 611,‘145 222,’146 222,“147 333,”148 333,•149 350,–150 556,—151 1000,˜152 333,™153 1000,š154 500,›155 333,œ156 944,ž158 500,Ÿ159 667'.split(',').map((q) => [q[0], q.slice(1).split(' ').map(Number)]),
+    ...[278, 333, 556, 556, 556, 556, 260, 556, 333, 737, 370, 556, 584, 333, 737, 333, 400, 584, 333, 333, 333, 556, 537, 278, 333, 333, 365, 556, 834, 834, 834, 611, 667, 667, 667, 667, 667, 667, 1000, 722, 667, 667, 667, 667, 278, 278, 278, 278, 722, 722, 778, 778, 778, 778, 778, 584, 778, 722, 722, 722, 722, 667, 667, 611, 556, 556, 556, 556, 556, 556, 889, 500, 556, 556, 556, 556, 278, 278, 278, 278, 556, 556, 556, 556, 556, 556, 556, 584, 611, 556, 556, 556, 556, 500, 556, 500].map((w, k) => [String.fromCharCode(160 + k), [160 + k, w]])]);
+  const inPdfFont = (s) => { for (const ch of s) if (!(ch >= ' ' && ch <= '~') && !WINANSI.has(ch)) return false; return true; };
   const pdfStr = (s) => {
     let o = '';
     for (const ch of String(s)) {
       if (ch === '(' || ch === ')' || ch === '\\') o += '\\' + ch;
-      else if (WINANSI[ch]) o += WINANSI[ch];
-      else { const c = ch.charCodeAt(0); o += c >= 32 && c <= 126 ? ch : '?'; }
+      else if (WINANSI.has(ch)) o += '\\' + WINANSI.get(ch)[0].toString(8).padStart(3, '0');
+      else o += ch >= ' ' && ch <= '~' ? ch : '?';
     }
     return o;
   };
+  const pdfUni = (s) => { let o = '<FEFF'; for (let k = 0; k < s.length; k++) o += s.charCodeAt(k).toString(16).toUpperCase().padStart(4, '0'); return o + '>'; };
+  const pdfText = (s) => (inPdfFont(String(s)) ? `(${pdfStr(s)})` : pdfUni(String(s)));      // title and the like
+  /* A text with letters the PDF fonts do not have (Telugu, Hindi, ₹ ⌀ ≤ ≥ ≠ Ω π ...): its shape as the screen draws it, 1200 dots to the
+     inch, black or nothing, so it prints sharp in the colour of the text. null where there is no canvas. */
+  let maskCv = null;
+  function textMask(op) {
+    if (typeof document === 'undefined' || !document.createElement) return null;
+    const cv = maskCv || (maskCv = document.createElement('canvas')), x = cv.getContext && cv.getContext('2d', { willReadFrequently: true }); if (!x) return null;
+    let em = Math.min(400, Math.max(48, Math.round(op.size / 25.4 * 1200))); const set = () => { x.font = `${op.italic ? 'italic ' : ''}${op.bold ? 'bold ' : ''}${em}px ${Ent.fontCss(op.font)}`; x.textBaseline = 'alphabetic'; x.textAlign = 'left'; return x.measureText(op.s); };
+    let m = set(); if (m.width > 12000) { em = Math.max(12, Math.floor(em * 12000 / m.width)); m = set(); }
+    const l = Math.ceil(Math.max(0, m.actualBoundingBoxLeft)) + 2, r = Math.ceil(Math.max(m.width, m.actualBoundingBoxRight)) + 2, up = Math.ceil(Math.max(0, m.actualBoundingBoxAscent)) + 2, down = Math.ceil(Math.max(0, m.actualBoundingBoxDescent)) + 2, w = l + r, h = up + down;
+    cv.width = w; cv.height = h; set(); x.fillStyle = '#000'; x.fillText(op.s, l, up);
+    const px = x.getImageData(0, 0, w, h).data, row = (w + 7) >> 3, bits = new Uint8Array(row * h); for (let j = 0, k = 3; j < h; j++) for (let i = 0; i < w; i++, k += 4) if (px[k] > 127) bits[j * row + (i >> 3)] |= 128 >> (i & 7);
+    return { w, h, data: runLength(bits), l: l / em, down: down / em, W: w / em, H: h / em, width: m.width / em };
+  }
+  /* RunLengthDecode: n < 128: n + 1 bytes follow; n > 128: the next byte 257 - n times; 128: the end */
+  function runLength(b) {
+    const out = [];
+    for (let i = 0; i < b.length;) {
+      let n = 1; while (n < 128 && b[i + n] === b[i] && i + n < b.length) n++;
+      if (n > 1) { out.push(257 - n, b[i]); i += n; continue; }
+      let e = i + 1; while (e < b.length && e - i < 128 && !(b[e] === b[e + 1] && b[e] === b[e + 2])) e++;
+      out.push(e - i - 1); for (; i < e; i++) out.push(b[i]);
+    }
+    out.push(128); return Uint8Array.from(out);
+  }
   const rgb = (hex) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => +(v / 255).toFixed(3)).join(' '); };
   const f = (v) => +(+v).toFixed(3);
 
-  const pdfFont = (f) => (/times|georgia/i.test(f || '') ? 'F2' : /courier/i.test(f || '') ? 'F3' : 'F1');
-  const textWidthPdf = (s, size, font) => (pdfFont(font) === 'F3' ? String(s).length * 0.6 * size : helvWidth(s, size) * (pdfFont(font) === 'F2' ? 0.93 : 1));
-  function pageContent(ops, geom, imgRefs) {
+  const pdfFont = (f, bold, italic) => 'F' + ((/times|georgia/i.test(f || '') ? 2 : /courier/i.test(f || '') ? 3 : 1) + (bold ? 3 : 0) + (italic ? 6 : 0));      // F1-F3 plain, F4-F6 bold, F7-F9 slanted, F10-F12 both
+  /* the widths of the bold letters where they differ (ASCII; Helvetica-Bold) */
+  const HELVB = new Map([...'!333"474&722\'238:333;333?611@975A722B722J556K722L611[333]333^584`333b611c556d611f333g611h611i278j278k556l278m889n611o611p611q611r389s556t333u611v556w778x556y556z500{389|280}389'.matchAll(/(\D)(\d{3})/g)].map((m) => [m[1], +m[2]]));
+  const pdfWidth = (s, size, bold) => { let w = 0; for (const ch of String(s)) { const c = ch.charCodeAt(0), q = WINANSI.get(ch); w += bold && HELVB.has(ch) ? HELVB.get(ch) : c >= 32 && c <= 126 ? HELV[c - 32] : q ? q[1] : 556; } return w / 1000 * size; };
+  const textWidthPdf = (s, size, font, bold) => (pdfFont(font) === 'F3' ? String(s).length * 0.6 * size : pdfWidth(s, size, bold) * (pdfFont(font) === 'F2' ? 0.93 : 1));
+  function pageContent(ops, geom, imgRefs, maskRefs) {
     const MM = 72 / 25.4;
     const c = [`${f(MM)} 0 0 ${f(MM)} 0 0 cm`, '1 J 1 j'];
     const cl = geom.clip;
@@ -1471,10 +1620,16 @@ const IO = (() => {
         for (const l of op.loops) { path += `${f(l[0].x)} ${f(l[0].y)} m `; for (let i = 1; i < l.length; i++) path += `${f(l[i].x)} ${f(l[i].y)} l `; path += 'h '; }
         c.push(`${rgb(op.color)} rg ${path}f*`);
       } else if (op.kind === 'text' && op.size > 0.05) {
-        const w = textWidthPdf(op.s, op.size, op.font) * (op.wf || 1);
+        const wide = maskRefs && !inPdfFont(op.s) ? maskRefs(op) : null;
+        if (wide) {
+          const { m, name } = wide, wf = op.wf || 1, z = op.size, co = Math.cos(op.rot), si = Math.sin(op.rot), dx = ((op.align === 'center' ? -m.width / 2 : op.align === 'right' ? -m.width : 0) - m.l) * z * wf, dy = -m.down * z;
+          c.push(`/Span << /ActualText ${pdfUni(op.s)} >> BDC q ${rgb(op.color)} rg ${f(m.W * z * wf * co)} ${f(m.W * z * wf * si)} ${f(-m.H * z * si)} ${f(m.H * z * co)} ${f(op.p.x + dx * co - dy * si)} ${f(op.p.y + dx * si + dy * co)} cm /${name} Do Q EMC`);
+          continue;
+        }
+        const w = textWidthPdf(op.s, op.size, op.font, op.bold) * (op.wf || 1);
         const dx = op.align === 'center' ? -w / 2 : op.align === 'right' ? -w : 0;
         const co = Math.cos(op.rot), si = Math.sin(op.rot), wf = op.wf || 1;
-        c.push(`BT ${rgb(op.color)} rg /${pdfFont(op.font)} ${f(op.size)} Tf ${f(co * wf)} ${f(si * wf)} ${f(-si)} ${f(co)} ${f(op.p.x + dx * co)} ${f(op.p.y + dx * si)} Tm (${pdfStr(op.s)}) Tj ET`);
+        c.push(`BT ${rgb(op.color)} rg /${pdfFont(op.font, op.bold, op.italic)} ${f(op.size)} Tf ${f(co * wf)} ${f(si * wf)} ${f(-si)} ${f(co)} ${f(op.p.x + dx * co)} ${f(op.p.y + dx * si)} Tm (${pdfStr(op.s)}) Tj ET`);
       } else if (op.kind === 'image' && imgRefs) {
         const name = imgRefs(op.img);
         c.push(`q ${f(op.w * op.co)} ${f(op.w * op.si)} ${f(-op.h * op.si)} ${f(op.h * op.co)} ${f(op.x)} ${f(op.y)} cm /${name} Do Q`);
@@ -1489,14 +1644,13 @@ const IO = (() => {
     const objs = [];            // strings or {bin}
     const add = (o) => { objs.push(o); return objs.length; };
     const catalog = add(null), pagesObj = add(null);
-    const fonts = [add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'),
-      add('<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>'),
-      add('<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>')];
-    const images = new Map();
+    const FACE = ['Helvetica', 'Times-Roman', 'Courier', 'Helvetica-Bold', 'Times-Bold', 'Courier-Bold', 'Helvetica-Oblique', 'Times-Italic', 'Courier-Oblique', 'Helvetica-BoldOblique', 'Times-BoldItalic', 'Courier-BoldOblique'], fonts = new Map();
+    const fontId = (n) => { if (!fonts.has(n)) fonts.set(n, add(`<< /Type /Font /Subtype /Type1 /BaseFont /${FACE[+n.slice(1) - 1]} /Encoding /WinAnsiEncoding >>`)); return fonts.get(n); };
+    const images = new Map(), masks = new Map();
     const kids = [];
     for (const pg of pages) {
       const ops = plotOps(pg.items, pg.geom);
-      const used = {};
+      const used = {}, faces = new Set(['F1', 'F2', 'F3']); for (const op of ops) if (op.kind === 'text') faces.add(pdfFont(op.font, op.bold, op.italic));
       const ref = (img) => {
         if (!images.has(img)) {
           const head = `<< /Type /XObject /Subtype /Image /Width ${img.w} /Height ${img.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.data.length} >>\nstream\n`;
@@ -1504,14 +1658,22 @@ const IO = (() => {
         }
         const r = images.get(img); used[r.name] = r.id; return r.name;
       };
-      const content = pageContent(ops, pg.geom, ref);
+      const maskRef = (op) => {
+        const key = `${op.font || ''}|${op.bold ? 1 : 0}${op.italic ? 1 : 0}|${op.size.toFixed(2)}|${op.s}`;
+        if (!masks.has(key)) {
+          const m = textMask(op); if (!m) return null;
+          masks.set(key, { m, name: 'Tx' + (masks.size + 1), id: add({ head: `<< /Type /XObject /Subtype /Image /Width ${m.w} /Height ${m.h} /ImageMask true /BitsPerComponent 1 /Decode [1 0] /Filter /RunLengthDecode /Length ${m.data.length} >>\nstream\n`, bin: m.data, tail: '\nendstream' }) }); m.data = null;
+        }
+        const r = masks.get(key); used[r.name] = r.id; return r;
+      };
+      const content = pageContent(ops, pg.geom, ref, maskRef);
       const cid = add(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
       const xo = Object.keys(used).length ? ` /XObject << ${Object.entries(used).map(([n, id]) => `/${n} ${id} 0 R`).join(' ')} >>` : '';
-      kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${f(pg.geom.pw * MM)} ${f(pg.geom.ph * MM)}] /Resources << /Font << /F1 ${fonts[0]} 0 R /F2 ${fonts[1]} 0 R /F3 ${fonts[2]} 0 R >>${xo} >> /Contents ${cid} 0 R >>`));
+      kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${f(pg.geom.pw * MM)} ${f(pg.geom.ph * MM)}] /Resources << /Font << ${[...faces].map((n) => `/${n} ${fontId(n)} 0 R`).join(' ')} >>${xo} >> /Contents ${cid} 0 R >>`));
     }
     objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R >>`;
     objs[pagesObj - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;
-    const info = add(`<< /Title (${pdfStr(title)}) /Producer (Cadora) >>`);
+    const info = add(`<< /Title ${pdfText(title)} /Producer (Cadora) >>`);
     const parts = [];
     let len = 0;
     const push = (x) => { if (typeof x === 'string') { const b = new Uint8Array(x.length); for (let i = 0; i < x.length; i++) b[i] = x.charCodeAt(i) & 255; parts.push(b); len += b.length; } else { parts.push(x); len += x.length; } };
@@ -1556,7 +1718,7 @@ const IO = (() => {
         parts.push(`<path d="${d}" fill="${op.color}" fill-rule="evenodd" stroke="none"/>`);
       } else if (op.kind === 'text') {
         const anchor = op.align === 'center' ? 'middle' : op.align === 'right' ? 'end' : 'start';
-        parts.push(`<text transform="translate(${f(op.p.x)} ${Y(op.p)}) rotate(${f(-G.deg(op.rot))}) scale(${f(op.wf || 1)} 1)" font-size="${f(op.size)}" font-family='${Ent.fontCss(op.font)}' text-anchor="${anchor}" fill="${op.color}" stroke="none">${esc(op.s)}</text>`);
+        parts.push(`<text transform="translate(${f(op.p.x)} ${Y(op.p)}) rotate(${f(-G.deg(op.rot))}) scale(${f(op.wf || 1)} 1)" font-size="${f(op.size)}" font-family='${Ent.fontCss(op.font)}' text-anchor="${anchor}"${op.bold ? ' font-weight="bold"' : ''}${op.italic ? ' font-style="italic"' : ''} fill="${op.color}" stroke="none">${esc(op.s)}</text>`);
       }
       if (ca) parts.push('</g>');
     }
@@ -1577,5 +1739,5 @@ const IO = (() => {
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
 
-  return { toDXF, fromDXF, dxfCaret, dxfUncaret, plotOps, toPDF, toPDFPages, toSVG, download, PAPERS, helvWidth, bulgePts };
+  return { toDXF, fromDXF, asciiDxf, aciOf, dxfCaret, dxfUncaret, plotOps, toPDF, toPDFPages, toSVG, download, PAPERS, helvWidth, bulgePts };
 })();

@@ -126,8 +126,18 @@ ok(ld && ld.pts.length === 3 && near(ld.pts[1].x, 20) && ld.arrow === 'closed' &
   const again = IO.fromDXF(IO.toDXF2000({ ...doc, dxfRaw: back.raw, dxfMeta: { header: back.header, headerCodes: back.headerCodes, tableHandles: back.tableHandles, linetypes: back.linetypes } }));
   ok(again.paperLayouts.length === 2 && (again.raw.objects || []).filter((x) => x.type === 'LAYOUT').length === 3, 'a second save writes the layouts once (no duplicates)');
   // a drawing with only its first layout in use is written exactly as before (no layout objects)
-  const single = IO.toDXF2000({ ...doc, layouts: [doc.layouts[1], { name: 'Layout2', paper: 'ISO A3', orient: 'landscape', ents: [] }], dxfRaw: { ...m.raw, objects: [], paper: [] } });
+  const one = (name) => IO.toDXF2000({ ...doc, layouts: [{ ...doc.layouts[1], name }, { name: 'Layout2', paper: 'ISO A3', orient: 'landscape', ents: [] }], dxfRaw: { ...m.raw, objects: [], paper: [] } }), single = one('Layout1');
+  ok(IO.fromDXF(one('A1 Sheet')).paperLayouts.some((L) => L.name === 'A1 Sheet'), 'a single layout with a name of its own keeps the name');
   ok(!/\nLAYOUT\r?\n/.test(single) && !/\*Paper_Space0/.test(single), 'single-layout drawings keep the old output');
+}
+{
+  // the layout's own sheet comes before its other viewports: DWG keeps no viewport ids, only the order tells them apart
+  const V = (id, x) => ({ id, type: 'vport', x1: x, y1: 20, x2: x + 100, y2: 120, cx: id, cy: 5, k: 0.5, layer: '0' }), base = { layers: [{ name: '0', color: 7, visible: true, lt: 'CONTINUOUS', lw: 0.25 }], entities: [], blocks: {}, nextId: 20, currentLayer: '0' };
+  const noIds = (text) => { const L = text.split(/\r?\n/), out = []; for (let i = 0; i + 1 < L.length; i += 2) if (L[i].trim() !== '69') out.push(L[i], L[i + 1]); return out.join('\n') + '\n'; };
+  for (const ents of [[V(3, 10)], [V(3, 10), V(4, 150)]]) {
+    let doc = { ...base, layouts: [{ name: 'Layout1', paper: 'ISO A3', orient: 'landscape', ents }] };
+    for (let k = 0; k < 2; k++) { const r = IO.fromDXF(noIds(IO.toDXF2000(doc))), vp = r.paperLayouts[0].ents.filter((e) => e.type === 'vport'); ok(vp.map((e) => [e.x1, e.cx, e.k].map((q) => +q.toFixed(6))).join('|') === ents.map((e) => [e.x1, e.cx, e.k]).join('|'), `${ents.length} viewport(s) come back from a file without viewport ids, save ${k + 1}`); doc = { ...doc, dxfRaw: r.raw, layouts: [{ ...doc.layouts[0], ents: vp.map((e, i) => ({ ...e, id: i + 3 })), dxfRec: r.paperLayouts[0].rec }] }; }
+  }
 }
 
 console.log(`\n${pass} checks passed`);

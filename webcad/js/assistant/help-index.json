@@ -168,6 +168,12 @@
     "options": []
   },
   {
+    "name": "-SYMBOL",
+    "aliases": [],
+    "description": "Places the symbol chosen last in the drawing",
+    "options": []
+  },
+  {
     "name": "-TABLE",
     "aliases": [],
     "description": "Create a table from the command line",
@@ -991,7 +997,7 @@
   {
     "name": "DCCONVERT",
     "aliases": [],
-    "description": "Convert linear dimensions to dimensional constraints",
+    "description": "Converts dimensions to dimensional constraints",
     "options": []
   },
   {
@@ -2418,14 +2424,6 @@
     "name": "QDIM",
     "aliases": [],
     "description": "Quick continuous dimensions from selected geometry",
-    "options": []
-  },
-  {
-    "name": "QUICKCALC",
-    "aliases": [
-      "QC"
-    ],
-    "description": "Calculator",
     "options": []
   },
   {

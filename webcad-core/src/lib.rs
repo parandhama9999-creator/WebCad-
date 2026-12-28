@@ -29,7 +29,8 @@ pub extern "C" fn cc_version() -> u32 { 1 }
 
 /* ------------------------------ DXF tokenizer ------------------------------ */
 /// Splits DXF text into (group code, value) pairs: codes as i32, values as UTF-8 byte ranges into the input
-/// (trimmed). Returns the number of pairs, or -1 when the input is not valid UTF-8.
+/// (trimmed; the values of text codes keep their spaces). Returns the number of pairs, or -1 when the input is
+/// not valid UTF-8.
 static DXF_CODES: Cell<Vec<i32>> = Cell::new(Vec::new());
 static DXF_OFFS: Cell<Vec<u32>> = Cell::new(Vec::new());
 static DXF_LENS: Cell<Vec<u32>> = Cell::new(Vec::new());
@@ -39,6 +40,10 @@ fn trim_range(b: &[u8], mut s: usize, mut e: usize) -> (usize, usize) {
     while e > s && (b[e - 1] == b' ' || b[e - 1] == b'\t' || b[e - 1] == b'\r') { e -= 1; }
     (s, e)
 }
+
+/// A text keeps its spaces, also at its start and end: only the carriage return of the line end is taken off.
+fn text_range(b: &[u8], s: usize, e: usize) -> (usize, usize) { if e > s && b[e - 1] == b'\r' { (s, e - 1) } else { (s, e) } }
+fn is_text_code(c: i32) -> bool { c == 1 || c == 3 || c == 1000 }
 
 pub fn dxf_tokenize_bytes(b: &[u8]) -> Vec<(i32, u32, u32)> {
     // line starts
@@ -60,12 +65,12 @@ pub fn dxf_tokenize_bytes(b: &[u8]) -> Vec<(i32, u32, u32)> {
         let Some((vs, ve)) = next_line(&mut pos) else { break };
         if pos > n + 1 { break; }
         let (cs, ce) = trim_range(b, cs, ce);
-        let (vs, ve) = trim_range(b, vs, ve);
         // parseInt semantics: leading integer, otherwise NaN -> use i32::MIN as "NaN"
         let mut k = cs; let mut neg = false; let mut val: i64 = 0; let mut any = false;
         if k < ce && (b[k] == b'-' || b[k] == b'+') { neg = b[k] == b'-'; k += 1; }
         while k < ce && b[k].is_ascii_digit() { val = (val * 10 + (b[k] - b'0') as i64).min(i32::MAX as i64); any = true; k += 1; }
         let code = if any { if neg { -(val as i32) } else { val as i32 } } else { i32::MIN };
+        let (vs, ve) = if is_text_code(code) { text_range(b, vs, ve) } else { trim_range(b, vs, ve) };
         out.push((code, vs as u32, (ve - vs) as u32));
     }
     out
@@ -266,6 +271,7 @@ fn fast_group<'a>(b: &'a [u8], toks: &[(i32, u32, u32)], p0: usize, p1: usize, t
         T_INSERT => {
             if have2 && gi(66, 0) != 0 { return fail(vx, vy, vb, seg_o, seg_l); }
             if !have2 { return fail(vx, vy, vb, seg_o, seg_l); }
+            if gi(70, 1) > 1 || gi(71, 1) > 1 { return fail(vx, vy, vb, seg_o, seg_l); } // repeated in columns and rows
             rec_n[4] = g(10); rec_n[5] = g(20); rec_n[6] = g(30);
             rec_n[7] = if have[31] { first[31] } else { 1.0 }; // 41
             rec_n[8] = if have[32] { first[32] } else { 1.0 }; // 42
@@ -349,6 +355,12 @@ mod tests {
         assert_eq!(t[0].0, 0); assert_eq!(t[1].0, 2); assert_eq!(t[2].0, 0);
     }
     #[test]
+    fn texts_keep_their_spaces() {
+        let b = b"  3\r\n  one \r\n1\n two  \n1000\r\n \r\n  8\r\n  LAY  \r\n";
+        let v: Vec<&[u8]> = dxf_tokenize_bytes(b).iter().map(|t| &b[t.1 as usize..(t.1 + t.2) as usize]).collect();
+        assert_eq!(v, vec![&b"  one "[..], &b" two  "[..], &b" "[..], &b"LAY"[..]]);
+    }
+    #[test]
     fn odd_trailing_line_is_dropped() { assert_eq!(dxf_tokenize_bytes(b"0\nLINE\n8").len(), 1); }
     #[test]
     fn non_numeric_code_is_nan() { assert_eq!(dxf_tokenize_bytes(b"xx\nA\n")[0].0, i32::MIN); }
@@ -382,6 +394,11 @@ mod tests {
         assert_eq!(num[NSTRIDE + 14], -3.0);
         assert_eq!(num[2 * NSTRIDE + 14], 12.5);
         assert_eq!((num[3 * NSTRIDE + 6], num[3 * NSTRIDE + 15]), (4.0, 2.0));
+    }
+    #[test]
+    fn repeated_reference_is_read_by_the_slow_lane() {
+        let (n, _, _) = run("0\nINSERT\n2\nB\n70\n1\n71\n1\n0\nINSERT\n2\nB\n70\n3\n71\n2\n44\n10\n45\n20\n0\nINSERT\n2\nB\n71\n2\n");
+        assert_eq!(n, 1);
     }
     #[test]
     fn lwpolyline_needs_two_vertices() {

@@ -223,7 +223,8 @@ test('2D complete: VPLAYER, LAYVPI, MINSERT, ATT*, RESETBLOCK, XOPEN, DCCONVERT,
   assert.equal(api.xrefTabs.length, 1);
 
   runCmd('DCCONVERT', api, [[2]]);
-  assert.equal(global.WebCAD.doc.constraints.length, 1);
+  assert.equal(global.WebCAD.doc.constraints.length, 0);      // the dimension measures no object: it stays a dimension (before 1.2.163 a constraint without points was made)
+  assert.ok(api.ents.some((e) => e.id === 2 && e.type === 'dim'));
 
   runCmd('DBLIST', api, []);
   assert.ok(api.logs.some((l) => /DBLIST:/.test(l)));

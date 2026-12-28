@@ -127,14 +127,14 @@ const sq = (s) => [[0, 0, s, 0], [s, 0, s, s], [s, s, 0, s], [0, s, 0, 0]].map((
   await ovr().click(); await t.page.keyboard.press('End'); await t.page.keyboard.press('Tab'); await t.page.waitForTimeout(200);
   check('leaving the default text unchanged adds no override', (await dimText()) === '');
   /* the double-click text editor shows the same real text */
-  const spec = await t.ev(() => window.WebCAD._int.editorSpecFor(window.WebCAD.doc.entities[0]));
-  check('the dimension text editor holds the real text, not <>', spec && spec.value === 'Ø29.82 ±0.00', spec && spec.value);
+  const shown = () => t.ev(() => TextFmt.plainOf(TextFmt.toModel(window.WebCAD._int.editorSpecFor(window.WebCAD.doc.entities[0]).raw).chars)), spec = await shown();
+  check('the dimension text editor holds the real text, not <>', spec === 'Ø29.82 ±0.00', spec);
   const viaEditor = (v) => t.ev((x) => { const d = Ent.clone(window.WebCAD.doc.entities[0]); window.WebCAD._int.applyTextEdit(d, x); return d.text || ''; }, v);
   check('editor: unchanged text adds no override', (await viaEditor('Ø29.82 ±0.00')) === '');
   check('editor: text around it keeps the measurement', (await viaEditor('2X Ø29.82 ±0.00 TYP')) === '2X <> TYP', await viaEditor('2X Ø29.82 ±0.00 TYP'));
   check('editor: a changed value becomes the override', (await viaEditor('Ø30.00')) === 'Ø30.00');
   await t.ev(() => { window.WebCAD.doc.entities[0].text = '2X <>'; });
-  check('editor: an override shows the measurement written out', (await t.ev(() => window.WebCAD._int.editorSpecFor(window.WebCAD.doc.entities[0]).value)) === '2X Ø29.82 ±0.00');
+  check('editor: an override shows the measurement written out', (await shown()) === '2X Ø29.82 ±0.00', await shown());
   await t.page.close();
 
   /* 8. angular dimension: Text pos vert = Centered puts the text on the arc and breaks the arc */

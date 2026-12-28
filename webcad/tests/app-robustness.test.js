@@ -66,15 +66,18 @@ function ok(name, cond) {
   ok('exportDXF no longer clears modified', !/function exportDXF\(\)[^\n]*setModified\(false\)/.test(app));
 }
 
-/* B4 — undo/redo history is capped by bytes as well as entries. */
+/* B4 — undo keeps many steps in little memory: every older state is a difference, the list is limited in steps and in size. */
 {
-  const push = bodyOf(app, 'function pushUndo(');
-  ok('undo has a byte budget', /UNDO_MAX_CHARS/.test(app) && /undoBytes \+= snap\.length/.test(push));
-  ok('undo trims by bytes', /function trimUndo\(/.test(app) && /undoBytes > UNDO_MAX_CHARS/.test(app));
-  ok('redo has a byte budget', /function trimRedo\(/.test(app) && /redoBytes > UNDO_MAX_CHARS/.test(app));
-  ok('undo subtracts the popped snapshot', /undoBytes -= snap \? snap\.length : 0/.test(bodyOf(app, 'function undo(')));
-  ok('redo subtracts the popped snapshot', /redoBytes -= snap \? snap\.length : 0/.test(bodyOf(app, 'function redo(')));
-  ok('tabs recalculate history bytes', /undoBytes = historyBytes\(undoStack\)/.test(app));
+  const w = {}; new Function('window', read('history.js'))(w); const U = w.UndoList;
+  const state = (n, k) => JSON.stringify({ entities: Array.from({ length: n }, (_, i) => ({ id: i, type: 'line', x1: i, y1: i % 7 === k % 7 ? k : 0, x2: i * 2, y2: 5, layer: '0' })), pic: 'data:' + 'QUJD'.repeat(2000), note: 'step ' + k });
+  const all = Array.from({ length: 60 }, (_, k) => state(300 + (k % 5) * 3, k)), list = []; for (const s of all) U.push(list, s);
+  ok('older states are kept as differences', U.size(list) < all.reduce((n, s) => n + s.length, 0) / 3);
+  ok('every state is there, whole', JSON.stringify([...U.states(list)]) === JSON.stringify([...all].reverse()));
+  const copy = list.slice(); let same = true; for (let i = all.length - 1; i >= 0; i--) same = same && U.take(copy) === all[i]; ok('undo step by step gives every state back', same && U.take(copy) === undefined);
+  const few = list.slice(); U.trim(few, 20, 1e9); ok('at most so many steps, the newest stay', few.length === 20 && U.take(few) === all[59] && U.take(few) === all[58]);
+  const small = list.slice(), left = U.trim(small, 200, 20000); ok('at most so much memory, the newest state always stays', left <= 20000 + all[59].length && left === U.size(small) && U.take(small) === all[59]);
+  const views = []; U.push(views, all[0]); views.push({ view: 1, length: 0 }); U.push(views, all[1]); ok('views between the states stay where they are', U.take(views) === all[1] && views[views.length - 1].view === 1 && U.take(views) === all[0]);
+  ok('the app uses the list with both limits', /UndoList\.push\(undoStack/.test(app) && /UndoList\.trim\(/.test(app) && /UNDO_MAX_CHARS/.test(app));
 }
 
 /* B5 — recordChange serializes at most twice and passes the result to autosave. */
