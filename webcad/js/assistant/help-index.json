@@ -917,6 +917,26 @@
     "options": []
   },
   {
+    "name": "CURSORCOLOR",
+    "aliases": [],
+    "description": "Colour of the cursor in the 2D and 3D views, automatic or any colour",
+    "options": []
+  },
+  {
+    "name": "CURSORSIZE",
+    "aliases": [],
+    "description": "Size of the crosshair in the 2D and 3D views, 1 to 100 percent of the window",
+    "options": []
+  },
+  {
+    "name": "CURSORSTYLE",
+    "aliases": [
+      "CURSOR"
+    ],
+    "description": "Style of the cursor in the 2D and 3D views: crosshair with a box, plain, with a dot, arrow or in the colours of the axes; line width, dashes",
+    "options": []
+  },
+  {
     "name": "CURVATURE",
     "aliases": [],
     "description": "Reports the curvature of solids and surfaces (mesh estimate)",
@@ -2320,6 +2340,12 @@
     "name": "PERSPECTIVE",
     "aliases": [],
     "description": "Switches between parallel and perspective projection",
+    "options": []
+  },
+  {
+    "name": "PICKBOX",
+    "aliases": [],
+    "description": "Size of the pick box of the cursor, in pixels",
     "options": []
   },
   {

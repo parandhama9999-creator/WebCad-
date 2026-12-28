@@ -415,7 +415,7 @@ const Lisp = (() => {
       name = name.replace(/^[._-]+/, '').toUpperCase();
       const full = Commands.aliases[name] || name, def0 = Commands.defs[full];
       if (!def0) {   // app-level command (ZOOM, REGEN…): no inputs
-        try { W().startCommand(name); } catch (e) { err(`command ${name} failed: ${e.message}`); }
+        try { W().startCommand(name, true); } catch (e) { err(`command ${name} failed: ${e.message}`); }
         continue;
       }
       const g = def0[0](a, undefined);

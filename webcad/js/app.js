@@ -122,7 +122,7 @@
   const S = {
     grid: true, snap: false, ortho: false, osnap: true, polar: false, lwt: false, dyn: true, autoDim: false, dimDrive: false,
     ucsIcon: true, viewCube: true, navBar: true, cmdLine: true, cmdAutoHide: true, menuBar: true,
-    gridSize: 10, snapSize: 10, precision: 2, polarInc: 45, crossSize: 5, ltScale: 1,
+    gridSize: 10, snapSize: 10, precision: 2, polarInc: 45, crossSize: 5, cursorStyle: 'cross', cursorAuto: true, cursorColor: '#ffff00', cursorWidth: 1, cursorDash: false, pickBox: 10, ltScale: 1,
     osnapModes: { ...DEFAULT_OSNAP },
     textHeight: 2.5, dimHeight: 2.5, offsetDist: 10, filletRadius: 0, chamferDist: 5, polySides: 6, lastRadius: undefined,
     hatchPattern: 'ANSI31', hatchScale: 1, hatchAngle: 0, lastBlock: null, textStyle: 'Standard', dimStyle: 'ISO-25', otrack: true, selCycling: false, t2dEngine: 'rust',
@@ -373,6 +373,7 @@
   const serialize = () => {
     const U = window.WebCADUpdates;
     if (U && U.syncDimAssoc) { U.syncDimAssoc(doc.entities); for (const L of doc.layouts || []) U.syncDimAssoc(L.ents); }
+    if (window.HatchEdit || typeof HatchEdit !== 'undefined') { HatchEdit.sync(doc.entities); for (const L of doc.layouts || []) HatchEdit.sync(L.ents); }      // hatches follow their boundary
     return JSON.stringify(doc);
   };
   function setModified(v, restoring = false) {
@@ -613,21 +614,25 @@
       lt(e.lt); textStyle(e.style); textStyle(e.tstyle);
       if (e.dimstyle && Object.hasOwn(doc.dimStyles, e.dimstyle) && !Object.hasOwn(out.dimStyles, e.dimstyle)) { const s = out.dimStyles[e.dimstyle] = copy(doc.dimStyles[e.dimstyle]); textStyle(s.tstyle); }
       if (e.type === 'insert' && Object.hasOwn(doc.blocks, e.name) && !Object.hasOwn(out.blocks, e.name)) { out.blocks[e.name] = copy(doc.blocks[e.name]); (doc.blocks[e.name].ents || []).forEach(walk); }
+      const pic = e.type === 'dim' && e._pic && e._pic.name; if (pic && Object.hasOwn(doc.blocks, pic) && !Object.hasOwn(out.blocks, pic)) { out.blocks[pic] = copy(doc.blocks[pic]); (doc.blocks[pic].ents || []).forEach(walk); }      // the picture of an imported dimension
     };
     list.forEach(walk); return out;
   }
   /* adds the definitions this drawing does not have; what it has under the same name stays. Returns a function that takes them back. */
   function bringDefs(defs) {
-    const had = { blocks: doc.blocks, layers: doc.layers, textStyles: doc.textStyles, dimStyles: doc.dimStyles, linetypes: doc.linetypes }, kept = [], C = (o) => JSON.parse(JSON.stringify(o)); if (!defs) return () => {};
+    const had = { blocks: doc.blocks, layers: doc.layers, textStyles: doc.textStyles, dimStyles: doc.dimStyles, linetypes: doc.linetypes }, kept = [], C = (o) => JSON.parse(JSON.stringify(o)); if (!defs) return Object.assign(() => {}, { names: {} });
     const more = (k) => { const own = doc[k] || {}, add = Object.keys(defs[k]).filter((n) => !Object.hasOwn(own, n)); if (add.length) doc[k] = { ...own, ...Object.fromEntries(add.map((n) => [n, C(defs[k][n])])) }; };
-    const bare = (d) => JSON.stringify([d.base, (d.ents || []).map(({ id, _dxfHandle, ...e }) => e)]);
+    const bare = (d) => JSON.stringify([d.base, (d.ents || []).map(({ id, ...e }) => e)], (k, v) => (k === '_dxfHandle' || k === '_codes' || k === '_raw' || k === '_tstyleHandle' || k === '_annot' ? undefined : v));
+    /* blocks without a name of their own (*D12, *U3 ...) are numbered in every drawing: another one under the same number gets a free number */
+    const names = {}; for (const n of Object.keys(defs.blocks)) if (n[0] === '*' && Object.hasOwn(doc.blocks, n) && bare(doc.blocks[n]) !== bare(defs.blocks[n])) { const a = n.replace(/\d+$/, ''); let i = 1; while (Object.hasOwn(doc.blocks, a + i) || Object.hasOwn(defs.blocks, a + i) || Object.values(names).includes(a + i)) i++; names[n] = a + i; }
+    if (Object.keys(names).length) { const to = (e) => { if (e.type === 'insert' && names[e.name]) e.name = names[e.name]; if (e._pic && names[e._pic.name]) e._pic.name = names[e._pic.name]; }, b = C(defs.blocks); for (const q of Object.values(b)) (q.ents || []).forEach(to); defs = { ...defs, blocks: Object.fromEntries(Object.entries(b).map(([n, q]) => [names[n] || n, q])) }; }
     for (const n of Object.keys(defs.blocks)) if (Object.hasOwn(doc.blocks, n) && bare(doc.blocks[n]) !== bare(defs.blocks[n])) kept.push(n);
     const lay = Object.values(defs.layers).filter((l) => !doc.layers.some((x) => x.name.toLowerCase() === l.name.toLowerCase())); if (lay.length) doc.layers = [...doc.layers, ...lay.map(C)];
     ['blocks', 'textStyles', 'dimStyles', 'linetypes'].forEach(more);
     const lts = doc.dxfMeta && Object.keys(defs.linetypes).filter((n) => !Object.hasOwn(doc.dxfMeta.linetypes || {}, n)); if (lts && lts.length) doc.dxfMeta.linetypes = { ...(doc.dxfMeta.linetypes || {}), ...Object.fromEntries(lts.map((n) => [n, C(defs.linetypes[n])])) };
     if (kept.length) log(`Block ${kept.map((n) => `"${n}"`).join(', ')} is already in this drawing with other contents: the definition of this drawing is used.`, 'hint');
     styleVersion++;
-    return () => { Object.assign(doc, had); if (had.linetypes === undefined) delete doc.linetypes; styleVersion++; };
+    return Object.assign(() => { Object.assign(doc, had); if (had.linetypes === undefined) delete doc.linetypes; styleVersion++; }, { names });
   }
 
   /* ================================ Command API ================================ */
@@ -867,7 +872,8 @@
     if (!canHold() || !VIEW_CMDS.has(full)) return false;
     runInside(full, Commands.defs[full][0](api, preset)); return true;
   }
-  function startCommand(text) {
+  function startCommand(text, now) {
+    if (now !== true && later(() => startCommand(text))) return;
     if (cmd && viewCommand(text)) return;
     if (typeof text === 'string' && text.toUpperCase().startsWith('VIEW:')) {
       const v = text.split(':')[1].toUpperCase();
@@ -1033,7 +1039,14 @@
 
   const rec = (t) => { const A = window.WebCADAuto; if (A && A.recording) A.recorded.push(String(t)); };
   const f6 = (v) => String(+(+v).toFixed(6));
+  /* UNION, SUBTRACT and SLICE give their result a moment after the command has ended. What is typed or chosen meanwhile waits and goes on with
+   * the result; without this the result, when it came, ended the command that had just been started */
+  let jobs = 0; const ahead = [];
+  function later(fn) { if (!jobs || (cmd && !ahead.length)) return false; if (!ahead.length) log('Waiting for the 3D result…', 'muted'); ahead.push(fn); return true; }
+  const jobStart = () => { jobs++; };
+  function jobEnd() { jobs = Math.max(0, jobs - 1); while (!jobs && ahead.length) { const f = ahead.shift(); try { f(); } catch (e) { ahead.length = 0; throw e; } } }
   function submit(text) {
+    if (later(() => submit(text))) { $('#cmd').value = ''; hideAC(); return; }
     rec(text.trim());
     text = text.trim();
     $('#cmd').value = '';
@@ -1266,6 +1279,15 @@
     syncMap(); render();
   }
   /* what All shows: everything drawn together with the limits of the drawing (LIMITS), or the sheet in a layout */
+  /* everything is on the screen, and yet it looks empty: a few objects lie so far from the others that all of them are only dots. Say so, and where */
+  function farApart() {
+    if (space.mode !== 'model') return; const l = []; for (const e of doc.entities) { if (!isVisible(e)) continue; const b = bb(e); if (b && Number.isFinite(b.x1 + b.x2 + b.y1 + b.y2)) l.push(b); } if (l.length < 2) return;
+    for (const [a, z] of [['x1', 'x2'], ['y1', 'y2']]) {
+      l.sort((p, q) => p[a] - q[a]); let end = l[0][z], gap = 0, at = 0; const last = l.reduce((m, b) => Math.max(m, b[z]), -Infinity), all = last - l[0][a]; for (let i = 1; i < l.length; i++) { if (l[i][a] - end > gap) { gap = l[i][a] - end; at = i; } end = Math.max(end, l[i][z]); }
+      if (!(gap > 0.95 * all)) continue; const g = [l.slice(0, at), l.slice(at)].sort((p, q) => q.length - p.length), few = g[1], b = few.reduce((m, c) => ({ x1: Math.min(m.x1, c.x1), y1: Math.min(m.y1, c.y1) }));
+      log(`The objects lie in groups that are ${fmt(gap)} apart, so they look like dots. ${few.length} object(s) lie near ${fmt(b.x1)},${fmt(b.y1)}, the other ${g[0].length} elsewhere. ZOOM Object shows the ones you choose; MOVE or ERASE brings the groups together.`, 'hint'); return;
+    }
+  }
   function wholeArea() {
     if (space.mode === 'paper') { const [pw, ph] = paperSize(curLayout()); return { x1: 0, y1: 0, x2: pw, y2: ph }; }
     const px = proxyEnts(), e = extents([...px, ...doc.entities]), l = doc.limits; if (!e) return l || { x1: 0, y1: 0, x2: 420, y2: 297 };
@@ -1273,8 +1295,8 @@
   }
   const zoomCmd = {
     mark: markView, previous: zoomPrevious, in3D,
-    extents() { markView(); zoomExtents(); },
-    all() { markView(); if (in3D() || space.mode === 'paper') { zoomExtents(); return; } const a = wholeArea(); if (a.x2 - a.x1 < 1e-9 && a.y2 - a.y1 < 1e-9) zoomExtents(); else zoomWindow(P(a.x1, a.y1), P(a.x2, a.y2)); },
+    extents() { markView(); zoomExtents(); farApart(); },
+    all() { markView(); farApart(); if (in3D() || space.mode === 'paper') { zoomExtents(); return; } const a = wholeArea(); if (a.x2 - a.x1 < 1e-9 && a.y2 - a.y1 < 1e-9) zoomExtents(); else zoomWindow(P(a.x1, a.y1), P(a.x2, a.y2)); },
     window(a, b) { markView(); if (in3D()) { if (!View3D.zoomer.window(a, b)) log('The window is too small.'); } else zoomWindow(a, b, 1); },
     objects(ids) {
       markView(); if (in3D()) { View3D.zoomer.objects(ids); return; }
@@ -1411,7 +1433,7 @@
   }
 
   function pickAllAt(p, editableOnly) {
-    const tol = 6 / MAP.s;
+    const tol = CadoraCursor.reach(S) / MAP.s;
     const geomHits = [], hatchHits = [];
     const arr = ents();
     const idxs = queryIndices(p, tol);
@@ -1441,7 +1463,7 @@
     return [...geomHits, ...hatchHits];
   }
   function pickAt(p, editableOnly) {
-    const tol = 6 / MAP.s;
+    const tol = CadoraCursor.reach(S) / MAP.s;
     const arr = ents();
     const idxs = queryIndices(p, tol);
     let bestGeom = null, bestGeomD = tol, bestGeomIdx = -1;
@@ -2386,16 +2408,8 @@
       const c = w2s(cursor);
       const wantsPick = r && (r.type === 'select' || r.type === 'entity');
       const wantsPoint = wantsPointReq(r);
-      ctx.strokeStyle = space.mode === 'model' ? '#ffffff' : '#1d232b'; ctx.lineWidth = 1;
-      const cx = Math.round(c.x) + 0.5, cy = Math.round(c.y) + 0.5;
-      const L = S.crossSize >= 100 ? Math.max(W, H) * 2 : Math.max(W, H) * S.crossSize / 100;
-      ctx.beginPath();
-      if (!wantsPick) {
-        ctx.moveTo(cx - L, cy); ctx.lineTo(cx - 5, cy); ctx.moveTo(cx + 5, cy); ctx.lineTo(cx + L, cy);
-        ctx.moveTo(cx, cy - L); ctx.lineTo(cx, cy - 5); ctx.moveTo(cx, cy + 5); ctx.lineTo(cx, cy + L);
-      }
-      if (!wantsPoint) ctx.rect(cx - 5, cy - 5, 10, 10);
-      ctx.stroke();
+      const u0 = P(cursor.x, cursor.y), ax = (v) => { const a = w2s(P(u0.x + v.x, u0.y + v.y)); return [a.x - c.x, a.y - c.y]; };
+      CadoraCursor.draw(ctx, { x: c.x, y: c.y, w: W, h: H, S, pick: wantsPick, point: wantsPoint, bg: space.mode === 'model' ? CadoraCursor.MODEL : CadoraCursor.PAPER, axes: [[...ax(ucsVec(P(1, 0))), 'x'], [...ax(ucsVec(P(0, 1))), 'y']] });
       if (snapHit) drawSnapMarker(snapHit);
       else if (trackHit) {
         const l = trackHit.lines[0];
@@ -2424,7 +2438,8 @@
         html += ` <span class="dynbox">${fmt(hv)}</span>`;
       } else {
         const d = G.dist(r.base, cursor), a = G.deg(G.normAng(G.angle(r.base, cursor)));
-        html += ` <span class="dynbox">${fmt(d)}</span> <span class="dynbox">${a.toFixed(0)}°</span>`;
+        if (r.sizes) { const [w, h] = r.sizes(cursor); html += ` <span class="dynbox">${fmt(w)}</span> × <span class="dynbox">${fmt(h)}</span>`; }
+        else html += ` <span class="dynbox">${fmt(d)}</span> <span class="dynbox">${a.toFixed(0)}°</span>`;
       }
     } else if (S.dynDim !== false && r.turn && r.turn.now != null) html += ` <span class="dynbox">${r.turn.now.toFixed(0)}°</span>`;
     else if (S.dynDim !== false && r.reach) { const d = View3D.reach(r.reach); if (d) html += ` <span class="dynbox">${fmt(d)}</span>`; }
@@ -2752,7 +2767,7 @@
         c('Load Application...', 'APPLOAD'), c('Run Script...', 'SCRIPT'), c('Visual LISP Editor', 'VLISP'), c('Plugins...', 'PLUGINS'), c('Action Recorder', 'ACTRECORD'), '-',
         c('Data Extraction...', 'DATAEXTRACTION'), c('Count', 'COUNTLIST'), c('Compare Drawings', 'DWGCOMPARE'), c('Check Drawing...', 'DRAWCHECK'), c('Check Standards', 'STDCHECK'), c('Layer Translator', 'LAYERTRANSLATOR'), c('QuickCalc', 'QUICKCALC'), '-',
         c('2D Drawing from 3D Solids', '3DTO2D'), c('Rebuild 3D from Views...', 'REBUILD'), '-',
-        c('AI Assistant', 'ASSISTANT'), '-', c('Drafting Settings...', 'DSETTINGS'), c('System Variables...', 'SYSVDLG'), c('Options...', 'OPTIONS')]],
+        c('AI Assistant', 'ASSISTANT'), '-', c('Drafting Settings...', 'DSETTINGS'), c('Cursor Style', 'CURSORSTYLE'), c('Cursor Colour', 'CURSORCOLOR'), c('System Variables...', 'SYSVDLG'), c('Options...', 'OPTIONS')]],
       ['Draw', [c('Line', 'LINE'), c('Ray', 'RAY'), c('Construction Line', 'XLINE'), c('Multiline', 'MLINE'), '-', c('Polyline', 'PLINE'), c('3D Polyline', 'POLY3D'), c('Polygon', 'POLYGON'), c('Rectangle', 'RECTANG'), c('Helix', 'HELIX'), '-',
         c('Arc', 'ARC'), c('Circle', 'CIRCLE'), c('Donut', 'DONUT'), c('Spline', 'SPLINE'), c('Ellipse', 'ELLIPSE'), '-',
         sub('Block', [c('Make...', 'BLOCK'), c('Write Block...', 'WBLOCK'), c('Define Attributes...', 'ATTDEF'), c('Base', 'BASE')]), c('Table...', 'TABLE'),
@@ -2989,6 +3004,7 @@
       renderAC(); return;
     }
     if (ev.key === 'ArrowUp' && !cmd && recentCmds.length && !cmdInput.value) { ev.preventDefault(); cmdInput.value = recentCmds[0]; }
+    if (ev.key === 'Tab' && cmd && cmd.req && cmd.req.tabNext && isNum(cmdInput.value.trim())) { ev.preventDefault(); const v = cmdInput.value; cmdInput.value = ''; hideAC(); submit(v); return; }      // length, Tab, width
     if (ev.key === 'Tab' && acItems.length) { ev.preventDefault(); cmdInput.value = acItems[Math.max(0, acIdx)].name; hideAC(); }
   });
   cmdInput.addEventListener('input', () => { updateAC(); updateTooltip(); if (!S.cmdLine) { S.cmdLine = true; syncStatus(); } syncCmdMini(); });
@@ -3009,7 +3025,7 @@
       if (propLiveSnap) { restore(propLiveSnap); propLiveSnap = null; refreshAll(); if (inField) t.blur(); return; }
       if (editHatchId != null && !$('#palHatch').hidden) { finishHatchEditor(false); return; }
       if (inField) { t.blur(); return; }
-      cmdInput.value = '';
+      cmdInput.value = ''; ahead.length = 0;
       if (cmd) cancelCommand('one');
       else if (win) { win = null; render(); }
       else if (selection.size) { selection.clear(); refreshSelectionUI(); render(); }
@@ -3442,7 +3458,7 @@
     hatch: () => [
       { sec: 'Pattern', rows: [enumF('pattern', 'Pattern name', () => Object.keys(HATCH_PATTERNS), 'ANSI31'), degF('angle', 'Angle'), numF('scale', 'Scale', 0, true)] },
       { sec: 'Misc', rows: [boolF('anno', 'Annotative')] },
-      { sec: 'Geometry', rows: [roF('Area', (e) => fmt(Math.abs(Ent.hatchArea(e.loops)))), roF('Boundaries', (e) => e.loops.length)] },
+      { sec: 'Geometry', rows: [roF('Area', (e) => fmt(Math.abs(Ent.hatchArea(e.loops)))), roF('Boundaries', (e) => e.loops.length), roF('Follows boundary', (e) => (e.assoc ? 'Yes' : 'No'))] },
     ],
     spline: () => [
       { sec: 'Misc', rows: [boolF('closed', 'Closed')] },
@@ -3987,8 +4003,8 @@
   $$('#dlgSettings [data-stab]').forEach((b) => {
     b.onclick = () => selectSettingsTab(b.dataset.stab);
   });
-  const STR_SETTINGS = new Set(['uiStyle', 'uiMode', 'view3dQuality', 'iconSize']);
-  const DEFAULT_TRUE_BOOL = new Set(['dynPointer', 'dynDim', 'dynPrompts', 'menuBar']);
+  const STR_SETTINGS = new Set(['uiStyle', 'uiMode', 'view3dQuality', 'iconSize', 'cursorStyle', 'cursorColor']);
+  const DEFAULT_TRUE_BOOL = new Set(['dynPointer', 'dynDim', 'dynPrompts', 'menuBar', 'cursorAuto']);
   function loadSettingsDialog() {
     $$('#dlgSettings [data-set]').forEach((el) => {
       const k = el.dataset.set;
@@ -3996,6 +4012,7 @@
       else el.value = S[k];
     });
     $$('#dlgSettings [data-osnap]').forEach((cb) => { cb.checked = !!S.osnapModes[cb.dataset.osnap]; });
+    CadoraCursor.preview();
   }
   $('#dsOk').onclick = () => {
     $$('#dlgSettings [data-set]').forEach((el) => {
@@ -4006,6 +4023,7 @@
     });
     S.precision = Math.min(8, Math.round(S.precision));
     S.crossSize = Math.max(1, Math.min(100, Math.round(S.crossSize)));
+    { const n = CadoraCursor.norm(S); S.cursorStyle = n.style; S.cursorWidth = n.width; S.pickBox = n.box; }
     Ent.precision = S.precision;
     $$('#dlgSettings [data-osnap]').forEach((cb) => { S.osnapModes[cb.dataset.osnap] = cb.checked; });
     if (S.ortho && S.polar) S.polar = false;
@@ -4135,7 +4153,7 @@
   }
   $('#viewport').appendChild(blockBar);
   function syncBlockBar() { blockBar.hidden = !blockEdit(); }
-  function switchTab(i) { if (i === activeTab || !tabs[i]) return; stashTab(); showTab(i); }
+  function switchTab(i) { if (i === activeTab || !tabs[i]) return; ahead.length = 0; stashTab(); showTab(i); }
   /* switching tabs by hand: going from a changed Block Editor back to its drawing would show the old
      block there, so ask first, as BCLOSE does (Yes saves the block and keeps the editor open) */
   async function userSwitchTab(i) {
@@ -5105,7 +5123,7 @@
   }
   function editAnonBlockText(e, worldPt) {
     if (!e || e.type !== 'insert' || !isEditable(e) || !e.name.startsWith('*') || !doc.blocks[e.name]) return false;
-    const tol = (window.View3D && View3D.active()) ? 1e9 : 6 / MAP.s;
+    const tol = (window.View3D && View3D.active()) ? 1e9 : CadoraCursor.reach(S) / MAP.s;
     const target = findAnonBlockText(e, worldPt, tol);
     if (!target) return false;
     const spec = editorSpecFor(target.worldChild);
@@ -6537,7 +6555,7 @@
       trackPoint: (w) => { ptMod = null; const l = cmd && cmd.plane ? Ent.planeFrom3D(cmd.plane, w) : w; toggleTracked({ x: l.x, y: l.y, _w: { x: w.x, y: w.y, z: w.z || 0 } }); updatePrompt(); },
       tracked: () => tracked, toggleTracked, findSnapAt, drawSnapMarkerOn: (g, x, y, k) => drawSnapMarker({ k }, g, { x, y }), labelOn: (g, t, x, y, c) => label(t, x, y, c, g),
       w2s, s2w, pickAllAt, gripAt, selectDone, hoverId: () => hoverId, setHoverHighlight: (id) => { hoverId = id; render(); },
-      typeNames: TYPE_NAMES, setWorkspace, applyUiTheme, saveSettings: autosave, proxyEnts: () => proxyEnts(),
+      typeNames: TYPE_NAMES, setWorkspace, jobStart, jobEnd, applyUiTheme, saveSettings: autosave, openSettingsTab, render, proxyEnts: () => proxyEnts(),
     },
   };
   setTimeout(() => {

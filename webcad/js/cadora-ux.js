@@ -468,6 +468,8 @@ const CadoraUX = (() => {
           }),
         });
       }
+    } else if (e.type === 'hatch' && gi > 0) {
+      for (const a of HatchEdit.actions(e, gi - 1)) acts.push({ label: a.label, fn: () => W().recordChange(() => W().api.replace(e.id, a.make())) });
     } else if (e.type === 'line') {
       acts.push({ label: 'Lengthen', fn: () => W().startCommand('LENGTHEN') });
     } else if (e.type === 'circle' || e.type === 'arc') {

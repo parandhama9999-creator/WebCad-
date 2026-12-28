@@ -71,6 +71,8 @@
     const pl = Ent.hasPlane(e) ? e.plane : { o: obj([0, 0, 0]), x: obj([1, 0, 0]), y: obj([0, 1, 0]) };
     return settle(S3().transformEnt3D({ ...e, plane: pl }, M));
   }
+  /* names of blocks that had to change on the way into this drawing */
+  const renamed = (clip, back) => { const n = back.names || {}; return Object.keys(n).length ? clip.map((e) => ({ ...e, ...(e.type === 'insert' && n[e.name] ? { name: n[e.name] } : {}), ...(e._pic && n[e._pic.name] ? { _pic: { ...e._pic, name: n[e._pic.name] } } : {}) })) : clip; };
   /* new objects; a dimension that was tied to a copied object is tied to the new copy of it */
   function addAll(api, list) {
     const ids = new Map(), dims = [];
@@ -106,23 +108,22 @@
     take(api, ids, b); ids.forEach((id) => api.remove(id)); api.log(`${ids.length} object(s) cut to clipboard with base point ${told(b)}.`);
   }
   function* PASTECLIP(api) {
-    const clip = read(api); if (!clip) return; const put = placing(clip), all = (face, p) => { const M = put(face).at(p); return clip.map((e) => moved(e, M)); };
-    const back = api.bringDefs(); let done = false;
-    try { const r = yield* ask(all); if (r) { addAll(api, all(...r)); done = true; } } finally { if (!done) back(); }      // (also after Esc)
+    let clip = read(api); if (!clip) return; const back = api.bringDefs(); clip = renamed(clip, back); let done = false;      // first the blocks and styles: without them an insertion has no size, and the base point would be its own point, which can be far from what it shows
+    try { const put = placing(clip), all = (face, p) => { const M = put(face).at(p); return clip.map((e) => moved(e, M)); }, r = yield* ask(all); if (r) { addAll(api, all(...r)); done = true; } } finally { if (!done) back(); }      // (also after Esc)
   }
   function* PASTEORIG(api) {
-    const clip = read(api); if (!clip) return; api.bringDefs(); addAll(api, clip); api.log(`${clip.length} object(s) pasted at their original coordinates.`);
+    let clip = read(api); if (!clip) return; clip = renamed(clip, api.bringDefs()); addAll(api, clip); api.log(`${clip.length} object(s) pasted at their original coordinates.`);
   }
   function* PASTEBLOCK(api) {
-    const clip = read(api); if (!clip) return;
-    const put = placing(clip), flat = clip.every((e) => !SPACE.has(e.type)); let n = 1; while (api.blocks()['A$C' + n]) n++; const name = 'A$C' + n;
+    let clip = read(api); if (!clip) return;
+    const back = api.bringDefs(); clip = renamed(clip, back); const put = placing(clip), flat = clip.every((e) => !SPACE.has(e.type)); let n = 1; while (api.blocks()['A$C' + n]) n++; const name = 'A$C' + n;
     const strip = (e) => { const { id, assoc, ...t } = e; return t; };
     // flat objects are drawn on the XY plane of the block and the insertion carries the plane; solids are turned inside the block
     const flatOut = (f) => [f.x[0], f.y[0], f.n[0], 0, f.x[1], f.y[1], f.n[1], 0, f.x[2], f.y[2], f.n[2], 0, 0, 0, 0, 1];
     const define = (w) => { const T = w.at([0, 0, 0]), M = flat ? S3().mmul(flatOut(w.f), T) : T; api.defineBlock(name, { base: { x: 0, y: 0 }, ents: clip.map((e) => strip(moved(e, M))) }); };
     const insert = (w, p) => (flat ? settle({ type: 'insert', name, x: 0, y: 0, sx: 1, sy: 1, rot: 0, plane: { o: obj(p), x: obj(w.f.x), y: obj(w.f.y) } }) : { type: 'insert', name, x: p[0], y: p[1], ...(Math.abs(p[2]) > 1e-9 ? { z: p[2] } : {}), sx: 1, sy: 1, rot: 0 });
     let key = ''; const show = (face, p) => { const w = put(face), k = JSON.stringify([w.f, w.src]); if (k !== key) { key = k; define(w); } return [insert(w, p)]; };
-    const back = api.bringDefs(); let done = false;
+    let done = false;
     try { const r = yield* ask(show); if (r) { api.add(show(...r)[0]); done = true; api.log(`Pasted as block ${name}.`); } } finally { if (!done) back(); }
   }
 

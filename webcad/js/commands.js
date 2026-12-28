@@ -173,7 +173,16 @@ const Commands = (() => {
     let b = null;
     for (;;) {
       api.preview = (c) => { const q = un(c); return Math.abs(q.x - a.x) > 1e-9 && Math.abs(q.y - a.y) > 1e-9 ? [makeRect(c)] : []; };
-      b = yield req('point', 'Specify other corner point or [Area/Dimensions/Rotation]', { base: a, options: ['Area', 'Dimensions', 'Rotation'] });
+      const sizes = (c) => { const q = un(c); return [Math.abs(q.x - a.x), Math.abs(q.y - a.y)]; };
+      b = yield req('point', 'Specify other corner point, type the length, or [Area/Dimensions/Rotation]', { base: a, options: ['Area', 'Dimensions', 'Rotation'], sizes, tabNext: true });
+      /* a number is the length; then the width is asked for. The pointer shows to which side; a click gives the width too */
+      if (isPt(b) && b.typed) {
+        const len = G.dist(a, b), on = (c) => { const q = un(c); return at(q.x >= a.x ? len : -len, q.y - a.y); }; if (!(len > 1e-9)) return;
+        api.preview = (c) => (Math.abs(un(c).y - a.y) > 1e-9 ? [makeRect(on(c))] : []);
+        const h = yield req('point', `Length ${f(len)}. Type the width or click`, { base: a, sizes: (c) => [len, sizes(c)[1]], tabNext: true });
+        if (!isPt(h)) return; if (h.typed) { const q = un(h), w = G.dist(a, h); b = at(q.x >= a.x ? len : -len, q.y >= a.y ? w : -w); } else b = on(h);
+        break;
+      }
       if (opt(b) === 'Rotation') {
         const ang = yield req('angle', `Specify rotation angle <${f(rotDeg)}>`, { base: a, default: rotDeg });
         if (typeof ang === 'number') { rotDeg = ang; S.rectRot = ang; }
@@ -1257,11 +1266,21 @@ const Commands = (() => {
     api.highlight = edgeIds || [];
     // trim one object at a point; returns the ids of what is left, or null
     const undoLog = [];
+    /* the part of a hatch around the point, between the cutting edges. The net of edges is kept while nothing changes */
+    let hatchNet = null;
+    const hatchParts = (id, pt) => { const h = api.get(id), n = api.allEntities ? api.allEntities().length : -1; if (!hatchNet || hatchNet.h !== h || hatchNet.n !== n || hatchNet.edges !== edgeIds) hatchNet = { h, n, edges: edgeIds, net: HatchEdit.net(h.loops, cuttingPrims(api, edgeIds, id)) }; return HatchEdit.split(hatchNet.net, pt); };
     const trimAt = (id, pt, quiet) => {
       let e = Ent.openCurve(api.get(id));
       if (!e) return null;
       if (!api.editable(e.id)) { if (!quiet) api.log('Object is on a locked layer.'); return null; }
+      if (e.type !== 'hatch') hatchNet = null;
       const origSnap = api.get(id);
+      if (e.type === 'hatch') {
+        const c = hatchParts(id, pt);
+        if (!c) { if (!quiet) api.log('Object does not intersect a cutting edge.'); return null; }
+        if (c.whole) { if (!allowWhole) { if (!quiet) api.log('Object does not intersect a cutting edge.'); return null; } api.remove(id); undoLog.push({ removed: [origSnap], addedIds: [] }); return []; }
+        const { assoc, ...rest } = origSnap; api.replace(id, { ...rest, loops: c.rest }); undoLog.push({ replaced: origSnap }); return [id];
+      }
       let extra = [];
       if (e.type === 'pline') {
         // explode polyline, trim the picked segment
@@ -1303,13 +1322,15 @@ const Commands = (() => {
       api.log(n ? `${n} segment${n > 1 ? 's' : ''} trimmed.` : 'Nothing to trim there.');
     };
     const undoOne = (entry) => {
-      if (!entry) return;
+      if (!entry) return; hatchNet = null;
+      if (entry.replaced) { api.replace(entry.replaced.id, entry.replaced); return; }
       if (entry.batch) { for (let i = entry.batch.length - 1; i >= 0; i--) undoOne(entry.batch[i]); return; }
       for (const id of entry.addedIds || []) api.remove(id);
       for (const ent of entry.removed || []) { const t = { ...ent }; delete t.id; api.add(t); }
     };
     const piecesAt = (he, c, hid) => {
       if (!he) return []; he = Ent.openCurve(he);
+      if (he.type === 'hatch') { const h = hatchParts(hid, c), l = h && (h.whole ? (allowWhole ? he.loops : []) : h.cut); return (l || []).map((pts) => ({ type: 'pline', closed: true, pts, _color: '#ff6b6b', _dash: [5, 3], _width: 2.5, ...(he.plane ? { plane: he.plane } : {}) })); }
       if (he.type === 'pline') {
         const parts = Ent.explode(he);
         let best = 0, bd = Infinity;
@@ -2178,7 +2199,7 @@ const Commands = (() => {
   }
 
   function* HATCH(api) {
-    const groups = [];
+    const groups = [], ties = [];      // ties: what each area was made from, so that the hatch can follow it
     const S = api.S;
     const mk = (extraLoops) => S.hatchPattern === 'GRADIENT'
       ? { type: 'hatch', pattern: 'SOLID', grad: { type: S.gradType || 'linear', c1: S.gradC1 || '#1e64c8', c2: S.gradC2 || '#ffffff', angle: G.rad(S.hatchAngle || 0) }, anno: !!S.annoNew, loops: extraLoops || groups.flat() }
@@ -2195,23 +2216,23 @@ const Commands = (() => {
         };
         const r = yield req('point', groups.length ? 'Pick internal point or <done>' : 'Pick internal point', { options: groups.length ? ['Select', 'Undo'] : ['Select'], noSnap: true });
         if (r == null) break;
-        if (opt(r) === 'Undo') { groups.pop(); continue; }
+        if (opt(r) === 'Undo') { groups.pop(); ties.pop(); continue; }
         if (opt(r) === 'Select') {
           const ids = yield req('select', 'Select closed objects (polylines, circles, ellipses)');
           const selEnts = (ids || []).map((id) => api.get(id)).filter(Boolean);
           const loops = selEnts.map((e) => Ent.closedPolygon(e)).filter(Boolean);
           if (!loops.length) api.log('No closed objects selected.');
-          else { groups.push(loops); if (!groups.plane && selEnts[0] && selEnts[0].plane) groups.plane = Ent.clone(selEnts[0].plane); }
+          else { groups.push(loops); ties.push({ loops, ids: selEnts.filter((e) => Ent.closedPolygon(e)).map((e) => e.id) }); if (!groups.plane && selEnts[0] && selEnts[0].plane) groups.plane = Ent.clone(selEnts[0].plane); }
           continue;
         }
         if (!isPt(r)) continue;
         const res = findBoundary(api, r);
         if (res && res.error) { api.log(res.error); continue; }
         if (!res) { api.log('Valid hatch boundary not found. Make sure the area is fully closed, and zoom so it is on screen.'); continue; }
-        groups.push(res.loops);
+        groups.push(res.loops); ties.push({ loops: res.loops, seed: r });
         api.log(`Boundary found${res.loops.length > 1 ? ` (${res.loops.length - 1} island${res.loops.length > 2 ? 's' : ''})` : ''}.`);
       }
-      if (groups.length) { const hh = api.add({ ...mk(), ...(groups.plane ? { plane: groups.plane } : {}) }); api.reorder([hh.id], 'back'); }
+      if (groups.length) { const hh = api.add({ ...mk(), ...(groups.plane ? { plane: groups.plane } : {}) }); const tie = hh.plane ? null : HatchEdit.link(ties, api.visibleEntities()); if (tie) hh.assoc = tie; api.reorder([hh.id], 'back'); }
     } finally { api.showHatchPanel(false); }
   }
 

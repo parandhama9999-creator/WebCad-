@@ -224,11 +224,20 @@
         <div class="stabpane" role="tabpanel" data-stabpane="4" hidden>
           <fieldset><legend>Units &amp; Drawing Display</legend>
             <label>Decimal places <input type="number" min="0" max="8" step="1" data-set="precision"></label>
-            <label>Crosshair size (%) <input type="number" min="1" max="100" step="1" data-set="crossSize"></label>
             <label>Linetype scale <input type="number" step="any" min="0" data-set="ltScale"></label>
             <label>Text height <input type="number" step="any" min="0" data-set="textHeight"></label>
             <label>Dimension text height <input type="number" step="any" min="0" data-set="dimHeight"></label>
             <label class="chk"><input type="checkbox" data-set="lwt"> Display lineweight</label>
+          </fieldset>
+          <fieldset id="dsCursorSet"><legend>Cursor (2D and 3D)</legend>
+            <canvas id="dsCursor" width="300" height="84" role="img" aria-label="The cursor on a dark and on a light ground"></canvas>
+            <label>Style <select data-set="cursorStyle"><option value="cross">Crosshair with box</option><option value="plain">Crosshair without box</option><option value="dot">Crosshair with centre dot</option><option value="axes">Crosshair in axis colours</option><option value="arrow">Arrow</option></select></label>
+            <label class="chk"><input type="checkbox" data-set="cursorAuto"> Automatic colour</label>
+            <label>Colour <input type="color" data-set="cursorColor"></label>
+            <label>Crosshair size (%) <input type="number" min="1" max="100" step="1" data-set="crossSize"></label>
+            <label>Line width (pixels) <input type="number" min="1" max="3" step="1" data-set="cursorWidth"></label>
+            <label>Pick box (pixels) <input type="number" min="4" max="40" step="1" data-set="pickBox"></label>
+            <label class="chk"><input type="checkbox" data-set="cursorDash"> Dashed lines</label>
           </fieldset>
         </div>
         <div class="dlg-buttons"><button id="dsOk" class="btn primary">OK</button><button id="dsCancel" class="btn">Cancel</button></div>
@@ -447,7 +456,7 @@
         <div class="about-title" id="aboutTitle">Cadora</div>
         <div class="about-by">by Parandama Systems</div>
         <div class="about-tagline">Precision CAD for engineering and manufacturing</div>
-        <div class="about-sub" id="aboutSub">Version 1.2.165 · Commercial Edition</div>
+        <div class="about-sub" id="aboutSub">Version 1.2.166 · Commercial Edition</div>
       </div></div>
       <button class="about-x" data-about-close aria-label="Close">&times;</button>
     </div>
@@ -530,6 +539,7 @@
 <script src="js/textfmt.js"></script>
 <script src="js/shxfonts.js"></script>
 <script src="js/entities.js"></script>
+<script src="js/hatchedit.js"></script>
 <script src="js/core.js"></script>
 <script src="js/io.js"></script>
 <script src="js/dxf2000.js"></script>
@@ -538,6 +548,7 @@
 <script src="js/dwg.js"></script>
 <script src="js/desktop.js"></script>
 <script src="js/commands.js"></script>
+<script src="js/cursor.js"></script>
 <script src="js/constraints.js"></script>
 <script src="js/cadora-plus.js"></script>
 <script src="js/smart.js"></script>

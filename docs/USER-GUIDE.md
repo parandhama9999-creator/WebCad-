@@ -83,6 +83,8 @@ Cadora follows standard AutoCAD 2027 drafting ergonomics so existing CAD users f
 - **One-Shot Snaps & Modifiers:** Type `FROM` (base point + offset), `M2P` / `MTP` (midpoint between two points), or `END`/`MID`/`CEN`/`INT`/`PER`/`TAN`/`QUA` during any point prompt, or `Ctrl`/`Shift` + right-click on the canvas.
 - **Object Snap Tracking (`F11`):** Hover over snap points to acquire tracking markers and intersect horizontal/vertical/polar paths.
 - **ISODRAFT / APERTURE:** Toggle isometric drafting planes (`Left`/`Top`/`Right`) or adjust pick/snap aperture size.
+- **CURSORSIZE:** Size of the crosshair in the 2D and 3D views, 1 to 100 percent of the window. The same setting is *Crosshair size (%)* in the settings window.
+- **CURSORSTYLE** (`CURSOR`), **CURSORCOLOR**, **PICKBOX:** Style of the cursor (box, plain, dot, axis colours, arrow), its line width and dashes, its colour, and the size of the pick box in pixels. A larger pick box also picks objects that are farther from the pointer. *Settings* in `CURSORSTYLE` opens the window with all of them.
 
 ### Selection Methods
 - **Pick:** Left-click an object; `Shift+click` removes from selection.
@@ -99,12 +101,16 @@ Cadora follows standard AutoCAD 2027 drafting ergonomics so existing CAD users f
 
 - **`LINE` (`L`):** Multi-segment straight lines with `[Close/Undo]`.
 - **`PLINE` (`PL`):** Connected line & arc polyline (`[Arc/Close/Halfwidth/Length/Undo/Width]`).
-- **`RECTANG` (`REC`):** Axis-aligned or rotated rectangles supporting `[Chamfer/Fillet/Width/Area/Dimensions/Rotation]`.
+- **`RECTANG` (`REC`):** Axis-aligned or rotated rectangles supporting `[Chamfer/Fillet/Width/Area/Dimensions/Rotation]`. Click two corners, or click the first corner, type the length, press Tab, type the width and press Enter; the pointer shows to which side the rectangle goes.
 - **`CIRCLE` (`C`):** Center-Radius, Center-Diameter, `[2P/3P/Ttr (tan-tan-radius)/TTT (tan-tan-tan)]`.
 - **`ARC` (`A`):** All 11 AutoCAD-style arc modes (3-Point, Start-Center-End/Angle/Length, Start-End-Angle/Direction/Radius, Center-Start-End/Angle/Length, Continue tangent from last line/arc).
 - **`ELLIPSE` (`EL`), `POLYGON` (`POL`):** Inscribed / Circumscribed / Edge polygons with optional center marks.
 - **`SPLINE` (`SPL`), `XLINE` (`XL`), `RAY`, `POINT` (`PO`), `DONUT` (`DO`), `REVCLOUD`, `WIPEOUT`, `3DPOLY` (`3DP`), `SKETCH`, `SOLID`, `TRACE2D`, `BREAKLINE`:** Complete construction, spline, revision, and Express-style shapes.
 - **`HATCH` (`H`) & `BOUNDARY` (`BO`):** Patterns (`SOLID`, `ANSI31`–`ANSI37`, `BRICK`, `NET`, `DOTS`, `DASH`, `SQUARE`, custom gradients) with automatic closed-loop and **island detection**, `HATCHEDIT` (`HE`), `HATCHGENERATEBOUNDARY`, `HATCHSETBOUNDARY`, `HATCHSETORIGIN`, and `REGION`.
+  - **Follow the boundary:** a new hatch remembers the objects around it and goes along when they are moved or changed. If one of them is erased, the hatch stays as it is.
+  - **Adjust the outline:** click the hatch, then drag a square grip (corner) or a rhombic grip (edge, arc, radius). Rest on a grip for *Add Vertex*, *Remove Vertex*, *Convert to Arc* and *Convert to Line*. The square in the middle moves the whole hatch.
+  - **Cut it:** `TRIM`, `Enter`, then click the part of the hatch that should go. Lines, circles and polylines that cross the hatch are the edges.
+  - A hatch that is trimmed or dragged by its grips no longer follows. `HATCHSETBOUNDARY` ties a hatch to a closed object again.
 
 ---
 

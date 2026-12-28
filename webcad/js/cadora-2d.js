@@ -49,6 +49,14 @@
     api.log(`APERTURE set to ${px} px.`);
   }
 
+  function* CURSORSIZE(api) {
+    const cur = api.S.crossSize || 5, v = yield req('number', `Crosshair size in percent of the window, 2D and 3D (1-100) <${cur}>`, { default: cur });
+    if (typeof v !== 'number' || !isFinite(v)) return;
+    api.S.crossSize = Math.max(1, Math.min(100, Math.round(v)));
+    if (W()._int && W()._int.saveSettings) W()._int.saveSettings();
+    api.log(`Crosshair size: ${api.S.crossSize}%.`);
+  }
+
   /* ---------------- Modify, Layers & Space ---------------- */
   function* COPYTOLAYER(api) {
     const ids = yield* sel(api, 'Select objects to copy to another layer');
@@ -223,10 +231,10 @@
     if (!br || !br.id) return;
     const b = api.get(br.id);
     let loop = null;
-    if (b && b.type === 'pline' && b.pts && b.pts.length >= 3) loop = b.pts.map((p) => P(p.x, p.y));
-    else if (b && b.type === 'circle') loop = Array.from({ length: 48 }, (_, i) => G.polar(P(b.cx, b.cy), (i * G.TAU) / 48, b.r));
-    if (!loop) { api.log('Boundary must be a closed polyline or circle.'); return; }
-    api.replace(h.id, { ...h, loops: [loop] });
+    if (b) loop = Ent.closedPolygon(b);
+    if (!loop) { api.log('Boundary must be a closed object, such as a polyline or circle.'); return; }
+    const { assoc, ...rest } = h, tie = HatchEdit.link([{ loops: [loop], ids: [b.id] }], api.visibleEntities());
+    api.replace(h.id, { ...rest, loops: [loop], ...(tie ? { assoc: tie } : {}) });
     api.log('Hatch boundary updated.');
   }
 
@@ -552,6 +560,7 @@
   Object.assign(Commands.defs, {
     SELECT: [SELECT, 'Place selected objects in the selection set'],
     ISODRAFT: [ISODRAFT, 'Toggle isometric drafting plane (Left, Top, Right, Orthographic)'],
+    CURSORSIZE: [CURSORSIZE, 'Size of the crosshair in the 2D and 3D views, 1 to 100 percent of the window'],
     APERTURE: [APERTURE, 'Set object snap target box radius in pixels'],
     COPYTOLAYER: [COPYTOLAYER, 'Copy selected objects to another layer'],
     CHSPACE: [CHSPACE, 'Move objects between model space and paper space'],

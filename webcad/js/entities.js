@@ -2451,6 +2451,7 @@ const Ent = (() => {
       case 'hatch': {
         const b = bbox(e);
         mover((b.x1 + b.x2) / 2, (b.y1 + b.y2) / 2);
+        if (typeof HatchEdit !== 'undefined') g.push(...HatchEdit.grips(e));      // corners, edges and curves of the outline
         break;
       }
       case 'dim':
@@ -2576,6 +2577,7 @@ const Ent = (() => {
       }
       case 'hatch': {
         t.loops = e.loops.map((l) => l.map((p) => G.ap(m, p)));
+        if (e.assoc && e.assoc.seed) t.assoc = { ...e.assoc, seed: { p: e.assoc.seed.p.map((p) => p && G.ap(m, p)) } };
         if (e.pat) {
           t.pat = e.pat.map((f) => { const o = mp(f.ox, f.oy); return { ...f, a: G.deg(dirAng(G.rad(f.a))), ox: o.x, oy: o.y, dx: f.dx * s, dy: f.dy * s * (mirrored ? -1 : 1), dash: f.dash ? f.dash.map((d) => d * s) : f.dash }; });
         } else {

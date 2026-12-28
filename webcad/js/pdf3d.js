@@ -957,14 +957,15 @@ const Pdf3D = (() => {
     const made3 = able(r) ? yield* build(api, r) : null, off3 = !!made3 && unlike(made3), solids = made3 && !off3 ? made3.solids : [];
     for (const [nm, c, lt] of Object.values(LAYERS)) if (!api.layerExists(nm)) api.allLayers().push({ ...W().newLayer(nm, c), ...(lt ? { lt } : {}) });
     /* From here on nothing waits any more, so that all of it is one step of undo. It is put beside what the drawing already holds */
-    const old = W().doc.entities.length ? W().extents() : null, dx = old && Number.isFinite(old.x2) ? old.x2 + page.w * k * 0.1 : 0, ents = drawing(r.S, k), move = G.mTranslate(dx, 0); for (const e of ents) api.add(dx ? Ent.transform(e, move) : e);
+    const old = W().doc.entities.length ? W().extents() : null, has = !!old && Number.isFinite(old.x2), dx = has ? old.x2 + page.w * k * 0.1 : 0, tall = page.h * k, next = has ? W().doc.entities.reduce((m, e) => { let b; try { b = Ent.bbox(e); } catch (x) { return m; } return b && b.x2 > m.x2 ? b : m; }, { x2: -Infinity, y1: 0, y2: 0 }) : null, dy = has && (next.y1 > 2 * tall || next.y2 < -tall) ? next.y1 : 0, ents = drawing(r.S, k), move = G.mTranslate(dx, dy), ids = ents.map((e) => api.add(dx || dy ? Ent.transform(e, move) : e).id);      // level with the object it stands beside, when that lies far from the origin
     api.log(`${name || 'PDF'}: ${ents.length} objects, ${k === 1 ? 'full size' : `in real size (1 mm on the paper is ${+k.toFixed(4)})`}, sorted into layers.`);
     if (solids.length) {
-      place(api, solids, made3.kind, P(dx + page.w * k, page.h * k / 2)); report(api, r, made3); show3d();
+      const made = place(api, solids, made3.kind, P(dx + page.w * k, dy + page.h * k / 2)); report(api, r, made3); show3d([...ids, ...made.map((e) => e.id)]);
     } else {
       if (off3) unlikeSay(api, made3); else api.log('The 3D of this drawing could not be read by itself: only the 2D was made. It works for turned parts, for parts with a front view and a top or side view level with it, and for flat parts with their thickness in words. For others use REBUILD: click inside each view.', 'hint');
-      W().zoomExtents && W().zoomExtents();
+      api.zoom.objects(ids);
     }
+    if (has) api.log('The drawing held other objects already. The new ones stand to the right of them; ZOOM Extents shows all.', 'hint');
     api.markDirty(); if (window.DrawCheckTool) window.DrawCheckTool.hint(api);
   }
   /* a solid that shows hardly more than half of the drawing is another part: better none than a wrong one */
@@ -984,7 +985,12 @@ const Pdf3D = (() => {
     const made = solids.map((s, i) => api.add({ ...Kernel.toEnt(Kernel.placed(s, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...to, 1]), solids.length > 1 ? `Part ${i + 1}` : name), layer: '3D', color: COLORS[i % COLORS.length] })), vol = solids.reduce((v, s) => v + Kernel.massProps(s).volume, 0), f = (v) => String(+v.toFixed(3));
     api.log(`3D: ${made.length} solid(s), ${hi.map((v, i) => f(v - lo[i])).join(' x ')}, volume ${f(vol)}.`); return made;
   }
-  function show3d() { W()._int.setWorkspace('3d', false); View3D.setStyle('Shaded with edges'); View3D.setView('SE Isometric', { instant: true }); if (W().zoomExtents) W().zoomExtents(); }
+  /* turns to the 3D view and to the new objects, however far from them the rest of the drawing lies. box: with the objects that lie in it */
+  function show3d(ids, box) {
+    W()._int.setWorkspace('3d', false); View3D.setStyle('Shaded with edges'); View3D.setView('SE Isometric', { instant: true }); const all = [...ids];
+    if (box) for (const e of W().api.visibleEntities()) { let b; try { b = Ent.bbox(e); } catch (x) { continue; } if (b && b.x1 >= box.x1 && b.x2 <= box.x2 && b.y1 >= box.y1 && b.y2 <= box.y2) all.push(e.id); }
+    if (!View3D.zoomer.objects(all)) W().zoomExtents();
+  }
   /* a page that holds only a picture: its lines can be traced, but the tracing of pictures does the rest, up to the solid */
   function* scanned(api, src) {
     api.log('There are no lines on this page: it is a scan or a photo. The best way is the PDF, DWG or DXF from the CAD program itself. Without it the picture can be traced: that gives the 2D drawing, and the 3D part where the views and numbers are clear enough.', 'hint');

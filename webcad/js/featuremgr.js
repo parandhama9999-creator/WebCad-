@@ -254,7 +254,6 @@ const FeatureMgr = (() => {
     if (picking) stopPicking();
     if (window.View3D && View3D.active && !View3D.active() && solids().length) View3D.setView('SW Isometric');
     const h = hintEl(); h.textContent = 'Click a flat face of a solid to sketch on it  ·  Esc cancels'; h.hidden = false;
-    document.querySelectorAll('#viewport canvas').forEach((cv) => { cv.style.cursor = 'crosshair'; });
     picking = {
       down: (ev) => {
         if (ev.button !== 0 || !ev.target || ev.target.tagName !== 'CANVAS' || !ev.target.closest('#viewport') || ev.target.id === 'vc3d') return;

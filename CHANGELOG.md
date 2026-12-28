@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.2.166
+- **`TRIM` cuts hatches**: click the part of a hatch that should go, up to the objects that cross it. The part is shown before the click. Holes, curves, gradients and solid fills are cut too; the hatch stays one object and keeps its pattern.
+- **The outline of a hatch has grips**: click a hatch and drag a corner, a whole edge, an arc, or the radius of a round outline or hole. The menu of a grip offers *Add Vertex*, *Remove Vertex*, *Convert to Arc* and *Convert to Line*.
+- **Hatches follow their boundary**: when the lines, circles or polylines around a new hatch are moved or changed, the hatch goes along, also in copies made together with the boundary. A hatch that is trimmed or whose own outline is dragged stands alone from then on. Properties shows *Follows boundary*.
+- `HATCHSETBOUNDARY` takes every closed object, with its arcs, and the hatch follows it.
+- **Crosshair size in 3D**: the size from the settings now counts in the 3D view too, and the crosshair has the same shapes there as in 2D. New command `CURSORSIZE` (1 to 100 percent).
+- **Style and colour of the cursor**: crosshair with a box, without a box, with a centre dot, in the colours of the axes, or an arrow. Any colour, line width 1 to 3 pixels, dashed lines, and the size of the pick box. All of it is in *Drafting Settings, Units & Display* with a picture of the cursor, and in `CURSORSTYLE`, `CURSORCOLOR` and `PICKBOX`. It counts in 2D, on layouts and in 3D. A colour that would not be seen on white paper gives way to a dark one there.
+- **Fixed: objects pasted into another drawing landed far away** when a block was among them whose own point lies far from what it shows (sheet frames often do). They now lie where you click. Pasted dimensions keep the look they had in the drawing they came from.
+- **`PDFTO3D`, `DRAWING3D`, tracing and `AIDRAWING`** turn the view to the new 3D part at once. Before, a drawing that held something far away showed only dots.
+- **Zoom All and Zoom Extents** tell when the objects lie so far apart that they look like dots, and where the few far ones are.
+- **`RECTANG` takes typed sizes**: click the first corner, type the length, press Tab (or Enter), type the width, press Enter. The pointer shows to which side the rectangle goes. The sizes are shown at the pointer while you draw. Two clicks work as before.
+- **Fixed: a command typed quickly after `UNION`, `SUBTRACT`, `INTERSECT` or `SLICE` could stop by itself** when the 3D result arrived. What you type meanwhile now waits for the result and then goes on. Esc drops it.
+
 ## v1.2.165
 - **Check a drawing (`DRAWCHECK`)**: compares what is written with what is drawn and lists the faults in a window. It works on drawings from a PDF and on drawings with dimensions. Nothing is changed until you press a button, and every change is one step of undo.
   - *Not to scale:* sizes, circles and holes that are drawn otherwise than they are written. **Redraw** moves the lines to the written size, with their dimensions, hatching and texts; **Redraw all sizes** does all of them. Or the number is changed instead.

@@ -1738,7 +1738,7 @@ const View3D = (() => {
   function pick2D(cx, cy) {
     if (!seg2d) return null;
     const r = rects().cv, sx = cx - r.left, sy = cy - r.top, c = cam();
-    let best = null, bd = 7, bz = Infinity;
+    let best = null, bd = CadoraCursor.reach(W().S) + 1, bz = Infinity;
     const v = new THREE.Vector3();
     /* projection matrix times view matrix, applied by hand: this runs over every segment of the drawing on each hover and click */
     c.updateMatrixWorld(); c.matrixWorldInverse.copy(c.matrixWorld).invert();
@@ -2880,9 +2880,12 @@ const View3D = (() => {
     drawGizmo(x);
     if (!mouse.in) return;
     const sx = mouse.x - r.left, sy = mouse.y - r.top;
-    x.strokeStyle = '#e6e9ee'; x.lineWidth = 1;
-    if (!st.orbit) { x.beginPath(); x.moveTo(sx - 18, sy); x.lineTo(sx + 18, sy); x.moveTo(sx, sy - 18); x.lineTo(sx, sy + 18); x.stroke(); x.strokeRect(sx - 4, sy - 4, 8, 8); }
-    else { x.beginPath(); x.arc(sx, sy, 10, 0.3, Math.PI * 1.7); x.stroke(); }
+    if (!st.orbit) {      // the cursor of the 2D view, with the same settings
+      const q = I().req(), S = W().S, axes = [];
+      if (S.cursorStyle === 'axes') { const a = W().doc.ucs && W().doc.ucs.ang || 0, t = st.target, o = toScreen([t.x, t.y, t.z]), k = st.halfH * 0.2; for (const [n, d] of [['x', [Math.cos(a), Math.sin(a), 0]], ['y', [-Math.sin(a), Math.cos(a), 0]], ['z', [0, 0, 1]]]) { const s = toScreen([t.x + d[0] * k, t.y + d[1] * k, t.z + d[2] * k]); if (Math.hypot(s[0] - o[0], s[1] - o[1]) > 2) axes.push([s[0] - o[0], s[1] - o[1], n]); } }
+      CadoraCursor.draw(x, { x: sx, y: sy, w: r.width, h: r.height, S, pick: !!q && (q.type === 'select' || q.type === 'entity'), point: !!q && wantsPoint(q), bg: CadoraCursor.MODEL, axes }); x.strokeStyle = '#e6e9ee'; x.lineWidth = 1;
+    }
+    else { x.strokeStyle = CadoraCursor.seen(CadoraCursor.norm(W().S).color, CadoraCursor.MODEL); x.lineWidth = 1; x.beginPath(); x.arc(sx, sy, 10, 0.3, Math.PI * 1.7); x.stroke(); }
     /* tracking, polar and snap guides, drawn as in the 2D view */
     const guide = (a, b2, both) => {
       const dx = b2[0] - a[0], dy = b2[1] - a[1], L = Math.hypot(dx, dy); if (L < 1e-6) return;

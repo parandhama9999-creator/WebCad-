@@ -213,7 +213,7 @@ const Solid3D = (() => {
     const w = W();
     const originTab = w.tabId;
     w.log(`${label}…`, 'muted');
-    document.body.style.cursor = 'progress';
+    document.body.style.cursor = 'progress'; w._int.jobStart();
     setTimeout(async () => {
       try {
         const t0 = performance.now();
@@ -228,7 +228,7 @@ const Solid3D = (() => {
         w.log(`${label} done (${Math.round(performance.now() - t0)} ms).`, 'muted');
       } catch (e) { w.log(`${label} failed: ${e.message || e}`, 'err'); }
       document.body.style.cursor = '';
-      w.refreshAll && w.refreshAll();
+      try { w.refreshAll && w.refreshAll(); } finally { w._int.jobEnd(); }
     }, 10);
   }
   const keepProps = (src, keepSketch = false) => {
