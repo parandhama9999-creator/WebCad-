@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.2.178
+## v1.2.179
 Forming Studio (`FORMINGSTUDIO`): **work out studies made with v1.2.177 again if another material than 1018, 304, Ti-6Al-4V, 6061-O, brass or copper was chosen.**
 - **Every material is calculated with its own values.** In v1.2.177 the list showed 26 materials, but 20 of them were calculated as 1018 steel without a word. Now the list, the formulas and the solver files use one and the same table.
 - The list says which flow curves agree with a published source (8) and which are typical values that nobody has confirmed (14); the reports say it too. Values of 1006, 1100-O and 7075-O corrected to a published source. Die steels and carbide are no longer offered for the billet.
@@ -9,6 +9,15 @@ Forming Studio (`FORMINGSTUDIO`): **work out studies made with v1.2.177 again if
 - **Springback works** (the program also read the solver time from the wrong column): *Run Springback* forms the part, takes the dies away and shows the height that is left. The exported file of v1.2.177 could not be solved.
 - The *Thermo* file is taken out: CalculiX could not solve it, and it has no heat from plastic work. Instead the result can show the temperature worked out from the strain, when no heat is lost.
 - **Checks with the real solver**: `node tools/run-fea-benchmarks.js` solves 34 cases (all materials, friction, second blow, ring, shrink fit, springback, heat) and compares them with formulas; results in `docs/FEA-VALIDATION.md`.
+
+## v1.2.178
+- **New command `PARTTOFORGE` (`AUTOFORGE`, `FORGEOPT`, `BLANKOPT`) on *Fasteners & Tools → Cold Forming*:**
+  - Automatically searches standard ISO/DIN wire diameters, preform cone/upset splits, extrusion pass counts (auto-splits `> 65%` reduction into 2 passes), and `WC-Co` + `H13` **Lamé shrink-fit** interference values to return the **best verified optimal design** (never hides constraint violations).
+  - Ranks top candidates with transparent engineering score (`Wire Ø`, `Blank l₀`, `Mass`, `Stations`, `Upset Ratio`, `Peak Load`, `Press %`, `Ring SF`, `Status`).
+  - Imports dimensions from active 3D solids (`View3D.solidInfos()`) with automatic non-axisymmetric warning (`symmetryScore`).
+  - Stage-by-stage preform strip preview canvas, **Draw Stages in 2D**, **Open in `FORMINGSTUDIO`** handoff, **Export CalculiX `.inp`**, and **Export CSV / HTML** optimization reports.
+  - White-background / black-text draggable modal with clear analytical-optimizer disclaimer; zero extra DLLs or dependencies.
+- Added unit tests `webcad/tests/part-to-forge.test.js` (`13/13` passed) and regenerated `help-index.json` / `help-index.js` (`544 defs, 280 aliases, 548 indexed`).
 
 ## v1.2.177
 - **Cadora Forming Studio — Steps 3–8 Upgrades (merged cleanly on top of `v1.2.176` accuracy fixes):**

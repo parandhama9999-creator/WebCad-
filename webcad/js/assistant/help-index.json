@@ -2620,6 +2620,16 @@
     ]
   },
   {
+    "name": "PARTTOFORGE",
+    "aliases": [
+      "AUTOFORGE",
+      "BLANKOPT",
+      "FORGEOPT"
+    ],
+    "description": "Optimizes wire diameter, cut blank length, preform stages, and shrink-fit die tooling from a final 3D part",
+    "options": []
+  },
+  {
     "name": "PASTEBLOCK",
     "aliases": [],
     "description": "Paste the clipboard as a block",
