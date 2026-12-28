@@ -150,8 +150,8 @@ All newly placed `DIM`, `DIMLINEAR`, `DIMALIGNED`, `DIMRADIUS`, `DIMDIAMETER`, `
   - **Circles & Arcs:** Center (`cx, cy`) stays fixed; radius (`r`) updates cleanly.
   - **Custom Text Overrides:** Typing non-numeric strings such as `100 TYP` or `<> mm` preserves the label as a text override without changing geometry.
 
-### SolidWorks-Style Auto Editable Dimensions (`AD`)
-- **Opt-In by Status Bar (`AD`):** Cadora starts in regular CAD mode (`AD` is **OFF** by default). Click the **`AD`** button in the bottom status bar whenever you want SolidWorks-style automatic editable dimensions.
+### Auto Editable Dimensions (`AD`)
+- **Opt-In by Status Bar (`AD`):** Cadora starts in regular CAD mode (`AD` is **OFF** by default). Click the **`AD`** button in the bottom status bar whenever you want automatic editable dimensions.
 - **While Drawing (`AD = ON`):** Live dimension callout pills appear directly alongside preview geometry while drawing `LINE`, `RECTANG`, `CIRCLE`, `ARC`, and `PLINE`.
 - **On Drawn & Selected Objects (`AD = ON`):** Clickable dimension pills with witness lines automatically display on recently drawn and selected geometry:
   - **Line:** Length (`L …`) and Angle (`…°`)
@@ -267,7 +267,9 @@ Switch to the **3D Modeling** workspace (or choose a 3D view from the ViewCube /
 - Turned parts with a bore, and sets of solids inside each other on one axis, are shown as a hatched section with an end view. Other parts get a front, a plan and a side view.
 - The projection (first or third angle) is the one set in the options.
 - After you change the solids, `VIEWUPDATE` measures them again. Dimensions you moved or toleranced, and everything you added, are kept.
-- Tolerances, surface finish, threads and materials are not part of a solid, so add them yourself. Free-form surfaces get their overall sizes only, and the command says so. Check the sheet before you release it.
+- Geometrical tolerances are proposed for a single solid: datum letters, flatness, perpendicularity, run-out and the position of holes. The sizes that locate those holes are framed, because they are exact sizes. The values come from the tables of ISO 2768 (class H, K or L); for the position of holes twice the linear tolerance of ISO 2768-1 is taken. **They are proposals: check every value against the function of the part.** `GDTCLASS` changes the class, or leaves them out with *None*, and renews the sheet that is shown.
+- `VIEWUPDATE` keeps tolerances you changed or moved, and does not bring back those you erased. A position frame does not move along when you move the note of its hole.
+- Tolerances of sizes, surface finish, threads and materials are not part of a solid, so add them yourself. Free-form surfaces get their overall sizes only, and the command says so. Check the sheet before you release it.
 
 **Typing while selecting objects:** `L` takes the object made last, `P` the objects of the previous command, `ALL` everything.
 

@@ -53,7 +53,7 @@ Cadora's screen follows AutoCAD's layout, so AutoCAD users will know where every
 
 ### Full feature set & browser notes
 - **User Guide:** Open [`user-guide.html`](user-guide.html) or run `USERGUIDE` (`Help -> User Guide...`) inside Cadora for the complete searchable reference (400+ commands & aliases, 2D, 3D, Parametric, Dimensions, LISP, AI/T2D, Fasteners & Tooling). See [`../docs/USER-GUIDE.md`](../docs/USER-GUIDE.md).
-- **Bidirectional & Auto Editable Dimensions:** Associated dimensions update automatically when objects change, editing a numeric dimension measurement resizes the linked object, and clicking the status bar **`AD`** toggle enables SolidWorks-style live editable callouts.
+- **Bidirectional & Auto Editable Dimensions:** Associated dimensions update automatically when objects change, editing a numeric dimension measurement resizes the linked object, and clicking the status bar **`AD`** toggle enables automatic live editable callouts.
 - **Browser vs Desktop:** Both run the full 2D drafting, 3D solids/surfaces/mesh, Paper Space layouts, Attributes, Parametric Constraints, AutoLISP, and DXF/STEP/SVG/PNG/PDF pipeline. Browser mode stores recovery autosaves in `localStorage` and automatically spills large drawings (>5 MB) to `IndexedDB`. Use Cadora Desktop (`../webcad-desktop/`) for native file dialogs, crash-recovery minute disk backups, Rust 3D booleans/T2D, and zero-setup DWG `OPEN`/`SAVEDWG`.
 
 ### Desktop app and DWG

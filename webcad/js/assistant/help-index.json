@@ -1541,6 +1541,12 @@
     "options": []
   },
   {
+    "name": "GDTCLASS",
+    "aliases": [],
+    "description": "Class of the geometrical tolerances that 3DTO2D proposes: H, K, L or none; the sheet that is shown is renewed",
+    "options": []
+  },
+  {
     "name": "GEAR",
     "aliases": [],
     "description": "Mechanical: gears: spur, helical, internal, rack, meshing pair, bevel, worm and wheel, chain sprocket",

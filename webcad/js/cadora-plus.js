@@ -635,7 +635,7 @@
     const h = (api.S.textHeight || 2.5) * 2;
     const tmp = (pt, leader) => ({ type: 'datum', x: pt.x, y: pt.y, h, rot: 0, letter, leader: leader || null, style: api.S.textStyle });
     api.preview = (c) => [tmp(c)];
-    const p = yield req('point', 'Specify datum symbol location (triangle apex)'); if (!isPt(p)) return;
+    const p = yield req('point', 'Specify datum symbol location (base of the triangle)'); if (!isPt(p)) return;
     api.preview = null;
     let leader = null;
     if (opt(lk) === 'Leader') {

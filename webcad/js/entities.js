@@ -1858,13 +1858,14 @@ const Ent = (() => {
       if (i === 0) out.push(...gdtSymbolPrims(e.sym || 'Position', R(cxc, 0), h, rot));
       else {
         const txt = i === 1 ? tolTxt : datums[i - 2];
-        out.push({ k: 'text', p: R(cxc, th * 0.35), h: th, rot, s: txt, align: 'center', font: st.font, wf: st.width || 1, ...(shx ? { shx } : {}) });
+        out.push({ k: 'text', p: R(cxc, -th * 0.5), h: th, rot, s: txt, align: 'center', font: st.font, wf: st.width || 1, ...(shx ? { shx } : {}) });
       }
       x += w;
     });
     if (e.leader && typeof e.leader.x === 'number') {
-      const fp = R(0, 0), lp = P(e.leader.x, e.leader.y);
-      out.push({ k: 'seg', a: fp, b: lp });
+      const lp = P(e.leader.x, e.leader.y), fp = (lp.x - o.x) * cs + (lp.y - o.y) * sn > total ? R(total, 0) : R(0, 0);      // from the end that is nearer
+      const m = e.landing > 0 ? R((lp.x - o.x) * cs + (lp.y - o.y) * sn > total ? total + e.landing * h : -e.landing * h, 0) : null;      // a short level piece first
+      if (m) out.push({ k: 'seg', a: fp, b: m }); out.push({ k: 'seg', a: m || fp, b: lp }); if (m) { out.push(...arrowShape(lp, G.norm(G.sub(m, lp)), h * 0.4, 'closed')); return out; }
       out.push(...arrowShape(lp, G.norm(G.sub(fp, lp)), h * 0.4, 'closed'));
     }
     return out;
@@ -1875,12 +1876,13 @@ const Ent = (() => {
     const R = (dx, dy) => P(o.x + dx * cs - dy * sn, o.y + dx * sn + dy * cs);
     const st = tstyle(e.style), shx = resolveShx(null, st);
     const bx = h * 0.9, gap = h * 0.25;
-    const out = [{ k: 'tri', pts: [R(0, 0), R(bx, -h / 2), R(bx, h / 2)] }];
+    const out = [{ k: 'tri', pts: [R(bx, 0), R(0, -h / 2), R(0, h / 2)] }];      // the triangle stands with its base on the feature
     out.push({ k: 'seg', a: R(bx, 0), b: R(bx + gap, 0) });
     const x0 = bx + gap, x1 = x0 + h;
     const bc = [R(x0, -h / 2), R(x1, -h / 2), R(x1, h / 2), R(x0, h / 2)];
     for (let i = 0; i < 4; i++) out.push({ k: 'seg', a: bc[i], b: bc[(i + 1) % 4] });
-    out.push({ k: 'text', p: R(x0 + h / 2, h * 0.2), h: h * 0.55, rot, s: String(e.letter || 'A'), align: 'center', font: st.font, wf: st.width || 1, ...(shx ? { shx } : {}) });
+    const up = rot - Math.round(rot / (Math.PI / 2)) * Math.PI / 2, m = R(x0 + h / 2, 0);      // the letter stays upright
+    out.push({ k: 'text', p: P(m.x + Math.sin(up) * h * 0.275, m.y - Math.cos(up) * h * 0.275), h: h * 0.55, rot: up, s: String(e.letter || 'A'), align: 'center', font: st.font, wf: st.width || 1, ...(shx ? { shx } : {}) });
     if (e.leader && typeof e.leader.x === 'number') {
       const ap = R(0, 0), lp = P(e.leader.x, e.leader.y);
       out.push({ k: 'seg', a: ap, b: lp });

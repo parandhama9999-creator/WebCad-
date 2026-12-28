@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.167
+- **`3DTO2D` proposes geometrical tolerances (GD&T)**: the sheet now also shows datum letters, flatness, perpendicularity, run-out and the position of holes. Turned parts take the axis of their largest diameter as datum A, other parts their largest flat face that lies square to the views, and two sides (A, B, C). The sizes that locate the holes stand in a frame, because they are exact sizes there.
+- **They are proposals.** The values are those of the general tolerance tables ISO 2768-H, K or L. For the position of holes that standard gives no value: there twice the linear tolerance of ISO 2768-1 is taken. The sheet says so. Check every value against the function of the part before you release the drawing.
+- **New command `GDTCLASS`** (*Tools > Geometrical Tolerances of the Drawing...*): class H, K (at the start) or L, or None to leave them out. The sheet that is shown is renewed at once.
+- `VIEWUPDATE` keeps the tolerances you changed or moved and does not bring back those you erased. Sheets from earlier versions stay as they are until you give `GDTCLASS`.
+- No tolerances are proposed for several solids together, meshes, slots, threads and cross holes of round parts.
+- **Fixed: feature control frames and datum symbols**: the text stands in the middle of its frame, the triangle of a datum stands with its base on the surface, and its letter stays upright. Symbols in existing drawings are shown this way too.
+- **`PDFTO3D`, `TRACEIMAGE` and `DRAWCHECK` know these frames**: the value of a tolerance is not taken for a size of the part, a datum letter not for a view, and a framed size is read like any other.
+- **Fixed: `PDFTO3D`**: a part with rounded edges was sometimes left as 2D only, when the file held tiny leftover pieces of lines at the corners. The note of a hole was sometimes taken for the distance between two views.
+- The names of other companies' products were taken out of a tip and a tooltip.
+
 ## v1.2.166
 - **`TRIM` cuts hatches**: click the part of a hatch that should go, up to the objects that cross it. The part is shown before the click. Holes, curves, gradients and solid fills are cut too; the hatch stays one object and keeps its pattern.
 - **The outline of a hatch has grips**: click a hatch and drag a corner, a whole edge, an arc, or the radius of a round outline or hole. The menu of a grip offers *Add Vertex*, *Remove Vertex*, *Convert to Arc* and *Convert to Line*.
@@ -549,11 +560,11 @@
 ## v1.2.77
 
 - **Auto Editable Dimensions (`AD`) is now opt-in (OFF by default):**
-  - Regular CAD drafting runs unchanged unless you click the status bar `AD` button to enable SolidWorks-style automatic editable dimension callouts (starts OFF on launch so prior settings never leave it stuck ON).
+  - Regular CAD drafting runs unchanged unless you click the status bar `AD` button to enable automatic editable dimension callouts (starts OFF on launch so prior settings never leave it stuck ON).
 
 ## v1.2.76
 
-- **SolidWorks-style automatic editable dimensions (`AD` toggle):**
+- **Automatic editable dimensions (`AD` toggle):**
   - Automatically displays live dimension callout badges while drawing (`LINE`, `RECTANG`, `CIRCLE`, `ARC`, `PLINE` previews) and interactive clickable callouts on newly drawn or selected objects (`L`/`∠` on lines, `Ø`/`R` on circles & arcs, `W`/`H` on rectangles, segment lengths on polylines).
   - Single-clicking any dimension callout opens an inline spinbox right on canvas to resize the geometry immediately with full undo/redo and `syncDimAssoc` cascade.
   - Added status bar `AD` toggle (default `ON`) so overlays keep DWG/DXF exports clean when toggled off.

@@ -326,7 +326,7 @@ const CadoraUX = (() => {
             </div>
             <div class="st-tip">
               <b>Quick CAD Tip</b>
-              Type <code>AD</code> to show editable solidworks-style auto dimensions, or pick <code>CAD ISOCP</code> / <code>CAD Romans</code> in Text Style for thin single-stroke lettering.
+              Type <code>AD</code> to show editable auto dimensions, or pick <code>CAD ISOCP</code> / <code>CAD Romans</code> in Text Style for thin single-stroke lettering.
             </div>
           </section>
         </main>
@@ -668,7 +668,7 @@ const CadoraUX = (() => {
     QUICKMEASURE: 'MEAS', DIM: 'DIM', LINE: 'LINE', CIRCLE: 'CIR', ARC: 'ARC', RECTANG: 'REC',
   };
 
-  /* ================= SolidWorks-style Auto Editable Dimensions ================= */
+  /* ================= Auto Editable Dimensions ================= */
   let lastInstantBoxes = [];
 
   function isOrthoRect(e) {
@@ -968,7 +968,7 @@ const CadoraUX = (() => {
       }
     }
 
-    // SolidWorks-style Auto Editable Dimensions (shown only when AD toggle is ON)
+    // Auto Editable Dimensions (shown only when AD toggle is ON)
     if (!qmActive && st.S && st.S.autoDim) {
       const boxes = [];
       if (st.cmd && st.mouse.inside && Array.isArray(st.previewEnts) && st.previewEnts.length) {

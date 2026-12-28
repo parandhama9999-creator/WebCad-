@@ -50,7 +50,7 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   const back = async (page, n, angle) => {
     await pdfOf(page, n, angle); await page.evaluate(() => { fresh(); WebCAD.S.projAngle = 'first'; Pdf3D.open(window.__pdf, 'drawing.pdf'); }); await read(page).catch(() => {});
     const r = await page.evaluate((n) => { const l = WebCAD.doc.entities.filter((e) => e.type === 'solid'); return { n: l.length, log: log(), ...(l.length === 1 ? { ...same(parts[n](), Kernel.shapeOf(l[0])), ok: Kernel.isValid(Kernel.shapeOf(l[0])) } : {}) }; }, n);
-    /* of the block with round edges only the volume is compared: its corners differ a little */ const lim = n === 'rounded' ? 0.001 : 0.0003; check(`${n} (${angle} angle): the solid from the PDF fills the same space`, r.n === 1 && r.ok && Math.abs(r.b / r.a - 1) < lim && (n === 'rounded' || r.both / r.a > 1 - 2 * lim), J(r)); return r;
+    /* of the block with round edges only the volume is compared: its corners differ a little */ const lim = n === 'rounded' ? 0.001 : 0.0003; check(`${n} (${angle} angle): the solid from the PDF fills the same space`, r.n === 1 && r.ok && Math.abs(r.b / r.a - 1) < lim && (n === 'rounded' || r.both / r.a > 1 - 2 * lim), J(r)); check(`${n} (${angle} angle): no size of its own sheet is called wrong`, !/do not agree with what is drawn/.test(r.log || ''), r.log); return r;
   };
   const jobs = [
     async (page) => { for (const [n, a] of [['shaft', 'first'], ['sleeve', 'third'], ['hex', 'first'], ['odd', 'first'], ['odd', 'third'], ['oddLying', 'first'], ['oddLying', 'third'], ['dshaft', 'first'], ['ball', 'first']]) await back(page, n, a); },

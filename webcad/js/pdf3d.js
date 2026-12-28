@@ -56,11 +56,16 @@ const Pdf3D = (() => {
       }
       if (p.stroke) for (const s of own) segs.push({ ...s, box: corners(s), cls: `${p.stroke}|${(Math.round(p.width * 20) / 20).toFixed(2)}|${p.layer || ''}`, dash: p.dash, color: p.stroke, width: p.width, layer: p.layer, path: p, role: '' });
     }
+    /* a piece hardly longer than the rounding of the coordinates is a corner: what ends there ends at one point */
+    const tiny = segs.filter((t) => t.k === 'line' && !t.dash && dist(t.a, t.b) < 0.04), same = (q, p) => Math.abs(q.x - p.x) < 0.004 && Math.abs(q.y - p.y) < 0.004; for (const t of tiny.length < 400 ? tiny : []) {
+      const near = segs.filter((s) => s !== t && s.role !== 'twice' && (s.k !== 'line' || dist(s.a, s.b) > 0.2) && s.box.some((q) => dist(q, t.a) < 0.05)), ends = (q) => near.filter((s) => same(s.a, q) || same(s.b, q)), d = dist(t.a, t.b), square = (l) => l.some((s) => s.k === 'line' && Math.abs((s.b.x - s.a.x) * (t.b.x - t.a.x) + (s.b.y - s.a.y) * (t.b.y - t.a.y)) < 0.1 * d * dist(s.a, s.b)), [A, B] = [ends(t.a), ends(t.b)]; if (!A.length || !B.length) continue;
+      const keep = square(B) && !square(A) ? 'b' : 'a', to = t[keep], from = t[keep === 'a' ? 'b' : 'a']; t.role = 'twice'; for (const s of near) for (const e of ['a', 'b']) if (same(s[e], from)) { s[e] = to; s.box = corners(s); }      // a line square to the short piece must not become crooked
+    }
     /* the same piece drawn twice counts once */
-    const seen = new Set(), key = (q) => `${Math.round(q.x * 50)},${Math.round(q.y * 50)}`; for (const s of segs) { const k = [s.k, ...[key(s.a), key(s.b)].sort(), s.k === 'arc' ? key(s.c) + Math.sign(s.sweep) * (key(s.a) < key(s.b) ? 1 : -1) : ''].join(';'); if (seen.has(k)) s.role = 'twice'; else seen.add(k); }
+    const seen = new Set(), key = (q) => `${Math.round(q.x * 50)},${Math.round(q.y * 50)}`; for (const s of segs) { if (s.role) continue; const k = [s.k, ...[key(s.a), key(s.b)].sort(), s.k === 'arc' ? key(s.c) + Math.sign(s.sweep) * (key(s.a) < key(s.b) ? 1 : -1) : ''].join(';'); if (seen.has(k)) s.role = 'twice'; else seen.add(k); }
     const free = () => segs.filter((s) => !s.role), texts = page.texts.map((t) => ({ ...t, mid: P(t.x + Math.cos(t.rot) * t.w / 2 - Math.sin(t.rot) * t.h * 0.35, t.y + Math.sin(t.rot) * t.w / 2 + Math.cos(t.rot) * t.h * 0.35), size: sizeOf(t.s) }));
     sheet(page, segs, texts, arrows);
-    dashes(free()); const dims = dimensions(free, arrows, texts); hatching(free());
+    controls(free(), arrows, texts); dashes(free()); const dims = dimensions(free, arrows, texts); hatching(free());
     /* the tracer knows its hatching: strokes that lie a little crooked are not found by their angle */
     { const l = segs.filter((s) => s.role === 'hatch' && s.pitch), m = l.length ? median(l.map((s) => s.pitch)) : 1.5; for (const s of segs) if (!s.role && s.path.hatch && s.k === 'line' && !flat(s) && !upright(s)) { s.role = 'hatch'; s.pitch = m; } }
     /* the dimension lines may have a colour or a width of their own. Then another one draws the part: the arrows stand level with its corners */
@@ -100,6 +105,37 @@ const Pdf3D = (() => {
     for (const s of segs) if (!s.role && (rects.some((b) => s.box.every((q) => has(b, q, 0.1))) || s.box.every(outside))) s.role = 'sheet';
     for (const t of texts) if (rects.some((b) => has(b, t.mid, 0.1)) || outside(t.mid)) t.sheet = true;
   }
+  /* Frames of geometrical tolerances (a sign, a value, letters of datums), the letters of datums in their boxes, and boxes round sizes that are exact.
+   * They are no part of a view: their lines, their pointers and the short lines that prolong an edge for a pointer count as dimension lines. The value in
+   * a frame is no size of the part; the number in a box of its own is one. */
+  function controls(segs, arrows, texts) {
+    const small = segs.filter((s) => s.k === 'line' && !s.dash && dist(s.a, s.b) > 0.8 && dist(s.a, s.b) < 120), own = (l) => { for (const s of l) s.role = 'dim'; };
+    /* the arrow at the end of a pointer is taken: it is no end of a dimension */
+    const points = (q) => { const a = arrows.find((o) => !o.held && (dist(o.tip, q) < 0.3 || dist(o.end, q) < 0.3)); if (!a) return false; a.held = true; own(segs.filter((s) => !s.role && s.k === 'line' && [s.a, s.b].every((e) => a.loop.some((c) => dist(c, e) < 0.03)))); return true; };
+    for (const t of texts) {
+      if (t.sheet || t.framed) continue; const u = P(Math.cos(t.rot), Math.sin(t.rot)), at = (q) => [(q.x - t.mid.x) * u.x + (q.y - t.mid.y) * u.y, -(q.x - t.mid.x) * u.y + (q.y - t.mid.y) * u.x], e = 0.06 * t.h + 0.08, along = [], up = [];
+      for (const s of small) {
+        if (s.role || dist(s.a, t.mid) > 90 && dist(s.b, t.mid) > 90) continue; const [a, b] = [at(s.a), at(s.b)];
+        if (Math.abs(a[1] - b[1]) < e && Math.abs(a[1]) < 4 * t.h) along.push({ s, y: (a[1] + b[1]) / 2, lo: Math.min(a[0], b[0]), hi: Math.max(a[0], b[0]) }); else if (Math.abs(a[0] - b[0]) < e && Math.abs(a[1] - b[1]) < 4 * t.h && Math.min(a[1], b[1]) < 0 && Math.max(a[1], b[1]) > 0) up.push({ s, x: (a[0] + b[0]) / 2, lo: Math.min(a[1], b[1]), hi: Math.max(a[1], b[1]) });
+      }
+      const half = t.w / 2 - 0.25 * t.h, r = up.filter((q) => q.x > half).sort((p, q) => p.x - q.x)[0], l = up.filter((q) => q.x < -half).sort((p, q) => q.x - p.x)[0]; if (!l || !r || Math.abs(l.lo - r.lo) > e || Math.abs(l.hi - r.hi) > e || l.hi - l.lo < 1.1 * t.h) continue;
+      /* the row of cells to which this one belongs */
+      const rule = (y) => along.filter((q) => Math.abs(q.y - y) < e), covers = (y, a, b) => { let x = a; for (const q of rule(y).sort((p, w) => p.lo - w.lo)) if (q.lo < x + e) x = Math.max(x, q.hi); return x > b - e; }; if (!covers(l.lo, l.x, r.x) || !covers(l.hi, l.x, r.x)) continue;
+      const row = up.filter((q) => Math.abs(q.lo - l.lo) < e && Math.abs(q.hi - l.hi) < e).sort((p, q) => p.x - q.x), cells = [[l, r]]; for (let i = row.indexOf(l); i > 0 && covers(l.lo, row[i - 1].x, row[i].x) && covers(l.hi, row[i - 1].x, row[i].x); i--) if (row[i].x - row[i - 1].x > e) cells.unshift([row[i - 1], row[i]]); for (let i = row.indexOf(r); i < row.length - 1 && covers(l.lo, row[i].x, row[i + 1].x) && covers(l.hi, row[i].x, row[i + 1].x); i++) if (row[i + 1].x - row[i].x > e) cells.push([row[i], row[i + 1]]);
+      const x1 = cells[0][0].x, x2 = cells[cells.length - 1][1].x, H = l.hi - l.lo, inside = (q, a = x1, b = x2, m = e) => { const [x, y] = at(q); return x > a - m && x < b + m && y > l.lo - m && y < l.hi + m; }, words = (c) => texts.filter((o) => !o.sheet && inside(o.mid, c[0].x, c[1].x, 0)), word = t.s.trim();
+      const sign = words(cells[0]), wide = cells[0][1].x - cells[0][0].x, drawn = segs.some((s) => !s.role && s.box.every((q) => inside(q, cells[0][0].x + e, cells[0][1].x - e, -e)));
+      const control = cells.length > 1 && cells.length < 7 && wide < 2.5 * H && (sign.length === 0 ? drawn : sign.length === 1 && /^[^\w\s.,]$/.test(sign[0].s.trim())) && words(cells[1]).some((o) => /\d/.test(o.s)), letter = cells.length === 1 && /^[A-Z]{1,2}$/.test(word) && x2 - x1 < 1.6 * H, exact = cells.length === 1 && (t.size || /^(\d+\s*[xX×]\s*)?[ØR⌀]?\s?\d/.test(word)) && x2 - x1 < t.w + 2.4 * t.h && H < 2.8 * t.h;
+      if (!control && !letter && !exact) continue;
+      const mine = segs.filter((s) => !s.role && s.box.every((q) => inside(q))); own(mine); const cls = l.s.cls; if (exact) { t.framed = 'exact'; continue; }
+      for (const o of texts) if (!o.sheet && inside(o.mid, x1, x2, 0)) { o.framed = control ? 'control' : 'letter'; o.size = null; }
+      /* what hangs on it: a short stem, a level piece, the pointer */
+      const edge = (q) => { const [x, y] = at(q); return x > x1 - 0.3 && x < x2 + 0.3 && y > l.lo - 0.3 && y < l.hi + 0.3 && (Math.min(Math.abs(x - x1), Math.abs(x - x2)) < 0.3 || Math.min(Math.abs(y - l.lo), Math.abs(y - l.hi)) < 0.3); };
+      let tails = []; for (const s of segs) if (!s.role && s.k === 'line' && !s.dash && s.cls === cls) for (const [a, b] of [[s.a, s.b], [s.b, s.a]]) if (!s.role && edge(a) && !inside(b, x1, x2, 0.2)) { const tip = points(b); if (tip || dist(a, b) < 0.8 * H) { s.role = 'dim'; if (!tip) tails.push(b); } }
+      for (let n = 0; n < 3 && tails.length; n++) { const next = []; for (const q of tails) for (const s of segs) if (!s.role && s.k === 'line' && !s.dash && s.cls === cls) for (const [a, b] of [[s.a, s.b], [s.b, s.a]]) if (!s.role && dist(a, q) < 0.15 && points(b)) s.role = 'dim'; tails = next; }
+    }
+    /* the line that prolongs an edge, for a pointer that has no room at the edge itself: nothing touches its ends */
+    const alone = (s, q) => !segs.some((o) => o !== s && o.role !== 'dim' && away(o, q) < 0.25); for (const a of arrows) if (a.held) for (const s of segs) if (!s.role && s.k === 'line' && !s.dash && away(s, a.tip) < 0.06 && dist(s.a, s.b) < 30 && Math.min(dist(s.a, a.tip), dist(s.b, a.tip)) > 0.4 && alone(s, s.a) && alone(s, s.b)) s.role = 'dim';
+  }
   /* dashes that were written as single short pieces: pieces on one line whose ends touch nothing */
   function dashes(segs) {
     const lines = new Map(), ends = new Map(), k = (q) => `${Math.round(q.x / 0.1)},${Math.round(q.y / 0.1)}`; for (const s of segs) for (const q of [s.a, s.b]) ends.set(k(q), (ends.get(k(q)) || 0) + 1);
@@ -118,7 +154,8 @@ const Pdf3D = (() => {
     const pair = segs.filter((s) => s.k === 'line' && !s.dash && drawn.get(s.cls) > 3 && dist(s.a, s.b) < 4); for (const p of pair) if (!p.dash) for (const q of pair) if (q !== p && !q.dash && Math.abs(dist(p.a, p.b) / dist(q.a, q.b) - 1) < 0.03 && [q.a, q.b].every((e) => off(p, e) < 0.05)) { const g = gap(p, q); if (g.d > 0.15 && g.d < 0.6 * dist(p.a, p.b) && lonely(g.p) && lonely(g.q)) { p.dash = q.dash = [1, 1]; p.chain = q.chain = p; p.span = [g.p === p.a ? p.b : p.a, g.q === q.a ? q.b : q.a]; break; } }
   }
   /* arrows, the lines they stand on, the lines they point at, and the number that belongs to them */
-  function dimensions(free, arrows, texts) {
+  function dimensions(free, all, texts) {
+    const arrows = all.filter((a) => !a.held);
     const out = [], numbers = texts.filter((t) => t.size && !t.sheet); let list = free();
     for (const a of arrows) { a.lines = list.filter((s) => s.k === 'line' && off(s, a.tip) < 0.06 && Math.abs((s.b.x - s.a.x) * a.d.y - (s.b.y - s.a.y) * a.d.x) < 0.02 * dist(s.a, s.b) + 0.01 && (away(s, a.end) < 0.3 || away(s, a.tip) < 0.1)); a.arcs = list.filter((s) => s.k === 'arc' && !whole(s) && Math.min(away(s, a.end), away(s, a.tip)) < 0.15 && Math.abs((a.tip.x - s.c.x) * a.d.x + (a.tip.y - s.c.y) * a.d.y) < 0.35 * s.r); }
     for (const a of arrows) for (const s of a.lines) s.role = 'dim'; list = free();
@@ -135,9 +172,11 @@ const Pdf3D = (() => {
       for (const a of arrows) for (const m of a.mates) {
         if (Math.abs(a.d.x * u.y - a.d.y * u.x) > 0.02 && t.size.kind !== 'dia') continue;                            // the number stands along its line
         const A = a.tip, B = m.b.tip, L = dist(A, B), w = P((B.x - A.x) / L, (B.y - A.y) / L), s = (t.mid.x - A.x) * w.x + (t.mid.y - A.y) * w.y, h = Math.abs((t.mid.x - A.x) * w.y - (t.mid.y - A.y) * w.x); if (h > 2.6 * t.h) continue;
+        const facing = !m.out && L > 8 * a.l + t.w; if (facing && [a, m.b].some((q) => q.mates.some((o) => o.out))) continue;      // arrows that point at each other stand outside a gap too small for them. These two belong to dimensions of two views
         const reach = [a, m.b].flatMap((q) => q.lines.flatMap((l) => [l.a, l.b])).map((q) => (q.x - A.x) * w.x + (q.y - A.y) * w.y), lo = Math.min(0, ...reach), hi = Math.max(L, ...reach); if (s < lo - t.w / 2 - 1 || s > hi + t.w / 2 + 1) continue;
         const between = arrows.some((q) => q !== a && q !== m.b && Math.abs((q.tip.x - A.x) * w.y - (q.tip.y - A.y) * w.x) < 0.08 && (q.tip.x - A.x) * w.x + (q.tip.y - A.y) * w.y > 0.05 && (q.tip.x - A.x) * w.x + (q.tip.y - A.y) * w.y < L - 0.05);      // another dimension of the same chain
-        const cost = h + (s < 0 ? -s : s > L ? s - L : 0) * 0.35 + (between ? 8 : 0) + (used.has(a) && used.has(m.b) ? 4 : 0) + L * 0.002; if (!best || cost < best.cost) best = { cost, a, b: m.b, L };
+        if (between && /[A-Z]{3,}/i.test(t.s)) continue;      // the note of a hole does not stand on a chain of dimensions
+        const cost = h + (s < 0 ? -s : s > L ? s - L : 0) * 0.35 + (between ? 8 : 0) + (used.has(a) && used.has(m.b) ? 4 : 0) + (facing ? 6 : 0) + L * 0.002; if (!best || cost < best.cost) best = { cost, a, b: m.b, L };
       }
       if (best) { used.add(best.a); used.add(best.b); pairs.push(best); out.push({ ...t.size, p: best.a.tip, q: best.b.tip, feet: [best.a.foot, best.b.foot], L: best.L, t }); t.dim = true; continue; }
       if (t.size.kind === 'rad') { const a = arrows.filter((q) => !q.mates.length || t.size.kind === 'rad').map((q) => ({ q, d: Math.min(dist(q.tip, t.mid), dist(q.end, t.mid), ...q.lines.map((l) => away(l, t.mid))) })).sort((x, y) => x.d - y.d)[0]; if (a && a.d < 3 * t.h) { out.push({ ...t.size, p: a.q.tip, at: a.q.tip, t }); t.dim = true; } }
@@ -778,7 +817,8 @@ const Pdf3D = (() => {
     const { views, k, tol, size, S } = M, eps = 0.1 * k, out = [], dia = (r) => { const t = S.texts.filter((q) => q.size && q.size.kind === 'dia' && !q.sheet && Math.abs(q.size.v / 2 / r - 1) < 0.02).sort((a, b) => Math.abs(a.size.v / 2 / r - 1) - Math.abs(b.size.v / 2 / r - 1))[0]; return t ? { r: t.size.v / 2, t } : { r: nice(r, tol) }; };
     for (const w of views) {
       const sets = [areas(w.list.filter((s) => s.role === 'line')), w.hidden ? areas(w.list) : []], loops = [], out0 = sets[0].filter((l) => l.area < 0).sort((a, b) => a.area - b.area)[0]; if (!out0) return null;
-      const real = (l) => { const c = l.circle && Math.abs(Math.abs(l.area) / (Math.PI * l.circle.r ** 2) - 1) < 0.01 ? { c: w.q(l.circle.c), ...dia(l.circle.r * k) } : null, back = (l.area < 0) !== !!w.flip; let pts = l.pts.map(w.q), b = l.sw.map((x) => Math.tan(x * w.turn / 4)); if (back) { pts = pts.slice().reverse(); b = b.map((_, i) => -b[(2 * b.length - 2 - i) % b.length]); } const cs = [w.q(P(l.box.x1, l.box.y1)), w.q(P(l.box.x2, l.box.y2))]; return { circle: c, pts, bulges: b, area: Math.abs(l.area) * k * k, mid: P((cs[0].x + cs[1].x) / 2, (cs[0].y + cs[1].y) / 2), box: { x1: Math.min(cs[0].x, cs[1].x), x2: Math.max(cs[0].x, cs[1].x), y1: Math.min(cs[0].y, cs[1].y), y2: Math.max(cs[0].y, cs[1].y) } }; };
+      const real = (l) => { const c = l.circle && Math.abs(Math.abs(l.area) / (Math.PI * l.circle.r ** 2) - 1) < 0.01 ? { c: w.q(l.circle.c), ...dia(l.circle.r * k) } : null, back = (l.area < 0) !== !!w.flip; let pts = l.pts.map(w.q), b = l.sw.map((x) => Math.tan(x * w.turn / 4)); if (back) { pts = pts.slice().reverse(); b = b.map((_, i) => -b[(2 * b.length - 2 - i) % b.length]); } b = b.map((x, i) => { const p = pts[i], q = pts[(i + 1) % pts.length], dx = Math.abs(q.x - p.x), dy = Math.abs(q.y - p.y), Q = Math.SQRT2 - 1; return Math.abs(Math.abs(x) - Q) < 0.002 && Math.abs(dx - dy) < 1e-6 * (dx + dy) ? Math.sign(x) * Q : x; });      // the quarter of a circle, without the rounding of the file
+      const cs = [w.q(P(l.box.x1, l.box.y1)), w.q(P(l.box.x2, l.box.y2))]; return { circle: c, pts, bulges: b, area: Math.abs(l.area) * k * k, mid: P((cs[0].x + cs[1].x) / 2, (cs[0].y + cs[1].y) / 2), box: { x1: Math.min(cs[0].x, cs[1].x), x2: Math.max(cs[0].x, cs[1].x), y1: Math.min(cs[0].y, cs[1].y), y2: Math.max(cs[0].y, cs[1].y) } }; };
       w.loops = loops; w.outline = real(out0); const all = [...sets[0].filter((l) => l !== out0).map(real), ...w.list.filter(whole).map((s) => { const r = dia(s.r * k), c = w.q(s.c); return { circle: { c, ...r }, pts: [P(c.x - r.r, c.y), P(c.x + r.r, c.y)], bulges: [1, 1], area: Math.PI * r.r ** 2, box: { x1: c.x - r.r, x2: c.x + r.r, y1: c.y - r.r, y2: c.y + r.r }, dim: s.role === 'hidden' ? 0.5 : 0 }; }), ...sets[1].map(real).map((l) => ({ ...l, dim: l.circle ? 0.5 : 2 }))];
       for (const l of all) if (l.area > 0.3 * eps * eps && l.area < w.outline.area * 0.995 && !loops.some((o) => Math.abs(o.area / l.area - 1) < 0.01 && Math.abs(o.box.x1 - l.box.x1) + Math.abs(o.box.y1 - l.box.y1) + Math.abs(o.box.x2 - l.box.x2) + Math.abs(o.box.y2 - l.box.y2) < 3 * eps)) loops.push(l);
       /* edges along the depth in another view */

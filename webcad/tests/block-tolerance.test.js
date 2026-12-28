@@ -53,7 +53,7 @@ assert.ok(Ent.prims(mkDim()).some((pr) => pr.k === 'text' && pr.s.includes('±0.
   assert.ok(pr.filter((q) => q.k === 'seg').length >= 9, 'frame rectangle + dividers + symbol drawn');
   assert.ok(pr.some((q) => q.k === 'circ'), 'Position symbol drawn');
   const bb = Ent.bbox(g);
-  assert.ok(bb.x2 - bb.x1 > 20 && bb.y1 === -2.5 && bb.y2 > 2.5, 'frame bbox sane (glyphs may rise above the frame): ' + JSON.stringify(bb));
+  assert.ok(bb.x2 - bb.x1 > 20 && bb.y1 === -2.5 && bb.y2 === 2.5, 'the text stands inside its frame: ' + JSON.stringify(bb));
   assert.strictEqual(Ent.hitDist(g, P(0, -2.5), 1), 0, 'hit on frame corner');
   const moved = Ent.transform(g, G.mTranslate(10, 20));
   const bb2 = Ent.bbox(moved);
