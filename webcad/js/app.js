@@ -1120,7 +1120,7 @@
         /* L: the object made last; P: the objects the previous command was given */
         const word = { L: 'last', LAST: 'last', P: 'previous', PREVIOUS: 'previous' }[text.toUpperCase()];
         if (word) {
-          const l = word === 'last' ? ents().filter(isEditable).reduce((m, e) => (!m[0] || e.id > m[0].id ? [e] : m), []).map((e) => e.id) : prevIds.filter((id) => { const e = byId(id); return e && isEditable(e); }), n = selection.size;
+          const l = word === 'last' ? ents().filter((e) => isEditable(e) && !(e.live && window.Live3D && Live3D.mine() === e)).reduce((m, e) => (!m[0] || e.id > m[0].id ? [e] : m), []).map((e) => e.id) : prevIds.filter((id) => { const e = byId(id); return e && isEditable(e); }), n = selection.size;
           l.forEach((id) => groupMembers(id).forEach((g) => selection.add(g))); log(l.length ? `${selection.size - n} found, ${selection.size} total` : word === 'last' ? 'There is no object yet.' : 'There is no previous selection.', l.length ? undefined : 'err'); if (!selectDone()) { refreshSelectionUI(); render(); }
           break;
         }
@@ -1234,7 +1234,7 @@
     const v = viewNow(); if (!v) return; const h = viewHist(v.key), sig = viewSig(v);
     if (!h.cur) { h.cur = { v, sig }; return; }
     if (sig === (h.next || h.cur).sig) return;
-    h.next = { v, sig }; clearTimeout(h.timer); h.timer = setTimeout(() => keepView(h), 600);
+    h.next = { v, sig }; clearTimeout(h.timer); const due = performance.now() + 600; h.timer = setTimeout(() => { if (performance.now() - due > 150) h.timer = setTimeout(() => keepView(h), 300); else keepView(h); }, 600);      // late: the page was held up, and wheel clicks may still be waiting
   }
   function keepView(h) {
     clearTimeout(h.timer); if (!h.next) return;
@@ -1520,6 +1520,8 @@
   }
   function feedPoint(p, typed) {
     oneShot = null;
+    /* with several views a point that is typed counts in the plane of the view that is worked in, as a click does: x and z in Front, y and z in Right */
+    if (typed && cmd && cmd.plane === undefined && !p.z && window.View3D && View3D.levelPlane && !cmd.keepSrcPlane && !cmd.steps && !View3D.SOLID_CMDS.has(cmd.name)) { const pl = View3D.levelPlane(); if (pl) cmd.plane = pl; }
     if (ptMod) {
       if (ptMod.type === 'from') {
         if (!ptMod.base) { ptMod.base = p; lastPoint = p; log('<Offset>: type @dx,dy or @dist<angle', 'muted'); updatePrompt(); return; }

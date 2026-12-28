@@ -841,13 +841,18 @@ const Pdf3D = (() => {
         if (others.length > 1) for (const f of both(others[0].found, others[1].found)) add(...f, 0);
         const lv = [...new Set([0, D, ...others.flatMap((o) => o.level.filter((s) => Math.min(s.a[o.n], s.b[o.n]) < l.box[o.side + 2] - eps && Math.max(s.a[o.n], s.b[o.n]) > l.box[o.side + 1] + eps).map((s) => +s.a[o.m].toFixed(4)))])].sort((x, y) => x - y); if (!l.circle && lv.length < 8 && !others.some((o) => o.o.hidden)) for (let i = 0; i < lv.length; i++) for (let j = i + 1; j < lv.length; j++) add(lv[i], lv[j], 4);
         const kind = (l.circle ? 0 : l.bulges.some((x) => x) ? 1 : 3) + (l.dim || 0); for (const [a, b, e] of spans.values()) { out.push({ op: 'cut', rank: kind + e, w, l, a, b, vol: l.area * (b - a) }); if (l.circle || l.bulges.some((x) => x) || l.pts.length !== 4) out.push({ op: 'only', rank: kind + e + (l.circle ? 2 : 5), w, l, a, b, vol: Math.max(0, (l.box.x2 - l.box.x1) * (l.box.y2 - l.box.y1) - l.area) * (b - a) }); }
+        /* an area with a boss in it: everything around the boss is taken away, the boss stays (M.rings: asked for by live3d.js) */
+        if (M.rings) {
+          const poly = (o) => (o.circle ? Array.from({ length: 24 }, (_, i) => P(o.circle.c.x + o.circle.r * Math.cos(i * TAU / 24), o.circle.c.y + o.circle.r * Math.sin(i * TAU / 24))) : bent(o.pts, o.bulges)), holds = (o, q) => q !== o && q.area < o.area * 0.98 && q.box.x1 >= o.box.x1 - eps && q.box.x2 <= o.box.x2 + eps && q.box.y1 >= o.box.y1 - eps && q.box.y2 <= o.box.y2 + eps && poly(q).every((e) => within(poly(o), P(e.x + (((q.box.x1 + q.box.x2) / 2) - e.x) * 1e-3, e.y + (((q.box.y1 + q.box.y2) / 2) - e.y) * 1e-3)));
+          const inner = loops.filter((q) => holds(l, q)), keep = inner.filter((q) => !inner.some((o) => holds(o, q))); if (keep.length && keep.length < 9) for (const [a, b, e] of spans.values()) out.push({ op: 'ring', rank: 2 + e, w, l, keep, a, b, vol: Math.max(0, l.area - keep.reduce((n, q) => n + q.area, 0)) * (b - a) });
+        }
         /* countersinks and the tips of drills: slanted lines on both sides of the middle */
         if (l.circle) for (const o of others) { const c = l.circle.c[o.side], R = l.circle.r; for (const s of o.slant) { const [p, q] = Math.abs(s.a[o.n] - c) > Math.abs(s.b[o.n] - c) ? [s.a, s.b] : [s.b, s.a], r1 = Math.abs(p[o.n] - c), r2 = Math.abs(q[o.n] - c); if (Math.abs(r1 - R) > eps || !(p[o.n] > c)) continue; if (r2 > eps && !o.slant.some((e) => e !== s && [[e.a, e.b], [e.b, e.a]].some(([x, y]) => Math.abs(x[o.n] - (2 * c - p[o.n])) < eps && Math.abs(y[o.n] - (2 * c - q[o.n])) < eps && Math.abs(x[o.m] - p[o.m]) < eps))) continue; const inner = r2 < eps ? 0 : dia(r2).r; out.push({ op: 'cone', rank: 1, w, l, big: snap(p[o.m]), small: snap(q[o.m]), r1: R, r2: inner, a: Math.min(p[o.m], q[o.m]), b: Math.max(p[o.m], q[o.m]), vol: Math.PI * (R * R + R * inner + inner * inner) / 3 * Math.abs(p[o.m] - q[o.m]) }); } }
       }
     }
     /* equal shapes at equal depths are one step: ten holes in a row */
-    const sets = new Map(); for (const c of out) { const l = c.l, id = [c.op, c.w.name, c.a.toFixed(2), c.b.toFixed(2), (l.box.x2 - l.box.x1).toFixed(1), (l.box.y2 - l.box.y1).toFixed(1), l.area.toPrecision(3), c.r2 || 0].join(); if (!sets.has(id)) sets.set(id, []); const g = sets.get(id); if (!g.some((q) => Math.abs(q.l.box.x1 - l.box.x1) + Math.abs(q.l.box.y1 - l.box.y1) < eps)) g.push(c); }
-    return [...sets.values()].map((l) => ({ list: l, vol: l.reduce((v, c) => v + c.vol, 0), op: l[0].op, rank: Math.min(...l.map((c) => c.rank)), id: `${l[0].w.name},${l.length},${l[0].l.box.x1.toFixed(1)},${l[0].l.box.y1.toFixed(1)},${l[0].l.area.toPrecision(3)}` })).sort((a, b) => a.rank - b.rank || b.vol - a.vol);
+    const sets = new Map(); for (const c of out) { const l = c.l, id = [c.op, c.w.name, c.a.toFixed(2), c.b.toFixed(2), (l.box.x2 - l.box.x1).toFixed(1), (l.box.y2 - l.box.y1).toFixed(1), l.area.toPrecision(3), c.r2 || 0, c.keep ? c.keep.length : ''].join(); if (!sets.has(id)) sets.set(id, []); const g = sets.get(id); if (!g.some((q) => Math.abs(q.l.box.x1 - l.box.x1) + Math.abs(q.l.box.y1 - l.box.y1) < eps)) g.push(c); }
+    return [...sets.values()].map((l) => ({ list: l, vol: l.reduce((v, c) => v + c.vol, 0), op: l[0].op, rank: Math.min(...l.map((c) => c.rank)), id: `${l[0].w.name},${l.length},${l[0].l.box.x1.toFixed(1)},${l[0].l.box.y1.toFixed(1)},${l[0].l.area.toPrecision(3)}${l[0].keep ? ',ring' : ''}` })).sort((a, b) => a.rank - b.rank || b.vol - a.vol);
   }
   const frameOf = (w, t) => (w.name === 'front' ? [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, t, 0, 1] : w.d === 2 ? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, t, 1] : [0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, t, 0, 0, 1]);
   /* a shape of a view, as a body between two depths */
@@ -858,6 +863,7 @@ const Pdf3D = (() => {
   }
   function toolOf(c, M) {
     const K = Kernel, { w, l } = c, D = M.size[w.d], pad = 0.02 * Math.max(...M.size), a = c.a < 1e-6 ? -pad : c.a, b = c.b > D - 1e-6 ? D + pad : c.b; if (c.op === 'cut') return bodyOf(w, l, a, b);
+    if (c.op === 'ring') return c.keep.reduce((s, q) => K.boolean('subtract', s, bodyOf(w, q, a - pad, b + pad)), bodyOf(w, l, a, b));
     if (c.op === 'cone') { const up = c.big > c.small, h = Math.abs(c.big - c.small), front = w.name === 'front', lift = (z) => (front ? -z : z), z1 = Math.min(lift(c.big), lift(c.small)), first = lift(c.big) < lift(c.small) ? c.r1 : Math.max(c.r2, 1e-4 * c.r1), last = lift(c.big) < lift(c.small) ? Math.max(c.r2, 1e-4 * c.r1) : c.r1; void up; return K.placed(K.prim.frustum(l.circle.c.x, l.circle.c.y, z1, first, last, h), frameOf(w, 0)); }
     const q = l.box, m = pad, big = { pts: [P(q.x1 - (q.x1 < 1e-6 ? m : 0), q.y1 - (q.y1 < 1e-6 ? m : 0)), P(q.x2 + (q.x2 > M.size[w.h] - 1e-6 ? m : 0), q.y1 - (q.y1 < 1e-6 ? m : 0)), P(q.x2 + (q.x2 > M.size[w.h] - 1e-6 ? m : 0), q.y2 + (q.y2 > M.size[w.u] - 1e-6 ? m : 0)), P(q.x1 - (q.x1 < 1e-6 ? m : 0), q.y2 + (q.y2 > M.size[w.u] - 1e-6 ? m : 0))], bulges: [0, 0, 0, 0] };
     return K.boolean('subtract', bodyOf(w, big, c.a, c.b), bodyOf(w, l, c.a - pad, c.b + pad));
@@ -893,7 +899,7 @@ const Pdf3D = (() => {
     const attempt = (list) => { try { const q = K.boolean('subtract', s, together(list, M)), v = vol(q); if (!(v > 1e-9) || v > v0 - 1e-7 * v0 || v0 - v < 0.03 * list.reduce((n, c) => n + c.vol, 0) || K.separate(q).length > lumps) return null;      // nothing but a sliver, or the part falls to pieces
          const a = agree(q, M, base); return a.score > now.score + 0.0004 ? { q, a, v, list } : null; } catch (e) { return null; } }, take = (r) => { s = r.q; now = r.a; v0 = r.v; steps.push({ list: r.list, op: r.list[0].op }); };
     /* does the solid show this shape already? */
-    const there = (l) => l.every((c) => { const L = now.shown.get(c.w); return L && edgesOf(c.l).every((s) => [0.1, 0.3, 0.5, 0.7, 0.9].every((t) => { const w = s.k === 'arc' ? Math.atan2(s.a.y - s.c.y, s.a.x - s.c.x) + s.sweep * t : 0, q = s.k === 'arc' ? P(s.c.x + s.r * Math.cos(w), s.c.y + s.r * Math.sin(w)) : P(s.a.x + (s.b.x - s.a.x) * t, s.a.y + (s.b.y - s.a.y) * t); return L.some((e) => away(e, q) < 0.22 * M.k); })); });
+    const there = (l) => l.every((c) => { const L = now.shown.get(c.w); return L && (c.keep ? c.keep.flatMap(edgesOf) : edgesOf(c.l)).every((s) => [0.1, 0.3, 0.5, 0.7, 0.9].every((t) => { const w = s.k === 'arc' ? Math.atan2(s.a.y - s.c.y, s.a.x - s.c.x) + s.sweep * t : 0, q = s.k === 'arc' ? P(s.c.x + s.r * Math.cos(w), s.c.y + s.r * Math.sin(w)) : P(s.a.x + (s.b.x - s.a.x) * t, s.a.y + (s.b.y - s.a.y) * t); return L.some((e) => away(e, q) < 0.22 * M.k); })); });
     const shapes = new Map(); for (const g of list) { if (!shapes.has(g.id)) shapes.set(g.id, []); shapes.get(g.id).push(g); }
     for (let round = 0; round < 3 && !fine() && !late(); round++) {
       const before = steps.length; for (const g of shapes.values()) {
@@ -1045,7 +1051,7 @@ const Pdf3D = (() => {
   }
   function open(bytes, name) { waiting = { bytes, name }; W().startCommand('PDFTO3D'); }
   if (typeof Commands !== 'undefined') { Commands.defs.PDFTO3D = [PDFTO3D, 'Makes an editable 2D drawing and a 3D solid from the drawing in a PDF in one step']; Object.assign(Commands.aliases, { PDF3D: 'PDFTO3D', PDF2CAD: 'PDFTO3D', PDFTOCAD: 'PDFTO3D' }); }
-  return { scanned, unlike, unlikeSay, able, kernel, build, place, show3d, report, areas, angleOf, triple, aligned, candidates, solve, open, understand, model3d, drawing, sort, views, axisOf, fromEnd, turned, buildTurned, agree, bodyOf, section, sized, twoEnded, lookAt, holeNotes, area, sizeOf, scaleOf, away, whole, flat, upright, angle, boxOf, median };
+  return { scanned, unlike, unlikeSay, able, kernel, build, place, show3d, report, areas, angleOf, triple, aligned, candidates, solve, together, open, understand, model3d, drawing, sort, views, axisOf, fromEnd, turned, buildTurned, agree, bodyOf, section, sized, twoEnded, lookAt, holeNotes, area, sizeOf, scaleOf, away, whole, flat, upright, angle, boxOf, median };
 })();
 if (typeof window !== 'undefined') window.Pdf3D = Pdf3D;
 if (typeof module !== 'undefined') module.exports = Pdf3D;

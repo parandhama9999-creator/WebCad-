@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.169
+- **The 3D makes itself while you draw**: with 4 Views on, draw the part in Top, Front and Right, and its solid appears in all views. Change a line or a size, and the solid follows after a short pause. Undo and redo take the solid along.
+- **Two views are enough** for most parts, or one view and a thickness (`LIVE3D` > *Thickness*, or a line in another view as long as the part is thick). A hole is a circle in one view and its hidden lines in another. Turned parts, cones, domes, bosses, pockets, slots, slanted faces and rounded corners are read.
+- **A note beside the name of the 3D view** tells how it stands: *Live*, *Draw the height*, which sizes do not agree (*Width: Top 160, Front 80*), or how many lines do not fit. A click on the note selects them. When two parts have the same views it shows *Shape 1 of 2*, and a click shows the next one.
+- **New command `LIVE3D`**: on or off, thickness, next shape, and *Keep*, which makes the solid an object of its own. A solid that you change by hand is left alone from then on.
+- The 3D is a help, not a check of the drawing: compare it with what you mean. Ellipses, splines and free forms are not used, all lines are read as one part, and a drawing in one plane only is left as it is.
+- **With several views, a point that is typed in Front or Right** now counts in the plane of that view, as a click does: `20,10` in Front is X 20, Z 10. The view from Top and a single view stay as they were.
+- **Zooming with the wheel is one step back** (`ZOOM` > *Previous*, Undo) also when the computer is held up for a moment in between; it became two steps.
+
 ## v1.2.168
 - **4 Views**: Top, 3D, Front and Right together on the screen. What you draw or change in one view shows in all of them at once. A click in a view makes it the one you work in (blue frame); what you draw there lies in the plane of that view.
 - **How do you want to start?** At the first start Cadora asks: **Normal** (one large drawing area) or **4 Views**. With *Always start this way* it does not ask again. You can change it at any time: the *4 Views* button in the status bar switches, a right-click on it shows more choices, and *Settings* has *Start with*.

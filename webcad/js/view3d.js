@@ -3262,6 +3262,8 @@ const View3D = (() => {
     get split() { return split ? { kind: split.kind, active: split.act, big: split.big, link, views: split.panes.map((p, i) => { const s = i === split.act ? st : p; return { name: viewName(i), view: s.view, style: s.style, halfH: s.halfH, target: s.target.toArray(), dir: s.dir.toArray(), rect: paneRect(i), painted: p.painted }; }) } : null; },
     origin: () => { const r = ready ? rects().cv : null, w = r && wholeRects().cv; return r ? [r.left - w.left, r.top - w.top] : [0, 0]; },
     SOLID_CMDS, zoomer, screenRect,
+    /* the plane of the view that is worked in, when it is Front or Right of several views (Top is the plane of the drawing itself) */
+    levelPlane: () => (split && active() && isLevel(st.dir) && Math.abs(st.dir.z) < 0.5 ? planeForPoint({ x: 0, y: 0, z: 0 }) : null),
     workingPlane, planeForPoint, dynPlane: () => (active() ? lastDynPlane : null),
     dimTarget: () => dimTarget, ctrlHeld: () => !!mouse.ctrl,
     trackHit: () => trackHit && { p: [trackHit.p.x, trackHit.p.y, trackHit.p.z], lines: trackHit.lines.length }, polarHit: () => polarHit, hoverId: () => hoverId,

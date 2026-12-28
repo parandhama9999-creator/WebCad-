@@ -39,7 +39,7 @@ async function work(b) {
   await type('RECTANG', '20,20', '120,84', 'BOX', '20,20,0', '120,84,0', '16', 'CYLINDER', '84,52,16', '16', '14'); await ev(() => View3D.fitViews()); await wait();
   const lit = [await t.lit(0), await t.lit(1), await t.lit(2), await t.lit(3)]; check('the part shows in every view', lit.every((x) => x > 0.04), J(lit));
   v = await t.views(); check('Top, Front and Right start at one scale and in line', v.h[0] === v.h[2] && v.h[2] === v.h[3] && v.t[0][0] === v.t[2][0] && v.t[2][2] === v.t[3][2]);
-  const at = (i, x, y) => [v.r[i].left + x, v.r[i].top + y], look = () => ev(() => { const l = WebCAD.doc.entities[WebCAD.doc.entities.length - 1]; return { type: l.type, n: WebCAD.doc.entities.length, z: l.plane ? l.plane.y.z : null, x: l.plane ? l.plane.x : null }; });
+  const at = (i, x, y) => [v.r[i].left + x, v.r[i].top + y], look = () => ev(() => { const own = WebCAD.doc.entities.filter((e) => !e.live), l = own[own.length - 1]; return { type: l.type, n: own.length, z: l.plane ? l.plane.y.z : null, x: l.plane ? l.plane.x : null }; });
   // the wheel works in the view under the pointer, without going there
   await page.mouse.move(...at(3, 200, 100)); await page.mouse.wheel(0, -240); await wait(); let w = await t.views(); check('the wheel zooms only the view under the pointer', w.h[3] < v.h[3] && w.h[0] === v.h[0] && w.h[2] === v.h[2] && w.act === 0, J([v.h, w.h]));
   // a click makes a view the one that is worked in; it draws nothing
@@ -52,7 +52,7 @@ async function work(b) {
   await ev(() => View3D.fitViews()); await wait(); const n1 = (await look()).n; await type('LINE'); await page.mouse.click(...at(2, 80, 60)); await page.mouse.click(...at(0, 60, 60)); await wait(); w = await t.views(); check('in a command a click in another view goes there and gives no point', w.act === 0 && (await look()).n === n1, J([w.act, (await look()).n, n1]));
   await page.mouse.click(...at(0, 90, 90)); await page.keyboard.press('Escape'); await wait(); check('and the command goes on there', (await look()).n === n1 + 1);
   // selection and change in another view
-  await page.mouse.click(...at(0, 20, 20)); await wait(); await ev(() => View3D.fitViews()); await wait(); await ev(() => { WebCAD.selection.clear(); WebCAD.submit('Z'); WebCAD.submit('E'); }); await wait();
+  await page.mouse.click(...at(0, 20, 20)); await wait(); await ev(() => View3D.fitViews()); await wait(); await ev(() => { WebCAD.selection.clear(); WebCAD.submit('Z'); WebCAD.submit('E'); }); await ev(async () => { let k = '', n = 0; const t0 = performance.now(); while (n < 6 && performance.now() - t0 < 15000) { await new Promise((f) => requestAnimationFrame(() => setTimeout(f, 30))); const q = JSON.stringify(View3D.toScreen([20, 40, 0])); n = q === k ? n + 1 : 0; k = q; } });      // the view glides to its place
   const p = await ev(() => { const s = View3D.toScreen([20, 40, 0]), r = View3D.split.views[0].rect; return [r.left + s[0], r.top + s[1]]; }); await page.mouse.click(...p); await wait(); check('picking works in the box of the view', await ev(() => WebCAD.selection.size === 1), J(p));
   await page.keyboard.press('Escape'); await ev(() => WebCAD.selection.clear());
   // large and back

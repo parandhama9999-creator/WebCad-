@@ -74,6 +74,13 @@ Cadora follows standard AutoCAD 2027 drafting ergonomics so existing CAD users f
   - A double-click on an empty place, or the button beside the name, makes a view large; the same again brings the four back.
   - The names of the views are on the screen only. They are never printed or exported.
   - The 4 Views are for the Model tab. On a sheet, `MVIEW` places views.
+- **3D that follows the drawing (`LIVE3D`):** in the 4 Views, draw a part in Top, Front and Right; the solid is made by itself and follows every change.
+  - Two views are enough for most parts. For a flat part draw one view and give the *Thickness*.
+  - Keep the views in line: the width in Top and Front, the height in Front and Right, and the depth in Top and Right must agree. A typed point counts in the plane of the view: `20,10` in Front is X 20, Z 10.
+  - For a hole draw the circle in one view and its two hidden lines (linetype *HIDDEN*, or a layer with it) in another. Centre lines, dimensions and texts are not read.
+  - The note beside the name of the 3D view says *Live*, what is missing, or what does not fit. Click it to select those lines, or to see the next shape when more than one is possible.
+  - `LIVE3D` > *Keep* makes the solid an object of its own. When you change the solid by hand it no longer follows the lines; a click on *Not live* makes a new one.
+  - Limits: ellipses, splines and free forms are not used, and all lines are read as one part. Compare the solid with what you mean before you make the part.
 - **ViewCube & Navigation Bar:** Pan (`P` / middle mouse drag), Zoom cursor (`mouse wheel`), Zoom Extents (`ZE` / double-click middle button), Zoom Window (`Z`), 3D Orbit (`Shift + middle drag` / `3DORBIT`).
 - **Status Bar Toggles (Bottom Right):**
   - `MODEL` / `PAPER` switcher + Viewport Scale selector

@@ -1935,6 +1935,12 @@
     "options": []
   },
   {
+    "name": "LIVE3D",
+    "aliases": [],
+    "description": "The 3D solid that follows what is drawn in the Top, Front and Right views: on or off, thickness of a flat part, next shape that fits, keep the solid",
+    "options": []
+  },
+  {
     "name": "LOFT",
     "aliases": [],
     "description": "Creates a 3D solid by lofting through 2 or more cross-section profiles",

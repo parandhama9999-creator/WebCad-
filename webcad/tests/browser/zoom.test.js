@@ -68,6 +68,8 @@ async function flat(t) {
   await t.type('Z', 'E'); await t.keep(); const v1 = await t.rect(); await t.type('Z', 'W', '1000,1000', '1100,1100'); const v2 = await t.rect(); await t.type('Z', '3x'); await t.type('Z', 'P'); check('Previous goes back one view', same(await t.rect(), v2), J(await t.rect())); await t.type('Z', 'P'); check('Previous again', same(await t.rect(), v1), J(await t.rect()));
   const c = await page.evaluate(() => { const q = document.querySelector('#cv').getBoundingClientRect(); return [q.left + q.width * 0.3, q.top + q.height * 0.4]; }); await page.mouse.move(...c); for (let i = 0; i < 5; i++) { await page.mouse.wheel(0, -120); await page.waitForTimeout(40); }
   await t.settled(); check('the wheel changed the view', !same(await t.rect(), v1)); await t.keep(); await t.type('Z', 'P'); check('several wheel clicks are one step back', same(await t.rect(), v1), `${J(await t.rect())} ${J(v1)}`);
+  await page.mouse.move(...c); for (let i = 0; i < 5; i++) { if (i === 2) { page.evaluate(() => { setTimeout(() => { const t0 = performance.now(); while (performance.now() - t0 < 800); }, 0); }); await page.waitForTimeout(30); } await page.mouse.wheel(0, -120); await page.waitForTimeout(40); }
+  await t.settled(); await t.keep(); await t.type('Z', 'P'); check('also when the computer is held up for a moment between them', same(await t.rect(), v1), `${J(await t.rect())} ${J(v1)}`);
   for (let i = 0; i < 14; i++) await t.type('Z', 'P'); check('no more views: a message', /No previous view/.test(await t.log()), await t.log());
   // dynamic
   await t.type('Z', 'E'); const e0 = await t.rect(); await t.type('Z', '4x', 'Z', 'D'); r = await t.rect(); check('Dynamic shows the whole drawing', hOf(r) >= hOf(e0) * 0.8, J(r));
