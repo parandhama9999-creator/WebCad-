@@ -123,13 +123,16 @@ const FeaDeck = (() => {
     const matKey = ELASTIC_PROPS[params.matKey] ? params.matKey : 'C1018';
     const mat = getMat(matKey);
     const tempC = clamp(num(params.tempC, 20), -40, 1200);
-    const reduction = clamp(num(params.reduction, 0.30), 0.05, MAX_AXISYM_REDUCTION);
     const friction = clamp(num(params.friction, 0.10), 0.0, 0.5);
     const eps0 = Math.max(0, num(params.eps0, 0));
-    const mesh = axisymMesh(params);
+    /* mesh, peeqEl, strokeMm: a part that is already half formed (fea-remesh.js), with the strain of every element */
+    const mesh = params.mesh || axisymMesh(params);
     const { nr, nz, r0, rIn, l0 } = mesh;
-    const stroke = -(l0 * reduction);
-    const ptab = plasticTable(matKey, tempC, 30, eps0);
+    const reduction = params.mesh ? params.strokeMm / l0 : clamp(num(params.reduction, 0.30), 0.05, MAX_AXISYM_REDUCTION);
+    const stroke = -(l0 * reduction), every = clamp(Math.floor(num(params.frameEvery, 10)), 1, 100);
+    /* elements with nearly the same strain share one material */
+    const strain = params.peeqEl || null, groups = new Map(), step = strain ? Math.max(0.01, (Math.max(...strain) - Math.min(...strain)) / 40) : 1;
+    mesh.elements.forEach((el, i) => { const k = strain ? Math.round(strain[i] / step) : 0; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(el.id); });
     const incMax = clamp(Math.floor(num(params.maxInc, 1000)), 20, 5000);
     const lines = [
       `** Cadora Forming Studio — Tier 2 Axisymmetric Nonlinear FEA Deck`,
@@ -191,19 +194,18 @@ const FeaDeck = (() => {
     lines.push(
       `*SURFACE, NAME=SDIELOW, TYPE=ELEMENT`, `EDIELOW, S3`,
       `*SURFACE, NAME=SDIEUP, TYPE=ELEMENT`, `EDIEUP, S1`,
-      `*MATERIAL, NAME=${matKey}`,
-      `*DENSITY`,
-      `${mat.density.toExponential(4)}`,
-      `*ELASTIC`,
-      `${fmt(mat.E, 1)}, ${fmt(mat.nu, 3)}`,
-      `*PLASTIC`,
     );
-    for (const row of ptab) lines.push(`${fmt(row.stress, 3)}, ${fmt(row.pstrain, 6)}`);
+    for (const [k, ids] of groups) {
+      const name = groups.size === 1 && !strain ? matKey : `${matKey}_${k}`, set = name === matKey ? 'EBILLET' : `EGROUP${k}`;
+      if (set !== 'EBILLET') lines.push(`*ELSET, ELSET=${set}`, formatIdList(ids));
+      lines.push(`*MATERIAL, NAME=${name}`, `*DENSITY`, `${mat.density.toExponential(4)}`, `*ELASTIC`, `${fmt(mat.E, 1)}, ${fmt(mat.nu, 3)}`, `*PLASTIC`);
+      for (const row of plasticTable(matKey, tempC, 30, eps0 + (strain ? k * step : 0))) lines.push(`${fmt(row.stress, 3)}, ${fmt(row.pstrain, 6)}`);
+      lines.push(`*SOLID SECTION, ELSET=${set}, MATERIAL=${name}`);
+    }
     lines.push(
       `*MATERIAL, NAME=RIGIDDIE`,
       `*ELASTIC`,
       `210000, 0.3`,
-      `*SOLID SECTION, ELSET=EBILLET, MATERIAL=${matKey}`,
       `*SOLID SECTION, ELSET=EDIELOW, MATERIAL=RIGIDDIE`,
       `*SOLID SECTION, ELSET=EDIEUP, MATERIAL=RIGIDDIE`,
       `*SURFACE INTERACTION, NAME=DIEFACE`,
@@ -225,92 +227,11 @@ const FeaDeck = (() => {
       `0.005, 1.0, 1e-6, 0.02`,
       `*BOUNDARY`,
       `NTOP, 2, 2, ${fmt(stroke, 5)}`,
-      `*NODE FILE, FREQUENCY=10`,
+      `*NODE FILE, FREQUENCY=${every}`,
       `U, RF`,
-      `*EL FILE, FREQUENCY=10`,
+      `*EL FILE, FREQUENCY=${every}`,
       `S, PEEQ, E`,
       `*NODE PRINT, NSET=NTOP, TOTALS=ONLY, FREQUENCY=1`,
-      `RF`,
-      `*END STEP`,
-    );
-    return lines.join('\n') + '\n';
-  }
-
-  /* Gmsh .geo script generator for full 3D multi-solid STEP meshing */
-  function buildGmshGeo(job = {}) {
-    const stepFile = String(job.stepFile || 'assembly.step').replace(/["\\]/g, '_');
-    const outInp = String(job.outInp || 'mesh3d.inp').replace(/["\\]/g, '_');
-    const density = job.meshDensity || 'medium';
-    const d0 = clamp(num(job.d0, 10), 0.5, 500);
-    const lcMax = clamp(num(job.lcMax, density === 'fine' ? d0 * 0.12 : density === 'coarse' ? d0 * 0.30 : d0 * 0.20), 0.1, 100);
-    const lcMin = clamp(num(job.lcMin, lcMax * 0.4), 0.05, lcMax);
-    const order = job.elementOrder === 2 ? 2 : 1;
-    return [
-      `// Cadora Forming Studio — Gmsh 3D Tetrahedral Mesh Script`,
-      `SetFactory("OpenCASCADE");`,
-      `Merge "${stepFile}";`,
-      `Mesh.CharacteristicLengthMin = ${fmt(lcMin, 4)};`,
-      `Mesh.CharacteristicLengthMax = ${fmt(lcMax, 4)};`,
-      `Mesh.ElementOrder = ${order};`,
-      `Mesh.Optimize = 1;`,
-      `Mesh.OptimizeNetgen = 1;`,
-      `Mesh.SaveGroupsOfNodes = 1;`,
-      `Mesh.SaveGroupsOfElements = 1;`,
-      `Mesh 3;`,
-      `Save "${outInp}";`,
-    ].join('\n') + '\n';
-  }
-
-  /* Full 3D nonlinear contact CalculiX deck template referencing Gmsh-generated mesh3d.inp */
-  function build3DDeck(job = {}) {
-    const matKey = ELASTIC_PROPS[job.matKey] ? job.matKey : 'C1018';
-    const mat = getMat(matKey);
-    const tempC = clamp(num(job.tempC, 20), -40, 1200);
-    const friction = clamp(num(job.friction, 0.10), 0, 0.5);
-    const strokeMm = clamp(num(job.strokeMm, 10), 0.1, 500);
-    const ptab = plasticTable(matKey, tempC, 30);
-    const lines = [
-      `** Cadora Forming Studio — Tier 2 Full 3D Nonlinear Contact Deck`,
-      `*HEADING`,
-      `Cadora 3D Forming Contact (${matKey})`,
-      `*INCLUDE, INPUT=${String(job.meshFile || 'mesh3d.inp').replace(/[\r\n]/g, '')}`,
-      `*MATERIAL, NAME=${matKey}`,
-      `*DENSITY`,
-      `${mat.density.toExponential(4)}`,
-      `*ELASTIC`,
-      `${fmt(mat.E, 1)}, ${fmt(mat.nu, 3)}`,
-      `*PLASTIC`,
-    ];
-    for (const row of ptab) lines.push(`${fmt(row.stress, 2)}, ${fmt(row.pstrain, 5)}`);
-    lines.push(
-      `*MATERIAL, NAME=TOOL_STEEL_H13`,
-      `*ELASTIC`,
-      `210000, 0.30`,
-      `*SURFACE INTERACTION, NAME=FRIC_DIE`,
-      `*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=LINEAR`,
-      `1e6`,
-      `*FRICTION`,
-      `${fmt(friction, 3)}, 5000`,
-      `*CONTACT PAIR, INTERACTION=FRIC_DIE, TYPE=SURFACE TO SURFACE`,
-      `SBILLET_TOP, SPUNCH_FACE`,
-      `*CONTACT PAIR, INTERACTION=FRIC_DIE, TYPE=SURFACE TO SURFACE`,
-      `SBILLET_OUT, SDIE_CAVITY`,
-      `*SOLID SECTION, ELSET=EBILLET, MATERIAL=${matKey}`,
-      `*SOLID SECTION, ELSET=EDIE, MATERIAL=TOOL_STEEL_H13`,
-      `*BOUNDARY`,
-      `NDIE_BASE, 1, 3, 0.0`,
-      `*STEP, NLGEOM, INC=300`,
-      `*STATIC`,
-      `0.02, 1.0, 1e-6, 0.05`,
-      `*BOUNDARY`,
-      `NPUNCH_TOP, 3, 3, -${fmt(strokeMm, 4)}`,
-      `*NODE FILE, FREQUENCY=5`,
-      `U, RF`,
-      `*EL FILE, FREQUENCY=5`,
-      `S, PEEQ`,
-      `*CONTACT FILE, FREQUENCY=5`,
-      `CSTR, CDISP`,
-      `*NODE PRINT, NSET=NPUNCH_TOP, TOTALS=ONLY, FREQUENCY=1`,
       `RF`,
       `*END STEP`,
     );
@@ -357,27 +278,6 @@ const FeaDeck = (() => {
   function selfTestForceKN() {
     const m = getMat('C1018');
     return (Math.max(m.yieldMPa, m.K * Math.pow(Math.log(1 / 0.85), m.n)) * (Math.PI * 25 / 0.85)) / 1000;
-  }
-
-  /* Automatic Gmsh .geo with OpenCASCADE bounding-box physical surface tagging */
-  function buildGmshTaggedGeo(job = {}) {
-    const base = buildGmshGeo(job).replace(/Mesh 3;\s*Save[^\n]*\n?/, '');
-    const d0 = clamp(num(job.d0, 10), 0.5, 500);
-    const l0 = clamp(num(job.l0, 20), 0.5, 1500);
-    const r = d0 * 0.5;
-    const tol = Math.max(0.2, d0 * 0.04);
-    const outInp = String(job.outInp || 'mesh3d.inp').replace(/["\\]/g, '_');
-    return [
-      base.trimEnd(),
-      `// Auto-tagged bounding-box surfaces for CalculiX contact pairs`,
-      `s_bot[] = Surface In BoundingBox { ${fmt(-r - tol, 3)}, ${fmt(-r - tol, 3)}, ${fmt(-tol, 3)}, ${fmt(r + tol, 3)}, ${fmt(r + tol, 3)}, ${fmt(tol, 3)} };`,
-      `s_top[] = Surface In BoundingBox { ${fmt(-r - tol, 3)}, ${fmt(-r - tol, 3)}, ${fmt(l0 - tol, 3)}, ${fmt(r + tol, 3)}, ${fmt(r + tol, 3)}, ${fmt(l0 + tol, 3)} };`,
-      `Physical Surface("SDIE_BASE") = { s_bot[] };`,
-      `Physical Surface("SBILLET_TOP") = { s_top[] };`,
-      `Physical Volume("EBILLET") = { 1 };`,
-      `Mesh 3;`,
-      `Save "${outInp}";`,
-    ].join('\n') + '\n';
   }
 
   const SHRINK_MESH = { nr: 32, nz: 4 };
@@ -473,26 +373,9 @@ const FeaDeck = (() => {
     ].join('\n') + '\n';
   }
 
-  /* Multi-body Gmsh .geo script assigning physical volumes for mapped tooling roles */
-  function buildMultiBodyGeo(roles = [], opts = {}) {
-    const base = buildGmshTaggedGeo(opts).replace(/Physical Volume\("EBILLET"\)[\s\S]*$/, '');
-    const list = Array.isArray(roles) && roles.length ? roles : [{ role: 'Workpiece / Billet' }];
-    const volLines = list.map((r, i) => {
-      const tag = String(r.role || 'PART').toUpperCase().replace(/[^A-Z0-9]+/g, '_');
-      return `Physical Volume("${tag}_${i + 1}") = { ${i + 1} };`;
-    });
-    const outInp = String(opts.outInp || 'mesh3d.inp').replace(/["\\]/g, '_');
-    return [
-      base.trimEnd(),
-      ...volLines,
-      `Mesh 3;`,
-      `Save "${outInp}";`,
-    ].join('\n') + '\n';
-  }
-
   return {
     ELASTIC_PROPS, AXISYM_FORCE_SCALE, MAX_AXISYM_REDUCTION, selfTestForceKN, getMat, plasticTable, axisymMesh,
-    buildAxisymDeck, buildGmshGeo, buildGmshTaggedGeo, buildMultiBodyGeo, build3DDeck,
+    buildAxisymDeck,
     SHRINK_MESH, buildShrinkFitDeck, buildSpringbackDeck, adiabaticRise,
     buildBenchmarkDeck, buildSelfTestDeck,
     parseDatForces, vonMises,

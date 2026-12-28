@@ -64,6 +64,15 @@ pub struct FeaSurfaceMesh {
     pub disp_mag: Vec<f32>,
     pub element_count: usize,
     pub tri_count: usize,
+    /// Solver node number of every vertex
+    pub node_ids: Vec<i64>,
+}
+
+/// One time step: ux, uy, uz, von Mises stress, plastic strain of every node, in the order of `FrdResult::nodes`
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FeaFrame {
+    pub time: f64,
+    pub data: Vec<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -77,7 +86,12 @@ pub struct FrdResult {
     pub elapsed_ms: u64,
     pub log_tail: String,
     pub surface: Option<FeaSurfaceMesh>,
+    /// Time steps, the last one is the result itself. Thinned out evenly when a model is large.
+    pub frames: Vec<FeaFrame>,
 }
+
+/// Numbers kept for all time steps together, so that a large 3D model does not fill the memory of the window
+const MAX_FRAME_VALUES: usize = 1_500_000;
 
 #[derive(Default)]
 pub struct FeaJobs {
@@ -207,8 +221,8 @@ fn parse_floats(s: &str) -> Vec<f64> {
     s.split_whitespace().filter_map(|t| t.parse::<f64>().ok()).collect()
 }
 
-/// Parse CalculiX `.dat` TOTALS=ONLY reaction force blocks.
-pub fn parse_dat_forces(dat_text: &str) -> Vec<ForcePoint> {
+/// Parse CalculiX `.dat` TOTALS=ONLY reaction force blocks. Axisymmetric: the part along the axis (Y); solids: the whole force, whatever its direction.
+pub fn parse_dat_forces(dat_text: &str, axisym: bool) -> Vec<ForcePoint> {
     let mut out = Vec::new();
     let mut cur_time: Option<f64> = None;
     let mut expect_total = false;
@@ -223,7 +237,7 @@ pub fn parse_dat_forces(dat_text: &str) -> Vec<ForcePoint> {
         if expect_total && !raw.trim().is_empty() {
             let nums = parse_floats(raw);
             if nums.len() >= 2 {
-                let fy = nums[1].abs();
+                let fy = if axisym || nums.len() < 3 { nums[1].abs() } else { (nums[0].powi(2) + nums[1].powi(2) + nums[2].powi(2)).sqrt() };
                 if fy.is_finite() {
                     out.push(ForcePoint {
                         time: cur_time.unwrap_or((out.len() + 1) as f64),
@@ -314,6 +328,7 @@ fn build_surface_mesh(nodes: &[FrdNode], tets: &[[i64; 4]], hexes: &[[i64; 8]], 
     let mut peeq = Vec::new();
     let mut disp_mag = Vec::new();
     let mut indices = Vec::with_capacity(faces.len() * 3);
+    let mut node_ids = Vec::new();
 
     for tri in faces.values() {
         if !tri.iter().all(|id| node_by_id.contains_key(id)) {
@@ -323,6 +338,7 @@ fn build_surface_mesh(nodes: &[FrdNode], tets: &[[i64; 4]], hexes: &[[i64; 8]], 
             let idx = *remap.entry(id).or_insert_with(|| {
                 let n = node_by_id[&id];
                 let k = (positions.len() / 3) as u32;
+                node_ids.push(id);
                 positions.push(n.x as f32);
                 positions.push(n.y as f32);
                 positions.push(n.z as f32);
@@ -350,7 +366,29 @@ fn build_surface_mesh(nodes: &[FrdNode], tets: &[[i64; 4]], hexes: &[[i64; 8]], 
         disp_mag,
         element_count: tets.len() + hexes.len() + quads.len(),
         tri_count,
+        node_ids,
     })
+}
+
+/// Adds the state of all nodes as a time step; every other step goes when there are too many numbers.
+fn push_frame(frames: &mut Vec<FeaFrame>, ids: &mut Vec<i64>, nodes: &HashMap<i64, FrdNode>, time: f64) {
+    if ids.len() != nodes.len() {
+        *ids = nodes.keys().copied().collect();
+        ids.sort_unstable();
+    }
+    let mut data = Vec::with_capacity(ids.len() * 5);
+    for n in ids.iter().map(|id| &nodes[id]) {
+        data.extend([n.ux as f32, n.uy as f32, n.uz as f32, n.mises as f32, n.peeq as f32]);
+    }
+    frames.push(FeaFrame { time, data });
+    if frames.len() > 2 && frames.len() * ids.len() * 5 > MAX_FRAME_VALUES {
+        let mut i = 0;
+        let last = frames.len() - 1;
+        frames.retain(|_| {
+            i += 1;
+            (i - 1) % 2 == 0 || i - 1 == last
+        });
+    }
 }
 
 /// Parse CalculiX ASCII `.frd` result file keeping the latest converged step and exterior surface.
@@ -362,6 +400,8 @@ pub fn parse_frd(frd_text: &str) -> FrdResult {
     let mut mode = ""; // "nodes" | "elems" | "disp" | "stress" | "peeq"
     let mut cur_etype: i64 = 0;
     let mut last_time = 0.0f64;
+    let mut frames: Vec<FeaFrame> = Vec::new();
+    let mut ids: Vec<i64> = Vec::new();
 
     for line in frd_text.lines() {
         let trimmed = line.trim_start();
@@ -376,6 +416,9 @@ pub fn parse_frd(frd_text: &str) -> FrdResult {
         if line.starts_with("  100C") {
             // fixed columns: set number in 7..12, time in 12..24; node count, step and more follow
             if let Some(t) = line.get(12..24).and_then(|t| t.trim().parse::<f64>().ok()) {
+                if t != last_time && last_time > 0.0 {
+                    push_frame(&mut frames, &mut ids, &nodes_map, last_time);
+                }
                 last_time = t;
             }
             mode = "";
@@ -455,6 +498,9 @@ pub fn parse_frd(frd_text: &str) -> FrdResult {
         }
     }
 
+    if last_time > 0.0 && !nodes_map.is_empty() {
+        push_frame(&mut frames, &mut ids, &nodes_map, last_time);
+    }
     let mut nodes: Vec<FrdNode> = nodes_map.into_values().collect();
     nodes.sort_by_key(|n| n.id);
     let mut max_mises = 0.0f64;
@@ -478,117 +524,56 @@ pub fn parse_frd(frd_text: &str) -> FrdResult {
         elapsed_ms: 0,
         log_tail: String::new(),
         surface,
+        frames,
     }
 }
 
-/// Run Gmsh (STEP -> mesh3d.inp) followed by CalculiX `ccx` inside an isolated temp directory.
-pub fn run_gmsh_and_ccx<F>(
-    gmsh_path: &Path,
-    ccx_path: &Path,
-    step_text: &str,
-    geo_text: &str,
-    inp_text: &str,
-    threads: usize,
-    timeout_secs: u64,
-    cancel_flag: Arc<Mutex<bool>>,
-    mut on_log: F,
-) -> Result<FrdResult, String>
-where
-    F: FnMut(&str),
-{
-    let started = Instant::now();
+/// Lets the user's gmsh mesh one STEP file, once for every script in `geo_texts`, in a temporary folder of its own.
+/// Gives back the mesh files as text. The scripts read `assembly.step`; the file names are fixed here, nothing goes through a shell.
+pub fn run_gmsh_meshes(gmsh_path: &Path, step_text: &str, geo_texts: &[String], timeout_secs: u64, cancel_flag: Arc<Mutex<bool>>) -> Result<Vec<String>, String> {
+    let limit = Instant::now() + Duration::from_secs(timeout_secs.clamp(5, 3600));
     let dir = tempfile::tempdir().map_err(|e| format!("tempdir failed: {e}"))?;
-    std::fs::write(dir.path().join("assembly.step"), step_text)
-        .map_err(|e| format!("failed to write assembly.step: {e}"))?;
-    std::fs::write(dir.path().join("job.geo"), geo_text)
-        .map_err(|e| format!("failed to write job.geo: {e}"))?;
-    std::fs::write(dir.path().join("job.inp"), inp_text)
-        .map_err(|e| format!("failed to write job.inp: {e}"))?;
-
-    on_log("Meshing 3D STEP geometry with Gmsh...");
-    let mut gcmd = Command::new(gmsh_path);
-    gcmd.current_dir(dir.path())
-        .arg("-3")
-        .arg("job.geo")
-        .arg("-o")
-        .arg("mesh3d.inp")
-        .arg("-format")
-        .arg("inp")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        gcmd.creation_flags(0x0800_0000);
-    }
-    let gout = gcmd.output().map_err(|e| format!("failed to launch gmsh: {e}"))?;
-    if !gout.status.success() || !dir.path().join("mesh3d.inp").exists() {
-        return Err(format!(
-            "Gmsh meshing failed ({}):\n{}",
-            gout.status,
-            String::from_utf8_lossy(&gout.stderr)
-        ));
-    }
-    if *cancel_flag.lock().unwrap() {
-        return Err("FEA job cancelled after meshing.".into());
-    }
-    on_log("Gmsh mesh3d.inp complete. Starting CalculiX ccx...");
-
-    let mut ccmd = Command::new(ccx_path);
-    ccmd.current_dir(dir.path())
-        .arg("-i")
-        .arg("job")
-        .env("OMP_NUM_THREADS", threads.clamp(1, 16).to_string())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        ccmd.creation_flags(0x0800_0000);
-    }
-    let mut child = ccmd.spawn().map_err(|e| format!("failed to launch ccx: {e}"))?;
-    let limit = Duration::from_secs(timeout_secs.clamp(10, 3600));
-    let mut tail: Vec<String> = Vec::new();
-    if let Some(out) = child.stdout.take() {
-        for line_res in BufReader::new(out).lines() {
-            if *cancel_flag.lock().unwrap() {
+    std::fs::write(dir.path().join("assembly.step"), step_text).map_err(|e| format!("failed to write assembly.step: {e}"))?;
+    let mut meshes = Vec::new();
+    for (k, geo) in geo_texts.iter().enumerate() {
+        let (script, mesh, log) = (format!("job{k}.geo"), format!("mesh{k}.inp"), dir.path().join(format!("gmsh{k}.log")));
+        std::fs::write(dir.path().join(&script), geo).map_err(|e| format!("failed to write {script}: {e}"))?;
+        let out = std::fs::File::create(&log).map_err(|e| format!("gmsh log: {e}"))?;
+        let err = out.try_clone().map_err(|e| format!("gmsh log: {e}"))?;
+        let mut cmd = Command::new(gmsh_path);
+        cmd.current_dir(dir.path())
+            .args(["-3", script.as_str(), "-o", mesh.as_str(), "-format", "inp"])
+            .stdin(Stdio::null())
+            .stdout(out)
+            .stderr(err);
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        let mut child = cmd.spawn().map_err(|e| format!("failed to launch gmsh: {e}"))?;
+        let status = loop {
+            if let Some(s) = child.try_wait().map_err(|e| format!("gmsh wait failed: {e}"))? {
+                break s;
+            }
+            let stop = if *cancel_flag.lock().unwrap() { "FEA job cancelled by user." } else if Instant::now() > limit { "gmsh took too long and was stopped." } else { "" };
+            if !stop.is_empty() {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("FEA job cancelled by user.".into());
+                return Err(stop.into());
             }
-            if started.elapsed() > limit {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!("FEA 3D job timed out after {} s.", limit.as_secs()));
-            }
-            if let Ok(line) = line_res {
-                let t = line.trim();
-                if !t.is_empty() {
-                    on_log(t);
-                    tail.push(t.to_string());
-                    if tail.len() > 25 {
-                        tail.remove(0);
-                    }
-                }
+            std::thread::sleep(Duration::from_millis(40));
+        };
+        match std::fs::read_to_string(dir.path().join(&mesh)) {
+            Ok(text) if status.success() => meshes.push(text),
+            _ => {
+                let said = std::fs::read(&log).map(|b| String::from_utf8_lossy(&b).to_string()).unwrap_or_default();
+                let errors: Vec<&str> = said.lines().filter(|l| l.starts_with("Error")).take(6).collect();
+                return Err(format!("gmsh could not mesh the solids ({status}). {}", errors.join(" ")));
             }
         }
     }
-    let status = child.wait().map_err(|e| format!("ccx wait failed: {e}"))?;
-    let frd_path = dir.path().join("job.frd");
-    if !frd_path.exists() {
-        return Err(format!("CalculiX exited ({status}) without job.frd.\n{}", tail.join("\n")));
-    }
-    let frd_text = std::fs::read_to_string(&frd_path).map_err(|e| format!("read job.frd: {e}"))?;
-    let mut result = parse_frd(&frd_text);
-    let dat_path = dir.path().join("job.dat");
-    if dat_path.exists() {
-        if let Ok(dat_text) = std::fs::read_to_string(&dat_path) {
-            result.forces = parse_dat_forces(&dat_text);
-        }
-    }
-    result.elapsed_ms = started.elapsed().as_millis() as u64;
-    result.log_tail = tail.join("\n");
-    Ok(result)
+    Ok(meshes)
 }
 
 /// Factor from the forces CalculiX prints to the forces of the whole part. An axisymmetric model is
@@ -635,7 +620,7 @@ where
     let mut child = cmd.spawn().map_err(|e| format!("failed to launch ccx: {e}"))?;
     let stdout = child.stdout.take();
     let mut tail: Vec<String> = Vec::new();
-    let limit = Duration::from_secs(timeout_secs.clamp(10, 1800));
+    let limit = Duration::from_secs(timeout_secs.clamp(10, 4 * 3600));
 
     if let Some(out) = stdout {
         let reader = BufReader::new(out);
@@ -676,8 +661,8 @@ where
     let dat_path = dir.path().join("job.dat");
     if dat_path.exists() {
         if let Ok(dat_text) = std::fs::read_to_string(&dat_path) {
-            result.forces = parse_dat_forces(&dat_text);
             let scale = force_scale(inp_text);
+            result.forces = parse_dat_forces(&dat_text, scale > 1.0);
             for f in &mut result.forces {
                 f.force_kn *= scale;
             }
@@ -708,11 +693,27 @@ mod tests {
  total force (fx,fy,fz) for set NTOP and time  0.1000000E+01
         0.000000E+00 -2.500000E+05  0.000000E+00
 "#;
-        let pts = parse_dat_forces(dat);
+        let pts = parse_dat_forces(dat, true);
         assert_eq!(pts.len(), 2);
         assert!((pts[0].time - 0.5).abs() < 1e-6);
         assert!((pts[0].force_kn - 125.0).abs() < 1e-4);
         assert!((pts[1].force_kn - 250.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn meshes_come_back_and_faults_are_told() {
+        use std::os::unix::fs::PermissionsExt;
+        // a stand-in for gmsh: copies the script and the STEP file into the mesh, or fails when the script says so
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("gmsh");
+        std::fs::write(&exe, "#!/bin/sh\nif grep -q bad \"$2\"; then echo 'Error   : no volume'; exit 1; fi\nif grep -q slow \"$2\"; then sleep 30; fi\ncat \"$2\" assembly.step > \"$4\"\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let run = |g: &[&str], stop: bool| run_gmsh_meshes(&exe, "STEP", &g.iter().map(|s| s.to_string()).collect::<Vec<_>>(), 60, Arc::new(Mutex::new(stop)));
+        assert_eq!(run(&["a", "b"], false).unwrap(), vec!["aSTEP", "bSTEP"]);
+        assert!(run(&["a", "bad"], false).unwrap_err().contains("no volume"));
+        let t = Instant::now();
+        assert!(run(&["slow"], true).unwrap_err().contains("cancelled"));
+        assert!(t.elapsed().as_secs() < 10);
     }
 
     #[test]
@@ -722,6 +723,21 @@ mod tests {
         let b = "  100CL  164 2.000000000          82                     0   64           1";
         assert_eq!(parse_frd(a).last_time, 0.005);
         assert_eq!(parse_frd(&format!("{a}\n{b}")).last_time, 2.0);
+    }
+
+    #[test]
+    fn every_time_step_is_kept_and_thinned_when_large() {
+        let step = |t: &str, u: &str| format!("  100CL  101 {t}           2                     0    1           1\n -4  DISP        4    1\n -1         1 0.00000E+00{u} 0.00000E+00\n -1         2 0.00000E+00{u} 0.00000E+00\n -3\n");
+        let txt = format!("    2C                             2                                     1\n -1         2 1.00000E+00 0.00000E+00 0.00000E+00\n -1         1 0.00000E+00 0.00000E+00 0.00000E+00\n -3\n{}{}", step("5.00000E-01", "-1.00000E+00"), step("1.000000000", "-2.00000E+00"));
+        let r = parse_frd(&txt);
+        assert_eq!(r.frames.iter().map(|f| (f.time, f.data[1], f.data[6])).collect::<Vec<_>>(), vec![(0.5, -1.0, -1.0), (1.0, -2.0, -2.0)]);
+        let nodes: HashMap<i64, FrdNode> = (0..50_000).map(|id| (id, FrdNode { id, x: 0.0, y: 0.0, z: 0.0, ux: 0.0, uy: 0.0, uz: 0.0, mises: 0.0, peeq: 0.0 })).collect();
+        let (mut frames, mut ids) = (Vec::new(), Vec::new());
+        for k in 1..=40 {
+            push_frame(&mut frames, &mut ids, &nodes, k as f64);
+            assert!(frames.len() <= 7);
+        }
+        assert_eq!(frames.last().unwrap().time, 40.0);
     }
 
     #[test]

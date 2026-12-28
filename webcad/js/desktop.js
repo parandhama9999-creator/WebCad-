@@ -69,15 +69,7 @@
     feaDetect() { return invoke('fea_detect_tools'); },
     feaChooseTool(tool) { return invoke('fea_choose_tool', { tool: String(tool) }); },
     feaRunCcx(jobId, inpText, timeoutSecs) { return invoke('fea_run_ccx', { jobId: String(jobId), inpText: String(inpText), timeoutSecs: timeoutSecs || 300 }); },
-    feaRun3D(jobId, stepText, geoText, inpText, timeoutSecs) {
-      return invoke('fea_run_3d', {
-        jobId: String(jobId),
-        stepText: String(stepText),
-        geoText: String(geoText),
-        inpText: String(inpText),
-        timeoutSecs: timeoutSecs || 600,
-      });
-    },
+    feaMesh3D(jobId, stepText, geoTexts) { return invoke('fea_mesh_3d', { jobId: String(jobId), stepText: String(stepText), geoTexts: geoTexts.map(String) }); },
     feaCancel(jobId) { return invoke('fea_cancel_job', { jobId: String(jobId) }); },
     discardBackup(id) { invoke('backup_delete', { id }).catch(() => {}); },
   };

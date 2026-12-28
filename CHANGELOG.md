@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.2.180
+**Forming Studio: the solver result can be looked at, and 3D works for open tools.** Please work out designs of `PARTTOFORGE` made with v1.2.178 or v1.2.179 again.
+- **Result viewer:** click in the section for stress, strain and movement at that place; *Path* draws them along a line between two points; a slider turns everything below a limit grey; all time steps with *Play* and *Save Video*. The part can be shown and probed in the 3D view.
+- **Run 3D FEA** (needs CalculiX and Gmsh, installed separately): presses the solids of the drawing together with the roles from the *Dies* page, on request with springback. The parts are moved into touch first and the page tells by how much. Checked with real solver runs for a round and a hexagonal bar. **A closed die with sharp edges may stop before the end;** the page says how far it came. The old 3D files could not be solved and are gone.
+- **New mesh when needed (2D):** when the elements get too skew or the solver gives up, the formed part gets new elements and pressing goes on. The log tells how often and how good the elements are. Can be switched off.
+- **Defects and tool life** on pages 5 to 7 and in the CSV, HTML and printed report: edge filling, folds, die wear, carbide insert and shrink ring, each with PASS, WARN, RISK or **OPEN** (not looked at) and with what it is based on. Wear and life use assumed values and are only good for comparing designs. The numbers of solved stages are kept with the study in the drawing, never the mesh.
+- New guide `docs/FORMING-STUDIO.md`: the pages, how to install and check the solvers, how to read a result, and what it cannot do.
+- Up to five stages, and a shank length that is held in the die and not upset.
+- **`PARTTOFORGE` corrected:** its loads differed from Forming Studio (5 to 14 % too high, or 6 to 22 % too low) and the hand-over changed the design; now both use the same calculation. Shrink-fit stresses follow the exact formula with the working pressure, tension in the carbide is marked as a risk, die steels are no longer offered for the billet, and the result is called what it is: a proposal, not a verified design.
+- Friction 0 can be solved. Cancelled and long jobs (up to 4 hours in 3D) are handled.
+- 39 cases are compared with formulas by `node tools/run-fea-benchmarks.js`; results and limits in `docs/FEA-VALIDATION.md`.
+
 ## v1.2.179
 Forming Studio (`FORMINGSTUDIO`): **work out studies made with v1.2.177 again if another material than 1018, 304, Ti-6Al-4V, 6061-O, brass or copper was chosen.**
 - **Every material is calculated with its own values.** In v1.2.177 the list showed 26 materials, but 20 of them were calculated as 1018 steel without a word. Now the list, the formulas and the solver files use one and the same table.

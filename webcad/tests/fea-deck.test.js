@@ -39,15 +39,6 @@ ok('inp contains ELASTIC and PLASTIC', inp.includes('*ELASTIC') && inp.includes(
 ok('inp requests U, RF, S, PEEQ outputs', inp.includes('U, RF') && inp.includes('S, PEEQ, E'));
 ok('inp requests TOTALS=ONLY RF print', inp.includes('*NODE PRINT, NSET=NTOP, TOTALS=ONLY'));
 
-/* 4. Gmsh 3D geo & CalculiX 3D contact deck */
-const geo = FD.buildGmshGeo({ stepFile: 'mold"test.step', outInp: 'm3.inp', d0: 10, meshDensity: 'fine', elementOrder: 2 });
-ok('geo uses OpenCASCADE and sanitizes quotes', geo.includes('SetFactory("OpenCASCADE");') && !geo.includes('mold"test'));
-ok('geo sets quadratic element order 2', geo.includes('Mesh.ElementOrder = 2;'));
-
-const d3 = FD.build3DDeck({ matKey: 'Ti6Al4V', friction: 0.08, strokeMm: 14 });
-ok('3D deck includes contact pair and friction', d3.includes('*CONTACT PAIR') && d3.includes('*FRICTION'));
-ok('3D deck includes deformable tool steel H13', d3.includes('TOOL_STEEL_H13'));
-
 /* 5. Self-test deck */
 const st = FD.buildSelfTestDeck();
 ok('self-test deck is compact CAX4 NLGEOM', st.includes('TYPE=CAX4') && st.includes('NLGEOM'));

@@ -43,4 +43,28 @@ ok('CSV includes header and disclaimer', csv.includes('PARTTOFORGE') && csv.incl
 const html = PTF.reportHTML(PTF.optimizeForging({ ...PTF.DEFAULT_PART, name: '<script>x</script>' }));
 ok('HTML escapes XSS and includes Parandama Systems', !html.includes('<script>x</script>') && html.includes('Parandama Systems'));
 
+/* 7. The loads are those of the Forming Studio, and the project that is handed over makes the same part */
+const FS = require(path.join(__dirname, '..', 'js', 'forming-studio.js')), near = (a, b, t = 0.01) => Math.abs(a - b) <= t * Math.abs(b), vol = (g) => g.reduce((v, q) => v + (Math.PI * q.d * q.d * q.l) / 4, 0);
+for (const spec of [PTF.DEFAULT_PART, { headD: 16, headH: 6, shankD: 8, shankL: 24, matKey: 'SS304', maxPressKN: 2000 }, { headD: 12, headH: 20, shankD: 6, shankL: 12, maxPressKN: 900 }]) {
+  const r = PTF.optimizeForging(spec), s = r.part;
+  for (const c of r.candidates.filter((q) => !q.violations.length)) {
+    const sum = FS.calcMultiStage(FS.sanitizeProject(c.project)), last = sum.stages[sum.stages.length - 1].segs, tip = last[last.length - 1];
+    ok(`same loads in the studio, wire ${c.dWire}`, sum.stages.length === c.stages.length - 1 && sum.stages.every((q, i) => near(q.peakForceKN, c.stages[i + 1].forceKN, 0.002)));
+    ok(`the shank gets its size, wire ${c.dWire}`, near(tip.d, s.shankD) && near(tip.l, s.shankL));
+    ok(`the head gets its diameter, wire ${c.dWire}`, near(last[0].d, Math.max(s.headD, s.flangeD)));
+    ok(`no metal is lost, wire ${c.dWire}`, c.stages.every((q) => near(vol(q.segs), r.volumes.vGross, 0.002)));
+  }
+}
+ok('die steels are not a billet', PTF.sanitizePart({ matKey: 'H13' }).matKey === 'C1018');
+ok('typical materials are told', PTF.optimizeForging({ ...PTF.DEFAULT_PART, matKey: 'SCM435' }).warnings.some((w) => /not confirmed/.test(w)) && !PTF.optimizeForging({ ...PTF.DEFAULT_PART, matKey: 'SS304' }).warnings.length);
+ok('nothing is called verified', !/best verified|verified design|optimal/i.test(PTF.reportHTML(res) + PTF.reportCSV(res)) && /not verified/.test(res.disclaimer));
+
+/* 8. Die in two parts: against Lame's formula written the other way round (displacements of both parts at the fit) */
+{
+  const a = 6, p = 900, d = PTF.optimizeShrinkFit(a, p), c = d.insertOD / 2, o = d.ringOD / 2, B = p + (d.netBoreHoopMPa - p) , E1 = 540000, E2 = 210000;
+  const pf = ((p + B) / 1 - (2 * p * c * c) / (c * c - a * a)) * -1 * ((c * c - a * a) / (2 * c * c)) ;      // pressure at the fit that gives this hoop stress in the bore
+  const hoop1 = (2 * p * a * a - pf * (c * c + a * a)) / (c * c - a * a), u1 = (c / E1) * (hoop1 + 0.22 * pf), u2 = (c / E2) * pf * ((o * o + c * c) / (o * o - c * c) + 0.30);
+  ok('insert and ring meet: difference of their ways is the interference', near(u2 - u1, d.interferenceMm, 0.02));
+}
+
 console.log(`part-to-forge: ${passed} assertions passed`);

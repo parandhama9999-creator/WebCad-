@@ -3232,6 +3232,11 @@ const View3D = (() => {
   }
 
   /* public */
+  /* takes the solver result off the picture; true when there was one */
+  function dropFea() {
+    const m = scene.getObjectByName('__feaOverlay'); if (!m) return false;
+    scene.remove(m); m.geometry.dispose(); m.material.dispose(); if (gSolids) gSolids.visible = true; return true;
+  }
   const api = {
     get interacting() { return interacting; },
     get gridBuilds() { return gridBuilds; },
@@ -3350,45 +3355,31 @@ const View3D = (() => {
       I().render();
     },
     /* FEA 3D exterior-surface heatmap overlay (vertexColors + deformation scale + clip plane) */
+    /* the result of the solver on the formed part. opts: values per vertex with lo..hi for the colours (flip: small is red), cut: hide what is
+       below, deformScale, clipAxis + clipFrac */
     setFeaMesh: (surface, opts = {}) => {
       if (!ready || !scene || !surface || !surface.positions || !surface.indices) return false;
-      const prev = scene.getObjectByName('__feaOverlay');
-      if (prev) {
-        scene.remove(prev);
-        if (prev.geometry) prev.geometry.dispose();
-        if (prev.material) prev.material.dispose();
-      }
-      const field = opts.field || 'mises';
+      dropFea();
       const scale = Number.isFinite(opts.deformScale) ? opts.deformScale : 1;
       const yieldMPa = Math.max(1, Number(opts.yieldMPa) || 310);
-      const pos = surface.positions;
-      const disp = surface.displacements || [];
-      const n = Math.floor(pos.length / 3);
-      const outPos = new Float32Array(n * 3);
-      const colors = new Float32Array(n * 3);
-      const vals = field === 'peeq' ? (surface.peeq || [])
-        : field === 'disp' ? (surface.disp_mag || [])
-        : (surface.mises || []);
-      let vmax = 1e-6;
-      for (let i = 0; i < n; i++) {
-        const v = field === 'safety' ? Math.min(5, yieldMPa / Math.max(1, surface.mises[i] || 1)) : (vals[i] || 0);
-        if (v > vmax) vmax = v;
-      }
+      const pos = surface.positions, disp = surface.displacements || [], n = Math.floor(pos.length / 3);
+      const outPos = new Float32Array(n * 3), colors = new Float32Array(n * 3);
+      const vals = opts.values || surface.mises || [];
+      const lo = Number.isFinite(opts.lo) ? opts.lo : 0, hi = Number.isFinite(opts.hi) ? opts.hi : vals.reduce((a, b) => Math.max(a, b), 1e-6);
       const cl = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
       for (let i = 0; i < n; i++) {
-        outPos[i * 3] = pos[i * 3] + (disp[i * 3] || 0) * scale;
-        outPos[i * 3 + 1] = pos[i * 3 + 1] + (disp[i * 3 + 1] || 0) * scale;
-        outPos[i * 3 + 2] = pos[i * 3 + 2] + (disp[i * 3 + 2] || 0) * scale;
-        const raw = field === 'safety' ? Math.min(5, yieldMPa / Math.max(1, surface.mises[i] || 1)) : (vals[i] || 0);
-        const t = field === 'safety' ? cl(1 - raw / 5) : cl(raw / vmax);
+        for (let a = 0; a < 3; a++) outPos[i * 3 + a] = pos[i * 3 + a] + (disp[i * 3 + a] || 0) * scale;
+        const q = cl(((vals[i] || 0) - lo) / Math.max(1e-12, hi - lo)), t = opts.flip ? 1 - q : q;
         colors[i * 3] = cl(1.5 - Math.abs(4 * t - 3));
         colors[i * 3 + 1] = cl(1.5 - Math.abs(4 * t - 2));
         colors[i * 3 + 2] = cl(1.5 - Math.abs(4 * t - 1));
       }
+      let index = surface.indices;
+      if (Number.isFinite(opts.cut)) { index = []; for (let i = 0; i < surface.indices.length; i += 3) { const T = [surface.indices[i], surface.indices[i + 1], surface.indices[i + 2]]; if (T.some((k) => vals[k] >= opts.cut)) index.push(...T); } }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      geo.setIndex(surface.indices);
+      geo.setIndex(index);
       geo.computeVertexNormals();
       geo.computeBoundingBox();
 
@@ -3403,58 +3394,33 @@ const View3D = (() => {
         clips.push(new THREE.Plane(nrm, cut));
         if (renderer) renderer.localClippingEnabled = true;
       }
-      const mat = new THREE.MeshStandardMaterial({
+      const mat = new THREE.MeshLambertMaterial({      // no shine: the colours are values
         vertexColors: true,
-        roughness: 0.45,
-        metalness: 0.15,
         side: THREE.DoubleSide,
         clippingPlanes: clips,
         polygonOffset: true,
         polygonOffsetFactor: -1,
       });
       const mesh = new THREE.Mesh(geo, mat);
-      mesh.name = '__feaOverlay';
-      mesh.userData = { feaSurface: surface, field, yieldMPa, scale };
+      mesh.name = '__feaOverlay'; if (gSolids) gSolids.visible = false;      // the solids as drawn would hide the formed part; dropFea shows them again
+      mesh.userData = { feaSurface: surface, yieldMPa, scale };
       scene.add(mesh);
       I().render();
       return true;
     },
-    /* Raycast click-to-probe against active __feaOverlay mesh */
+    hasFeaMesh: () => Boolean(ready && scene && scene.getObjectByName('__feaOverlay')),
+    zoomFeaMesh: () => { const m = ready && scene && scene.getObjectByName('__feaOverlay'); if (m) { const f = fitBox(m.geometry.boundingBox); moveTo(f.c, f.h); } },
+    /* the values under the pointer, interpolated in the triangle that is hit; what the clip plane hides cannot be hit */
     probeFeaAt: (clientX, clientY) => {
-      if (!ready || !scene || !canvas || !raycaster) return null;
-      const overlay = scene.getObjectByName('__feaOverlay');
-      if (!overlay || !overlay.userData || !overlay.userData.feaSurface) return null;
-      const rect = canvas.getBoundingClientRect();
-      const ndc = new THREE.Vector2(
-        ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
-        -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1
-      );
-      const cam = st.persp ? camP : camO;
-      raycaster.setFromCamera(ndc, cam);
-      const hits = raycaster.intersectObject(overlay, false);
-      if (!hits.length) return null;
-      const hit = hits[0];
-      const face = hit.face;
-      const surf = overlay.userData.feaSurface;
-      if (!face) return null;
-      const ids = [face.a, face.b, face.c];
-      const avg = (arr) => (arr && arr.length ? ids.reduce((s, i) => s + (arr[i] || 0), 0) / 3 : 0);
-      const mises = avg(surf.mises);
-      const peeq = avg(surf.peeq);
-      const disp = avg(surf.disp_mag);
-      const safety = (overlay.userData.yieldMPa || 310) / Math.max(1, mises);
-      return { point: [hit.point.x, hit.point.y, hit.point.z], mises, peeq, disp, safety };
+      const overlay = ready && scene && scene.getObjectByName('__feaOverlay'); if (!overlay) return null;
+      const rect = canvas.getBoundingClientRect(), cam = st.persp ? camP : camO;
+      raycaster.setFromCamera(new THREE.Vector2(((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1, -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1), cam);
+      const hit = raycaster.intersectObject(overlay, false).find((h) => overlay.material.clippingPlanes.every((p) => p.distanceToPoint(h.point) >= 0)); if (!hit || !hit.face) return null;
+      const S = overlay.userData.feaSurface, ids = [hit.face.a, hit.face.b, hit.face.c], P = overlay.geometry.getAttribute('position'), v = ids.map((i) => new THREE.Vector3().fromBufferAttribute(P, i));
+      const w = THREE.Triangle.getBarycoord(hit.point, v[0], v[1], v[2], new THREE.Vector3()).toArray(), mix = (a) => (a && a.length ? ids.reduce((s, i, k) => s + w[k] * (a[i] || 0), 0) : 0), mises = mix(S.mises);
+      return { point: hit.point.toArray(), mises, peeq: mix(S.peeq), disp: mix(S.disp_mag), safety: Math.min(5, overlay.userData.yieldMPa / Math.max(1, mises)) };
     },
-    clearFeaMesh: () => {
-      if (!ready || !scene) return;
-      const prev = scene.getObjectByName('__feaOverlay');
-      if (prev) {
-        scene.remove(prev);
-        if (prev.geometry) prev.geometry.dispose();
-        if (prev.material) prev.material.dispose();
-        I().render();
-      }
-    },
+    clearFeaMesh: () => { if (ready && scene && dropFea()) I().render(); },
   };
   return api;
 })();

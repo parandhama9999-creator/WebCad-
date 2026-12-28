@@ -2626,7 +2626,7 @@
       "BLANKOPT",
       "FORGEOPT"
     ],
-    "description": "Optimizes wire diameter, cut blank length, preform stages, and shrink-fit die tooling from a final 3D part",
+    "description": "Proposes wire diameter, cut length, blows and the shrink-fit die for a finished headed part",
     "options": []
   },
   {

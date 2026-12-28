@@ -1,23 +1,26 @@
 // Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* Solves the solver files of Forming Studio with the CalculiX that is installed on this computer and compares the results with
  * formulas. Nothing is made up: without ccx it says so and stops.
- *   node tools/run-fea-benchmarks.js            prints the table (about half a minute)
+ *   node tools/run-fea-benchmarks.js            prints the table (about a minute)
+ *   node tools/run-fea-benchmarks.js --long     also a heading die with bore, chamfer and pin in 3D (some minutes)
  *   node tools/run-fea-benchmarks.js --write    also writes it into docs/FEA-VALIDATION.md
- *   CCX=C:\path\ccx.exe node tools/...          when ccx is not on the PATH */
+ * With gmsh on the computer the 3D cases are solved too.
+ *   CCX=C:\path\ccx.exe GMSH=C:\path\gmsh.exe node tools/...     when they are not on the PATH */
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path'), { spawn, spawnSync } = require('child_process');
 const js = (f) => require(path.join(__dirname, '..', 'webcad', 'js', f));
-const FD = js('fea-deck.js'), FS = js('forming-studio.js'), FP = js('fea-physics.js'), FM = js('fea-materials.js');
+const FD = js('fea-deck.js'), FS = js('forming-studio.js'), FP = js('fea-physics.js'), F3 = js('fea-3d.js'), FV = js('fea-view.js'), FR = js('fea-remesh.js');
 const CCX = process.env.CCX || 'ccx', DOC = path.join(__dirname, '..', 'docs', 'FEA-VALIDATION.md');
 const ver = spawnSync(CCX, ['-v'], { encoding: 'utf8' });
 if (ver.error) { console.log(`CalculiX was not found (${CCX}). Nothing was solved. Install ccx, or set CCX to its path, and run this again.`); process.exit(2); }
+const GMSH = process.env.GMSH || 'gmsh', gv = spawnSync(GMSH, ['--version'], { encoding: 'utf8' }), gmsh = gv.error ? '' : `${gv.stdout || ''}${gv.stderr || ''}`.trim(), LONG = process.argv.includes('--long');
 const version = ((ver.stdout || '') + (ver.stderr || '')).match(/Version\s+([\d.]+)/i);
 
 /* solves one file in a folder of its own */
 function solve(inp) {
   return new Promise((done) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadora-bench-')); fs.writeFileSync(path.join(dir, 'job.inp'), inp);
-    const p = spawn(CCX, ['job'], { cwd: dir, env: { ...process.env, OMP_NUM_THREADS: '1' } }), t = setTimeout(() => p.kill(), 120000); let log = '';
+    const p = spawn(CCX, ['job'], { cwd: dir, env: { ...process.env, OMP_NUM_THREADS: '1' } }), t = setTimeout(() => p.kill(), LONG ? 1200000 : 180000); let log = '';
     p.stdout.on('data', (d) => { log = (log + d).slice(-20000); }); p.stderr.on('data', () => {});
     p.on('close', () => { clearTimeout(t); const f = (x) => { try { return fs.readFileSync(path.join(dir, 'job.' + x), 'utf8'); } catch { return ''; } }; const r = { frd: f('frd'), dat: f('dat'), ok: /Job finished/.test(log), log }; fs.rmSync(dir, { recursive: true, force: true }); done(r); });
   });
@@ -30,6 +33,31 @@ function field(frd, name) {
   }
   return o;
 }
+/* solids made by gmsh, written as STEP, meshed and pressed together like those of the drawing */
+function press3D(shapes, solids, job) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadora-bench-')), run = (...a) => { const q = spawnSync(GMSH, a, { cwd: dir, encoding: 'utf8' }); if (q.status) throw new Error('gmsh: ' + (q.stdout + q.stderr).split('\n').filter((l) => /^Error/.test(l)).join(' ')); };
+  try {
+    fs.writeFileSync(path.join(dir, 'parts.geo'), `SetFactory("OpenCASCADE");\n${shapes}\n`); run('parts.geo', '-0', '-o', 'assembly.step', '-format', 'step'); const G = F3.meshGeo(solids, 'coarse');
+    const texts = ['billet', 'tools'].map((k) => { fs.writeFileSync(path.join(dir, k + '.geo'), G[k]); run('-3', k + '.geo', '-o', k + '.inp', '-format', 'inp'); return fs.readFileSync(path.join(dir, k + '.inp'), 'utf8'); });
+    const mesh = F3.readMesh(...texts), deck = F3.deck(mesh, F3.plan(mesh, solids), { matKey: 'C1018', tempC: 20, eps0: 0, friction: 0.1, ...job }); return solve(deck.text).then((r) => ({ ...r, nBillet: deck.nBillet }));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+/* result files in the form the desktop app gives them to the page: every time step and the elements */
+function answer(r) {
+  const nodes = [], quads = [], frames = []; let mode = '', now = null, el = false; const vals = (l) => (l.slice(13).match(/.{12}/g) || []).map(Number);
+  for (const l of r.frd.split('\n')) {
+    if (l.startsWith('    2C')) mode = 'n'; else if (l.startsWith('    3C')) mode = 'e'; else if (l.startsWith('  100C')) { const t = +l.slice(12, 24); if (!now || now.time !== t) frames.push(now = { time: t, U: {}, S: {}, P: {} }); mode = ''; }
+    else if (l.startsWith(' -4')) mode = / DISP/.test(l) ? 'U' : / STRESS/.test(l) ? 'S' : / PE/.test(l) ? 'P' : ''; else if (l.startsWith(' -3')) mode = '';
+    else if (mode === 'n' && l.startsWith(' -1')) { const v = vals(l); nodes.push({ id: +l.slice(3, 13), x: v[0], y: v[1], z: 0 }); }
+    else if (mode === 'e') { if (l.startsWith(' -1')) el = +l.trim().split(/\s+/)[2] === 9; else if (el && l.startsWith(' -2')) quads.push(l.trim().split(/\s+/).slice(1, 5).map(Number)); }
+    else if (now && mode && l.startsWith(' -1')) now[mode][+l.slice(3, 13)] = vals(l);
+  }
+  const mis = (s) => (s ? Math.sqrt(((s[0] - s[1]) ** 2 + (s[1] - s[2]) ** 2 + (s[2] - s[0]) ** 2) / 2 + 3 * (s[3] ** 2 + s[4] ** 2 + s[5] ** 2)) : 0), data = (f) => nodes.flatMap(({ id }) => { const u = f.U[id] || [0, 0, 0]; return [u[0], u[1], u[2], mis(f.S[id]), (f.P[id] || [0])[0]]; });
+  const row = new Map(nodes.map((n, i) => [n.id, i])), fr = frames.filter((f) => f.time > 0).map((f) => ({ time: f.time, data: data(f) }));
+  return { nodes, frames: fr, last_time: fr.length ? fr[fr.length - 1].time : 0, surface: { node_ids: nodes.map((n) => n.id), indices: quads.flatMap(([p, q, s, t]) => [p, q, s, p, s, t]).map((i) => row.get(i)) }, forces: forces(r).map((q) => ({ time: q.time, force_kn: q.forceKN })), elapsed_ms: 0 };
+}
+const box3 = (role, size, center) => ({ role, name: role, size, center }), plates = [box3('punch', [28, 28, 6], [0, 0, 20]), box3('die', [28, 28, 6], [0, 0, -5])], PLATES = 'Cylinder(2)={0,0,17, 0,0,6, 14}; Cylinder(3)={0,0,-8, 0,0,6, 14};';
+const forces3 = (r) => FD.parseDatForces(r.dat.replace(/^\s*(\S+)\s+\S+\s+(\S+)\s*$/gm, '$1 $2 0'), 1), peak3 = (r) => { const f = forces3(r); return f.length && f[f.length - 1].time > 0.999 ? Math.max(...f.map((q) => q.forceKN)) : NaN; };      // the punch goes along Z
 const forces = (r) => FD.parseDatForces(r.dat, FD.AXISYM_FORCE_SCALE).filter((q) => q.time <= 1 + 1e-9), peak = (r) => Math.max(0, ...forces(r).map((q) => q.forceKN));
 const rows = [], add = (what, solver, ref, limit, unit, note = '') => rows.push({ what, solver, ref, dev: solver / ref - 1, limit, unit, note, ok: Number.isFinite(solver) && Math.abs(solver / ref - 1) <= limit });
 const says = (what, value, ok) => rows.push({ what, text: value, ok });
@@ -61,6 +89,28 @@ const jobs = [
     add('Heat from the strain, 50 % without friction', heat, 0.9 * work, 0.03, 'J', '90 % of force x way'); says('  temperature in that part, from 20 °C', `${(20 + FD.adiabaticRise('C1018', P[1][0])).toFixed(0)} °C`, FD.adiabaticRise('C1018', P[1][0]) > 0);
   },
 ];
+if (gmsh) {
+  jobs.unshift(async () => add('3D: round bar 10 x 15 between plates, 30 %', peak3(await press3D(`Cylinder(1)={0,0,0, 0,0,15, 5}; ${PLATES}`, [box3('billet', [10, 10, 15], [0, 0, 7.5]), ...plates], { strokeMm: 4.5 })), load(up({})), 0.05, 'kN', 'formula of Forming Studio'),
+    async () => {
+      const a = 9, area = 6 * (a / 2) ** 2 * Math.tan(Math.PI / 6), pts = Array.from({ length: 6 }, (_, i) => `Point(${i + 101})={${(a / Math.sqrt(3)) * Math.cos((i * Math.PI) / 3)},${(a / Math.sqrt(3)) * Math.sin((i * Math.PI) / 3)},0};`).join('') + Array.from({ length: 6 }, (_, i) => `Line(${i + 101})={${i + 101},${((i + 1) % 6) + 101}};`).join(''), hex = `${pts}Curve Loop(101)={101:106};Plane Surface(101)={101};Extrude{0,0,15}{Surface{101};}`;
+      add('3D: hexagonal bar 9 x 15 between plates, 30 %', peak3(await press3D(`${hex} ${PLATES.replace('(2)', '(12)').replace('(3)', '(13)')}`, [box3('billet', [(2 * a) / Math.sqrt(3), a, 15], [0, 0, 7.5]), ...plates], { strokeMm: 4.5 })), load(up({ d0: Math.sqrt((4 * area) / Math.PI) })), 0.05, 'kN', 'formula for a round bar of the same area');
+    },
+    async () => {
+      const r = await press3D(`Cylinder(1)={0,0,0, 0,0,15, 5}; ${PLATES}`, [box3('billet', [10, 10, 15], [0, 0, 7.5]), ...plates], { strokeMm: 4.5, friction: 0, springback: true }), top = [], U = field(r.frd, 'DISP');
+      let on = false; for (const l of r.frd.split('\n')) { if (l.startsWith('    2C')) on = true; else if (l.startsWith(' -3')) on = false; else if (on && l.startsWith(' -1')) { const v = (l.slice(13).match(/.{12}/g) || []).map(Number), id = +l.slice(3, 13); if (id <= r.nBillet && U[id]) { if (Math.abs(v[2] - 15) < 1e-6) top.push(15 + U[id][2]); else if (Math.abs(v[2]) < 1e-6) top.push(-U[id][2]); } } }
+      const h = top.reduce((x, y) => x + y, 0) / (top.length / 2); says('3D: height after springback, 10.5 mm in the dies, without friction', `${h.toFixed(3)} mm (expected ${(10.5 * (1 + load(up({ friction: 0 })) / ((Math.PI * 25 * 15) / 10.5) * 1000 / FD.ELASTIC_PROPS.C1018.E)).toFixed(3)})`, Math.abs(h - 10.5245) < 0.02);
+    });
+  if (LONG) jobs.unshift(async () => {      // may stop before the end: then the force where it stopped is compared, and the row says so
+    const r = await press3D('Cylinder(1)={0,0,-22, 0,0,40, 5}; Cylinder(2)={0,0,20, 0,0,8, 14}; Cylinder(3)={0,0,-22, 0,0,22, 15}; Cylinder(10)={0,0,-22, 0,0,22, 5.05}; Cone(11)={0,0,-1, 0,0,1, 5.05, 6.05}; BooleanDifference(20)={Volume{3};Delete;}{Volume{10,11};Delete;}; Cylinder(4)={0,0,-32, 0,0,8, 4.8};',
+      [box3('billet', [10, 10, 40], [0, 0, -2]), box3('punch', [28, 28, 8], [0, 0, 24]), box3('die', [9.6, 9.6, 8], [0, 0, -28]), box3('die', [30, 30, 22], [0, 0, -11])], { strokeMm: 9 }), f = forces3(r), z = f[f.length - 1] || { time: 0, forceKN: 0 }, F = load({ mode: 'heading', d0: 10, l0: 18, matKey: 'C1018', reduction: Math.max(0.05, 0.5 * z.time), friction: 0.1 });
+    says('3D: head on a shank, bore with chamfer, pin; 18 to 9 mm', `${z.time > 0.999 ? 'to the end' : `**stopped at ${(z.time * 100).toFixed(0)} % of the stroke**`}; force there ${z.forceKN.toFixed(1)} kN, formula without the chamfer ${F.toFixed(1)} kN`, z.time > 0.5 && Math.abs(z.forceKN / F - 1) < 0.15);
+  });
+}
+/* new elements on the way against one mesh to the end: the limit is set so high that a new mesh is needed */
+for (const [name, o] of [['304 stainless, 70 %, friction 0.40', { l0: 22, matKey: 'SS304', reduction: 0.7, friction: 0.4 }], ['1018, 75 %, friction 0.30', { reduction: 0.75, friction: 0.3 }]]) jobs.push(async () => {
+  const ask = async (t) => answer(await solve(t)), one = Math.max(...(await ask(FD.buildAxisymDeck(up(o)))).forces.map((q) => q.force_kn)), skew = FR.LIMIT.skew; FR.LIMIT.skew = 50; let r; try { r = await FR.run(up(o), ask); } finally { FR.LIMIT.skew = skew; }
+  add(`New mesh on the way (${r.log.remeshed}x), ${name}`, r.log.remeshed && r.reached > 0.999 ? Math.max(...r.forces.map((q) => q.force_kn)) : NaN, one, 0.05, 'kN', 'same stage with one mesh');
+});
 (async () => {
   let i = 0; const order = jobs.map(() => []), t0 = Date.now();
   const worker = async () => { while (i < jobs.length) { const k = i++, n = rows.length; try { await jobs[k](); } catch (e) { rows.push({ what: `Case ${k + 1}`, text: `no result: ${e.message}`, ok: false }); } order[k] = n; } };
@@ -68,7 +118,7 @@ const jobs = [
   rows.sort((a, b) => a.what.trim().localeCompare(b.what.trim()));
   const bad = rows.filter((r) => !r.ok).length, dig = (v) => (Math.abs(v) < 1 ? v.toFixed(4) : v.toFixed(1));
   const table = ['| Case | Solver | Reference | Difference | Allowed | |', '|---|---|---|---|---|---|', ...rows.map((r) => (r.text ? `| ${r.what} | ${r.text} | | | | ${r.ok ? 'ok' : '**NOT OK**'} |` : `| ${r.what} | ${dig(r.solver)} ${r.unit} | ${dig(r.ref)} ${r.unit} (${r.note}) | ${(r.dev * 100).toFixed(1)} % | ${r.limit * 100} % | ${r.ok ? 'ok' : '**NOT OK**'} |`))].join('\n');
-  console.log(`CalculiX ${version ? version[1] : '?'}, ${process.platform}, ${((Date.now() - t0) / 1000).toFixed(0)} s\n${table}\n${bad ? `${bad} NOT OK` : `All ${rows.length} ok`}`);
-  if (process.argv.includes('--write')) { const s = fs.readFileSync(DOC, 'utf8'), a = '<!-- results -->', b = '<!-- /results -->'; fs.writeFileSync(DOC, s.slice(0, s.indexOf(a) + a.length) + `\nCalculiX ${version ? version[1] : '?'} on ${process.platform}, ${new Date().toISOString().slice(0, 10)}.\n\n${table}\n` + s.slice(s.indexOf(b))); }
+  console.log(`CalculiX ${version ? version[1] : '?'}, ${gmsh ? `gmsh ${gmsh}` : 'no gmsh: 3D cases left out'}, ${process.platform}, ${((Date.now() - t0) / 1000).toFixed(0)} s\n${table}\n${bad ? `${bad} NOT OK` : `All ${rows.length} ok`}`);
+  if (process.argv.includes('--write')) { const s = fs.readFileSync(DOC, 'utf8'), a = '<!-- results -->', b = '<!-- /results -->'; fs.writeFileSync(DOC, s.slice(0, s.indexOf(a) + a.length) + `\nCalculiX ${version ? version[1] : '?'}${gmsh ? `, gmsh ${gmsh}` : ''} on ${process.platform}, ${new Date().toISOString().slice(0, 10)}.\n\n${table}\n` + s.slice(s.indexOf(b))); }
   process.exit(bad ? 1 : 0);
 })();

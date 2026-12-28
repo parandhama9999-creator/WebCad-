@@ -4,11 +4,16 @@ The numbers below were solved by CalculiX. They are written by `node tools/run-f
 Run `node tools/run-fea-benchmarks.js` on your own computer after installing CalculiX: the same table must come out. Without CalculiX the program says so and solves nothing.
 
 <!-- results -->
-CalculiX 2.21 on linux, 2026-12-28.
+CalculiX 2.21, gmsh 4.12.1 on linux, 2026-12-28.
 
 | Case | Solver | Reference | Difference | Allowed | |
 |---|---|---|---|---|---|
+| 3D: height after springback, 10.5 mm in the dies, without friction | 10.542 mm (expected 10.525) | | | | ok |
+| 3D: hexagonal bar 9 x 15 between plates, 30 % | 48.9 kN | 49.8 kN (formula for a round bar of the same area) | -1.8 % | 5 % | ok |
+| 3D: round bar 10 x 15 between plates, 30 % | 54.8 kN | 55.9 kN (formula of Forming Studio) | -1.9 % | 5 % | ok |
 | Heat from the strain, 50 % without friction | 327.1 J | 331.1 J (90 % of force x way) | -1.2 % | 3 % | ok |
+| New mesh on the way (1x), 304 stainless, 70 %, friction 0.40 | 516.2 kN | 529.9 kN (same stage with one mesh) | -2.6 % | 5 % | ok |
+| New mesh on the way (2x), 1018, 75 %, friction 0.30 | 371.6 kN | 379.8 kN (same stage with one mesh) | -2.1 % | 5 % | ok |
 | Ring 18 x 9 x 6 mm, 35 %: bore at half height for friction 0.02 / 0.10 / 0.25 | 10.85 / 9.65 / 8.83 mm (was 9.00) | | | | ok |
 | Self-test, 15 % without friction | 36.1 kN | 36.4 kN (exact force) | -0.7 % | 3 % | ok |
 | Shrink fit, hoop stress in the bore | -802.1 MPa | -797.0 MPa (Lamé formula) | 0.6 % | 3 % | ok |
@@ -49,7 +54,10 @@ CalculiX 2.21 on linux, 2026-12-28.
 - The solver and the formulas use the same flow curve. That they agree shows that the **calculation** is right, not that the **material** is. The material decides more than anything else: use the certificate of your bar.
 - Heading and upsetting are for open, flat dies. Filling a closed cavity needs more load.
 - Not checked: forward extrusion with a solver (only against a textbook example), warm and hot forming, real presses, and the solver on Windows and macOS.
-- **3D FEA is switched off.** Its model could not be solved.
+- **3D FEA was checked with open tools**: a round and a hexagonal bar between plates, and springback. **A closed die with sharp edges may stop before the end of the stroke**: a heading die with bore, chamfer and pin came to 37 to 88 % of the stroke, depending on mesh and contact settings. The page then says how far it came; the result is not the finished part. Such a job can take from ten minutes to more than an hour. `--long` runs this case.
+- The tools of the 3D model are rigid. The stresses in them are not worked out.
+- **New mesh on the way (2D)**: strain is carried over, stress is not. The new mesh therefore starts from an earlier step and its first part is thrown away. Forced on two stages that also run with one mesh, the peak load changed by less than 3 %. With a friction of 0.4 or more and over 70 % reduction the solver gives up to about 20 % more load than the formula, with or without a new mesh, and the elements at the rim stay skew: do not trust the last part of such a stroke.
+- The solver's pressure inside the metal can jump from element to element. Force, shape, strain and von Mises stress are used; the pressure is not shown.
 - CalculiX has no heat from plastic work. The temperature in the program is worked out from the strain for the case that no heat is lost, so it is an upper limit for a slow press.
 - Damage, die wear, press deflection and die life use assumed constants. They are a rough guide and were not compared with tests.
 

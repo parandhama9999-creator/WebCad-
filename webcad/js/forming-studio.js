@@ -56,6 +56,8 @@ const FormingStudio = (() => {
     },
   };
 
+  const MAX_STAGES = 5;
+
   function defaultProject(templateKey = 'twoBlow') {
     const t = TEMPLATES[templateKey] || TEMPLATES.twoBlow;
     return sanitizeProject({
@@ -93,13 +95,15 @@ const FormingStudio = (() => {
   /* Said wherever loads are shown, for materials whose curve nobody has confirmed */
   const matNote = (key) => (MATERIALS[key] && MATERIALS[key].published ? '' : 'The K and n of this material are typical values that are not confirmed by a published source: decide only with the certificate of your bar.');
 
+  const checksOf = () => { if (typeof window !== 'undefined' && window.FormingChecks) return window.FormingChecks; try { if (typeof require !== 'undefined') return require('./forming-checks.js'); } catch (e) { /* not there */ } return null; };
+
   function sanitizeProject(raw) {
     const r = raw || {};
     const matKey = MATERIALS[r.matKey] ? r.matKey : 'C1018';
     const d0 = clamp(num(r.d0, 10), 0.5, 500);
     const l0 = clamp(num(r.l0, 30), 0.5, 1500);
     const mf = r.moldFit || {};
-    const rawStages = Array.isArray(r.stages) && r.stages.length ? r.stages.slice(0, 3) : [{}];
+    const rawStages = Array.isArray(r.stages) && r.stages.length ? r.stages.slice(0, MAX_STAGES) : [{}];
     const tooling = Array.isArray(r.tooling) ? r.tooling.slice(0, 64).map((t) => ({
       id: String(t.id ?? ''),
       name: String(t.name || 'Solid').slice(0, 60),
@@ -111,6 +115,7 @@ const FormingStudio = (() => {
       template: TEMPLATES[r.template] ? r.template : 'twoBlow',
       d0,
       l0,
+      heldMm: clamp(num(r.heldMm, 0), 0, l0 * 0.95),      // end of the wire that sits in the die and is not headed
       matKey,
       tempC: clamp(num(r.tempC, 20), -40, 1200),
       moldFit: {
@@ -121,6 +126,7 @@ const FormingStudio = (() => {
       },
       tooling,
       stages: rawStages.map((s, i) => sanitizeStage(s, i)),
+      feaSummary: checksOf() ? checksOf().clean(r.feaSummary) : [],      // a few numbers of each solved stage, never the mesh
     };
   }
 
@@ -178,14 +184,14 @@ const FormingStudio = (() => {
     return L <= xs ? p0 * Math.exp((4 * mu * L) / D) : Math.max(p0, pLim) + ((L - xs) * 2 * yMean) / D;
   }
 
-  function calcBillet(d0, l0, matKey = 'C1018') {
+  function calcBillet(d0, l0, matKey = 'C1018', heldMm = 0) {
     const mat = MATERIALS[matKey] || MATERIALS.C1018;
     const D = clamp(num(d0, 10), 0.5, 500);
     const L = clamp(num(l0, 22), 0.5, 1500);
     const area0 = Math.PI * D * D * 0.25;
     const volumeMm3 = area0 * L;
     const massG = (volumeMm3 / 1000) * mat.density;
-    const upsetRatio = L / D;
+    const upsetRatio = (L - clamp(num(heldMm, 0), 0, L * 0.95)) / D;
     let bucklingStatus = 'SAFE';
     let recommendedBlows = 1;
     if (upsetRatio > 4.5) { bucklingStatus = 'MULTI_BLOW'; recommendedBlows = 3; }
@@ -281,10 +287,11 @@ const FormingStudio = (() => {
 
   function calcMultiStage(project) {
     const proj = sanitizeProject(project);
-    const billet = calcBillet(proj.d0, proj.l0, proj.matKey);
+    const billet = calcBillet(proj.d0, proj.l0, proj.matKey, proj.heldMm);
     /* The part as cylinders from the head end to the tip, each with the strain it has got so far.
      * Heading and upsetting work on the head end, extrusion works on the tip. */
-    let segs = [{ d: proj.d0, l: proj.l0, eps: 0 }];
+    let segs = [{ d: proj.d0, l: proj.l0 - proj.heldMm, eps: 0 }];
+    if (proj.heldMm > 0) segs.push({ d: proj.d0, l: proj.heldMm, eps: 0 });
     const partText = (list) => list.map((g) => `\u00d8${g.d.toFixed(1)}\u00d7${g.l.toFixed(1)}`).join(' + ');
     const stages = [];
     for (let i = 0; i < proj.stages.length; i++) {
@@ -346,6 +353,7 @@ const FormingStudio = (() => {
         outH: extrude ? end.shankLen : end.h,
         partIn,
         partOut: partText(segs),
+        segs: segs.map((g) => ({ d: g.d, l: g.l })),
         volumeOutMm3: segs.reduce((v, g) => v + (Math.PI * g.d * g.d * g.l) / 4, 0),
         peakForceKN,
         capacityKN: st.capacityKN,
@@ -402,9 +410,20 @@ const FormingStudio = (() => {
         st.diePressureMPa.toFixed(1), st.status, st.notes.join('; '),
       ].map(csvCell).join(','));
     }
+    const FC = checksOf();
+    if (FC) {
+      lines.push('', ['Stage', 'Check', 'Status', 'Based on'].map(csvCell).join(','));
+      for (const q of FC.all(sum, proj)) {
+        for (const c of q.checks) lines.push([q.index, c.title, c.status, c.text].map(csvCell).join(','));
+        if (q.fea) lines.push([q.index, '2D solver', q.fea.reached > 0.999 ? 'solved' : 'stopped early', solverText(q.fea)].map(csvCell).join(','));
+      }
+      lines.push(csvCell(FC.DISCLAIMER));
+    }
     if (note) lines.push('', csvCell(note));
     return lines.join('\r\n');
   }
+
+  const solverText = (f) => `${f.peakKN.toFixed(1)} kN, height ${f.heightMm.toFixed(2)} mm, largest von Mises ${f.maxMises.toFixed(0)} MPa, largest plastic strain ${f.maxPeeq.toFixed(2)}, ${f.density} mesh${f.renewed ? `, ${f.renewed} new mesh${f.renewed > 1 ? 'es' : ''} on the way` : ''}${f.reached < 0.999 ? `, stopped at ${(f.reached * 100).toFixed(0)}% of the stroke` : ''}${f.good ? '' : ', some elements too skew at the end'}`;
 
   function reportHTML(project, summary) {
     const proj = sanitizeProject(project);
@@ -423,6 +442,12 @@ const FormingStudio = (() => {
         <td><b>${esc(st.status)}</b></td>
       </tr>`).join('');
     const checks = sum.stages.map((st) => `<li><b>Stage ${st.index} (${esc(st.status)}):</b> ${esc(st.notes.join(' · '))}</li>`).join('');
+    const FC = checksOf(), life = !FC ? '' : `
+  <h3>Defects &amp; Tool Life</h3>
+  <table><thead><tr><th>#</th><th>Check</th><th>Status</th><th>Based on</th></tr></thead><tbody>${FC.all(sum, proj).map((q) => q.checks.map((c) => `
+      <tr><td>${q.index}</td><td>${esc(c.title)}</td><td><b>${esc(c.status)}</b></td><td>${esc(c.text)}</td></tr>`).join('') + (q.fea ? `
+      <tr><td>${q.index}</td><td>2D solver</td><td></td><td>${esc(solverText(q.fea))}</td></tr>` : '')).join('')}</tbody></table>
+  <div class="note">${esc(FC.DISCLAIMER)} OPEN means: not looked at.</div>`;
     return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>${esc(proj.name)} — Cadora Forming Studio Report</title>
 <style>
@@ -438,7 +463,7 @@ const FormingStudio = (() => {
   <div class="sub">Cadora Forming Studio · Material: <b>${esc(mat.name)}</b> · Billet: <b>Ø${proj.d0.toFixed(2)} × ${proj.l0.toFixed(2)} mm</b> (${sum.billet.massG.toFixed(1)} g) · Temp: ${proj.tempC}°C · Overall: <span class="badge">${esc(sum.overallStatus)}</span></div>
   <div class="note"><b>Disclaimer:</b> Tier 1 Analytical Estimate (Hollomon σ = K·εⁿ with the strain of all stages, die-face friction, volume constancy). Not full 3D nonlinear FEA. Verify critical tooling with physical trials or dedicated FEA before production.${matNote(proj.matKey) ? ` <b>Material:</b> ${esc(matNote(proj.matKey))}` : ''}</div>
   <table><thead><tr><th>#</th><th>Stage</th><th>Mode</th><th>Input</th><th>Output</th><th>Peak Load</th><th>Press Util</th><th>Energy</th><th>Total Strain</th><th>Flow Stress</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>
-  <h3>Engineering Checklist</h3><ul>${checks}</ul>
+  <h3>Engineering Checklist</h3><ul>${checks}</ul>${life}
   <p><b>Total Energy:</b> ${sum.totalEnergyKJ.toFixed(3)} kJ · <b>Upset Ratio (l₀/d₀):</b> ${sum.billet.upsetRatio.toFixed(2)} (${esc(sum.billet.bucklingStatus)}) · <b>Est. Material Cost:</b> $${sum.billet.matCost.toFixed(3)} / part</p>
   <footer>Copyright (C) 2026 Parandama, trading as Parandama Systems. Generated offline by Cadora Forming Studio.</footer>
 </body></html>`;
@@ -472,6 +497,18 @@ const FormingStudio = (() => {
   let feaLog = [];
   let feaResult = null;
   let feaMeta = null; /* what the shown result was solved for */
+  let feaModel = null;      // section and time steps of a 2D result (fea-view.js)
+  let feaFrame = 0, feaTimer = 0;
+  let feaCut = 0;           // share of the largest value below which nothing is coloured
+  let feaView = null;       // from pixels to the part
+  let feaPick = null;       // place whose values are shown
+  let feaLine = [];         // the two ends of the path
+  let feaTool = 'probe';
+  let stroke3D = null;      // way of the punch in the 3D job, null: that of the stage
+  let feaRemesh = true;     // 2D job: new mesh when the elements have become too skew
+  let spring3D = false;     // 3D job: take the tools away at the end
+  let deck3D = '';          // the last solver file made from the solids
+  let probe3D = null;       // takes the probe off the 3D view again
   let feaField = 'mises';
   let feaDensity = 'coarse';
   let feaScale = 1;
@@ -483,9 +520,6 @@ const FormingStudio = (() => {
   let matCurveMode = 'hollomon';
   let customMatPts = [];
 
-  /* The 3D solver model has no die and billet surfaces for the contact yet, so it cannot be solved */
-  const FEA_3D_READY = false;
-  const FEA_3D_NOTE = '3D FEA is switched off for now: the 3D solver model is not finished.';
 
   const PAGES = [
     { id: 'start',    label: '1. Start & Templates' },
@@ -515,6 +549,7 @@ const FormingStudio = (() => {
     return node;
   }
 
+  /* text or Blob */
   function downloadFile(name, text, mime) {
     /* The desktop app saves through its own file window */
     if (typeof IO !== 'undefined' && IO.download) { IO.download(name, text, mime); return; }
@@ -858,12 +893,11 @@ const FormingStudio = (() => {
     setTxt('#fsMEnergy', `${step.workKJ.toFixed(3)} kJ`);
     setTxt('#fsPct', `${Math.round(simFrac * 100)}%`);
     if (FP) {
-      const wear = FP.archardWear(step.avgPressureMPa, step.strokeMm * 0.4, 680, 1e-6);
       const defl = FP.pressDeflection(step.forceKN, 1500);
       const fm = (typeof window !== 'undefined' && window.FeaMaterials) || null;
       const cCrit = fm ? fm.get(project.matKey).Ccrit : 0.72;
       const dmg = FP.cockcroftLatham([{ eps: 0, sigma1: 0, sigmaEq: 1 }, { eps: step.totalEps, sigma1: step.sig * 0.45, sigmaEq: Math.max(1, step.sig) }], cCrit);
-      setTxt('#fsExtraPhys', `Rough guide, assumed values (surface tension 45% of σ, wear factor 1e-6, frame 1500 kN/mm): damage ${(dmg.ratio * 100).toFixed(0)}% · die wear ${wear.depthPer100kMm.toFixed(3)} mm/100k · frame ${defl.toFixed(2)} mm`);
+      setTxt('#fsExtraPhys', `Rough guide, assumed values (surface tension 45% of σ, frame 1500 kN/mm): damage ${(dmg.ratio * 100).toFixed(0)}% · frame ${defl.toFixed(2)} mm`);
     }
     drawForceChart(modal.querySelector('#fsForceCv'), st, simFrac);
     drawHollomonChart(modal.querySelector('#fsFlowCv'), project.matKey);
@@ -897,7 +931,7 @@ const FormingStudio = (() => {
     const FP = (typeof window !== 'undefined' && window.FeaPhysics) || null;
     const allKeys = MAT_KEYS;
     const groups = ['All', ...new Set(allKeys.map((k) => MATERIALS[k].group))];
-    const b = calcBillet(project.d0, project.l0, project.matKey);
+    const b = calcBillet(project.d0, project.l0, project.matKey, project.heldMm);
     const tbody = el('tbody', {});
     /* only the rows change while typing, so the search box keeps the cursor */
     const fillRows = () => {
@@ -961,14 +995,15 @@ const FormingStudio = (() => {
       el('div', { class: 'fs-row' }, [
         el('label', {}, ['Name ', el('input', { type: 'text', value: project.name, oninput: (e) => { project.name = e.target.value; } })]),
         el('label', {}, ['Ø d₀ (mm) ', el('input', { type: 'number', min: '0.5', step: '0.5', value: String(project.d0), onchange: (e) => { project.d0 = clamp(num(e.target.value, 10), 0.5, 500); renderPage(); } })]),
-        el('label', {}, ['Length l₀ (mm) ', el('input', { type: 'number', min: '0.5', step: '1', value: String(project.l0), onchange: (e) => { project.l0 = clamp(num(e.target.value, 22), 0.5, 1500); renderPage(); } })]),
+        el('label', {}, ['Length l₀ (mm) ', el('input', { type: 'number', min: '0.5', step: '1', value: String(project.l0), onchange: (e) => { project.l0 = clamp(num(e.target.value, 22), 0.5, 1500); project.heldMm = Math.min(project.heldMm, project.l0 * 0.95); renderPage(); } })]),
+        el('label', { title: 'Shank that sits in the die and keeps its size' }, ['of it held in the die (mm) ', el('input', { id: 'fsHeld', type: 'number', min: '0', step: '1', value: String(project.heldMm), onchange: (e) => { project.heldMm = clamp(num(e.target.value, 0), 0, project.l0 * 0.95); renderPage(); } })]),
         el('label', {}, ['Temp (°C) ', el('input', { type: 'number', min: '-40', max: '1200', step: '10', value: String(project.tempC), onchange: (e) => { project.tempC = clamp(num(e.target.value, 20), -40, 1200); renderPage(); } })]),
       ]),
-      el('div', { class: 'fs-muted', style: 'margin:4px 0;' }, 'Heading and upsetting press the whole length l₀. For a head on a shank enter only the length that becomes the head.'),
+      el('div', { class: 'fs-muted', style: 'margin:4px 0;' }, 'Heading and upsetting press the whole length l₀ except the part held in the die. For a head on a shank enter the length of the shank there.'),
       el('div', { class: 'fs-metrics' }, [
         el('div', { class: 'fs-metric' }, [el('span', {}, 'Volume'), el('b', {}, `${b.volumeMm3.toFixed(0)} mm³`)]),
         el('div', { class: 'fs-metric' }, [el('span', {}, 'Mass'), el('b', {}, `${b.massG.toFixed(2)} g`)]),
-        el('div', { class: 'fs-metric' }, [el('span', {}, 'Upset Ratio (l₀/d₀)'), el('b', {}, `${b.upsetRatio.toFixed(2)}`)]),
+        el('div', { class: 'fs-metric' }, [el('span', {}, 'Upset Ratio (free length/d₀)'), el('b', {}, `${b.upsetRatio.toFixed(2)}`)]),
         el('div', { class: 'fs-metric' }, [el('span', {}, 'Buckling Check'), el('b', { class: `fs-txt-${b.bucklingStatus === 'SAFE' ? 'pass' : b.bucklingStatus === 'TWO_BLOW' ? 'warn' : 'risk'}` }, `${b.bucklingStatus} (${b.recommendedBlows} blow${b.recommendedBlows > 1 ? 's' : ''})`)]),
       ]),
       matNote(project.matKey) ? el('div', { id: 'fsMatNote', class: 'fs-banner warn', style: 'margin:6px 0;padding:4px 8px;font-size:11px;' }, matNote(project.matKey)) : null,
@@ -1080,7 +1115,7 @@ const FormingStudio = (() => {
       class: `fs-tab${i === activeStageIdx ? ' on' : ''}`,
       onclick: () => { activeStageIdx = i; renderPage(); },
     }, `Stage ${i + 1}`));
-    if (project.stages.length < 3) tabs.push(el('button', {
+    if (project.stages.length < MAX_STAGES) tabs.push(el('button', {
       class: 'fs-tab',
       onclick: () => { project.stages.push(sanitizeStage({ name: `Stage ${project.stages.length + 1}`, mode: 'heading', reduction: 0.45 }, project.stages.length)); activeStageIdx = project.stages.length - 1; renderPage(); },
     }, '+ Add'));
@@ -1124,6 +1159,15 @@ const FormingStudio = (() => {
     return wrap;
   }
 
+  /* defects and tool life of one stage, as a list with badges */
+  function checkList(st) {
+    const FC = checksOf(); if (!FC) return null; const q = FC.all({ stages: [st] }, project)[0];
+    return el('div', { class: 'fs-checklist' }, [
+      ...q.checks.map((c) => el('div', { style: 'display:flex;gap:8px;align-items:baseline;margin:3px 0;font-size:11.5px;' }, [el('span', { class: `fs-badge ${c.status.toLowerCase()}`, style: 'flex:0 0 58px;box-sizing:border-box;text-align:center;' }, c.status), el('span', {}, [el('b', {}, `${c.title}: `), c.text])])),
+      el('div', { class: 'fs-muted', style: 'margin-top:4px;' }, `${FC.DISCLAIMER} OPEN means: not looked at.`),
+    ]);
+  }
+
   function pageView2D() {
     const sum = calcMultiStage(project);
     const st = sum.stages[clamp(activeStageIdx, 0, sum.stages.length - 1)];
@@ -1132,7 +1176,7 @@ const FormingStudio = (() => {
         el('div', { class: 'fs-row' }, [
           el('button', { id: 'fsPlay', class: 'fs-pri', onclick: () => (simPlaying ? stopSim() : startSim()) }, simPlaying ? '⏸ Pause' : '▶ Play'),
           el('button', { onclick: () => { stopSim(); simFrac = 0; const sl = modal.querySelector('#fsStroke'); if (sl) sl.value = '0'; draw2DView(); } }, 'Reset'),
-          el('select', { onchange: (e) => { activeStageIdx = +e.target.value; draw2DView(); } },
+          el('select', { onchange: (e) => { activeStageIdx = +e.target.value; renderPage(); } },
             project.stages.map((s, i) => el('option', { value: String(i), selected: i === activeStageIdx }, `Stage ${i + 1}: ${s.name}`))),
           el('select', { onchange: (e) => { simField = e.target.value; draw2DView(); } }, [
             el('option', { value: 'strain', selected: simField === 'strain' }, 'Effective Strain'),
@@ -1165,6 +1209,8 @@ const FormingStudio = (() => {
           el('canvas', { id: 'fsFlowCv', width: 250, height: 95, class: 'fs-cv' }),
         ]),
       ]),
+      el('div', { class: 'fs-lbl', style: 'margin-top:8px;' }, 'Defects & Tool Life'),
+      el('div', { id: 'fsChecks2D' }, checkList(st)),
     ]);
     setTimeout(draw2DView, 0);
     return wrap;
@@ -1180,60 +1226,77 @@ const FormingStudio = (() => {
   };
   const yieldOf = () => (MATERIALS[(feaMeta && feaMeta.matKey) || project.matKey] || MATERIALS.C1018).yieldMPa;
 
+  const feaOf = () => FEA_FIELDS[feaField === 'temp' && !feaMeta ? 'mises' : feaField];
+  /* the colours mean the same in every time step */
+  function feaRange() {
+    const F = feaOf(), [, hi] = window.FeaView.range(feaModel, F.of);
+    return { lo: feaField === 'temp' ? feaMeta.tempC : 0, hi: Math.max(hi, (feaField === 'temp' ? feaMeta.tempC : 0) + 1e-6) };
+  }
+  function newResult(res, meta) {
+    feaResult = res; feaMeta = meta; feaPick = null; feaLine = []; feaCut = 0; stopFea();
+    feaModel = meta && meta.model ? meta.model : meta && meta.nBillet && window.FeaView ? window.FeaView[meta.solid ? 'solidModel' : 'model'](res, meta.nBillet) : null;
+    if (feaModel && !feaModel.tris.length) feaModel = null;
+    feaFrame = feaModel ? feaModel.frames.length - 1 : 0;
+  }
+
   function drawFeaCanvas(canvas) {
-    if (!canvas || !feaResult || !Array.isArray(feaResult.nodes) || !feaResult.nodes.length) return;
-    const ctx = canvas.getContext('2d');
-    const w = canvas.width, h = canvas.height;
-    ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(0, 0, w, h);
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    /* The nodes behind the billet nodes are those of the dies */
-    const nBillet = (feaMeta && feaMeta.nBillet) || Infinity;
-    const billet = feaResult.nodes.filter((n) => n.id <= nBillet);
-    const dies = feaResult.nodes.filter((n) => n.id > nBillet);
-    for (const n of billet) {
-      const px = n.x + n.ux, py = n.y + n.uy;
-      minX = Math.min(minX, px); maxX = Math.max(maxX, px);
-      minY = Math.min(minY, py); maxY = Math.max(maxY, py);
+    if (!canvas || !feaModel || feaModel.solid) return;
+    const FV = window.FeaView, ctx = canvas.getContext('2d', { willReadFrequently: true }), w = canvas.width, h = canvas.height, F = feaOf(), { lo, hi } = feaRange();
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, w, h);
+    const box = { x: 16, y: 26, w: w - 116, h: h - 44 };
+    feaView = FV.paint(ctx, feaModel, feaFrame, F.of, { lo, hi, flip: feaField === 'safety', cut: feaCut > 0 ? lo + feaCut * (hi - lo) : -Infinity, box });
+    const B = FV.bounds(feaModel, [feaModel.frames[feaFrame]]);
+    if (!(feaMeta.springback && feaModel.frames[feaFrame].time > 1)) {      // the dies
+      ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 3;
+      for (const [z, d] of [[B.minZ, 2], [B.maxZ, -2]]) { const y = feaView.toPixel(0, z)[1] + d; ctx.beginPath(); ctx.moveTo(box.x, y); ctx.lineTo(box.x + box.w, y); ctx.stroke(); }
     }
-    /* Shown with its mirror image, so twice the radius has to fit */
-    const scale = Math.min((w - 76) / Math.max(1e-3, 2 * maxX), (h - 44) / Math.max(1e-3, maxY - minY));
-    const ox = (w - 40) * 0.5;
-    const oy = h * 0.5 + ((minY + maxY) * 0.5) * scale;
-    const F = FEA_FIELDS[feaField === 'temp' && !feaMeta ? 'mises' : feaField];
-    const v0 = feaField === 'temp' ? feaMeta.tempC : 0;
-    const vmax = billet.reduce((m, n) => Math.max(m, F.of(n)), v0 + 1e-6);
-    if (dies.length) {
-      ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2;
-      for (const y of [minY, maxY]) { ctx.beginPath(); ctx.moveTo(8, oy - y * scale); ctx.lineTo(w - 48, oy - y * scale); ctx.stroke(); }
-    }
-    for (const n of billet) {
-      const px = ox + (n.x + n.ux) * scale;
-      const py = oy - (n.y + n.uy) * scale;
-      const t = (F.of(n) - v0) / (vmax - v0);
-      ctx.fillStyle = jetRGB(feaField === 'safety' ? 1 - t : t);
-      ctx.beginPath();
-      ctx.arc(px, py, 3.6, 0, Math.PI * 2);
-      ctx.fill();
-      /* Mirror across axisymmetric centerline r=0 for full section look */
-      const mx = ox - (n.x + n.ux) * scale;
-      ctx.beginPath();
-      ctx.arc(mx, py, 3.6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    const lx = w - 24, ly = 16, lh = h - 36;
-    for (let i = 0; i < lh; i++) {
-      ctx.fillStyle = jetRGB(1 - i / lh);
-      ctx.fillRect(lx, ly + i, 10, 1.5);
-    }
-    ctx.strokeStyle = '#cbd5e1'; ctx.strokeRect(lx, ly, 10, lh);
-    ctx.fillStyle = '#e2e8f0'; ctx.font = '10px system-ui';
-    ctx.textAlign = 'right';
-    ctx.fillText(F.unit, w - 4, ly - 5);
-    const ends = [vmax.toFixed(F.dig), v0.toFixed(0)]; if (feaField === 'safety') ends.reverse();
-    ctx.fillText(ends[0], lx - 3, ly + 8); ctx.fillText(ends[1], lx - 3, ly + lh);
-    ctx.textAlign = 'left';
+    const lx = w - 26, ly = 30, lh = h - 52;
+    for (let i = 0; i < lh; i++) { const t = 1 - i / lh, c = FV.jet(feaField === 'safety' ? 1 - t : t); ctx.fillStyle = t < feaCut ? '#475569' : `rgb(${c.map(Math.round).join(',')})`; ctx.fillRect(lx, ly + i, 14, 1.5); }
+    ctx.fillStyle = '#e2e8f0'; ctx.font = '17px system-ui'; ctx.textAlign = 'right'; ctx.fillText(F.unit, w - 8, 20);
+    for (const q of [0, 0.5, 1]) ctx.fillText((lo + (hi - lo) * (1 - q)).toFixed(F.dig), lx - 5, ly + 6 + q * lh);
+    ctx.textAlign = 'left'; const f = feaModel.frames[feaFrame];
+    ctx.fillText(f.time > 1 ? 'dies taken away' : `stroke ${(f.time * (feaMeta.l0 - feaMeta.formedH)).toFixed(2)} mm (${(f.time * 100).toFixed(0)}%)`, 10, 20);
+    const mark = (p, c) => { const [x, y] = feaView.toPixel(p[0], p[1]); ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.stroke(); return [x, y]; };
+    if (feaPick) mark(feaPick, '#fff');
+    const ends = feaLine.map((p) => mark(p, '#f0f')); if (ends.length === 2) { ctx.beginPath(); ctx.moveTo(...ends[0]); ctx.lineTo(...ends[1]); ctx.stroke(); }
+  }
+  /* what is known at the picked place, in words */
+  function pickText() {
+    if (!feaModel || feaModel.solid) return ''; if (!feaPick) return feaTool === 'path' ? 'Path: click the two ends of a line in the picture.' : 'Click in the picture for the values at that place.';
+    const n = window.FeaView.sample(feaModel, feaFrame, feaPick[0], feaPick[1]); if (!n) return 'No metal at this place in this time step.';
+    const T = feaMeta ? ` · ${FEA_FIELDS.temp.of(n).toFixed(0)} °C` : '';
+    return `r ${n.r.toFixed(2)}, z ${n.z.toFixed(2)} mm · stress ${n.mises.toFixed(1)} MPa · plastic strain ${n.peeq.toFixed(3)} · moved ${FEA_FIELDS.disp.of(n).toFixed(3)} mm · yield/stress ${FEA_FIELDS.safety.of(n).toFixed(2)}${T}`;
+  }
+  /* the chosen value along the path */
+  function drawPathChart(canvas) {
+    if (!canvas || feaLine.length < 2) return;
+    const ctx = canvas.getContext('2d'), w = canvas.width, h = canvas.height, F = feaOf(), P = window.FeaView.path(feaModel, feaFrame, feaLine[0], feaLine[1]), v = P.map((p) => (p.at ? F.of(p.at) : null)), ok = v.filter((x) => x != null);
+    ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, w, h); ctx.font = '10px system-ui'; ctx.fillStyle = '#94a3b8';
+    if (!ok.length) { ctx.fillText('The line does not cross the part.', 12, h / 2); return; }
+    const L = P[P.length - 1].s, top = Math.max(...ok) * 1.1 || 1, pad = { l: 42, r: 10, t: 20, b: 22 }, pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+    ctx.strokeStyle = '#334155'; ctx.strokeRect(pad.l, pad.t, pw, ph); ctx.fillText(top.toFixed(F.dig), 4, pad.t + 8); ctx.fillText('0', 28, pad.t + ph); ctx.fillText(`${F.unit} along the path, 0 to ${L.toFixed(2)} mm`, pad.l + 8, 13);
+    ctx.strokeStyle = '#f0f'; ctx.lineWidth = 2; ctx.beginPath(); let on = false;
+    P.forEach((p, i) => { if (v[i] == null) { on = false; return; } const x = pad.l + (p.s / L) * pw, y = pad.t + (1 - v[i] / top) * ph; if (on) ctx.lineTo(x, y); else ctx.moveTo(x, y); on = true; }); ctx.stroke();
+  }
+  /* picture, text and 3D view after a change */
+  function showFrame() {
+    const q = (x) => modal && modal.querySelector(x); if (!feaModel || !q('#fsFeaStep')) return;
+    drawFeaCanvas(q('#fsFeaCv')); drawPathChart(q('#fsPathCv')); const f = feaModel.frames[feaFrame], near = (feaResult.forces || []).reduce((a, b) => (!a || Math.abs(b.time - f.time) < Math.abs(a.time - f.time) ? b : a), null);
+    q('#fsFeaStep').value = String(feaFrame); q('#fsFeaStepTxt').textContent = `Step ${feaFrame + 1} of ${feaModel.frames.length}${near && f.time <= 1.0001 ? ` · ${near.force_kn.toFixed(1)} kN` : ''}`;
+    q('#fsFeaPick').textContent = pickText(); if (V() && V().hasFeaMesh && V().hasFeaMesh()) applyFea3DOverlay();
+  }
+  function stopFea() { clearInterval(feaTimer); feaTimer = 0; }
+  function playFea(done) {
+    stopFea(); const n = feaModel.frames.length; feaFrame = 0; showFrame();
+    feaTimer = setInterval(() => { if (!modal || !modal.querySelector('#fsFeaStep')) { stopFea(); return; } if (feaFrame >= n - 1) { stopFea(); if (done) done(); else renderPage(); return; } feaFrame++; showFrame(); }, Math.max(60, Math.min(250, 3000 / n)));
+  }
+  /* the time steps as a video of the picture */
+  function saveFeaVideo() {
+    const cv = modal.querySelector('#fsFeaCv'), type = typeof MediaRecorder === 'undefined' || !cv.captureStream ? '' : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
+    if (!type) { feaLog.push('This window cannot record video.'); renderPage(); return; }
+    const rec = new MediaRecorder(cv.captureStream(30), { mimeType: type, videoBitsPerSecond: 4000000 }), parts = [];
+    rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); }; rec.onstop = () => { downloadFile('cadora-forming.webm', new Blob(parts, { type: 'video/webm' }), 'video/webm'); renderPage(); };
+    rec.start(); playFea(() => setTimeout(() => rec.stop(), 400));
   }
 
   function drawForceCompareChart(canvas, stageSum, feaForces) {
@@ -1279,16 +1342,32 @@ const FormingStudio = (() => {
     ctx.fillStyle = '#f97316'; ctx.fillText('— Tier 2 CalculiX RF', pad.l + 115, 11);
   }
 
+  /* a 2D result is turned round its axis and shown with a quarter left open */
   function applyFea3DOverlay() {
-    if (!feaResult || !feaResult.surface || !V() || typeof V().setFeaMesh !== 'function') return false;
-    const mat = MATERIALS[project.matKey] || MATERIALS.C1018;
-    return V().setFeaMesh(feaResult.surface, {
-      field: feaField,
-      deformScale: feaScale,
-      yieldMPa: mat.yieldMPa,
-      clipAxis: feaClipAxis,
-      clipFrac: feaClipFrac,
-    });
+    if (!feaResult || !V() || typeof V().setFeaMesh !== 'function') return false;
+    const FV = window.FeaView, S = !feaModel ? feaResult.surface : feaModel.solid ? FV.solidSurface(feaModel, feaFrame) : FV.revolve(feaModel, feaFrame); if (!S) return false;
+    const F = feaOf(), N = feaModel ? feaModel.frames[feaFrame].nodes : null;
+    const values = N ? S.src.map((i) => F.of(N[i])) : S.mises.map((m, i) => F.of({ mises: m, peeq: S.peeq[i], ux: S.disp_mag[i], uy: 0, uz: 0 }));
+    const { lo, hi } = feaModel ? feaRange() : { lo: 0, hi: values.reduce((a, b) => Math.max(a, b), 1e-6) };
+    return V().setFeaMesh(S, { values, lo, hi, flip: feaField === 'safety', cut: feaCut > 0 ? lo + feaCut * (hi - lo) : -Infinity, deformScale: feaScale, yieldMPa: yieldOf(), clipAxis: feaClipAxis, clipFrac: feaClipFrac });
+  }
+  /* opens the 3D view when it is not open yet */
+  async function showIn3D() {
+    let ok = applyFea3DOverlay();
+    if (!ok && V() && V().setView) { V().setView('SW Isometric'); for (let i = 0; i < 100 && !ok; i++) { await new Promise((r) => setTimeout(r, 100)); ok = applyFea3DOverlay(); } }
+    if (ok) V().zoomFeaMesh(); feaLog.push(ok ? 'Shown in the 3D view. Move this window aside to see it.' : 'The 3D view could not be opened.'); renderPage();
+  }
+  /* a click on the part in the 3D view shows its values instead of picking an object */
+  function toggleProbe3D() {
+    if (probe3D) { probe3D(); probe3D = null; return; }
+    const cv = document.getElementById('cv3d'), tip = el('div', { id: 'fsTip', style: 'position:fixed;display:none;z-index:60;background:#fff;color:#111;border:1px solid #334155;border-radius:4px;padding:6px 8px;font:12px/1.45 system-ui;pointer-events:none;white-space:pre;' });
+    const down = (e) => {
+      if (e.button !== 0) return; const h = V().probeFeaAt(e.clientX, e.clientY); tip.style.display = h ? 'block' : 'none'; if (!h) return;
+      e.preventDefault(); e.stopPropagation();
+      tip.textContent = `Stress ${h.mises.toFixed(1)} MPa\nPlastic strain ${h.peeq.toFixed(3)}\nMoved ${h.disp.toFixed(3)} mm\nYield / stress ${h.safety.toFixed(2)}\nx ${h.point[0].toFixed(2)}  y ${h.point[1].toFixed(2)}  z ${h.point[2].toFixed(2)}`;
+      const b = tip.getBoundingClientRect(); tip.style.left = `${Math.min(e.clientX + 14, window.innerWidth - b.width - 6)}px`; tip.style.top = `${Math.min(e.clientY + 14, window.innerHeight - b.height - 6)}px`;
+    };
+    document.body.appendChild(tip); cv.addEventListener('pointerdown', down, true); probe3D = () => { cv.removeEventListener('pointerdown', down, true); tip.remove(); };
   }
 
   function pageView3D() {
@@ -1318,11 +1397,12 @@ const FormingStudio = (() => {
     /* The stage as it really starts: size and strain that the earlier stages left */
     const sp = stageSum.params;
     const maxRed = FD ? FD.MAX_AXISYM_REDUCTION : 0.75;
+    const apart = Boolean(feaMeta && feaMeta.formulaKN && feaMeta.reached > 0.999 && Math.abs(feaMeta.peak / feaMeta.formulaKN - 1) > 0.1);      // solver and formula do not agree
     const why2D = sp.mode === 'extrude' ? 'The 2D solver model is for heading and upsetting: it cannot extrude.'
       : sp.reduction > maxRed ? `The 2D solver model was checked up to ${Math.round(maxRed * 100)}% height reduction; this stage has ${Math.round(sp.reduction * 100)}%.` : '';
     const p2D = () => ({ d0: sp.d0, l0: sp.l0, eps0: sp.eps0, matKey: sp.matKey, tempC: sp.tempC, reduction: sp.reduction, friction: sp.friction, meshDensity: feaDensity });
     const deck2D = () => FD.buildAxisymDeck(p2D());
-    const stageKey = JSON.stringify([sp.d0, sp.l0, sp.eps0, sp.matKey, sp.tempC, sp.reduction, sp.friction, sp.mode]);
+    const stageKey = checksOf().stageKey(sp);
     const meta2D = () => ({ key: stageKey, label: `Stage ${stageSum.index}`, formulaKN: stageSum.peakForceKN, matKey: sp.matKey, tempC: sp.tempC, eps0: sp.eps0, l0: sp.l0, formedH: sp.l0 * (1 - sp.reduction), nBillet: FD.axisymMesh({ d0: sp.d0, l0: sp.l0, meshDensity: feaDensity }).nodes.length });
     /* height on the axis of the part that is shown */
     const freeHeight = () => { const ax = feaResult.nodes.filter((n) => n.id <= feaMeta.nBillet && n.x < 1e-6).map((n) => n.y + n.uy); return Math.max(...ax) - Math.min(...ax); };
@@ -1335,7 +1415,12 @@ const FormingStudio = (() => {
       feaLog = [`Starting CalculiX (${label})...`];
       renderPage();
       try {
-        const res = await D.feaRunCcx(feaJobId, inpText, 300);
+        let res, renewed = null; const ask = (text) => D.feaRunCcx(feaJobId, text, 300);
+        if (meta.remesh && feaRemesh && window.FeaRemesh) {
+          const R = await window.FeaRemesh.run(meta.remesh, ask, (t) => { feaLog.push(t); renderPage(); }); res = R.plain || R.res;
+          if (!R.plain) { renewed = R.log; meta = { ...meta, model: R.model }; }
+          if (!R.plain) feaLog.push(`Mesh: ${R.log.remeshed} time${R.log.remeshed === 1 ? '' : 's'} new · smallest angle ${R.log.angle.toFixed(0)}° · longest to shortest side ${R.log.aspect.toFixed(1)}${R.log.good ? '' : `. Some elements are still too skew at the end: take the last part of the stroke with care.`}`);
+        } else res = await ask(inpText);
         const peak = peakOf(res);
         const reached = (meta.springback ? res.last_time || 0 : (res.forces || []).reduce((m, p) => Math.max(m, p.time || 0), 0)) / (meta.springback ? 2 : 1);
         if (meta.selfTest) {
@@ -1345,8 +1430,11 @@ const FormingStudio = (() => {
             : `Self-test FAILED: solver ${peak.toFixed(2)} kN, exact ${meta.formulaKN.toFixed(2)} kN. Do not use the results of this solver version.`);
           return;
         }
-        feaResult = res;
-        feaMeta = { ...meta, peak, reached };
+        newResult(res, { ...meta, peak, reached, renewed: renewed ? renewed.remeshed : 0 });
+        if (checksOf() && meta.remesh && feaModel) {
+          const f = checksOf().summary({ params: { ...sp }, mesh: renewed ? renewed.mesh : FD.axisymMesh(meta.remesh), nodes: feaModel.frames[feaModel.frames.length - 1].nodes, peakKN: peak, reached, renewed: feaMeta.renewed, good: !renewed || renewed.good, density: meta.remesh.meshDensity });
+          project.feaSummary = [...(project.feaSummary || []).filter((q) => q.key !== f.key), f].slice(-8);
+        }
         if (reached < 0.999) feaLog.push(`The solver stopped at ${(reached * 100).toFixed(0)}% of the stroke: the result is not the finished stage.`);
         feaLog.push(`Solved in ${(res.elapsed_ms / 1000).toFixed(2)} s · ${res.nodes.length} nodes · Max von Mises ${res.max_mises.toFixed(1)} MPa · Max PEEQ ${res.max_peeq.toFixed(3)}`);
         if (W() && W().log) W().log(`CalculiX finished: max von Mises ${res.max_mises.toFixed(1)} MPa.`);
@@ -1358,37 +1446,33 @@ const FormingStudio = (() => {
         renderPage();
       }
     };
-    const runFull3D = async () => {
-      if (!hasBridge || feaBusy || !FD) return;
-      const stepApi = (typeof window !== 'undefined' && window.Step) || null;
-      const solids = (W() && W().doc && Array.isArray(W().doc.entities))
-        ? W().doc.entities.filter((e) => e && e.type === 'solid')
-        : [];
-      if (!solids.length || !stepApi || typeof stepApi.toSTEP !== 'function') {
-        feaLog.push('No 3D solids found to export STEP. Create/import solids first.');
-        renderPage();
-        return;
-      }
-      feaBusy = true;
-      feaJobId = `fea3d-${Date.now()}`;
-      feaLog = [`Exporting ${solids.length} solid(s) to STEP and running Gmsh + CalculiX...`];
-      renderPage();
+    /* the solids of the drawing: which one is what comes from page 3 */
+    const run3D = async () => {
+      if (!hasBridge || feaBusy || !window.Fea3D) return;
+      const F3 = window.Fea3D, ROLE = { 'Upper Punch': 'punch', 'Workpiece / Billet': 'billet', 'Lower Die Insert': 'die', 'Shrink Ring': 'die', 'Ejector Pin': 'die' };
+      feaBusy = true; feaJobId = `fea3d-${Date.now()}`; const id = feaJobId; feaLog = []; const say = (t) => { feaLog.push(t); renderPage(); };
       try {
-        const stepText = stepApi.toSTEP(solids, 'Cadora');
-        const geoText = FD.buildGmshGeo({ d0: project.d0, meshDensity: feaDensity });
-        const inpText = FD.build3DDeck({ matKey: project.matKey, tempC: project.tempC, friction: st.friction, strokeMm: project.l0 * st.reduction });
-        const res = await D.feaRun3D(feaJobId, stepText, geoText, inpText, 600);
-        feaResult = res;
-        feaMeta = null;
-        const ok3d = applyFea3DOverlay();
-        feaLog.push(`3D solved in ${(res.elapsed_ms / 1000).toFixed(2)} s · ${res.surface ? res.surface.tri_count : 0} exterior tris${ok3d ? ' · Shown in 3D view' : ''}`);
-      } catch (e) {
-        feaLog.push(`3D FEA error: ${e}`);
-      } finally {
-        feaBusy = false;
-        feaJobId = '';
-        renderPage();
-      }
+        const drawn = new Map(W().doc.entities.filter((e) => e.type === 'solid').map((e) => [String(e.id), e]));
+        for (const [q, what] of [['billet', 'Workpiece / Billet'], ['punch', 'Upper Punch'], ['die', 'Lower Die Insert']]) if (!project.tooling.some((t) => ROLE[t.role] === q && drawn.has(String(t.id)))) throw new Error(`no solid has the role "${what}". Import the solids on page 3 and give every one its role`);
+        if (!V() || !V().solidInfos) throw new Error('the 3D view is not available');
+        const shown = () => new Set(V().solidInfos().map((q) => String(q.id))), ready = () => { const on = shown(); return project.tooling.every((t) => !ROLE[t.role] || !drawn.has(String(t.id)) || on.has(String(t.id))); };
+        if (!ready() && V().setView) { V().setView('SW Isometric'); for (let i = 0; i < 100 && !ready(); i++) await new Promise((done) => setTimeout(done, 100)); }
+        if (!ready()) throw new Error('a solid with a role is not shown in the 3D view: turn its layer on');
+        const infos = new Map(V().solidInfos().map((q) => [String(q.id), q]));
+        const solids = project.tooling.filter((t) => ROLE[t.role] && infos.has(String(t.id)) && drawn.has(String(t.id))).map((t) => ({ ...infos.get(String(t.id)), role: ROLE[t.role], name: t.name, ent: drawn.get(String(t.id)) }));
+        const parts = solids.map((s) => s.ent), K = window.Kernel, exact = K && K.ok() && parts.every((e) => K.hasBrep(e)) && K.attempt('STEP export', () => K.toSTEP(parts.map((e, i) => ({ shape: K.shapeOf(e), name: `Solid ${i + 1}` }))));
+        const step = exact ? (typeof exact === 'string' ? exact : await new Blob([exact]).text()) : window.Step.toSTEP(parts, 'Cadora');
+        say(`Meshing ${solids.length} solids with gmsh...`);
+        const geo = F3.meshGeo(solids, feaDensity), mesh = F3.readMesh(...await D.feaMesh3D(id, step, [geo.billet, geo.tools])), plan = F3.plan(mesh, solids), stroke = stroke3D || sp.l0 * sp.reduction;
+        if (stroke > 0.75 * plan.height) throw new Error(`a stroke of ${stroke.toFixed(1)} mm is too much for a workpiece of ${plan.height.toFixed(1)} mm`);
+        const deck = F3.deck(mesh, plan, { matKey: sp.matKey, tempC: sp.tempC, eps0: sp.eps0, friction: sp.friction, strokeMm: stroke, springback: spring3D }); deck3D = deck.text;
+        for (const [q, name] of [[plan.toPunch, 'punch'], [plan.toDie, 'die']]) if (Math.abs(q) > 0.005) feaLog.push(`The ${name} was ${q.toFixed(2)} mm away from the workpiece: moved until it touches.`);
+        say(`Punch along ${'XYZ'[plan.axis]}, stroke ${stroke.toFixed(2)} mm, ${deck.eBillet} elements. CalculiX needs some minutes...`);
+        const res = await D.feaRunCcx(id, deck.text, 4 * 3600), peak = peakOf(res), reached = spring3D ? (res.last_time || 0) / 2 : (res.forces || []).reduce((m, p) => Math.max(m, p.time || 0), 0);
+        newResult(res, { ...meta2D(), solid: true, springback: spring3D, label: '3D', formulaKN: null, l0: stroke, formedH: 0, nBillet: deck.nBillet, peak, reached });
+        if (reached < 0.999) feaLog.push(`The solver stopped at ${(reached * 100).toFixed(0)}% of the stroke: the result is not the finished part.`);
+        feaLog.push(`3D solved in ${(res.elapsed_ms / 1000).toFixed(0)} s · force on the punch ${peak.toFixed(1)} kN · Show in 3D to see it.`);
+      } catch (e) { feaLog.push(`3D FEA: ${e && e.message ? e.message : e}`); } finally { feaBusy = false; feaJobId = ''; renderPage(); }
     };
 
     if (hasBridge && !feaTools) setTimeout(refreshTools, 0);
@@ -1427,10 +1511,11 @@ const FormingStudio = (() => {
         el('div', { class: 'fs-card-t' }, 'Solve Nonlinear FEA (2D Axisym CAX4 / Full 3D Gmsh+ccx) & Deck Export'),
         el('div', { class: 'fs-row', style: 'margin-top:6px;' }, [
           el('label', {}, ['Mesh ', el('select', { onchange: (e) => { feaDensity = e.target.value; } }, ['coarse', 'medium', 'fine'].map((d) => el('option', { value: d, selected: feaDensity === d }, d)))]),
+          hasBridge ? el('label', { title: 'When the elements have become too skew, the formed part gets new ones and pressing goes on. Every new element keeps the strain of its place.' }, [el('input', { id: 'fsRemesh', type: 'checkbox', checked: feaRemesh, onchange: (e) => { feaRemesh = e.target.checked; } }), ' new mesh when needed (2D)']) : null,
           hasBridge ? el('button', {
             class: 'fs-pri',
             disabled: feaBusy || Boolean(why2D) || !(feaTools && feaTools.ready_axisym),
-            onclick: () => FD && runCcxDeck(deck2D(), `Stage ${stageSum.index}`, meta2D()),
+            onclick: () => FD && runCcxDeck(deck2D(), `Stage ${stageSum.index}`, { ...meta2D(), remesh: p2D() }),
           }, feaBusy ? 'Solving...' : `▶ Run 2D FEA (Stage ${stageSum.index})`) : null,
           hasBridge ? el('button', {
             disabled: feaBusy || Boolean(why2D) || !(feaTools && feaTools.ready_axisym),
@@ -1438,20 +1523,17 @@ const FormingStudio = (() => {
             onclick: () => FD && runCcxDeck(FD.buildSpringbackDeck(p2D()), `Stage ${stageSum.index} + springback`, { ...meta2D(), springback: true }),
           }, '▶ Run Springback') : null,
           hasBridge ? el('button', {
-            class: 'fs-pri',
-            disabled: feaBusy || !FEA_3D_READY || !(feaTools && feaTools.ready_3d),
-            title: FEA_3D_READY ? '' : FEA_3D_NOTE,
-            onclick: runFull3D,
+disabled: feaBusy || !(feaTools && feaTools.ready_3d),
+            title: 'Presses the solids of the drawing together: roles from page 3',
+            onclick: run3D,
           }, '▶ Run 3D FEA (Gmsh+ccx)') : null,
           feaBusy && hasBridge ? el('button', { onclick: () => D.feaCancel(feaJobId) }, 'Cancel') : null,
           el('button', { disabled: Boolean(why2D), onclick: () => FD && downloadFile('cadora-axisym.inp', deck2D(), 'text/plain') }, 'Export 2D .inp'),
-          el('button', { onclick: () => FD && downloadFile('cadora-mesh3d-tagged.geo', (FD.buildGmshTaggedGeo ? FD.buildGmshTaggedGeo({ d0: project.d0, l0: project.l0, meshDensity: feaDensity }) : FD.buildGmshGeo({ d0: project.d0, meshDensity: feaDensity })), 'text/plain') }, 'Export Tagged .geo'),
-          el('button', { disabled: !FEA_3D_READY, title: FEA_3D_READY ? '' : FEA_3D_NOTE, onclick: () => FD && downloadFile('cadora-3d.inp', FD.build3DDeck({ matKey: project.matKey, tempC: project.tempC, friction: st.friction, strokeMm: project.l0 * st.reduction }), 'text/plain') }, 'Export 3D .inp'),
+          deck3D ? el('button', { onclick: () => downloadFile('cadora-3d.inp', deck3D, 'text/plain') }, 'Export 3D .inp') : null,
           el('button', { onclick: () => { if (FD && FD.buildBenchmarkDeck) { const bm = FD.buildBenchmarkDeck('upset'); downloadFile('cadora-bench-upset.inp', bm.inp, 'text/plain'); } } }, 'Benchmark: Upset'),
           el('button', { onclick: () => { if (FD && FD.buildBenchmarkDeck) { const bm = FD.buildBenchmarkDeck('ring'); downloadFile('cadora-bench-ring.inp', bm.inp, 'text/plain'); } } }, 'Benchmark: Ring'),
           el('button', { onclick: () => { if (FD && FD.buildShrinkFitDeck) { downloadFile('cadora-bench-shrink.inp', FD.buildShrinkFitDeck({ rInner: Math.max(1, project.d0 * 0.5), rInterface: project.d0 * 1.2, rOuter: project.d0 * 2.4, interferenceMm: project.moldFit.interferenceMm }), 'text/plain'); } } }, 'Benchmark: Shrink'),
           el('button', { disabled: Boolean(why2D), onclick: () => FD && downloadFile('cadora-springback.inp', FD.buildSpringbackDeck(p2D()), 'text/plain') }, 'Export Springback .inp'),
-          el('button', { onclick: () => { if (FD && FD.buildMultiBodyGeo) { downloadFile('cadora-multibody.geo', FD.buildMultiBodyGeo(project.tooling, { d0: project.d0, l0: project.l0, meshDensity: feaDensity }), 'text/plain'); } } }, 'Export Multi-Body .geo'),
         ]),
         el('div', { class: 'fs-row', style: 'margin-top:6px;' }, [
           el('label', {}, ['Stage ', el('select', { id: 'fsFeaStage', onchange: (e) => { activeStageIdx = +e.target.value; renderPage(); } },
@@ -1459,18 +1541,23 @@ const FormingStudio = (() => {
           el('span', { class: 'fs-muted' }, `Starts as Ø${sp.d0.toFixed(1)}×${sp.l0.toFixed(1)} mm, earlier strain ${sp.eps0.toFixed(2)}. Flat rigid dies with friction μ ${sp.friction}.`),
         ]),
         why2D ? el('div', { class: 'fs-banner warn', style: 'margin-top:6px;' }, why2D) : null,
-        FEA_3D_READY ? null : el('div', { class: 'fs-muted', style: 'margin-top:6px;' }, FEA_3D_NOTE),
-        feaResult && feaMeta ? el('div', { class: `fs-banner ${feaMeta.key !== stageKey || feaMeta.reached < 0.999 ? 'warn' : 'pass'}`, style: 'margin-top:6px;' },
-          `${feaMeta.label}: solver ${feaMeta.peak.toFixed(1)} kN, formula ${feaMeta.formulaKN.toFixed(1)} kN`
+        hasBridge ? el('div', { class: 'fs-row', style: 'margin-top:6px;' }, [
+          el('label', {}, ['3D stroke mm ', el('input', { id: 'fsStroke3D', type: 'number', step: '0.5', min: '0.1', value: (stroke3D || sp.l0 * sp.reduction).toFixed(2), style: 'width:74px;', onchange: (e) => { stroke3D = clamp(num(e.target.value, 0), 0, 500) || null; } })]),
+          el('label', {}, [el('input', { type: 'checkbox', checked: spring3D, onchange: (e) => { spring3D = e.target.checked; } }), ' then springback (3D)']),
+          el('span', { class: 'fs-muted' }, '3D: the solids of the drawing as they stand, with the roles from page 3. The tools are rigid; material, friction and earlier strain are those of the stage.'),
+        ]) : null,
+        feaResult && feaMeta ? el('div', { class: `fs-banner ${feaMeta.key !== stageKey || feaMeta.reached < 0.999 || apart ? 'warn' : 'pass'}`, style: 'margin-top:6px;' },
+          `${feaMeta.label}: solver ${feaMeta.peak.toFixed(1)} kN${feaMeta.formulaKN ? `, formula ${feaMeta.formulaKN.toFixed(1)} kN` : ' on the punch'}`
+          + (apart ? ` · ${(Math.abs(feaMeta.peak / feaMeta.formulaKN - 1) * 100).toFixed(0)}% apart: plan with the higher load` : '')
           + (feaMeta.reached < 0.999 ? ` (stopped at ${(feaMeta.reached * 100).toFixed(0)}% of the stroke)` : '')
-          + (feaMeta.springback && feaMeta.reached > 0.999 ? ` · height in the dies ${feaMeta.formedH.toFixed(3)} mm, after springback ${freeHeight().toFixed(3)} mm (colours: what is left after unloading)` : '')
+          + (feaMeta.springback && !feaMeta.solid && feaMeta.reached > 0.999 ? ` · height in the dies ${feaMeta.formedH.toFixed(3)} mm, after springback ${freeHeight().toFixed(3)} mm (colours: what is left after unloading)` : '')
           + (feaMeta.key !== stageKey ? ' — solved before the stage was changed: run it again' : '')) : null,
         feaResult ? el('div', { style: 'margin-top:8px;' }, [
           el('div', { class: 'fs-row', style: 'margin-bottom:6px;' }, [
             el('div', { class: 'fs-badge pass' }, `Max von Mises: ${feaResult.max_mises.toFixed(1)} MPa`),
             el('div', { class: 'fs-badge warn' }, `Max PEEQ: ${feaResult.max_peeq.toFixed(3)}`),
             el('div', { class: 'fs-badge' }, `Max Disp: ${feaResult.max_disp.toFixed(2)} mm`),
-            el('select', { onchange: (e) => { feaField = e.target.value; drawFeaCanvas(wrap.querySelector('#fsFeaCv')); applyFea3DOverlay(); } }, [
+            el('select', { id: 'fsFeaField', onchange: (e) => { feaField = e.target.value; showFrame(); if (!feaModel) applyFea3DOverlay(); } }, [
               el('option', { value: 'mises', selected: feaField === 'mises' }, 'von Mises Stress'),
               el('option', { value: 'peeq', selected: feaField === 'peeq' }, 'Plastic Strain (PEEQ)'),
               el('option', { value: 'disp', selected: feaField === 'disp' }, 'Displacement'),
@@ -1480,30 +1567,48 @@ const FormingStudio = (() => {
             el('select', { onchange: (e) => { feaScale = +e.target.value; applyFea3DOverlay(); } }, [0, 1, 2, 5].map((sc) => el('option', { value: String(sc), selected: feaScale === sc }, `Scale ${sc}×`))),
             el('select', { onchange: (e) => { feaClipAxis = e.target.value; applyFea3DOverlay(); } }, ['off', 'x', 'y', 'z'].map((ax) => el('option', { value: ax, selected: feaClipAxis === ax }, `Clip ${ax.toUpperCase()}`))),
             el('input', { type: 'range', min: '0', max: '100', value: String(Math.round(feaClipFrac * 100)), style: 'width:80px;', oninput: (e) => { feaClipFrac = +e.target.value / 100; applyFea3DOverlay(); } }),
-            feaResult.surface ? el('button', { onclick: () => { const ok = applyFea3DOverlay(); if (W() && W().log) W().log(ok ? 'FEA heatmap shown in 3D view.' : 'Switch to 3D view first to show FEA overlay.'); } }, 'Show in 3D') : null,
-            feaResult.surface ? el('button', { onclick: () => V() && V().clearFeaMesh && V().clearFeaMesh() }, 'Clear 3D') : null,
-            feaResult.surface ? el('button', { onclick: () => { const FP = (typeof window !== 'undefined' && window.FeaPhysics) || null; if (FP) downloadFile('cadora-fea-deformed.stl', FP.buildSTLFromSurface(feaResult.surface, feaScale, 'cadora_fea_deformed'), 'model/stl'); } }, 'Export STL') : null,
-            el('button', { onclick: () => {
+            feaResult.surface ? el('button', { onclick: showIn3D }, 'Show in 3D') : null,
+            feaResult.surface ? el('button', { class: probe3D ? 'fs-tab on' : '', onclick: () => { toggleProbe3D(); renderPage(); } }, 'Probe in 3D') : null,
+            feaResult.surface ? el('button', { onclick: () => { if (probe3D) toggleProbe3D(); if (V() && V().clearFeaMesh) V().clearFeaMesh(); renderPage(); } }, 'Clear 3D') : null,
+            feaResult.surface ? el('button', { onclick: () => { const FP = (typeof window !== 'undefined' && window.FeaPhysics) || null; if (FP) downloadFile('cadora-fea-deformed.stl', FP.buildSTLFromSurface(!feaModel ? feaResult.surface : feaModel.solid ? window.FeaView.solidSurface(feaModel, feaFrame) : window.FeaView.revolve(feaModel, feaFrame, 72, 2 * Math.PI), feaScale, 'cadora_fea_deformed'), 'model/stl'); } }, 'Export STL') : null,
+            el('button', { title: 'The numbers of the solved stages, never the mesh', onclick: () => {
               if (W() && W().doc) {
-                const base = sanitizeProject(project);
-                base.feaSummary = { maxMises: feaResult.max_mises, maxPeeq: feaResult.max_peeq, maxDisp: feaResult.max_disp, elapsedMs: feaResult.elapsed_ms, forces: (feaResult.forces || []).slice(0, 60) };
-                W().doc.formingProject = base;
+                W().doc.formingProject = sanitizeProject(project);
                 if (W().markDirty) W().markDirty();
-                if (W().log) W().log('Saved compact FEA summary (no heavy mesh) to drawing.');
+                if (W().log) W().log('The study and the numbers of its solved stages are kept in the drawing.');
               }
             } }, 'Save Summary'),
           ]),
           el('div', { class: 'fs-split' }, [
-            el('canvas', { id: 'fsFeaCv', width: 320, height: 155, class: 'fs-cv' }),
-            el('canvas', { id: 'fsCmpCv', width: 290, height: 155, class: 'fs-cv' }),
+            feaModel && !feaModel.solid ? el('canvas', { id: 'fsFeaCv', width: 720, height: 400, class: 'fs-cv', style: 'cursor:crosshair;', onclick: (e) => {
+              const c = e.currentTarget, p = feaView.toPart((e.offsetX * c.width) / c.clientWidth, (e.offsetY * c.height) / c.clientHeight);
+              if (feaTool === 'path') { feaLine = feaLine.length === 1 ? [feaLine[0], p] : [p]; if (feaLine.length === 2) { renderPage(); return; } } else feaPick = p;
+              showFrame();
+            } }) : el('div', { class: 'fs-muted' }, 'The 3D result is shown in the 3D view.'),
+            el('div', {}, [
+              el('canvas', { id: 'fsCmpCv', width: 290, height: 155, class: 'fs-cv' }),
+              feaLine.length === 2 ? el('canvas', { id: 'fsPathCv', width: 290, height: 130, class: 'fs-cv', style: 'margin-top:6px;' }) : null,
+            ]),
           ]),
+          feaModel ? el('div', { class: 'fs-row', style: 'margin-top:6px;' }, [
+            el('button', { id: 'fsFeaPlay', onclick: () => { if (feaTimer) { stopFea(); renderPage(); } else { playFea(); modal.querySelector('#fsFeaPlay').textContent = '⏸ Pause'; } } }, '▶ Play'),
+            el('input', { id: 'fsFeaStep', type: 'range', min: '0', max: String(feaModel.frames.length - 1), value: String(feaFrame), style: 'width:130px;', oninput: (e) => { stopFea(); feaFrame = +e.target.value; showFrame(); } }),
+            el('span', { id: 'fsFeaStepTxt', class: 'fs-stat' }, ''),
+            feaModel.solid ? null : el('button', { onclick: saveFeaVideo }, 'Save Video'),
+            feaModel.solid ? null : el('button', { class: `fs-tab${feaTool === 'probe' ? ' on' : ''}`, onclick: () => { feaTool = 'probe'; feaLine = []; renderPage(); } }, 'Values'),
+            feaModel.solid ? null : el('button', { class: `fs-tab${feaTool === 'path' ? ' on' : ''}`, onclick: () => { feaTool = 'path'; feaPick = null; renderPage(); } }, 'Path'),
+            el('label', {}, ['Hide below ', el('input', { id: 'fsFeaCut', type: 'range', min: '0', max: '95', value: String(Math.round(feaCut * 100)), style: 'width:90px;', oninput: (e) => { feaCut = +e.target.value / 100; showFrame(); } })]),
+          ]) : null,
+          feaModel ? el('div', { id: 'fsFeaPick', class: 'fs-stat', style: 'margin-top:4px;' }, '') : null,
         ]) : null,
+        el('div', { class: 'fs-lbl', style: 'margin-top:8px;' }, `Defects & Tool Life (Stage ${stageSum.index})`),
+        checkList(stageSum),
         feaLog.length ? el('pre', { style: 'margin:8px 0 0;padding:6px;background:#0f172a;color:#e2e8f0;font:10.5px/1.35 monospace;border-radius:4px;max-height:92px;overflow:auto;' }, feaLog.slice(-12).join('\n')) : null,
       ]),
     ]);
     if (feaResult) setTimeout(() => {
-      drawFeaCanvas(wrap.querySelector('#fsFeaCv'));
-      drawForceCompareChart(wrap.querySelector('#fsCmpCv'), stageSum, feaMeta && feaMeta.key === stageKey ? (feaResult.forces || []).filter((f) => f.time <= 1) : []);
+      showFrame();
+      drawForceCompareChart(wrap.querySelector('#fsCmpCv'), stageSum, feaMeta && feaMeta.key === stageKey && !feaMeta.solid ? (feaResult.forces || []).filter((f) => f.time <= 1) : []);
     }, 0);
     return wrap;
   }
@@ -1535,6 +1640,11 @@ const FormingStudio = (() => {
       ])),
       matNote(project.matKey) ? el('div', { class: 'fs-banner warn' }, matNote(project.matKey)) : null,
       el('ul', { class: 'fs-checks' }, sum.stages.map((st) => el('li', {}, `Stage ${st.index} (${st.status}): ${st.notes.join(' · ')}`))),
+      el('div', { class: 'fs-lbl', style: 'margin-top:8px;' }, 'Defects & Tool Life'),
+      ...sum.stages.map((st) => el('details', { open: sum.stages.length === 1, style: 'margin:4px 0;' }, [
+        el('summary', { style: 'cursor:pointer;font-size:12px;' }, [`Stage ${st.index}: ${st.name} `, el('span', { class: `fs-badge ${checksOf().worst(checksOf().all({ stages: [st] }, project)[0].checks).toLowerCase()}` }, checksOf().worst(checksOf().all({ stages: [st] }, project)[0].checks))]),
+        checkList(st),
+      ])),
       el('div', { class: 'fs-row', style: 'margin-top:10px;flex-wrap:wrap;' }, [
         el('button', { class: 'fs-pri', onclick: () => downloadFile('cadora-forming-report.csv', reportCSV(project, sum), 'text/csv;charset=utf-8') }, 'Export CSV'),
         el('button', { class: 'fs-pri', onclick: () => downloadFile('cadora-forming-report.html', reportHTML(project, sum), 'text/html;charset=utf-8') }, 'Export HTML Report'),
@@ -1552,7 +1662,7 @@ const FormingStudio = (() => {
 
   function renderPage() {
     if (!modal) return;
-    stopSim();
+    stopSim(); stopFea();
     const nav = modal.querySelector('#fsNav');
     nav.innerHTML = '';
     for (const p of PAGES) {
@@ -1568,7 +1678,7 @@ const FormingStudio = (() => {
   }
 
   function closeModal() {
-    stopSim();
+    stopSim(); stopFea(); if (probe3D) toggleProbe3D(); if (V() && V().clearFeaMesh) V().clearFeaMesh();
     if (modal) { modal.remove(); modal = null; }
   }
 
@@ -1622,7 +1732,7 @@ const FormingStudio = (() => {
   }
 
   return {
-    MATERIALS, TOOLING_ROLES, TEMPLATES,
+    MATERIALS, TOOLING_ROLES, TEMPLATES, MAX_STAGES, matNote,
     defaultProject, sanitizeProject, calcBillet, calcStep, calcForceCurve, calcMultiStage,
     punchVelocity, reportCSV, reportHTML, openModal, closeModal,
   };

@@ -69,15 +69,13 @@ const stl = FP.buildSTLFromSurface({
 }, 1, 'part_test');
 ok('ASCII STL includes facet and ends cleanly', stl.includes('solid part_test') && stl.includes('facet normal') && stl.includes('endsolid part_test'));
 
-/* 9. New FeaDeck helpers (tagged geo, shrink-fit deck, benchmarks) */
-const tgeo = FD.buildGmshTaggedGeo({ d0: 10, l0: 20 });
-ok('tagged geo adds Physical Surface and BoundingBox', tgeo.includes('Surface In BoundingBox') && tgeo.includes('Physical Surface("SBILLET_TOP")'));
+/* 9. New FeaDeck helpers (shrink-fit deck, benchmarks); solids: fea-3d.test.js */
 const sfd = FD.buildShrinkFitDeck({ rInner: 6, rInterface: 16, rOuter: 34, interferenceMm: 0.06 });
 ok('shrink-fit deck contains EINSERT, ERING, CONTACT PAIR', sfd.includes('ELSET=EINSERT') && sfd.includes('ELSET=ERING') && sfd.includes('*CONTACT PAIR'));
 const bm = FD.buildBenchmarkDeck('ring');
 ok('ring benchmark deck is valid CAX4', bm.inp.includes('TYPE=CAX4') && /Ring Compression/i.test(bm.name));
 
-/* 10. Remesh state transfer, underfill, folding, thermo, springback, multi-body geo */
+/* 10. Remesh state transfer, underfill, folding, temperature, springback */
 const mapped = FP.mapAxisymState(
   [{ x: 0, y: 0, ux: 0, uy: 0, mises: 200, peeq: 0.2 }, { x: 10, y: 0, ux: 0, uy: 0, mises: 400, peeq: 0.6 }],
   [{ x: 5, y: 0 }],
@@ -104,8 +102,5 @@ ok('metal that was formed before is harder and gets warmer', FD.adiabaticRise('C
 
 const sb = FD.buildSpringbackDeck({ d0: 10, l0: 20, matKey: 'C1018' });
 ok('springback deck: a second step without the dies', (sb.match(/\*STEP/g) || []).length === 2 && (sb.split('*END STEP')[1].match(/TYPE=CONTACT PAIR, REMOVE/g) || []).length === 2);
-
-const mb = FD.buildMultiBodyGeo([{ role: 'Upper Punch' }, { role: 'Workpiece / Billet' }], { d0: 10, l0: 20 });
-ok('multi-body geo creates role-named physical volumes', mb.includes('UPPER_PUNCH_1') && mb.includes('WORKPIECE_BILLET_2'));
 
 console.log(`fea-physics: ${passed} assertions passed`);
