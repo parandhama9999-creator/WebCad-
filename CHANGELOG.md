@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.178
+- **New command `PARTTOFORGE` (`AUTOFORGE`, `FORGEOPT`, `BLANKOPT`) on *Fasteners & Tools → Cold Forming*:**
+  - Automatically searches standard ISO/DIN wire diameters, preform cone/upset splits, extrusion pass counts (auto-splits `> 65%` reduction into 2 passes), and `WC-Co` + `H13` **Lamé shrink-fit** interference values to return the **best verified optimal design** (never hides constraint violations).
+  - Ranks top candidates with transparent engineering score (`Wire Ø`, `Blank l₀`, `Mass`, `Stations`, `Upset Ratio`, `Peak Load`, `Press %`, `Ring SF`, `Status`).
+  - Imports dimensions from active 3D solids (`View3D.solidInfos()`) with automatic non-axisymmetric warning (`symmetryScore`).
+  - Stage-by-stage preform strip preview canvas, **Draw Stages in 2D**, **Open in `FORMINGSTUDIO`** handoff, **Export CalculiX `.inp`**, and **Export CSV / HTML** optimization reports.
+  - White-background / black-text draggable modal with clear analytical-optimizer disclaimer; zero extra DLLs or dependencies.
+- Added unit tests `webcad/tests/part-to-forge.test.js` (`13/13` passed) and regenerated `help-index.json` / `help-index.js` (`544 defs, 280 aliases, 548 indexed`).
+
 ## v1.2.177
 - **Cadora Forming Studio — Steps 3–8 Upgrades (merged cleanly on top of `v1.2.176` accuracy fixes):**
   - **Page 2 Material Library (`webcad/js/forming-studio.js`):** displays **all 26 alloys** from `FeaMaterials.DB` with **group filter**, **search box**, **Hollomon vs Johnson–Cook (`1/s` vs `100/s`) curve toggle**, and **custom CSV tensile-curve upload**.
