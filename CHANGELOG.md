@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.170
+- **New commands `ANIMATE` (`ASSEMBLYANIM`, `ANIM`, `MOTION`) and `EXPLODEVIEW` (`EXPLODE3D`):** interactive 3D assembly animation directly on the *Visualize → Render* panel — no extra DLLs, FFmpeg or external dependencies.
+  - **Exploded View:** auto-radial from assembly centroid, or ordered along the `Z` (vertical), `X` or `Y` axis (`0–250%` slider).
+  - **Turntable & Playback:** `360°` camera turntable orbit, `Smooth`/`Linear`/`Ease In`/`Ease Out` easing, `Reverse`, `Loop`, `Speed` (`0.5×`, `1×`, `2×`), `Duration` (`1–60 s`), and timeline scrubber.
+  - **Part Keyframes (step-by-step assembly):** per-solid `DX, DY, DZ` translation, center-compensated axis `Spin°` (`Z/X/Y`), and `Opacity (0–100%)` keyframes saved inside the drawing (`doc.animation`).
+  - **Offline Video & Frame Export:** exports **`cadora-assembly.webm`** via built-in `canvas.captureStream(30)` + `MediaRecorder`, plus instant **Frame PNG** export.
+  - White-background / black-text draggable floating panel; closing resets all solid transforms without mutating geometry.
+- Added minimal Three.js transform/opacity animation bridge in `webcad/js/view3d.js` (`solidInfos`, `applyAnimPose`, `resetAnimPose`, `renderFrame`, `animCanvas`).
+- Added unit tests `webcad/tests/assembly-anim.test.js` (16/16 passed) and regenerated `help-index.json` / `help-index.js` (`542 defs, 274 aliases, 478 indexed`).
+
 ## v1.2.169
 - **The 3D makes itself while you draw**: with 4 Views on, draw the part in Top, Front and Right, and its solid appears in all views. Change a line or a size, and the solid follows after a short pause. Undo and redo take the solid along.
 - **Two views are enough** for most parts, or one view and a thickness (`LIVE3D` > *Thickness*, or a line in another view as long as the part is thick). A hole is a circle in one view and its hidden lines in another. Turned parts, cones, domes, bosses, pockets, slots, slanted faces and rounded corners are read.

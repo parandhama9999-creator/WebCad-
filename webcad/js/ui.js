@@ -11,6 +11,7 @@ const UI = (() => {
     gradient: '<defs><linearGradient id="icg" x1="0" x2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#fff"/></linearGradient></defs><rect x="3" y="4" width="14" height="12" fill="url(#icg)"/>',
     region: '<path class="fa" d="M3 4h14v12H3z" style="fill-opacity:.25"/><path d="M3 4h14v12H3z"/><circle cx="10" cy="10" r="3"/>',
     aidraw: '<path d="M3 3h9v7H3z"/><path d="M5 8l2-2.5 1.5 1.5 1-1 1 1.2" stroke-width="1"/><path d="M14.5 10.5l4 2v4.5l-4 2-4-2v-4.5zM10.5 12.5l4 2 4-2M14.5 14.5V19"/><path d="M16.5 2.5l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z" stroke-width="1"/>',
+    anim3d: '<rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M8 7.5l5 2.5-5 2.5z" fill="currentColor" stroke="none"/><path d="M4 19h12M7 17.5v3M13 17.5v3" stroke-width="1.2"/>',
     ocrtxt: '<path d="M3 4h11v14H3z"/><path d="M5.5 8h6M8.5 8v7" stroke-width="1.2"/><path d="M13 13l3.5 3.5M18 11a3 3 0 1 1-6 0 3 3 0 0 1 6 0z" stroke-width="1"/>',
     traceimg: '<path d="M3 4h9v9H3z"/><path d="M4.5 11l2.5-3 2 2 1.2-1.4 1.8 2.4" stroke-width="1"/><circle cx="16" cy="15" r="4.2"/><path d="M8.5 15.5v4h5M14.6 15h2.8M16 13.6v2.8" stroke-width="1"/>',
     dcheck: '<path d="M4 2h8l3 3v5M4 2v15h5"/><path d="M6.5 7h5M6.5 7l1.2-1M6.5 7l1.2 1M11.5 7l-1.2-1M11.5 7l-1.2 1"/><path class="a" d="M10.5 14.5l2.3 2.5L18 11.5"/>',
@@ -841,8 +842,9 @@ const UI = (() => {
     ] };
     const visualize = { tab: 'Visualize', ws: ['3d'], panels: [pnl('View'),
       { name: 'Render', items: [L('RENDER', 'Render', 'm3uni', 'Renders a realistic image of the 3D model with materials, lights and shadows.'),
+        L('ANIMATE', 'Assembly\nAnimate', 'anim3d', 'Exploded view, 360° turntable, part keyframes and offline WebM video export for 3D assemblies.'),
         { t: 'col', items: [S('MATERIALS', 'Materials', 'm3mass', 'Assigns realistic materials (steel, brass, glass, plastic...) to solids.'), S('LIGHT', 'Lights', 'm3sphere', 'Adds point, spot and distant lights.'), S('RENDERENVIRONMENT', 'Environment', 'gear', 'Background, shadows and exposure of rendered images.')] },
-        { t: 'col', items: [S('CAMERA', 'Cameras', 'v3iso', 'Saves and restores named camera views.'), S('ZEBRA', 'Zebra', 'vsshade', 'Zebra stripe surface continuity analysis.')] }] },
+        { t: 'col', items: [S('CAMERA', 'Cameras', 'v3iso', 'Saves and restores named camera views.'), S('EXPLODEVIEW', 'Exploded View', 'anim3d', 'Opens an interactive 3D exploded view.'), S('ZEBRA', 'Zebra', 'vsshade', 'Zebra stripe surface continuity analysis.')] }] },
       pnl('Output')] };
     const surface = { tab: 'Surface', ws: ['3d'], panels: [
       { name: 'Create', items: [L('PLANESURF', 'Planar', 'rect', 'Creates a flat surface from two corners or from closed objects.'), L('SURFEXTRUDE', 'Extrude', 'm3ext', 'Extrudes lines, arcs and curves into surfaces.'),

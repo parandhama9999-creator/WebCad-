@@ -338,6 +338,21 @@
     "options": []
   },
   {
+    "name": "ANIMATE",
+    "aliases": [
+      "ANIM",
+      "ASSEMBLYANIM",
+      "MOTION"
+    ],
+    "description": "Opens the Assembly Animation panel (exploded view, 360° turntable, keyframes, WebM video export)",
+    "options": [
+      "exploded view",
+      "360° turntable",
+      "keyframes",
+      "WebM video export"
+    ]
+  },
+  {
     "name": "ANNOTATIVE",
     "aliases": [
       "ANNO"
@@ -1422,6 +1437,14 @@
       "X"
     ],
     "description": "Break polylines/dimensions/ellipses into parts",
+    "options": []
+  },
+  {
+    "name": "EXPLODEVIEW",
+    "aliases": [
+      "EXPLODE3D"
+    ],
+    "description": "Opens an interactive 3D exploded view with animation and video export",
     "options": []
   },
   {

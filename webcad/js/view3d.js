@@ -3276,6 +3276,79 @@ const View3D = (() => {
       return { id: h.object.parent && h.object.parent.userData ? h.object.parent.userData.id : null, point: [h.point.x, h.point.y, h.point.z], normal: [n.x, n.y, n.z] };
     },
     camera: () => (ready ? cam() : null), toScreen, pickEntity, dragPicks, compute3DPoint, nearestPoly, reach, nearBox, renderer: () => renderer,
+    /* assembly animation bridge (zero document mutation, instant reset) */
+    animCanvas: () => (ready ? canvas : null),
+    renderFrame: () => { if (ready) I().render(); },
+    solidInfos: () => {
+      if (!ready || !gSolids) return [];
+      const out = [];
+      for (const grp of gSolids.children) {
+        const ud = grp.userData || {};
+        if (ud.id == null || !ud.box) continue;
+        const c = new THREE.Vector3(), sz = new THREE.Vector3();
+        ud.box.getCenter(c); ud.box.getSize(sz);
+        const name = (ud.e && ud.e.name) ? String(ud.e.name) : `Solid ${ud.id}`;
+        out.push({ id: ud.id, name, center: [c.x, c.y, c.z], size: [sz.x, sz.y, sz.z] });
+      }
+      return out;
+    },
+    applyAnimPose: (poses) => {
+      if (!ready || !gSolids) return;
+      const byId = new Map();
+      for (const p of poses || []) byId.set(String(p.id), p);
+      for (const grp of gSolids.children) {
+        const ud = grp.userData || {};
+        const p = byId.get(String(ud.id));
+        if (!p) continue;
+        if (!ud._animOrig) {
+          const mats = [];
+          grp.traverse((ch) => {
+            if (ch.material) {
+              const arr = Array.isArray(ch.material) ? ch.material : [ch.material];
+              for (const m of arr) mats.push({ m, opacity: m.opacity, transparent: m.transparent, depthWrite: m.depthWrite });
+            }
+          });
+          ud._animOrig = { mats };
+        }
+        grp.position.set(p.px || 0, p.py || 0, p.pz || 0);
+        if (p.quat) grp.quaternion.set(p.quat[0], p.quat[1], p.quat[2], p.quat[3]);
+        else grp.quaternion.identity();
+        grp.visible = p.visible !== false;
+        const op = typeof p.opacity === 'number' ? Math.max(0, Math.min(1, p.opacity)) : 1;
+        for (const rec of ud._animOrig.mats) {
+          if (op < 0.999) {
+            rec.m.transparent = true;
+            rec.m.opacity = rec.opacity * op;
+            rec.m.depthWrite = false;
+          } else {
+            rec.m.transparent = rec.transparent;
+            rec.m.opacity = rec.opacity;
+            rec.m.depthWrite = rec.depthWrite;
+          }
+          rec.m.needsUpdate = true;
+        }
+      }
+      I().render();
+    },
+    resetAnimPose: () => {
+      if (!ready || !gSolids) return;
+      for (const grp of gSolids.children) {
+        grp.position.set(0, 0, 0);
+        grp.quaternion.identity();
+        grp.visible = true;
+        const ud = grp.userData || {};
+        if (ud._animOrig) {
+          for (const rec of ud._animOrig.mats) {
+            rec.m.transparent = rec.transparent;
+            rec.m.opacity = rec.opacity;
+            rec.m.depthWrite = rec.depthWrite;
+            rec.m.needsUpdate = true;
+          }
+          delete ud._animOrig;
+        }
+      }
+      I().render();
+    },
   };
   return api;
 })();
