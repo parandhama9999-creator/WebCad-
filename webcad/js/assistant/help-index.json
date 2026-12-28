@@ -1564,6 +1564,22 @@
     "options": []
   },
   {
+    "name": "FORMINGSTUDIO",
+    "aliases": [
+      "FORMCALC",
+      "FORMING",
+      "SIMFORM"
+    ],
+    "description": "Opens Cadora Forming Studio (billet sizing, material flow curves, tooling/mold assignment, 2D forming preview & reports)",
+    "options": [
+      "billet sizing",
+      "material flow curves",
+      "tooling",
+      "mold assignment",
+      "2D forming preview & reports"
+    ]
+  },
+  {
     "name": "FOURVIEWS",
     "aliases": [],
     "description": "Switches between 4 Views (Top, Front, Right and 3D together) and one large drawing area",

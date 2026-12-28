@@ -1,0 +1,1072 @@
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
+/* FORMINGSTUDIO: Cadora Forming Studio (Tier 1 Analytical Cold-Forming Engine)
+ *   - 7-page white-bg / black-text interactive dialog with Process Tree sidebar
+ *   - Hollomon flow stress (sigma = K * eps^n), volume constancy, friction-corrected press load,
+ *     work energy, die radial pressure estimate, upset ratio buckling check, slider-crank velocity
+ *   - Dies / Punch / Mold assignment connected to active 3D solids (View3D.solidInfos)
+ *   - Animated 2D axisymmetric forming viewport with jet heatmap & flow arrows
+ *   - Launch bridge to ANIMATE / EXPLODEVIEW for 3D WebM video export
+ *   - Offline CSV, standalone HTML & Print report export (zero DLLs / external deps)
+ *   - Pure math helpers exported for Node unit tests (webcad/tests/forming-studio.test.js)
+ *
+ *   HONESTY NOTE: Tier 1 computes analytical engineering estimates, NOT full 3D nonlinear FEA. */
+'use strict';
+
+const FormingStudio = (() => {
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+  const num = (v, fb) => { const x = Number(v); return Number.isFinite(x) ? x : fb; };
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+
+  /* ================= Material Library (cold-forming Hollomon constants) ================= */
+  const MATERIALS = {
+    C1018:     { key: 'C1018',     name: 'Carbon Steel 1018',  K: 530,  n: 0.26, density: 7.87, yieldMPa: 310, uts: 440, costKg: 1.15, color: '#38bdf8' },
+    SS304:     { key: 'SS304',     name: 'Stainless 304',      K: 1275, n: 0.45, density: 8.00, yieldMPa: 215, uts: 515, costKg: 3.40, color: '#f97316' },
+    Ti6Al4V:   { key: 'Ti6Al4V',   name: 'Titanium Ti-6Al-4V', K: 1180, n: 0.14, density: 4.43, yieldMPa: 880, uts: 950, costKg: 28.0, color: '#a855f7' },
+    Al6061:    { key: 'Al6061',    name: 'Aluminium 6061-O',   K: 205,  n: 0.20, density: 2.70, yieldMPa: 55,  uts: 125, costKg: 3.10, color: '#22c55e' },
+    BrassC260: { key: 'BrassC260', name: 'Brass C260',         K: 895,  n: 0.49, density: 8.53, yieldMPa: 110, uts: 325, costKg: 6.20, color: '#eab308' },
+    CopperC110:{ key: 'CopperC110',name: 'Copper C110',        K: 315,  n: 0.54, density: 8.94, yieldMPa: 70,  uts: 210, costKg: 8.90, color: '#ef4444' },
+  };
+  const MAT_KEYS = Object.keys(MATERIALS);
+  const TOOLING_ROLES = ['Upper Punch', 'Lower Die Insert', 'Shrink Ring', 'Ejector Pin', 'Workpiece / Billet', 'Unassigned'];
+
+  const TEMPLATES = {
+    heading: {
+      id: 'heading', title: 'Cold Heading (1-Blow)', desc: 'Single-stage bolt head upsetting with buckling & press-tonnage check.',
+      d0: 10, l0: 22, matKey: 'C1018', tempC: 20,
+      stages: [{ name: 'Blow 1 — Finish Head', mode: 'heading', reduction: 0.55, dExit: 10, friction: 0.10, pressType: 'mechanical', capacityKN: 800, strokeMm: 60, spm: 110 }],
+    },
+    twoBlow: {
+      id: 'twoBlow', title: '2-Blow Cold Heading', desc: 'Coning pre-form + final hex/flange heading for long wire blanks.',
+      d0: 10, l0: 36, matKey: 'C1018', tempC: 20,
+      stages: [
+        { name: 'Blow 1 — Coning Preform', mode: 'upset', reduction: 0.38, dExit: 10, friction: 0.10, pressType: 'mechanical', capacityKN: 900, strokeMm: 75, spm: 95 },
+        { name: 'Blow 2 — Finish Heading', mode: 'heading', reduction: 0.58, dExit: 10, friction: 0.08, pressType: 'mechanical', capacityKN: 1200, strokeMm: 75, spm: 95 },
+      ],
+    },
+    upset: {
+      id: 'upset', title: 'Open-Die Upsetting', desc: 'Axisymmetric cylinder compression with friction barreling & energy.',
+      d0: 14, l0: 24, matKey: 'Al6061', tempC: 20,
+      stages: [{ name: 'Stage 1 — Upset', mode: 'upset', reduction: 0.50, dExit: 14, friction: 0.12, pressType: 'hydraulic', capacityKN: 600, strokeMm: 80, spm: 30 }],
+    },
+    extrude: {
+      id: 'extrude', title: 'Forward Extrusion', desc: 'Shank diameter reduction through conical die with reduction-limit check.',
+      d0: 16, l0: 34, matKey: 'SS304', tempC: 20,
+      stages: [
+        { name: 'Stage 1 — Forward Extrude', mode: 'extrude', reduction: 0.44, dExit: 12, friction: 0.07, pressType: 'mechanical', capacityKN: 1500, strokeMm: 90, spm: 70 },
+        { name: 'Stage 2 — Light Heading', mode: 'heading', reduction: 0.42, dExit: 12, friction: 0.09, pressType: 'mechanical', capacityKN: 1500, strokeMm: 90, spm: 70 },
+      ],
+    },
+  };
+
+  function defaultProject(templateKey = 'twoBlow') {
+    const t = TEMPLATES[templateKey] || TEMPLATES.twoBlow;
+    return sanitizeProject({
+      name: `${t.title} — Study`,
+      template: t.id,
+      d0: t.d0,
+      l0: t.l0,
+      matKey: t.matKey,
+      tempC: t.tempC,
+      moldFit: { interferenceMm: 0.08, clearanceMm: 0.05, ejectorStrokeMm: 14, cavityDepthMm: 18 },
+      tooling: [],
+      stages: t.stages.map((s) => ({ ...s })),
+    });
+  }
+
+  function sanitizeStage(raw, idx = 0) {
+    const s = raw || {};
+    const mode = ['upset', 'heading', 'extrude'].includes(s.mode) ? s.mode : 'upset';
+    const pressType = s.pressType === 'hydraulic' ? 'hydraulic' : 'mechanical';
+    return {
+      name: String(s.name || `Stage ${idx + 1}`).slice(0, 60),
+      mode,
+      reduction: clamp(num(s.reduction, 0.45), 0.05, 0.85),
+      dExit: clamp(num(s.dExit, 8), 1, 500),
+      friction: clamp(num(s.friction, 0.10), 0.0, 0.50),
+      pressType,
+      capacityKN: clamp(num(s.capacityKN, 1000), 10, 50000),
+      strokeMm: clamp(num(s.strokeMm, 70), 5, 1000),
+      spm: clamp(num(s.spm, 90), 1, 600),
+    };
+  }
+
+  function sanitizeProject(raw) {
+    const r = raw || {};
+    const matKey = MATERIALS[r.matKey] ? r.matKey : 'C1018';
+    const d0 = clamp(num(r.d0, 10), 0.5, 500);
+    const l0 = clamp(num(r.l0, 30), 0.5, 1500);
+    const mf = r.moldFit || {};
+    const rawStages = Array.isArray(r.stages) && r.stages.length ? r.stages.slice(0, 3) : [{}];
+    const tooling = Array.isArray(r.tooling) ? r.tooling.slice(0, 64).map((t) => ({
+      id: String(t.id ?? ''),
+      name: String(t.name || 'Solid').slice(0, 60),
+      role: TOOLING_ROLES.includes(t.role) ? t.role : 'Unassigned',
+      zOffset: clamp(num(t.zOffset, 0), -1000, 1000),
+    })) : [];
+    return {
+      name: String(r.name || 'Cadora Forming Study').slice(0, 80),
+      template: TEMPLATES[r.template] ? r.template : 'twoBlow',
+      d0,
+      l0,
+      matKey,
+      tempC: clamp(num(r.tempC, 20), -40, 1200),
+      moldFit: {
+        interferenceMm: clamp(num(mf.interferenceMm, 0.08), 0, 2),
+        clearanceMm: clamp(num(mf.clearanceMm, 0.05), 0, 5),
+        ejectorStrokeMm: clamp(num(mf.ejectorStrokeMm, 14), 0, 300),
+        cavityDepthMm: clamp(num(mf.cavityDepthMm, 18), 1, 500),
+      },
+      tooling,
+      stages: rawStages.map((s, i) => sanitizeStage(s, i)),
+    };
+  }
+
+  /* ================= Pure Engineering Math (tested in Node) ================= */
+  function tempSofteningFactor(tempC) {
+    /* Simple conservative thermal softening factor for warm/hot forming estimates */
+    if (tempC <= 120) return 1.0;
+    const t = clamp((tempC - 120) / 1000, 0, 1);
+    return clamp(1.0 - 0.65 * t, 0.30, 1.0);
+  }
+
+  function flowStress(eps, mat, tempC = 20) {
+    const e = Math.max(0.001, eps);
+    const sig = mat.K * Math.pow(e, mat.n) * tempSofteningFactor(tempC);
+    return Math.max(mat.yieldMPa * 0.5 * tempSofteningFactor(tempC), sig);
+  }
+
+  function calcBillet(d0, l0, matKey = 'C1018') {
+    const mat = MATERIALS[matKey] || MATERIALS.C1018;
+    const D = clamp(num(d0, 10), 0.5, 500);
+    const L = clamp(num(l0, 22), 0.5, 1500);
+    const area0 = Math.PI * D * D * 0.25;
+    const volumeMm3 = area0 * L;
+    const massG = (volumeMm3 / 1000) * mat.density;
+    const upsetRatio = L / D;
+    let bucklingStatus = 'SAFE';
+    let recommendedBlows = 1;
+    if (upsetRatio > 4.5) { bucklingStatus = 'MULTI_BLOW'; recommendedBlows = 3; }
+    else if (upsetRatio > 2.3) { bucklingStatus = 'TWO_BLOW'; recommendedBlows = 2; }
+    const matCost = (massG / 1000) * mat.costKg;
+    return { d0: D, l0: L, matKey: mat.key, area0, volumeMm3, massG, upsetRatio, bucklingStatus, recommendedBlows, matCost };
+  }
+
+  function calcStep(params, frac = 1) {
+    const p = params || {};
+    const mat = MATERIALS[p.matKey] || MATERIALS.C1018;
+    const d0 = clamp(num(p.d0, 10), 0.5, 500);
+    const l0 = clamp(num(p.l0, 22), 0.5, 1500);
+    const mu = clamp(num(p.friction, 0.10), 0, 0.5);
+    const tempC = clamp(num(p.tempC, 20), -40, 1200);
+    const mode = ['upset', 'heading', 'extrude'].includes(p.mode) ? p.mode : 'upset';
+    const f = clamp(num(frac, 1), 0, 1);
+
+    const area0 = Math.PI * d0 * d0 * 0.25;
+    const vol = area0 * l0;
+
+    if (mode === 'extrude') {
+      const d1 = clamp(num(p.dExit, d0 * 0.75), 0.4, d0 * 0.99);
+      const area1 = Math.PI * d1 * d1 * 0.25;
+      const areaRed = clamp(1 - area1 / area0, 0.01, 0.95);
+      const epsFull = Math.log(area0 / area1);
+      const eps = epsFull * Math.max(0.02, f);
+      const sig = flowStress(epsFull, mat, tempC);
+      const h = l0 * (1 - 0.5 * f);
+      const fricFactor = 1 + (2 * mu * l0 * (1 - 0.4 * f)) / Math.max(1, d0);
+      const ramFactor = 0.8 + 1.5 * epsFull;
+      const diePressureMPa = sig * fricFactor * ramFactor;
+      const steadyKN = (diePressureMPa * area0) / 1000;
+      const ramp = f < 0.15 ? (f / 0.15) : (f > 0.9 ? 1 + (f - 0.9) * 1.2 : 1.0);
+      const forceKN = f <= 0 ? 0 : steadyKN * ramp;
+      const travelMm = l0 * 0.5 * f;
+      const workKJ = (steadyKN * 0.92 * travelMm) / 1000;
+      return { mode, h, d: d1, strokeMm: travelMm, eps, sig, area: area0, areaRed, fricFactor, forceKN, workKJ, diePressureMPa };
+    }
+
+    const red = clamp(num(p.reduction, 0.50), 0.05, 0.85);
+    const strokeMm = l0 * red * f;
+    const h = Math.max(0.5, l0 - strokeMm);
+    const area = vol / h;
+    const d = Math.sqrt((4 * area) / Math.PI);
+    const r = d * 0.5;
+    const eps = Math.max(0, Math.log(l0 / h));
+    const sig = flowStress(eps, mat, tempC);
+    const fricFactor = 1 + (2 * mu * r) / (3 * h);
+    const forceKN = f <= 0 ? 0 : (sig * area * fricFactor) / 1000;
+    const diePressureMPa = sig * (mode === 'heading' ? (1.15 + mu * 1.5) : (1.0 + mu));
+
+    /* Trapezoidal work integral in kJ */
+    let workKJ = 0;
+    if (f > 0) {
+      const steps = 16;
+      const ds = strokeMm / steps;
+      let prevF = 0;
+      for (let i = 1; i <= steps; i++) {
+        const fi = (f * i) / steps;
+        const hi = Math.max(0.5, l0 - l0 * red * fi);
+        const ai = vol / hi;
+        const ri = Math.sqrt(ai / Math.PI);
+        const ei = Math.max(0, Math.log(l0 / hi));
+        const si = flowStress(ei, mat, tempC);
+        const ffi = 1 + (2 * mu * ri) / (3 * hi);
+        const forcei = (si * ai * ffi) / 1000;
+        workKJ += 0.5 * (prevF + forcei) * ds / 1000;
+        prevF = forcei;
+      }
+    }
+    return { mode, h, d, strokeMm, eps, sig, area, areaRed: 1 - h / l0, fricFactor, forceKN, workKJ, diePressureMPa };
+  }
+
+  function calcForceCurve(params, samples = 40) {
+    const n = Math.max(4, Math.floor(num(samples, 40)));
+    const out = [];
+    for (let i = 0; i <= n; i++) {
+      const frac = i / n;
+      const st = calcStep(params, frac);
+      out.push({ frac, strokeMm: st.strokeMm, forceKN: st.forceKN, strain: st.eps, stressMPa: st.sig, energyKJ: st.workKJ });
+    }
+    return out;
+  }
+
+  function calcMultiStage(project) {
+    const proj = sanitizeProject(project);
+    const billet = calcBillet(proj.d0, proj.l0, proj.matKey);
+    let curD = proj.d0;
+    let curL = proj.l0;
+    const stages = [];
+    for (let i = 0; i < proj.stages.length; i++) {
+      const st = proj.stages[i];
+      const stepParams = {
+        matKey: proj.matKey,
+        tempC: proj.tempC,
+        d0: curD,
+        l0: curL,
+        mode: st.mode,
+        reduction: st.reduction,
+        dExit: st.mode === 'extrude' ? Math.min(st.dExit, curD * 0.98) : curD,
+        friction: st.friction,
+      };
+      const curve = calcForceCurve(stepParams, 32);
+      const end = calcStep(stepParams, 1);
+      const peakForceKN = curve.reduce((m, c) => Math.max(m, c.forceKN), 0);
+      const utilPct = (peakForceKN / Math.max(1, st.capacityKN)) * 100;
+      const stageUpset = curL / Math.max(0.5, curD);
+      let status = 'PASS';
+      const notes = [];
+      if (utilPct > 100) { status = 'RISK'; notes.push('Press overloaded (>100%)'); }
+      else if (utilPct > 85) { status = 'WARN'; notes.push('High press load (>85%)'); }
+      if (st.mode !== 'extrude' && stageUpset > 4.5 && i === 0 && proj.stages.length < 2) {
+        status = 'RISK'; notes.push(`Upset ratio ${stageUpset.toFixed(2)} > 4.5 (buckling risk)`);
+      } else if (st.mode !== 'extrude' && stageUpset > 2.3 && proj.stages.length < 2) {
+        if (status === 'PASS') status = 'WARN';
+        notes.push(`Upset ratio ${stageUpset.toFixed(2)} > 2.3 (consider 2-blow)`);
+      }
+      if (st.mode === 'extrude' && end.areaRed > 0.70) {
+        if (status === 'PASS') status = 'WARN';
+        notes.push(`Area reduction ${(end.areaRed * 100).toFixed(1)}% > 70%`);
+      }
+      if (!notes.length) notes.push('Within cold-forming safe envelope');
+      stages.push({
+        index: i + 1,
+        name: st.name,
+        mode: st.mode,
+        inD: curD,
+        inL: curL,
+        outD: end.d,
+        outH: end.h,
+        peakForceKN,
+        capacityKN: st.capacityKN,
+        utilPct,
+        energyKJ: end.workKJ,
+        maxStrain: end.eps,
+        maxStressMPa: end.sig,
+        diePressureMPa: end.diePressureMPa,
+        areaRedPct: end.areaRed * 100,
+        status,
+        notes,
+        curve,
+        params: stepParams,
+      });
+      curD = end.d;
+      curL = end.h;
+    }
+    const totalEnergyKJ = stages.reduce((s, r) => s + r.energyKJ, 0);
+    const overallStatus = stages.some((s) => s.status === 'RISK') ? 'RISK' : stages.some((s) => s.status === 'WARN') ? 'WARN' : 'PASS';
+    return { billet, stages, totalEnergyKJ, overallStatus };
+  }
+
+  function punchVelocity(crankDeg, strokeMm, spm) {
+    /* Slider-crank velocity magnitude (mm/s), rod ratio L/r = 4 */
+    const r = Math.max(0.5, num(strokeMm, 70) * 0.5);
+    const omega = (Math.max(1, num(spm, 90)) * 2 * Math.PI) / 60;
+    const th = (num(crankDeg, 0) * Math.PI) / 180;
+    return omega * r * (Math.sin(th) + (1 / 8) * Math.sin(2 * th));
+  }
+
+  /* ================= Report Builders (CSV & HTML) ================= */
+  function csvCell(v) {
+    const s = String(v == null ? '' : v);
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+  function reportCSV(project, summary) {
+    const proj = sanitizeProject(project);
+    const sum = summary || calcMultiStage(proj);
+    const mat = MATERIALS[proj.matKey];
+    const lines = [
+      ['Cadora Forming Studio Report', 'Tier 1 Analytical Estimate (Not full 3D FEA)'].map(csvCell).join(','),
+      ['Project', proj.name, 'Material', mat.name, 'Billet d0 (mm)', proj.d0, 'Billet l0 (mm)', proj.l0, 'Temp (C)', proj.tempC].map(csvCell).join(','),
+      ['Mass (g)', sum.billet.massG.toFixed(2), 'Upset Ratio', sum.billet.upsetRatio.toFixed(2), 'Buckling', sum.billet.bucklingStatus, 'Overall', sum.overallStatus].map(csvCell).join(','),
+      '',
+      ['Stage', 'Name', 'Mode', 'In D (mm)', 'In L (mm)', 'Out D (mm)', 'Out H (mm)', 'Peak Force (kN)', 'Capacity (kN)', 'Util (%)', 'Energy (kJ)', 'Max Strain', 'Max Stress (MPa)', 'Die Pressure (MPa)', 'Status', 'Notes'].map(csvCell).join(','),
+    ];
+    for (const st of sum.stages) {
+      lines.push([
+        st.index, st.name, st.mode,
+        st.inD.toFixed(2), st.inL.toFixed(2), st.outD.toFixed(2), st.outH.toFixed(2),
+        st.peakForceKN.toFixed(1), st.capacityKN.toFixed(0), st.utilPct.toFixed(1),
+        st.energyKJ.toFixed(3), st.maxStrain.toFixed(3), st.maxStressMPa.toFixed(1),
+        st.diePressureMPa.toFixed(1), st.status, st.notes.join('; '),
+      ].map(csvCell).join(','));
+    }
+    return lines.join('\r\n');
+  }
+
+  function reportHTML(project, summary) {
+    const proj = sanitizeProject(project);
+    const sum = summary || calcMultiStage(proj);
+    const mat = MATERIALS[proj.matKey];
+    const rows = sum.stages.map((st) => `
+      <tr>
+        <td>${st.index}</td><td>${esc(st.name)}</td><td>${esc(st.mode)}</td>
+        <td>Ø${st.inD.toFixed(2)} × ${st.inL.toFixed(2)}</td>
+        <td>Ø${st.outD.toFixed(2)} × ${st.outH.toFixed(2)}</td>
+        <td>${st.peakForceKN.toFixed(1)} kN</td>
+        <td>${st.utilPct.toFixed(1)}%</td>
+        <td>${st.energyKJ.toFixed(3)} kJ</td>
+        <td>${st.maxStrain.toFixed(3)}</td>
+        <td>${st.maxStressMPa.toFixed(0)} MPa</td>
+        <td><b>${esc(st.status)}</b></td>
+      </tr>`).join('');
+    const checks = sum.stages.map((st) => `<li><b>Stage ${st.index} (${esc(st.status)}):</b> ${esc(st.notes.join(' · '))}</li>`).join('');
+    return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>${esc(proj.name)} — Cadora Forming Studio Report</title>
+<style>
+  body { font-family: system-ui, Segoe UI, Arial, sans-serif; color: #111; background: #fff; margin: 28px; line-height: 1.4; }
+  h1 { margin: 0 0 4px; font-size: 20px; } .sub { color: #475569; font-size: 12px; margin-bottom: 14px; }
+  .badge { display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; border: 1px solid #cbd5e1; background: #f1f5f9; }
+  table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 12px; }
+  th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; } th { background: #f1f5f9; }
+  .note { background: #fffbeb; border: 1px solid #f59e0b; padding: 8px 10px; border-radius: 4px; font-size: 12px; margin: 12px 0; }
+  footer { margin-top: 24px; border-top: 1px solid #cbd5e1; padding-top: 8px; font-size: 11px; color: #475569; }
+</style></head><body>
+  <h1>${esc(proj.name)}</h1>
+  <div class="sub">Cadora Forming Studio · Material: <b>${esc(mat.name)}</b> · Billet: <b>Ø${proj.d0.toFixed(2)} × ${proj.l0.toFixed(2)} mm</b> (${sum.billet.massG.toFixed(1)} g) · Temp: ${proj.tempC}°C · Overall: <span class="badge">${esc(sum.overallStatus)}</span></div>
+  <div class="note"><b>Disclaimer:</b> Tier 1 Analytical Estimate (Hollomon σ = K·εⁿ + friction factor + volume constancy). Not full 3D nonlinear FEA. Verify critical tooling with physical trials or dedicated FEA before production.</div>
+  <table><thead><tr><th>#</th><th>Stage</th><th>Mode</th><th>Input</th><th>Output</th><th>Peak Load</th><th>Press Util</th><th>Energy</th><th>Strain</th><th>Flow Stress</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>
+  <h3>Engineering Checklist</h3><ul>${checks}</ul>
+  <p><b>Total Energy:</b> ${sum.totalEnergyKJ.toFixed(3)} kJ · <b>Upset Ratio (l₀/d₀):</b> ${sum.billet.upsetRatio.toFixed(2)} (${esc(sum.billet.bucklingStatus)}) · <b>Est. Material Cost:</b> $${sum.billet.matCost.toFixed(3)} / part</p>
+  <footer>Copyright (C) 2026 Parandama, trading as Parandama Systems. Generated offline by Cadora Forming Studio.</footer>
+</body></html>`;
+  }
+
+  /* ================= Color ramp for 2D axisymmetric heatmap ================= */
+  function jetRGB(t) {
+    const x = clamp(t, 0, 1);
+    const r = Math.round(255 * clamp(1.5 - Math.abs(4 * x - 3), 0, 1));
+    const g = Math.round(255 * clamp(1.5 - Math.abs(4 * x - 2), 0, 1));
+    const b = Math.round(255 * clamp(1.5 - Math.abs(4 * x - 1), 0, 1));
+    return `rgb(${r},${g},${b})`;
+  }
+
+  /* ================= Interactive 7-Page Modal UI ================= */
+  const W = () => (typeof window !== 'undefined' ? window.WebCAD : null);
+  const V = () => (typeof window !== 'undefined' ? window.View3D : null);
+
+  let modal = null;
+  let project = defaultProject('twoBlow');
+  let activePage = 'start';
+  let activeStageIdx = 0;
+  let simFrac = 0.65;
+  let simField = 'strain';
+  let simPlaying = false;
+  let simTimer = 0;
+  let lastTick = 0;
+
+  const PAGES = [
+    { id: 'start',    label: '1. Start & Templates' },
+    { id: 'billet',   label: '2. Billet & Material' },
+    { id: 'mold',     label: '3. Dies, Punch & Mold' },
+    { id: 'press',    label: '4. Press & Friction' },
+    { id: 'view2d',   label: '5. 2D Forming View' },
+    { id: 'view3d',   label: '6. 3D Preview & Video' },
+    { id: 'report',   label: '7. Report & Export' },
+  ];
+
+  function el(tag, attrs, children) {
+    const node = document.createElement(tag);
+    if (attrs) for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') node.className = v;
+      else if (k === 'html') node.innerHTML = v;
+      else if (k === 'style') node.style.cssText = v;
+      else if (k.startsWith('on') && typeof v === 'function') node[k] = v;
+      else if (v !== false && v != null) node.setAttribute(k, v === true ? '' : v);
+    }
+    if (children != null) {
+      for (const c of Array.isArray(children) ? children : [children]) {
+        if (c == null) continue;
+        node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+      }
+    }
+    return node;
+  }
+
+  function downloadFile(name, text, mime) {
+    const blob = new Blob([text], { type: mime });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
+  function stopSim() {
+    simPlaying = false;
+    if (simTimer) { cancelAnimationFrame(simTimer); simTimer = 0; }
+    const btn = modal && modal.querySelector('#fsPlay');
+    if (btn) btn.textContent = '▶ Play';
+  }
+
+  function startSim() {
+    if (simPlaying) return;
+    simPlaying = true;
+    lastTick = performance.now();
+    const btn = modal && modal.querySelector('#fsPlay');
+    if (btn) btn.textContent = '⏸ Pause';
+    const step = (now) => {
+      if (!simPlaying || !modal) return;
+      const dt = Math.min(0.1, (now - lastTick) / 1000);
+      lastTick = now;
+      simFrac += dt * 0.45;
+      if (simFrac > 1) simFrac = 0;
+      const sl = modal.querySelector('#fsStroke');
+      if (sl) sl.value = String(Math.round(simFrac * 100));
+      draw2DView();
+      simTimer = requestAnimationFrame(step);
+    };
+    simTimer = requestAnimationFrame(step);
+  }
+
+  function syncSolidsFrom3D() {
+    const infos = (V() && typeof V().solidInfos === 'function') ? V().solidInfos() : [];
+    const existing = new Map(project.tooling.map((t) => [String(t.id), t]));
+    const next = [];
+    for (let i = 0; i < infos.length; i++) {
+      const s = infos[i];
+      const prev = existing.get(String(s.id));
+      const guess = prev ? prev.role : (i === 0 ? 'Upper Punch' : i === 1 ? 'Workpiece / Billet' : i === 2 ? 'Lower Die Insert' : i === 3 ? 'Shrink Ring' : 'Unassigned');
+      next.push({ id: String(s.id), name: s.name || `Solid ${s.id}`, role: guess, zOffset: prev ? prev.zOffset : 0 });
+    }
+    project.tooling = next;
+    if (W() && W().log) W().log(`Imported ${next.length} solid(s) from 3D viewport into Forming Studio.`);
+    renderPage();
+  }
+
+  /* ---------------- Canvas Charts ---------------- */
+  function drawHollomonChart(canvas, highlightMatKey) {
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, w, h);
+    const pad = { l: 46, r: 16, t: 18, b: 28 };
+    const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+    const maxEps = 1.2, maxSig = 1500;
+    ctx.strokeStyle = '#334155'; ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const y = pad.t + (ph * i) / 4;
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + pw, y); ctx.stroke();
+      ctx.fillStyle = '#94a3b8'; ctx.font = '10px system-ui';
+      ctx.fillText(String(Math.round(maxSig * (1 - i / 4))), 6, y + 3);
+    }
+    for (let i = 0; i <= 4; i++) {
+      const x = pad.l + (pw * i) / 4;
+      ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke();
+      ctx.fillStyle = '#94a3b8'; ctx.fillText(((maxEps * i) / 4).toFixed(1), x - 8, h - 10);
+    }
+    ctx.fillStyle = '#cbd5e1'; ctx.font = '10px system-ui';
+    ctx.fillText('True Strain (ε)', pad.l + pw / 2 - 32, h - 1);
+    ctx.fillText('σ (MPa)', 4, 11);
+
+    for (const k of MAT_KEYS) {
+      const m = MATERIALS[k];
+      const active = k === highlightMatKey;
+      ctx.strokeStyle = m.color;
+      ctx.lineWidth = active ? 2.6 : 1.1;
+      ctx.globalAlpha = active ? 1 : 0.42;
+      ctx.beginPath();
+      for (let i = 0; i <= 40; i++) {
+        const e = (maxEps * i) / 40;
+        const s = flowStress(e, m, active ? project.tempC : 20);
+        const x = pad.l + (e / maxEps) * pw;
+        const y = pad.t + (1 - Math.min(1, s / maxSig)) * ph;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawVelocityChart(canvas, stage) {
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, w, h);
+    const pad = { l: 44, r: 12, t: 18, b: 26 };
+    const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+    let vmax = 10;
+    const pts = [];
+    for (let d = 0; d <= 180; d += 3) {
+      const v = stage.pressType === 'hydraulic'
+        ? (d > 5 && d < 175 ? stage.strokeMm * stage.spm / 30 : 0)
+        : Math.max(0, punchVelocity(d, stage.strokeMm, stage.spm));
+      vmax = Math.max(vmax, v);
+      pts.push([d, v]);
+    }
+    ctx.strokeStyle = '#334155'; ctx.lineWidth = 1;
+    for (let i = 0; i <= 3; i++) {
+      const y = pad.t + (ph * i) / 3;
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + pw, y); ctx.stroke();
+      ctx.fillStyle = '#94a3b8'; ctx.font = '10px system-ui';
+      ctx.fillText(String(Math.round(vmax * (1 - i / 3))), 6, y + 3);
+    }
+    ctx.fillStyle = '#cbd5e1'; ctx.fillText('mm/s', 6, 11);
+    ctx.fillText('Crank Angle (°)', pad.l + pw / 2 - 34, h - 6);
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    pts.forEach(([d, v], idx) => {
+      const x = pad.l + (d / 180) * pw;
+      const y = pad.t + (1 - v / vmax) * ph;
+      if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  }
+
+  function drawForceChart(canvas, stageSum, frac) {
+    if (!canvas || !stageSum) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, w, h);
+    const pad = { l: 46, r: 12, t: 18, b: 26 };
+    const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+    const maxF = Math.max(100, stageSum.peakForceKN * 1.15, stageSum.capacityKN * 0.5);
+    const maxS = Math.max(1, stageSum.curve[stageSum.curve.length - 1].strokeMm);
+    ctx.strokeStyle = '#334155'; ctx.lineWidth = 1;
+    for (let i = 0; i <= 3; i++) {
+      const y = pad.t + (ph * i) / 3;
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + pw, y); ctx.stroke();
+      ctx.fillStyle = '#94a3b8'; ctx.font = '10px system-ui';
+      ctx.fillText(String(Math.round(maxF * (1 - i / 3))), 4, y + 3);
+    }
+    ctx.fillStyle = '#cbd5e1'; ctx.fillText('kN', 6, 11);
+    ctx.fillText('Stroke (mm)', pad.l + pw / 2 - 26, h - 6);
+    if (stageSum.capacityKN <= maxF) {
+      const cy = pad.t + (1 - stageSum.capacityKN / maxF) * ph;
+      ctx.setLineDash([4, 4]); ctx.strokeStyle = '#ef4444';
+      ctx.beginPath(); ctx.moveTo(pad.l, cy); ctx.lineTo(pad.l + pw, cy); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.strokeStyle = '#22c55e'; ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    stageSum.curve.forEach((pt, idx) => {
+      const x = pad.l + (pt.strokeMm / maxS) * pw;
+      const y = pad.t + (1 - Math.min(1, pt.forceKN / maxF)) * ph;
+      if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    const cur = calcStep(stageSum.params, frac);
+    const cx = pad.l + (cur.strokeMm / maxS) * pw;
+    const cy = pad.t + (1 - Math.min(1, cur.forceKN / maxF)) * ph;
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill();
+  }
+
+  function draw2DView() {
+    if (!modal || activePage !== 'view2d') return;
+    const cv = modal.querySelector('#fsCanvas2d');
+    if (!cv) return;
+    const sum = calcMultiStage(project);
+    const st = sum.stages[clamp(activeStageIdx, 0, sum.stages.length - 1)];
+    const step = calcStep(st.params, simFrac);
+    const ctx = cv.getContext('2d');
+    const w = cv.width, h = cv.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#18202c'; ctx.fillRect(0, 0, w, h);
+
+    /* Subtle engineering grid */
+    ctx.strokeStyle = 'rgba(148,163,184,0.12)'; ctx.lineWidth = 1;
+    for (let x = 0; x < w; x += 28) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+    for (let y = 0; y < h; y += 28) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+
+    const cx = w * 0.5;
+    const baseY = h - 56;
+    const maxDim = Math.max(st.inL, st.outD, st.inD) * 1.45;
+    const scale = Math.min((w - 110) / maxDim, (h - 135) / maxDim);
+
+    /* Lower Die block */
+    const dieW = Math.max(st.outD, st.inD) * 1.45 * scale;
+    ctx.fillStyle = '#475569'; ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1.5;
+    ctx.fillRect(cx - dieW * 0.5, baseY, dieW, 34);
+    ctx.strokeRect(cx - dieW * 0.5, baseY, dieW, 34);
+
+    /* Billet / deformed workpiece with jet heatmap */
+    const halfR = (step.d * 0.5) * scale;
+    const bh = Math.max(10, step.h * scale);
+    const bulge = st.mode === 'extrude' ? 0 : (0.14 * simFrac * (st.params.friction / 0.10));
+    const topY = baseY - bh;
+
+    const slices = 16;
+    for (let i = 0; i < slices; i++) {
+      const y0 = topY + (bh * i) / slices;
+      const y1 = topY + (bh * (i + 1)) / slices;
+      const vNorm = (i + 0.5) / slices;
+      const shape = 1 + bulge * Math.sin(vNorm * Math.PI);
+      const rSlice = halfR * shape;
+      const fieldRatio = simField === 'strain'
+        ? clamp((step.eps / Math.max(0.2, st.maxStrain * 1.1)) * (0.65 + 0.45 * Math.sin(vNorm * Math.PI)), 0, 1)
+        : simField === 'stress'
+          ? clamp((step.sig / Math.max(100, st.maxStressMPa * 1.1)) * (0.7 + 0.35 * (1 - Math.abs(vNorm - 0.5) * 1.4)), 0, 1)
+          : clamp(simFrac * (0.4 + 0.6 * (1 - vNorm)), 0, 1);
+      const grad = ctx.createLinearGradient(cx - rSlice, y0, cx + rSlice, y0);
+      grad.addColorStop(0, jetRGB(fieldRatio * 0.92));
+      grad.addColorStop(0.5, jetRGB(clamp(fieldRatio * 0.68, 0, 1)));
+      grad.addColorStop(1, jetRGB(fieldRatio * 0.92));
+      ctx.fillStyle = grad;
+      ctx.fillRect(cx - rSlice, y0, rSlice * 2, y1 - y0 + 0.8);
+    }
+
+    /* Outline */
+    ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(cx - halfR, topY);
+    ctx.quadraticCurveTo(cx - halfR * (1 + bulge * 1.25), (topY + baseY) * 0.5, cx - halfR, baseY);
+    ctx.lineTo(cx + halfR, baseY);
+    ctx.quadraticCurveTo(cx + halfR * (1 + bulge * 1.25), (topY + baseY) * 0.5, cx + halfR, topY);
+    ctx.closePath(); ctx.stroke();
+
+    /* White flow arrows */
+    ctx.strokeStyle = 'rgba(255,255,255,0.82)'; ctx.lineWidth = 1.2;
+    for (let row = 0.28; row <= 0.78; row += 0.25) {
+      const ay = topY + bh * row;
+      for (const sgn of [-1, 1]) {
+        const ax0 = cx + sgn * halfR * 0.22;
+        const ax1 = cx + sgn * halfR * 0.76;
+        const dy = st.mode === 'extrude' ? 8 : 3 * (row - 0.5);
+        ctx.beginPath(); ctx.moveTo(ax0, ay); ctx.lineTo(ax1, ay + dy); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(ax1, ay + dy); ctx.lineTo(ax1 - sgn * 4, ay + dy - 3); ctx.moveTo(ax1, ay + dy); ctx.lineTo(ax1 - sgn * 4, ay + dy + 3); ctx.stroke();
+      }
+    }
+
+    /* Upper Punch */
+    const punchW = Math.max(halfR * 1.85, st.inD * scale * 1.2);
+    ctx.fillStyle = '#64748b'; ctx.strokeStyle = '#cbd5e1';
+    ctx.fillRect(cx - punchW * 0.5, topY - 34, punchW, 34);
+    ctx.strokeRect(cx - punchW * 0.5, topY - 34, punchW, 34);
+
+    /* Centerline */
+    ctx.setLineDash([7, 4, 2, 4]); ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.1;
+    ctx.beginPath(); ctx.moveTo(cx, 12); ctx.lineTo(cx, h - 14); ctx.stroke();
+    ctx.setLineDash([]);
+
+    /* Heatmap legend bar */
+    const lx = w - 28, ly = 24, lh = 130;
+    for (let i = 0; i < lh; i++) {
+      ctx.fillStyle = jetRGB(1 - i / lh);
+      ctx.fillRect(lx, ly + i, 12, 1.5);
+    }
+    ctx.strokeStyle = '#cbd5e1'; ctx.strokeRect(lx, ly, 12, lh);
+    ctx.fillStyle = '#e2e8f0'; ctx.font = '10px system-ui';
+    ctx.fillText(simField === 'strain' ? 'ε max' : simField === 'stress' ? 'σ max' : 'Flow', lx - 14, ly - 6);
+    ctx.fillText('0', lx - 10, ly + lh);
+
+    /* Stage label & metrics update */
+    ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 11px system-ui';
+    ctx.fillText(`Stage ${st.index}: ${st.name} (${Math.round(simFrac * 100)}%)`, 10, 18);
+    ctx.fillStyle = '#94a3b8'; ctx.font = '10px system-ui';
+    ctx.fillText(`Ø${step.d.toFixed(1)} × ${step.h.toFixed(1)} mm`, 10, 32);
+
+    const setTxt = (sel, txt) => { const n = modal.querySelector(sel); if (n) n.textContent = txt; };
+    setTxt('#fsMForce', `${step.forceKN.toFixed(1)} kN`);
+    setTxt('#fsMStrain', step.eps.toFixed(3));
+    setTxt('#fsMStress', `${step.sig.toFixed(0)} MPa`);
+    setTxt('#fsMEnergy', `${step.workKJ.toFixed(3)} kJ`);
+    setTxt('#fsPct', `${Math.round(simFrac * 100)}%`);
+    drawForceChart(modal.querySelector('#fsForceCv'), st, simFrac);
+    drawHollomonChart(modal.querySelector('#fsFlowCv'), project.matKey);
+  }
+
+  /* ---------------- Page Renderers ---------------- */
+  function pageStart() {
+    const sum = calcMultiStage(project);
+    const cards = Object.values(TEMPLATES).map((t) => el('div', {
+      class: `fs-card${project.template === t.id ? ' on' : ''}`,
+      onclick: () => { project = defaultProject(t.id); activeStageIdx = 0; activePage = 'billet'; renderPage(); },
+    }, [
+      el('div', { class: 'fs-card-t' }, t.title),
+      el('div', { class: 'fs-card-d' }, t.desc),
+      el('div', { class: 'fs-card-m' }, `Ø${t.d0}×${t.l0} mm · ${MATERIALS[t.matKey].name} · ${t.stages.length} stage(s)`),
+    ]));
+    return el('div', {}, [
+      el('div', { class: 'fs-banner warn' }, 'Tier 1 Analytical Estimate — Fast cold-forming calculations (Hollomon + friction + volume constancy). Not full 3D nonlinear FEA.'),
+      el('h3', { class: 'fs-h3' }, 'Choose a Cold-Forming Template'),
+      el('div', { class: 'fs-grid2' }, cards),
+      el('div', { class: 'fs-row', style: 'margin-top:14px;' }, [
+        el('div', { class: 'fs-stat' }, `Active: ${project.name}`),
+        el('div', { class: `fs-badge ${sum.overallStatus.toLowerCase()}` }, `Overall: ${sum.overallStatus}`),
+        el('button', { class: 'fs-pri', onclick: () => { activePage = 'view2d'; renderPage(); } }, 'Open 2D Forming View →'),
+      ]),
+    ]);
+  }
+
+  function pageBillet() {
+    const b = calcBillet(project.d0, project.l0, project.matKey);
+    const rows = MAT_KEYS.map((k) => {
+      const m = MATERIALS[k];
+      return el('tr', {
+        class: project.matKey === k ? 'on' : '',
+        style: 'cursor:pointer;',
+        onclick: () => { project.matKey = k; renderPage(); },
+      }, [
+        el('td', {}, [el('span', { class: 'fs-dot', style: `background:${m.color}` }), m.name]),
+        el('td', {}, String(m.K)),
+        el('td', {}, m.n.toFixed(2)),
+        el('td', {}, `${m.density}`),
+        el('td', {}, `${m.yieldMPa}`),
+        el('td', {}, `$${m.costKg.toFixed(2)}`),
+      ]);
+    });
+    const wrap = el('div', {}, [
+      el('h3', { class: 'fs-h3' }, 'Billet Geometry & Material Library'),
+      el('div', { class: 'fs-row' }, [
+        el('label', {}, ['Name ', el('input', { type: 'text', value: project.name, oninput: (e) => { project.name = e.target.value; } })]),
+        el('label', {}, ['Ø d₀ (mm) ', el('input', { type: 'number', min: '0.5', step: '0.5', value: String(project.d0), onchange: (e) => { project.d0 = clamp(num(e.target.value, 10), 0.5, 500); renderPage(); } })]),
+        el('label', {}, ['Length l₀ (mm) ', el('input', { type: 'number', min: '0.5', step: '1', value: String(project.l0), onchange: (e) => { project.l0 = clamp(num(e.target.value, 22), 0.5, 1500); renderPage(); } })]),
+        el('label', {}, ['Temp (°C) ', el('input', { type: 'number', min: '-40', max: '1200', step: '10', value: String(project.tempC), onchange: (e) => { project.tempC = clamp(num(e.target.value, 20), -40, 1200); renderPage(); } })]),
+      ]),
+      el('div', { class: 'fs-metrics' }, [
+        el('div', { class: 'fs-metric' }, [el('span', {}, 'Volume'), el('b', {}, `${b.volumeMm3.toFixed(0)} mm³`)]),
+        el('div', { class: 'fs-metric' }, [el('span', {}, 'Mass'), el('b', {}, `${b.massG.toFixed(2)} g`)]),
+        el('div', { class: 'fs-metric' }, [el('span', {}, 'Upset Ratio (l₀/d₀)'), el('b', {}, `${b.upsetRatio.toFixed(2)}`)]),
+        el('div', { class: 'fs-metric' }, [el('span', {}, 'Buckling Check'), el('b', { class: `fs-txt-${b.bucklingStatus === 'SAFE' ? 'pass' : b.bucklingStatus === 'TWO_BLOW' ? 'warn' : 'risk'}` }, `${b.bucklingStatus} (${b.recommendedBlows} blow${b.recommendedBlows > 1 ? 's' : ''})`)]),
+      ]),
+      el('div', { class: 'fs-split' }, [
+        el('div', { style: 'overflow:auto;' }, [
+          el('table', { class: 'fs-tbl' }, [
+            el('thead', {}, el('tr', {}, ['Material', 'K (MPa)', 'n', 'ρ', 'Yield', 'Cost/kg'].map((h) => el('th', {}, h)))),
+            el('tbody', {}, rows),
+          ]),
+        ]),
+        el('div', {}, [
+          el('div', { class: 'fs-lbl' }, 'Hollomon Flow Curves (σ = K·εⁿ)'),
+          el('canvas', { id: 'fsMatCv', width: 290, height: 190, class: 'fs-cv' }),
+        ]),
+      ]),
+    ]);
+    setTimeout(() => drawHollomonChart(wrap.querySelector('#fsMatCv'), project.matKey), 0);
+    return wrap;
+  }
+
+  function pageMold() {
+    const mf = project.moldFit;
+    const solidRows = project.tooling.length
+      ? project.tooling.map((t, i) => el('tr', {}, [
+        el('td', {}, t.name),
+        el('td', {}, el('select', { onchange: (e) => { project.tooling[i].role = e.target.value; } },
+          TOOLING_ROLES.map((r) => el('option', { value: r, selected: t.role === r }, r)))),
+        el('td', {}, el('input', { type: 'number', step: '0.5', value: String(t.zOffset), style: 'width:68px;', onchange: (e) => { project.tooling[i].zOffset = clamp(num(e.target.value, 0), -1000, 1000); } })),
+      ]))
+      : [el('tr', {}, el('td', { colspan: 3, class: 'fs-muted' }, 'No solids imported yet. Click "Import 3D Solids" or generate tooling below.'))];
+
+    const runCmd = (name) => {
+      if (W() && typeof W().run === 'function') { W().run(name); W().log(`Launched ${name} to create tooling geometry.`); }
+      else if (W() && W().log) W().log(`Run command ${name} from the command line to generate tooling.`);
+    };
+
+    const svgSchematic = `<svg viewBox="0 0 260 210" width="100%" height="190" style="background:#18202c;border-radius:4px;border:1px solid #334155;">
+      <line x1="130" y1="8" x2="130" y2="202" stroke="#38bdf8" stroke-dasharray="6 3 2 3" stroke-width="1"/>
+      <rect x="88" y="18" width="84" height="36" fill="#64748b" stroke="#cbd5e1"/>
+      <text x="180" y="39" fill="#e2e8f0" font-size="10">Upper Punch</text>
+      <rect x="44" y="102" width="172" height="72" fill="#334155" stroke="#94a3b8"/>
+      <text x="12" y="140" fill="#cbd5e1" font-size="9">Shrink Ring</text>
+      <rect x="74" y="102" width="112" height="72" fill="#475569" stroke="#cbd5e1"/>
+      <text x="190" y="138" fill="#cbd5e1" font-size="9">Die Insert</text>
+      <rect x="108" y="68" width="44" height="66" fill="#f59e0b" stroke="#fef08a"/>
+      <text x="158" y="88" fill="#fef08a" font-size="9">Billet Ø${project.d0.toFixed(1)}</text>
+      <rect x="118" y="134" width="24" height="58" fill="#94a3b8" stroke="#f8fafc"/>
+      <text x="148" y="190" fill="#e2e8f0" font-size="9">Ejector Pin (+${mf.ejectorStrokeMm}mm)</text>
+      <text x="10" y="18" fill="#93c5fd" font-size="9">Coaxial Z-Fit: clear ${mf.clearanceMm}mm · shrink ${mf.interferenceMm}mm</text>
+    </svg>`;
+
+    return el('div', {}, [
+      el('h3', { class: 'fs-h3' }, 'Import Dies, Punches & Set to Mold'),
+      el('div', { class: 'fs-row' }, [
+        el('button', { class: 'fs-pri', onclick: syncSolidsFrom3D }, '↓ Import 3D Solids'),
+        ...[['HEADDIE', 'Heading Die'], ['HEADPUNCH', 'Heading Punch'], ['EXTDIE', 'Extrusion Die'], ['KOPIN', 'Ejector Pin']].map(([c, lbl]) =>
+          el('button', { onclick: () => runCmd(c) }, `+ ${lbl}`)),
+      ]),
+      el('div', { class: 'fs-split', style: 'margin-top:8px;' }, [
+        el('div', { style: 'overflow:auto;max-height:200px;' }, [
+          el('table', { class: 'fs-tbl' }, [
+            el('thead', {}, el('tr', {}, ['3D Solid', 'Mold Role', 'Z Offset (mm)'].map((h) => el('th', {}, h)))),
+            el('tbody', {}, solidRows),
+          ]),
+          el('div', { class: 'fs-grid2', style: 'margin-top:8px;' }, [
+            el('label', {}, ['Shrink Interf. (mm) ', el('input', { type: 'number', step: '0.01', value: String(mf.interferenceMm), onchange: (e) => { mf.interferenceMm = clamp(num(e.target.value, 0.08), 0, 2); renderPage(); } })]),
+            el('label', {}, ['Punch Clearance (mm) ', el('input', { type: 'number', step: '0.01', value: String(mf.clearanceMm), onchange: (e) => { mf.clearanceMm = clamp(num(e.target.value, 0.05), 0, 5); renderPage(); } })]),
+            el('label', {}, ['Ejector Stroke (mm) ', el('input', { type: 'number', step: '1', value: String(mf.ejectorStrokeMm), onchange: (e) => { mf.ejectorStrokeMm = clamp(num(e.target.value, 14), 0, 300); renderPage(); } })]),
+            el('label', {}, ['Cavity Depth (mm) ', el('input', { type: 'number', step: '1', value: String(mf.cavityDepthMm), onchange: (e) => { mf.cavityDepthMm = clamp(num(e.target.value, 18), 1, 500); renderPage(); } })]),
+          ]),
+        ]),
+        el('div', { html: svgSchematic }),
+      ]),
+    ]);
+  }
+
+  function pagePress() {
+    activeStageIdx = clamp(activeStageIdx, 0, project.stages.length - 1);
+    const st = project.stages[activeStageIdx];
+    const sum = calcMultiStage(project);
+    const stSum = sum.stages[activeStageIdx];
+    const tabs = project.stages.map((s, i) => el('button', {
+      class: `fs-tab${i === activeStageIdx ? ' on' : ''}`,
+      onclick: () => { activeStageIdx = i; renderPage(); },
+    }, `Stage ${i + 1}`));
+    if (project.stages.length < 3) tabs.push(el('button', {
+      class: 'fs-tab',
+      onclick: () => { project.stages.push(sanitizeStage({ name: `Stage ${project.stages.length + 1}`, mode: 'heading', reduction: 0.45 }, project.stages.length)); activeStageIdx = project.stages.length - 1; renderPage(); },
+    }, '+ Add'));
+    if (project.stages.length > 1) tabs.push(el('button', {
+      class: 'fs-tab', style: 'color:#b91c1c;',
+      onclick: () => { project.stages.splice(activeStageIdx, 1); activeStageIdx = 0; renderPage(); },
+    }, 'Remove'));
+
+    const wrap = el('div', {}, [
+      el('h3', { class: 'fs-h3' }, 'Press, Friction & Stage Setup'),
+      el('div', { class: 'fs-row' }, tabs),
+      el('div', { class: 'fs-split', style: 'margin-top:8px;' }, [
+        el('div', { class: 'fs-form' }, [
+          el('label', {}, ['Stage Name', el('input', { type: 'text', value: st.name, oninput: (e) => { st.name = e.target.value; } })]),
+          el('label', {}, ['Mode', el('select', { onchange: (e) => { st.mode = e.target.value; renderPage(); } }, ['upset', 'heading', 'extrude'].map((m) => el('option', { value: m, selected: st.mode === m }, m)))]),
+          st.mode === 'extrude'
+            ? el('label', {}, ['Exit Ø d₁ (mm)', el('input', { type: 'number', step: '0.5', value: String(st.dExit), onchange: (e) => { st.dExit = clamp(num(e.target.value, 10), 0.5, 500); renderPage(); } })])
+            : el('label', {}, ['Height Reduction (%)', el('input', { type: 'number', min: '5', max: '85', step: '1', value: String(Math.round(st.reduction * 100)), onchange: (e) => { st.reduction = clamp(num(e.target.value, 45) / 100, 0.05, 0.85); renderPage(); } })]),
+          el('label', {}, ['Friction μ', el('input', { type: 'number', min: '0', max: '0.5', step: '0.01', value: String(st.friction), onchange: (e) => { st.friction = clamp(num(e.target.value, 0.10), 0, 0.5); renderPage(); } })]),
+          el('label', {}, ['Press Type', el('select', { onchange: (e) => { st.pressType = e.target.value; renderPage(); } }, ['mechanical', 'hydraulic'].map((m) => el('option', { value: m, selected: st.pressType === m }, m)))]),
+          el('label', {}, ['Capacity (kN)', el('input', { type: 'number', min: '10', step: '50', value: String(st.capacityKN), onchange: (e) => { st.capacityKN = clamp(num(e.target.value, 1000), 10, 50000); renderPage(); } })]),
+          el('label', {}, ['Stroke (mm)', el('input', { type: 'number', min: '5', step: '5', value: String(st.strokeMm), onchange: (e) => { st.strokeMm = clamp(num(e.target.value, 70), 5, 1000); renderPage(); } })]),
+          el('label', {}, ['Speed (SPM)', el('input', { type: 'number', min: '1', step: '5', value: String(st.spm), onchange: (e) => { st.spm = clamp(num(e.target.value, 90), 1, 600); renderPage(); } })]),
+        ]),
+        el('div', {}, [
+          el('div', { class: 'fs-lbl' }, 'Punch Velocity vs Crank Angle'),
+          el('canvas', { id: 'fsVelCv', width: 290, height: 170, class: 'fs-cv' }),
+          el('div', { class: `fs-banner ${stSum.status.toLowerCase()}`, style: 'margin-top:8px;' },
+            `Peak ${stSum.peakForceKN.toFixed(1)} kN / ${stSum.capacityKN} kN (${stSum.utilPct.toFixed(1)}%) — ${stSum.status}`),
+        ]),
+      ]),
+    ]);
+    setTimeout(() => drawVelocityChart(wrap.querySelector('#fsVelCv'), st), 0);
+    return wrap;
+  }
+
+  function pageView2D() {
+    const sum = calcMultiStage(project);
+    const st = sum.stages[clamp(activeStageIdx, 0, sum.stages.length - 1)];
+    const wrap = el('div', {}, [
+      el('div', { class: 'fs-row', style: 'justify-content:space-between;' }, [
+        el('div', { class: 'fs-row' }, [
+          el('button', { id: 'fsPlay', class: 'fs-pri', onclick: () => (simPlaying ? stopSim() : startSim()) }, simPlaying ? '⏸ Pause' : '▶ Play'),
+          el('button', { onclick: () => { stopSim(); simFrac = 0; const sl = modal.querySelector('#fsStroke'); if (sl) sl.value = '0'; draw2DView(); } }, 'Reset'),
+          el('select', { onchange: (e) => { activeStageIdx = +e.target.value; draw2DView(); } },
+            project.stages.map((s, i) => el('option', { value: String(i), selected: i === activeStageIdx }, `Stage ${i + 1}: ${s.name}`))),
+          el('select', { onchange: (e) => { simField = e.target.value; draw2DView(); } }, [
+            el('option', { value: 'strain', selected: simField === 'strain' }, 'Effective Strain'),
+            el('option', { value: 'stress', selected: simField === 'stress' }, 'Effective Stress'),
+            el('option', { value: 'flow', selected: simField === 'flow' }, 'Material Flow'),
+          ]),
+        ]),
+        el('div', { class: `fs-badge ${st.status.toLowerCase()}` }, `${st.status} · ${st.utilPct.toFixed(0)}% press`),
+      ]),
+      el('div', { class: 'fs-row', style: 'margin:6px 0;' }, [
+        el('span', { class: 'fs-lbl', style: 'margin:0;' }, 'Stroke'),
+        el('input', { id: 'fsStroke', type: 'range', min: '0', max: '100', value: String(Math.round(simFrac * 100)), style: 'flex:1;', oninput: (e) => { stopSim(); simFrac = +e.target.value / 100; draw2DView(); } }),
+        el('b', { id: 'fsPct', style: 'width:38px;text-align:right;' }, `${Math.round(simFrac * 100)}%`),
+      ]),
+      el('div', { class: 'fs-split' }, [
+        el('canvas', { id: 'fsCanvas2d', width: 390, height: 290, class: 'fs-cv' }),
+        el('div', { style: 'display:flex;flex-direction:column;gap:8px;' }, [
+          el('div', { class: 'fs-grid2' }, [
+            el('div', { class: 'fs-metric' }, [el('span', {}, 'Peak Force'), el('b', { id: 'fsMForce' }, '—')]),
+            el('div', { class: 'fs-metric' }, [el('span', {}, 'True Strain ε'), el('b', { id: 'fsMStrain' }, '—')]),
+            el('div', { class: 'fs-metric' }, [el('span', {}, 'Flow Stress σ'), el('b', { id: 'fsMStress' }, '—')]),
+            el('div', { class: 'fs-metric' }, [el('span', {}, 'Work Energy'), el('b', { id: 'fsMEnergy' }, '—')]),
+          ]),
+          el('canvas', { id: 'fsForceCv', width: 250, height: 95, class: 'fs-cv' }),
+          el('canvas', { id: 'fsFlowCv', width: 250, height: 95, class: 'fs-cv' }),
+        ]),
+      ]),
+    ]);
+    setTimeout(draw2DView, 0);
+    return wrap;
+  }
+
+  function pageView3D() {
+    const launch = (cmd) => {
+      if (typeof AssemblyAnim !== 'undefined' && AssemblyAnim.openPanel) {
+        AssemblyAnim.openPanel({ explode: cmd === 'EXPLODEVIEW' });
+        if (W() && W().log) W().log(`Opened ${cmd} for 3D motion & WebM video export.`);
+      } else if (W() && W().run) W().run(cmd);
+    };
+    return el('div', {}, [
+      el('h3', { class: 'fs-h3' }, '3D Assembly Preview & WebM Video Export'),
+      el('div', { class: 'fs-card', style: 'margin-bottom:10px;' }, [
+        el('div', { class: 'fs-card-t' }, 'Live 3D Motion & Exploded Tooling Video'),
+        el('div', { class: 'fs-card-d' }, `Currently mapped ${project.tooling.length} solid(s). Launch Cadora's built-in ANIMATE / EXPLODEVIEW engine to play punch strokes, explode dies/shrink rings, and export offline cadora-assembly.webm video or PNG snapshots.`),
+        el('div', { class: 'fs-row', style: 'margin-top:8px;' }, [
+          el('button', { class: 'fs-pri', onclick: () => launch('ANIMATE') }, '▶ Open ANIMATE (WebM Export)'),
+          el('button', { onclick: () => launch('EXPLODEVIEW') }, '⤢ Open EXPLODEVIEW'),
+          el('button', { onclick: syncSolidsFrom3D }, '↻ Refresh 3D Solids'),
+        ]),
+      ]),
+      el('div', { class: 'fs-card' }, [
+        el('div', { class: 'fs-card-t' }, 'Tier 2 Roadmap — Optional External 3D FEA Bridge'),
+        el('div', { class: 'fs-card-d' }, 'Full 3D nonlinear plastic stress/strain heatmaps (mesh remeshing, ductile damage, die elastic stress) are outside Tier 1 analytical math. A future optional CLI bridge can connect external Gmsh + CalculiX processes without adding DLLs to Cadora.'),
+      ]),
+    ]);
+  }
+
+  function pageReport() {
+    const sum = calcMultiStage(project);
+    const strip = sum.stages.map((st) => el('div', { class: 'fs-stage-chip' }, [
+      el('div', { class: 'fs-stage-hd' }, `Stage ${st.index}: ${st.status}`),
+      el('div', { class: 'fs-stage-sub' }, `Ø${st.inD.toFixed(1)}×${st.inL.toFixed(1)} → Ø${st.outD.toFixed(1)}×${st.outH.toFixed(1)} mm`),
+      el('div', { class: 'fs-stage-sub' }, `${st.peakForceKN.toFixed(1)} kN · ${st.energyKJ.toFixed(2)} kJ`),
+    ]));
+    const rows = sum.stages.map((st) => el('tr', {}, [
+      el('td', {}, String(st.index)),
+      el('td', {}, st.name),
+      el('td', {}, st.mode),
+      el('td', {}, `${st.peakForceKN.toFixed(1)} kN`),
+      el('td', {}, `${st.utilPct.toFixed(1)}%`),
+      el('td', {}, `${st.energyKJ.toFixed(3)} kJ`),
+      el('td', {}, st.maxStrain.toFixed(3)),
+      el('td', {}, `${st.diePressureMPa.toFixed(0)} MPa`),
+      el('td', {}, el('span', { class: `fs-badge ${st.status.toLowerCase()}` }, st.status)),
+    ]));
+    return el('div', {}, [
+      el('h3', { class: 'fs-h3' }, 'Multi-Stage Engineering Report & Export'),
+      el('div', { class: 'fs-row', style: 'flex-wrap:wrap;margin-bottom:8px;' }, strip),
+      el('div', { style: 'overflow:auto;' }, el('table', { class: 'fs-tbl' }, [
+        el('thead', {}, el('tr', {}, ['#', 'Stage', 'Mode', 'Peak Load', 'Util', 'Energy', 'Strain', 'Die Press.', 'Status'].map((h) => el('th', {}, h)))),
+        el('tbody', {}, rows),
+      ])),
+      el('ul', { class: 'fs-checks' }, sum.stages.map((st) => el('li', {}, `Stage ${st.index} (${st.status}): ${st.notes.join(' · ')}`))),
+      el('div', { class: 'fs-row', style: 'margin-top:10px;flex-wrap:wrap;' }, [
+        el('button', { class: 'fs-pri', onclick: () => downloadFile('cadora-forming-report.csv', reportCSV(project, sum), 'text/csv;charset=utf-8') }, 'Export CSV'),
+        el('button', { class: 'fs-pri', onclick: () => downloadFile('cadora-forming-report.html', reportHTML(project, sum), 'text/html;charset=utf-8') }, 'Export HTML Report'),
+        el('button', { onclick: () => { const w = window.open('', '_blank'); if (w) { w.document.write(reportHTML(project, sum)); w.document.close(); w.print(); } } }, 'Print'),
+        el('button', { onclick: () => {
+          if (W() && W().doc) {
+            W().doc.formingProject = sanitizeProject(project);
+            if (W().markDirty) W().markDirty();
+            if (W().log) W().log('Forming Studio project saved inside drawing.');
+          }
+        } }, 'Save to Drawing'),
+      ]),
+    ]);
+  }
+
+  function renderPage() {
+    if (!modal) return;
+    stopSim();
+    const nav = modal.querySelector('#fsNav');
+    nav.innerHTML = '';
+    for (const p of PAGES) {
+      nav.appendChild(el('button', {
+        class: `fs-nav-btn${activePage === p.id ? ' on' : ''}`,
+        onclick: () => { activePage = p.id; renderPage(); },
+      }, p.label));
+    }
+    const body = modal.querySelector('#fsMain');
+    body.innerHTML = '';
+    const map = { start: pageStart, billet: pageBillet, mold: pageMold, press: pagePress, view2d: pageView2D, view3d: pageView3D, report: pageReport };
+    body.appendChild((map[activePage] || pageStart)());
+  }
+
+  function closeModal() {
+    stopSim();
+    if (modal) { modal.remove(); modal = null; }
+  }
+
+  function makeDraggable(box, handle) {
+    let sx = 0, sy = 0, sl = 0, st = 0, dragging = false;
+    handle.onpointerdown = (e) => {
+      if (e.target.tagName === 'BUTTON') return;
+      dragging = true;
+      const r = box.getBoundingClientRect();
+      sx = e.clientX; sy = e.clientY; sl = r.left; st = r.top;
+      box.style.transform = 'none';
+      box.style.left = `${sl}px`; box.style.top = `${st}px`;
+      handle.setPointerCapture(e.pointerId);
+    };
+    handle.onpointermove = (e) => {
+      if (!dragging) return;
+      box.style.left = `${Math.max(4, sl + e.clientX - sx)}px`;
+      box.style.top = `${Math.max(4, st + e.clientY - sy)}px`;
+    };
+    handle.onpointerup = () => { dragging = false; };
+  }
+
+  function openModal(initialPage) {
+    if (W() && W().doc && W().doc.formingProject) project = sanitizeProject(W().doc.formingProject);
+    if (initialPage && PAGES.some((p) => p.id === initialPage)) activePage = initialPage;
+    if (modal) { renderPage(); return; }
+    const hd = el('div', { class: 'fs-hd' }, [
+      el('span', {}, 'Cadora Forming Studio — Cold Forming & Die Setup'),
+      el('button', { title: 'Close', onclick: closeModal }, '×'),
+    ]);
+    modal = el('div', { id: 'formingModal', class: 'fs-modal' }, [
+      hd,
+      el('div', { class: 'fs-shell' }, [
+        el('div', { id: 'fsNav', class: 'fs-nav' }),
+        el('div', { id: 'fsMain', class: 'fs-main' }),
+      ]),
+    ]);
+    document.body.appendChild(modal);
+    makeDraggable(modal, hd);
+    renderPage();
+  }
+
+  /* ================= Command Registration ================= */
+  function* FORMINGSTUDIO(api) {
+    openModal('start');
+    api.log('Cadora Forming Studio opened (Tier 1 analytical cold-forming engine).');
+  }
+  if (typeof Commands !== 'undefined') {
+    Commands.defs.FORMINGSTUDIO = [FORMINGSTUDIO, 'Opens Cadora Forming Studio (billet sizing, material flow curves, tooling/mold assignment, 2D forming preview & reports)'];
+    Object.assign(Commands.aliases, { FORMING: 'FORMINGSTUDIO', FORMCALC: 'FORMINGSTUDIO', SIMFORM: 'FORMINGSTUDIO' });
+  }
+
+  return {
+    MATERIALS, TOOLING_ROLES, TEMPLATES,
+    defaultProject, sanitizeProject, calcBillet, calcStep, calcForceCurve, calcMultiStage,
+    punchVelocity, reportCSV, reportHTML, openModal, closeModal,
+  };
+})();
+
+if (typeof module !== 'undefined') module.exports = FormingStudio;
+if (typeof window !== 'undefined') window.FormingStudio = FormingStudio;

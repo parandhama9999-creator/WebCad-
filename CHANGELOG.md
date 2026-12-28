@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.171
+- **New command `FORMINGSTUDIO` (`FORMING`, `FORMCALC`, `SIMFORM`):** Cadora Forming Studio (Tier 1 analytical cold-forming engine) on *Fasteners & Tools → Cold Forming*.
+  - 7-page white-background / black-text draggable modal with left Process Tree: Start & Templates, Billet & Material Library, Dies/Punch/Mold Setup, Press & Friction, 2D Forming View, 3D Preview & Video, and Report & Export.
+  - Pure analytical math (`σ = K·εⁿ` Hollomon flow curves, volume constancy, friction-corrected press load, trapezoidal work energy, die radial pressure estimate, upset-ratio buckling check, and slider-crank punch velocity).
+  - Connects to active 3D solids (`View3D.solidInfos()`) for mold-role assignment (`Upper Punch`, `Lower Die Insert`, `Shrink Ring`, `Ejector Pin`, `Workpiece / Billet`) and coaxial Z-fit settings, with live SVG cutaway schematic.
+  - Live animated 2D axisymmetric forming canvas with jet rainbow heatmap (`Strain`, `Stress`, `Flow`), white flow arrows, Force-vs-Stroke and Hollomon charts.
+  - One-click launch bridge to `ANIMATE` / `EXPLODEVIEW` for 3D WebM video export, plus offline **CSV**, standalone **HTML**, **Print**, and drawing persistence (`doc.formingProject`).
+  - Clearly labeled as **Tier 1 Analytical Estimate — not full 3D nonlinear FEA**; zero extra DLLs or external dependencies.
+- Added unit tests `webcad/tests/forming-studio.test.js` (`37/37` passed) and regenerated `help-index.json` / `help-index.js` (`543 defs, 277 aliases, 479 indexed`).
+
 ## v1.2.170
 - **New commands `ANIMATE` (`ASSEMBLYANIM`, `ANIM`, `MOTION`) and `EXPLODEVIEW` (`EXPLODE3D`):** interactive 3D assembly animation directly on the *Visualize → Render* panel — no extra DLLs, FFmpeg or external dependencies.
   - **Exploded View:** auto-radial from assembly centroid, or ordered along the `Z` (vertical), `X` or `Y` axis (`0–250%` slider).
