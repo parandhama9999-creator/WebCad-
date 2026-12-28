@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.168
+- **4 Views**: Top, 3D, Front and Right together on the screen. What you draw or change in one view shows in all of them at once. A click in a view makes it the one you work in (blue frame); what you draw there lies in the plane of that view.
+- **How do you want to start?** At the first start Cadora asks: **Normal** (one large drawing area) or **4 Views**. With *Always start this way* it does not ask again. You can change it at any time: the *4 Views* button in the status bar switches, a right-click on it shows more choices, and *Settings* has *Start with*.
+- **Every view zooms and pans by itself.** The wheel works in the view under the pointer. A double-click on an empty place, or the button beside the name, makes a view large and brings the four back. *Keep Top, Front and Right in line* moves and zooms these three together.
+- **The name of each view is shown on the screen only.** It is never in a print, PDF, SVG, picture, DXF or DWG.
+- **`VPORTS`** now really shows one, two, three or four views (Single, 2H, 2V, 3, 4, Large, Fit, Keep in line). Before, it only wrote a message. New command `FOURVIEWS` switches between 4 Views and one view.
+- **Fixed: a picture (PNG, JPG) saved from a 3D view** shows what is on the screen, with its texts. Before, it showed the 2D view behind it.
+
 ## v1.2.167
 - **`3DTO2D` proposes geometrical tolerances (GD&T)**: the sheet now also shows datum letters, flatness, perpendicularity, run-out and the position of holes. Turned parts take the axis of their largest diameter as datum A, other parts their largest flat face that lies square to the views, and two sides (A, B, C). The sizes that locate the holes stand in a frame, because they are exact sizes there.
 - **They are proposals.** The values are those of the general tolerance tables ISO 2768-H, K or L. For the position of holes that standard gives no value: there twice the linear tolerance of ISO 2768-1 is taken. The sheet says so. Check every value against the function of the part before you release the drawing.

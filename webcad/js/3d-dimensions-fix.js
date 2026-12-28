@@ -14,13 +14,40 @@
     return { x: q[0], y: q[1] };
   }
 
+  /* with several views every view has its own layer of labels, cut off at its frame */
+  function paneOverlay(i, rect) {
+    const host = document.getElementById('viewport'); if (!host) return null;
+    let box = document.getElementById('dim3dPane' + i);
+    if (!box) {
+      box = document.createElement('div'); box.id = 'dim3dPane' + i; box.className = 'dim3dPane'; box.style.cssText = 'position:absolute;overflow:hidden;pointer-events:none;z-index:2;';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'dim3d'); svg.setAttribute('aria-hidden', 'true'); svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;overflow:visible;'; box.appendChild(svg); host.appendChild(box);
+    }
+    const h = host.getBoundingClientRect(), pos = [rect.left - h.left, rect.top - h.top, rect.width, rect.height], k = pos.join();
+    if (box._k !== k) { box._k = k; ['left', 'top', 'width', 'height'].forEach((n, j) => { box.style[n] = pos[j] + 'px'; }); }
+    return box.firstChild;
+  }
+  let several = false;
+  function sync() {
+    const sp = typeof View3D !== 'undefined' && View3D.active() && View3D.split;
+    if (!sp) {
+      if (several) { several = false; if (document.querySelectorAll) document.querySelectorAll('.dim3dPane').forEach((b) => b.remove()); layers.clear(); }
+      syncDimensionOverlay(null); return;
+    }
+    if (!several) { several = true; const old = document.getElementById('dim3dOverlay'); if (old) { old.replaceChildren(); old._key = ''; } layers.clear(); }
+    sp.views.forEach((v, i) => {
+      const off = sp.big != null && sp.big !== i, svg = paneOverlay(i, v.rect); if (!svg) return;
+      if (off) { svg.replaceChildren(); svg._key = ''; return; }
+      if (i === sp.active) syncDimensionOverlay(svg); else View3D.inView(i, () => syncDimensionOverlay(svg, true));
+    });
+  }
+
   function ensureOverlay() {
     const host = document.getElementById('viewport');
     if (!host) return null;
     let svg = document.getElementById('dim3dOverlay');
     if (!svg) {
       svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.id = 'dim3dOverlay';
+      svg.id = 'dim3dOverlay'; svg.setAttribute('class', 'dim3d');
       svg.setAttribute('aria-hidden', 'true');
       svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible;';
       host.appendChild(svg);
@@ -30,17 +57,17 @@
     return svg;
   }
 
-  function syncDimensionOverlay() {
+  function syncDimensionOverlay(own, still) {
     if (typeof View3D === 'undefined' || !View3D.active()) {
       const old = document.getElementById('dim3dOverlay');
       if (old) old.replaceChildren();
       return;
     }
-    const svg = ensureOverlay();
+    const svg = own || ensureOverlay();
     if (!svg || typeof WebCAD === 'undefined' || typeof Ent === 'undefined') return;
     /* While the view moves, the labels stay on screen and move with the drawing: the finished picture of them is shifted, scaled and turned
        as one (one transform a frame), and they are laid out afresh when the view stops. Building every label anew each frame is too slow. */
-    if (View3D.interacting && svg._probe && svg.firstChild) {
+    if (View3D.interacting && !still && svg._probe && svg.firstChild) {
       const f = svg._probe, now = View3D.probe(f), was = f.same(f) ? f.face : f.flat;
       const ax = was[1][0] - was[0][0], ay = was[1][1] - was[0][1], bx = was[2][0] - was[0][0], by = was[2][1] - was[0][1], det = ax * by - ay * bx;
       const cx = now[1][0] - now[0][0], cy = now[1][1] - now[0][1], dx = now[2][0] - now[0][0], dy = now[2][1] - now[0][1];
@@ -103,6 +130,7 @@
         const pUp = projectPoint(toW({ x: pr.p.x - Math.sin(rot) * h, y: pr.p.y + Math.cos(rot) * h, z: pr.p.z || 0 }));
         const pxH = pUp ? Math.hypot(pUp.x - p.x, pUp.y - p.y) : (pRight ? Math.hypot(pRight.x - p.x, pRight.y - p.y) : 0);
         if (pxH < 2.5) continue;
+        if (pRight && pUp && Math.abs((pRight.x - p.x) * (pUp.y - p.y) - (pRight.y - p.y) * (pUp.x - p.x)) < 0.02 * Math.max(pxH, Math.hypot(pRight.x - p.x, pRight.y - p.y)) ** 2) continue;      // seen from its edge: nothing to read
         const angDeg = pRight ? (Math.atan2(pRight.y - p.y, pRight.x - p.x) * 180 / Math.PI) : 0;
 
         if (pr.shx && typeof SHXFonts !== 'undefined' && SHXFonts.canDraw(pr.s)) {
@@ -165,11 +193,11 @@
         emitTextEnt(e, pl, 0, topId);
       }
     }
-    labels = byId; marked = new Map(); mark(lastSel, lastHover);
+    layers.set(svg, { labels: byId, marked: new Map() }); mark(lastSel, lastHover);
   }
 
   /* Hover and selection marks on the labels: a hovered text is thickened in its own colour, a selected one turns blue. */
-  let labels = new Map(), marked = new Map();
+  const layers = new Map();      // label layer -> { labels: object -> its elements, marked }
   function setMark(el, how) {
     const path = el.tagName === 'path', d = el.dataset;
     if (d.fill === undefined) { d.fill = el.getAttribute(path ? 'stroke' : 'fill') || ''; d.w = path ? el.getAttribute('stroke-width') : ''; }
@@ -181,11 +209,14 @@
   let lastSel = null, lastHover = '';
   function mark(selection, hoverId) {
     lastSel = selection; lastHover = hoverId;
+    for (const l of layers.values()) markIn(l.labels, l.marked, selection, hoverId);
+  }
+  function markIn(labels, marked, selection, hoverId) {
     const want = new Map();
     if (selection) for (const id of selection) if (labels.has(id)) want.set(id, 'sel');
     if (hoverId && !want.has(hoverId) && labels.has(hoverId)) want.set(hoverId, 'hov');
     for (const [id, how] of marked) if (want.get(id) !== how) { if (!want.has(id)) for (const el of labels.get(id) || []) setMark(el, null); marked.delete(id); }
     for (const [id, how] of want) if (marked.get(id) !== how) { for (const el of labels.get(id)) setMark(el, how); marked.set(id, how); }
   }
-  window.Dim3DOverlay = { sync: syncDimensionOverlay, mark };
+  window.Dim3DOverlay = { sync, mark };
 })();

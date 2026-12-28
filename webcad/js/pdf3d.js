@@ -1029,6 +1029,7 @@ const Pdf3D = (() => {
   function show3d(ids, box) {
     W()._int.setWorkspace('3d', false); View3D.setStyle('Shaded with edges'); View3D.setView('SE Isometric', { instant: true }); const all = [...ids];
     if (box) for (const e of W().api.visibleEntities()) { let b; try { b = Ent.bbox(e); } catch (x) { continue; } if (b && b.x1 >= box.x1 && b.x2 <= box.x2 && b.y1 >= box.y1 && b.y2 <= box.y2) all.push(e.id); }
+    if (View3D.split) { View3D.fitViews(all); return; }
     if (!View3D.zoomer.objects(all)) W().zoomExtents();
   }
   /* a page that holds only a picture: its lines can be traced, but the tracing of pictures does the rest, up to the solid */

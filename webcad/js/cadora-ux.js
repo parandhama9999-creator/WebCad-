@@ -287,7 +287,8 @@ const CadoraUX = (() => {
             <button class="btn" id="stBack">Return to Drawing</button>
           </div>
           <nav class="st-nav" aria-label="Start navigation">
-            <button type="button" class="st-nav-item on" data-stscroll="stSecRec">Recent Drawings</button>
+            <button type="button" class="st-nav-item on" data-stscroll="stSecHow">How to Start</button>
+            <button type="button" class="st-nav-item" data-stscroll="stSecRec">Recent Drawings</button>
             <button type="button" class="st-nav-item" data-stscroll="stSecTpl">Templates</button>
             <button type="button" class="st-nav-item" data-stscroll="stSecTools">Productivity Tools</button>
             <button type="button" class="st-nav-item" data-stcmd="USERGUIDE">User Guide / Help</button>
@@ -298,6 +299,7 @@ const CadoraUX = (() => {
           </div>
         </aside>
         <main class="st-main">
+          ${window.ModelViews ? ModelViews.cards() : ''}
           <div class="st-main-head" id="stSecRec">
             <div>
               <h2>Recent Drawings</h2>
@@ -331,6 +333,7 @@ const CadoraUX = (() => {
           </section>
         </main>
       </div>`;
+    if (window.ModelViews) ModelViews.bindCards(el, closeStartTab);
     $('#stBack').onclick = closeStartTab;
     $('#stNewDef').onclick = () => { closeStartTab(); W().newDrawing(); };
     $('#stOpen').onclick = () => { closeStartTab(); W().startCommand('OPEN'); };
@@ -362,7 +365,7 @@ const CadoraUX = (() => {
     W().newDrawing();
     if (t.fn) t.fn(W().doc, W().S);
     if (t.ws && I().setWorkspace) I().setWorkspace(t.ws);
-    if (t.view3d && window.View3D) setTimeout(() => { View3D.setView(t.view3d); View3D.setStyle('Shaded with edges'); W().zoomExtents(); }, 30);
+    if (t.view3d && window.View3D) setTimeout(() => { if (View3D.split) { View3D.solidView(); View3D.fitViews(); return; } View3D.setView(t.view3d); View3D.setStyle('Shaded with edges'); W().zoomExtents(); }, 30);
     W().refreshAll();
     W().log(`New drawing from template: ${t.name}`, 'muted');
   }

@@ -122,7 +122,7 @@
   const S = {
     grid: true, snap: false, ortho: false, osnap: true, polar: false, lwt: false, dyn: true, autoDim: false, dimDrive: false,
     ucsIcon: true, viewCube: true, navBar: true, cmdLine: true, cmdAutoHide: true, menuBar: true,
-    gridSize: 10, snapSize: 10, precision: 2, polarInc: 45, crossSize: 5, cursorStyle: 'cross', cursorAuto: true, cursorColor: '#ffff00', cursorWidth: 1, cursorDash: false, pickBox: 10, ltScale: 1,
+    gridSize: 10, snapSize: 10, precision: 2, polarInc: 45, crossSize: 5, startViews: '', cursorStyle: 'cross', cursorAuto: true, cursorColor: '#ffff00', cursorWidth: 1, cursorDash: false, pickBox: 10, ltScale: 1,
     osnapModes: { ...DEFAULT_OSNAP },
     textHeight: 2.5, dimHeight: 2.5, offsetDist: 10, filletRadius: 0, chamferDist: 5, polySides: 6, lastRadius: undefined,
     hatchPattern: 'ANSI31', hatchScale: 1, hatchAngle: 0, lastBlock: null, textStyle: 'Standard', dimStyle: 'ISO-25', otrack: true, selCycling: false, t2dEngine: 'rust',
@@ -1221,7 +1221,7 @@
   const in3D = () => !!(window.View3D && View3D.active && View3D.active());
   /* the view now, with what it belongs to (the model, a sheet or a viewport): Zoom Previous goes back only within the same one */
   function viewNow() {
-    if (in3D()) return { key: 'model', three: View3D.zoomer.state() };
+    if (in3D()) return { key: 'model' + (View3D.split ? '#' + View3D.split.active : ''), three: View3D.zoomer.state() };
     const vp = curVport(), L = curLayout();
     if (vp) return { key: `vp${L.name}|${vp.id}`, vp: { cx: vp.cx, cy: vp.cy, k: vp.k } };
     const v = viewObj(); return v ? { key: space.mode === 'model' ? 'model' : `sheet${L.name}`, two: { cx: v.cx, cy: v.cy, scale: v.scale } } : null;
@@ -2750,6 +2750,7 @@
       ['View', [sub('Zoom', [c('Realtime', 'ZOOM:R'), c('Previous', 'ZOOM:P'), c('Window', 'ZOOM:W'), c('Dynamic', 'ZOOM:D'), c('Scale', 'ZOOM:S'), c('Center', 'ZOOM:C'), c('Object', 'ZOOM:O'), '-', c('In', 'ZI'), c('Out', 'ZO'), '-', c('All', 'ZOOM:A'), c('Extents', 'ZE')]), c('Pan', 'PAN'), c('Previous View', 'ZOOM:P'), '-', c('Orbit', '3DORBIT'), c('Named Views...', 'VIEW'),
         sub('3D Views', [c('Top', 'VIEWTOP'), c('Bottom', 'VIEWBOTTOM'), c('Left', 'VIEWLEFT'), c('Right', 'VIEWRIGHT'), c('Front', 'VIEWFRONT'), c('Back', 'VIEWBACK'), '-',
           c('SW Isometric', 'VIEWSWISO'), c('SE Isometric', 'VIEWSEISO'), c('NE Isometric', 'VIEWNEISO'), c('NW Isometric', 'VIEWNWISO'), '-', c('Plan View', 'PLAN')]),
+        sub('Views', [c('One View', 'VPORTS:SINGLE'), c('4 Views', 'VPORTS:4'), c('3 Views', 'VPORTS:3'), c('2 Views, Side by Side', 'VPORTS:2V'), c('2 Views, One Above the Other', 'VPORTS:2H')]),
         sub('Visual Styles', [c('2D Wireframe', 'VS_2D'), c('Wireframe', 'VS_WIREFRAME'), c('Hidden', 'VS_HIDDEN'), c('Realistic', 'VS_REALISTIC'), c('Conceptual', 'VS_CONCEPTUAL'),
           c('Shaded', 'VS_SHADED'), c('Shaded with Edges', 'VS_SHADEDEDGES'), c('Shades of Gray', 'VS_GRAY'), c('X-Ray', 'VS_XRAY')]),
         c('Perspective', 'PERSPECTIVE'), c('Render', 'RENDER'), '-',
@@ -4003,7 +4004,7 @@
   $$('#dlgSettings [data-stab]').forEach((b) => {
     b.onclick = () => selectSettingsTab(b.dataset.stab);
   });
-  const STR_SETTINGS = new Set(['uiStyle', 'uiMode', 'view3dQuality', 'iconSize', 'cursorStyle', 'cursorColor']);
+  const STR_SETTINGS = new Set(['startViews', 'uiStyle', 'uiMode', 'view3dQuality', 'iconSize', 'cursorStyle', 'cursorColor']);
   const DEFAULT_TRUE_BOOL = new Set(['dynPointer', 'dynDim', 'dynPrompts', 'menuBar', 'cursorAuto']);
   function loadSettingsDialog() {
     $$('#dlgSettings [data-set]').forEach((el) => {
@@ -4085,6 +4086,7 @@
     $('#navbar').classList.toggle('ws3d', S.workspace === '3d');
     const w = $('.workspace'); if (w && w.firstChild) w.firstChild.textContent = UI.WORKSPACES[S.workspace] + ' ';
     autosave();
+    if (window.View3D && View3D.split) { if (S.workspace === '3d') View3D.solidView(); return; }      // several views: the one with the solid is worked in, the others stay as they are
     if (S.workspace === '3d' && window.View3D) {
       if (!View3D.active() || View3D.state.view === 'Top') {
         View3D.setView(View3D.VIEWS[View3D.WS_VIEW] ? View3D.WS_VIEW : (View3D.DEFAULT_VIEW || 'Right'), { fit: true, instant: true });
@@ -4110,7 +4112,7 @@
     pushUndo(serialize());
     doc = normalizeDoc(nd);
     fileName = name;
-    selection.clear(); refreshAll(); zoomExtents(); autosave();
+    selection.clear(); refreshAll(); if (window.View3D && View3D.split) View3D.fitViews(); else zoomExtents(); autosave();
   }
   /* ================= Multiple drawings (file tabs) ================= */
   let tabSeq = 1, drawingSeq = 1;
@@ -4138,7 +4140,8 @@
     selection.clear(); styleVersion++;
     setModified(t.modified, true);
     syncMap(); refreshLayoutTabs(); refreshStyleControls(); refreshAll();
-    if (!t.view) { zoomExtents(); t.view = { ...view }; }
+    if (window.View3D && View3D.split) { View3D.showDrawing(t); if (!t.view) t.view = { ...view }; }
+    else if (!t.view) { zoomExtents(); t.view = { ...view }; }
     renderFileTabs();
     syncBlockBar();
   }
@@ -4190,7 +4193,7 @@
     }
   }
   function openInNewTab(nd, name, path, markModified) {
-    const reuse = isBlankTab();
+    const reuse = isBlankTab(); if (window.CadoraUX && CadoraUX.closeStartTab) CadoraUX.closeStartTab();
     stashTab();
     const t = { id: ++tabSeq, doc: normalizeDoc(nd), fileName: name, modified: !!markModified, undo: [], redo: [], view: null, space: { mode: 'model' }, path: path || null };
     Ent.sealDimPictures(t.doc);   // imported dimensions remember AutoCAD's picture of them as the file had it
@@ -4645,11 +4648,28 @@
     IO.download(`${fileName}.pdf`, IO.toPDF(currentPlotItems(), geom, fileName), 'application/pdf');
     log(`Saved ${fileName}.pdf — ${S.plot.paper} ${S.plot.orient}, scale ${S.plot.fit ? 'fit (1:' + (1 / geom.k).toFixed(2) + ')' : S.plot.scale}.`);
   }
+  /* the 3D view, or all views when there are several, as a picture: the drawing with its texts, without grid, UCS icon, cursor, frames and view names */
+  async function picture3D() {
+    const keep = { grid: S.grid, ucsIcon: S.ucsIcon }, src = $('#cv3d'), out = document.createElement('canvas'), sel = [...selection];
+    selection.clear(); Object.assign(S, { grid: false, ucsIcon: false });
+    try { draw(); out.width = src.width; out.height = src.height; out.getContext('2d').drawImage(src, 0, 0); } finally { Object.assign(S, keep); sel.forEach((id) => selection.add(id)); render(); }
+    const g = out.getContext('2d'), box = src.getBoundingClientRect(), k = src.width / Math.max(1, box.width);
+    for (const svg of document.querySelectorAll('#viewport svg.dim3d')) {
+      const r = svg.parentElement.getBoundingClientRect(); if (!svg.firstChild || !r.width) continue;
+      const c = svg.cloneNode(true); c.removeAttribute('style'); c.setAttribute('width', r.width * k); c.setAttribute('height', r.height * k); c.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`);
+      const im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(c));
+      try { await im.decode(); g.drawImage(im, (r.left - box.left) * k, (r.top - box.top) * k); } catch (e) { log('Some texts could not be drawn into the picture.', 'err'); }
+    }
+    return out;
+  }
+  async function export3D(ext, type) { const c = await picture3D(); c.toBlob((b) => { IO.download(`${fileName}.${ext}`, b, type); log(`Exported ${fileName}.${ext} (current view).`); }, type, 0.92); }
   function exportPNG() {
+    if (in3D()) return export3D('png', 'image/png');
     exportMode = true; draw();
     canvas.toBlob((b) => { IO.download(`${fileName}.png`, b, 'image/png'); exportMode = false; render(); log(`Exported ${fileName}.png (current view).`); });
   }
   function exportJPG() {
+    if (in3D()) return export3D('jpg', 'image/jpeg');
     exportMode = true; draw();
     canvas.toBlob((b) => { IO.download(`${fileName}.jpg`, b, 'image/jpeg'); exportMode = false; render(); log(`Exported ${fileName}.jpg (current view).`); }, 'image/jpeg', 0.92);
   }
@@ -4846,7 +4866,7 @@
       const w0 = o.plane && Ent.planeTo3D ? Ent.planeTo3D(o.plane, o.at) : o.at;
       const w1 = o.plane && Ent.planeTo3D ? Ent.planeTo3D(o.plane, { x: o.at.x, y: o.at.y + (o.h || 2.5) }) : { x: o.at.x, y: o.at.y + (o.h || 2.5), z: o.at.z || 0 };
       const q = View3D.toScreen([w0.x, w0.y, w0.z || 0]);
-      if (q) s = P(q[0], q[1]);
+      if (q) { const o = View3D.origin(); s = P(q[0] + o[0], q[1] + o[1]); }
       const h0 = o.h || 2.5;
       const q2 = View3D.toScreen([w1.x, w1.y, w1.z || 0]);
       if (q && q2) sc = Math.max(0.01, Math.hypot(q2[0] - q[0], q2[1] - q[1]) / h0);
@@ -6548,6 +6568,7 @@
       },
       showContextMenu,
       feedPoint, step, req: () => cmd && cmd.req, cmd: () => cmd,
+      tab: () => tabs[activeTab], tabCount: () => tabs.length,
       startGrip: (g) => { if (g) runGen('GRIP', Commands.GRIP(api, g.id, g.index), { silent: true, plane: g.plane !== undefined ? g.plane : null }); },
       refreshSelectionUI, render, groupMembers, editEntityAt, closeTextEditor, showSnapOverrideMenu,
       hideMenus, ptModType: () => (ptMod ? ptMod.type : null),

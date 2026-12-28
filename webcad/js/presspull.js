@@ -133,7 +133,7 @@
     /* a drawn curve under the pointer: a closed one stands for its inside, an open one gives a surface */
     function curve(p) {
       let id = null;
-      if (in3D()) { const s = View3D.toScreen(arr(p)), r = document.getElementById('cv3d').getBoundingClientRect(); id = View3D.pickEntity(r.left + s[0], r.top + s[1]); } else { const e = api.pickAt(p); id = e && e.id != null ? e.id : e; }
+      if (in3D()) { const s = View3D.toScreen(arr(p)), r = document.getElementById('cv3d').getBoundingClientRect(), o = View3D.origin ? View3D.origin() : [0, 0]; id = View3D.pickEntity(r.left + o[0] + s[0], r.top + o[1] + s[1]); } else { const e = api.pickAt(p); id = e && e.id != null ? e.id : e; }
       const e = id != null ? api.get(id) : null; if (!e || !OPEN.includes(e.type)) return null;
       const pl = planeOf(e) || XY, poly = e.type !== 'poly3d' && Ent.closedPolygon(e);
       if (poly && poly.length > 2) return region({ k: `c${id}`, pl: planeOf(e), ents: [e] }, pl, [G.polyArea(poly) < 0 ? poly.slice().reverse() : poly]);

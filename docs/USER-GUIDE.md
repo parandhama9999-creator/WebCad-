@@ -40,6 +40,13 @@
 - On first launch, a **14-day full-featured trial** starts automatically without requiring a key.
 - Open **Help → About Cadora** (`ABOUT`) to inspect licence status, serial number, and expiry date, or click **Activate Licence** to enter your commercial key.
 
+### Normal or 4 Views
+At the first start Cadora asks **How do you want to start?**
+- **Normal:** one large drawing area.
+- **4 Views:** Top (upper left), 3D (upper right), Front (lower left) and Right (lower right) together. What you draw in one shows in all.
+
+With **Always start this way** the choice is kept and the question does not come again. To change it later: *Settings > Start with*, or a right-click on the **4 Views** button in the status bar.
+
 ### Start Tab & File Tabs
 - Run `START` (`STARTTAB`) or open from the menu to access:
   - **Templates:** *Metric (mm)*, *Imperial (inches)*, *Architectural (mm)*, *Aerospace / Tooling Drawing*, and *3D Modeling*.
@@ -60,6 +67,13 @@ Cadora follows standard AutoCAD 2027 drafting ergonomics so existing CAD users f
   - Type any command or alias (`L`, `C`, `REC`, `M`, `CO`, `TR`, etc.), press `Enter`, `Space`, or right-click to confirm; press `Enter` on an empty line to repeat the last command; `Esc` cancels.
   - Auto-minimises cleanly when idle (`CMDAUTOHIDE`); click or type anywhere to expand, click bracketed options like `[Undo/Close]`, or press `F2` for full scrollable history. The history opens only with `F2` (or its button) and closes with `F2`, `Esc` or a click in the drawing.
 - **Properties Palette (`Ctrl+1`):** Live editing of entity geometry, layer, color, linetype, lineweight, transparency, tolerances, and bidirectional dimension measurements.
+- **4 Views (`FOURVIEWS`, button in the status bar):** switches between one view and Top, 3D, Front and Right together. `VPORTS` also offers two or three views.
+  - A click in a view makes it the one you work in (blue frame). That click draws and selects nothing. During a command, too, you can go on in another view.
+  - What you draw in Top, Front or Right lies in the plane of that view.
+  - The wheel zooms the view under the pointer; every view pans by itself. `VPORTS` > *Fit* fits all and puts Top, Front and Right in line; *Keep in line* moves and zooms these three together.
+  - A double-click on an empty place, or the button beside the name, makes a view large; the same again brings the four back.
+  - The names of the views are on the screen only. They are never printed or exported.
+  - The 4 Views are for the Model tab. On a sheet, `MVIEW` places views.
 - **ViewCube & Navigation Bar:** Pan (`P` / middle mouse drag), Zoom cursor (`mouse wheel`), Zoom Extents (`ZE` / double-click middle button), Zoom Window (`Z`), 3D Orbit (`Shift + middle drag` / `3DORBIT`).
 - **Status Bar Toggles (Bottom Right):**
   - `MODEL` / `PAPER` switcher + Viewport Scale selector

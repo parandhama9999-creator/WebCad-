@@ -3806,14 +3806,6 @@ const Commands = (() => {
     EATTEDIT: [EATTEDIT, 'Edit the attribute values of a block'],
     TITLEBLOCK: [TITLEBLOCK, 'Insert an ISO A4-A0 sheet frame with title block'],
     UCS: [function*(api,preset){ const o=(preset||'').toUpperCase(); if(o==='WORLD'||o==='W'){ api.log('UCS: World.'); return;} if(o==='Z'){ api.log('UCS: Z rotation (not yet interactive).'); return;} if(o==='VIEW'){ api.log('UCS: View.'); return;} api.log('UCS: World/Object/Z/Prev/View (basic support).'); }, 'Sets user coordinate system'],
-    VPORTS: [function*(api, preset){
-      const p = String(preset || '').toUpperCase();
-      const named = { SINGLE: 'Single', '1': 'Single', '2': 'Two: Horizontal', '2H': 'Two: Horizontal', '2V': 'Two: Vertical', '3': 'Three', '3H': 'Three: Horizontal', '3V': 'Three: Vertical', '4': 'Four' };
-      if (named[p]) { api.log(`Viewport configuration: ${named[p]} (single model-space viewport).`); return; }
-      const a = yield req('keyword', 'Enter viewport configuration [Single/2/3/4] <Single>', { options: ['Single', '2', '3', '4'], default: { option: 'Single' } });
-      const v = (opt(a) || 'Single').toUpperCase();
-      api.log(`Viewport configuration: ${named[v] || v} (single model-space viewport).`);
-    }, 'Model space viewport configuration'],
     COUNTLIST: [function*(api){ const n=(api.allEntities ? api.allEntities() : []).filter(e=>e.type==='insert').length; api.log('Block references: '+n); }, 'Counts block references'],
     ACTIVITYINSIGHTS: [function*(api){ api.log('Activity Insights: command history is shown in the command line.'); }, 'Shows drawing activity history'],
     MVIEW: [MVIEW, 'Create a layout viewport'],

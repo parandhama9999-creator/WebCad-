@@ -53,7 +53,7 @@ global.requestAnimationFrame = () => 0;
 global.cancelAnimationFrame = noop;
 global.devicePixelRatio = 1;
 global.Commands = { defs: {}, aliases: {}, selectObjects: function* () {} };
-global.WebCAD = { S: {}, doc: { entities: [], layers: [] }, refreshAll: noop };
+global.WebCAD = { S: {}, doc: { entities: [], layers: [] }, refreshAll: noop, log: noop };
 global.createLogger = () => noop;
 
 const html = read('index.html');

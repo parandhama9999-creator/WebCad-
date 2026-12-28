@@ -116,6 +116,7 @@ const View3D = (() => {
   }
   function disposeObject(o) {
     if (!o) return;
+    if (o.userData.looks) for (const l of o.userData.looks.values()) l.material.dispose();
     o.traverse((c) => {
       if (c.geometry) c.geometry.dispose();
       if (c.material) disposeMaterial(c.material);
@@ -155,6 +156,7 @@ const View3D = (() => {
     if (keyLight) keyLight.castShadow = enh && !interacting;
     if (shadowPlane) shadowPlane.visible = enh && !interacting && !st.style.includes('Wireframe') && st.style !== 'Hidden';
     for (const e of lastEnts) { const o = objCache.get(e); if (o) applyStyle(o); }
+    if (split) for (const p of split.panes) p.dirty = true;
     updateLabel();
   }
   function setQuality(q, quiet) {
@@ -189,7 +191,7 @@ const View3D = (() => {
   }
 
   /* ---------------- state ---------------- */
-  const active = () => ready && !(st.view === 'Top' && st.style === '2D Wireframe') && !(W().api.inLayout && W().api.inLayout());
+  const active = () => ready && (split || !(st.view === 'Top' && st.style === '2D Wireframe')) && !(W().api.inLayout && W().api.inLayout());
   const srgb = (c) => { const k = new THREE.Color(c); return k.convertSRGBToLinear ? k.convertSRGBToLinear() : k; };
   function init() {
     if (ready || !window.THREE) return ready;
@@ -268,6 +270,7 @@ const View3D = (() => {
     renderer.setSize(Math.max(1, r.width), Math.max(1, r.height), false);
     canvas.style.width = r.width + 'px'; canvas.style.height = r.height + 'px';
     if (pvRenderer) { pvRenderer.setPixelRatio(dpr); pvRenderer.setSize(Math.max(1, r.width), Math.max(1, r.height), false); pvCanvas.style.width = r.width + 'px'; pvCanvas.style.height = r.height + 'px'; }
+    if (split) placeViews();
   }
   function wrapApi() {
     const api = W().api;
@@ -288,6 +291,164 @@ const View3D = (() => {
     };
   }
 
+  /* ---------------- several views at once (VPORTS, 4 Views) ----------------
+     Every view has its own camera, visual style and grid; the drawing itself is the same, so what is drawn in one is in all. `st` is always the
+     view that is worked in; the others wait in split.panes. inView() steps into another one for a moment, activate() goes there for good.
+     A view is painted again only when the drawing or its own camera changed, so moving the pointer costs what it costs with one view. */
+  const SPLITS = {      // name, view, box as parts of the drawing area: left, top, width, height
+    '2H': [['Top', [0, 0, 1, 0.5]], ['Front', [0, 0.5, 1, 0.5]]],
+    '2V': [['Front', [0, 0, 0.5, 1]], ['SE Isometric', [0.5, 0, 0.5, 1]]],
+    3: [['Top', [0, 0, 0.5, 0.5]], ['Front', [0, 0.5, 0.5, 0.5]], ['SE Isometric', [0.5, 0, 0.5, 1]]],
+    4: [['Top', [0, 0, 0.5, 0.5]], ['SE Isometric', [0.5, 0, 0.5, 0.5]], ['Front', [0, 0.5, 0.5, 0.5]], ['Right', [0.5, 0.5, 0.5, 0.5]]],
+  };
+  const KEPT = ['view', 'style', 'persp', 'target', 'dir', 'up', 'halfH'], GAP = 2;
+  let split = null, link = false, viewsEl = null, home = null, shownDoc = null;
+  const viewsOfDoc = new WeakMap();
+  const isLevel = (d) => Math.max(Math.abs(d.x), Math.abs(d.y), Math.abs(d.z)) > 0.9999;
+  const paneState = (i) => (i === split.act ? st : split.panes[i]);
+  function viewName(i) { const s = paneState(i); return !isLevel(s.dir) ? '3D' : s.view === 'Custom' ? 'Custom' : s.view; }
+  function paneRect(i) {
+    const w = wholeRects().cv, b = split.big === i ? [0, 0, 1, 1] : split.panes[i].box, x0 = Math.round(b[0] * w.width) + (b[0] ? GAP / 2 : 0), y0 = Math.round(b[1] * w.height) + (b[1] ? GAP / 2 : 0);
+    const x1 = Math.round((b[0] + b[2]) * w.width) - (b[0] + b[2] < 1 ? GAP / 2 : 0), y1 = Math.round((b[1] + b[3]) * w.height) - (b[1] + b[3] < 1 ? GAP / 2 : 0), width = Math.max(1, x1 - x0), height = Math.max(1, y1 - y0);
+    return { left: w.left + x0, top: w.top + y0, right: w.left + x0 + width, bottom: w.top + y0 + height, width, height };
+  }
+  const glBox = () => { const r = rects().cv, w = wholeRects().cv; return [r.left - w.left, w.bottom - r.bottom, r.width, r.height]; };
+  const shown = (i) => split.big == null || split.big === i;
+  const viewAt = (x, y) => split.panes.findIndex((p, i) => { if (!shown(i)) return false; const r = paneRect(i); return x >= r.left && x < r.right && y >= r.top && y < r.bottom; });
+  function stash(p) { for (const k of KEPT) p[k] = st[k]; p.grid = [gGrid, gridKey, gridHas]; gGrid.visible = false; }
+  function take(p) { for (const k of KEPT) st[k] = p[k]; [gGrid, gridKey, gridHas] = p.grid; gGrid.visible = true; }
+  function inView(i, fn) {
+    if (!split || i === split.act) return fn();
+    const a = split.act; stash(split.panes[a]); split.act = i; take(split.panes[i]);
+    try { return fn(); } finally { stash(split.panes[i]); split.act = a; take(split.panes[a]); }
+  }
+  /* a view that is still turning or gliding arrives at once */
+  function arrive() { if (dirAnim) { st.dir.copy(goalDir()); st.up.copy(goalUp()); } if (camAnim) { st.target.copy(goalTarget()); st.halfH = goalH(); } dirAnim = camAnim = anim = null; }
+  function activate(i) {
+    if (!split || i < 0 || i === split.act || !split.panes[i]) return false;
+    arrive(); stash(split.panes[split.act]); split.act = i; take(split.panes[i]); if (split.big != null) split.big = i;
+    win = null; hoverId = null; hoverEdge = dimTarget = null; snapHit = trackHit = polarHit = null; lastDynPlane = null; gizmoDrag = null; mouse.in = false;
+    placeViews(); applyCubeSettings(); updateLabel(); I().render(); return true;
+  }
+  /* the view that shows the solid: PDF to 3D, the 3D workspace and the view cube go there and leave Top, Front and Right as they are */
+  const solidIndex = () => { const l = split.panes.findIndex((p, i) => !isLevel(paneState(i).dir)); return l >= 0 ? l : split.act; };
+  const cubeView = () => (split.big != null ? split.big : solidIndex());
+  const onCubeView = (fn) => inView(cubeView(), fn);
+  function solidView() { if (split) activate(solidIndex()); }
+  /* the layers that belong to the view in work (preview, cursor) are laid over it, the names and frames over each */
+  function placeViews() {
+    const w = wholeRects().cv, at = (el, r, size) => { if (!el) return; Object.assign(el.style, { left: r.left - w.left + 'px', top: r.top - w.top + 'px', right: 'auto', bottom: 'auto' }); if (size) { el.style.width = r.width + 'px'; el.style.height = r.height + 'px'; } };
+    const r = split ? paneRect(split.act) : w; rectCache = null;
+    at(ov, r); at(pvCanvas, r, true);
+    if (pvRenderer) { const q = pvRenderer.getSize(new THREE.Vector2()); if (q.x !== r.width || q.y !== r.height) pvRenderer.setSize(Math.max(1, r.width), Math.max(1, r.height), false); else pvRenderer.clear(); }
+    if (!split || !viewsEl) return;
+    [...viewsEl.children].forEach((el, i) => { el.hidden = !shown(i); at(el, paneRect(i), true); el.classList.toggle('on', i === split.act); });
+  }
+  function nameViews() {
+    if (!viewsEl) return;
+    [...viewsEl.children].forEach((el, i) => { const b = el.querySelector('.vp-name'); if (b) b.textContent = viewName(i); el.classList.toggle('on', i === split.act); });
+    const lab = $('#vpLabel'), n = viewsEl.children[split.act]; if (lab && n) { const r = paneRect(split.act), w = wholeRects().cv, nb = n.querySelector('.vp-bar'); Object.assign(lab.style, { left: r.left - w.left + (nb ? nb.offsetWidth : 60) + 14 + 'px', top: r.top - w.top + 7 + 'px' }); }
+  }
+  function buildViews() {
+    if (viewsEl) viewsEl.remove();
+    viewsEl = document.createElement('div'); viewsEl.id = 'vpViews';
+    split.panes.forEach((p, i) => {
+      const d = document.createElement('div'); d.className = 'vp-pane';
+      d.innerHTML = '<div class="vp-bar"><button type="button" class="vp-name" title="Name of this view (it is shown on the screen only, not in a print). Click to choose another view"></button><button type="button" class="vp-large" title="Make this view large, or show all views again (double-click an empty place does the same)" aria-label="Large view"><svg viewBox="0 0 16 16"><path d="M9.5 2.5h4v4M13.2 2.8 9 7M6.5 13.5h-4v-4M2.8 13.2 7 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>';
+      d.querySelector('.vp-name').onclick = (ev) => { activate(i); const l = $('#vpLabel'), sp = l && l.querySelectorAll('span'); if (sp && sp[1] && sp[1].onclick) sp[1].onclick(ev); };
+      d.querySelector('.vp-large').onclick = () => { activate(i); enlarge(); };
+      viewsEl.appendChild(d);
+    });
+    $('#viewport').appendChild(viewsEl);
+  }
+  /* one view large, or all of them again */
+  function enlarge(on) {
+    if (!split) return false; split.big = on === undefined ? (split.big == null ? split.act : null) : on ? split.act : null;
+    rectCache = null; for (const p of split.panes) p.dirty = true; win = null; wipe();
+    placeViews(); applyCubeSettings(); updateLabel(); I().render(); return true;
+  }
+  const wipe = () => { renderer.setScissorTest(false); renderer.setClearColor(0x39424f, 1); renderer.clear(); };      // what lies between the views
+  /* '4', '3', '2H', '2V', or anything else for one view */
+  function setSplit(kind) {
+    const lay = SPLITS[kind];
+    if (!lay) {
+      if (!split) return true;
+      arrive(); const top = split.panes.findIndex((p, i) => paneState(i).view === 'Top'), keepH = split.panes.map((p, i) => { const s = paneState(i); return { target: s.target.clone(), halfH: s.halfH * (split.big != null ? 1 : Math.max(1, p.box[2] / p.box[3])) }; });
+      const was = { view: st.view, dir: st.dir.clone(), up: st.up.clone(), persp: st.persp, style: st.style }, act = split.act;
+      stash(split.panes[act]); for (const p of split.panes) { scene.remove(p.grid[0]); disposeObject(p.grid[0]); }
+      split = null; rectCache = null; take(home); home = null; renderer.shadowMap.autoUpdate = true; for (const o of g2d.children) { o.visible = true; o.material.depthTest = true; }
+      const two = st.view === 'Top' && st.style === '2D Wireframe';
+      if (two) { if (top >= 0) { st.target.copy(keepH[top].target); st.halfH = keepH[top].halfH; syncTo2D(); } }
+      else { Object.assign(st, { view: was.view, persp: was.persp, style: was.style }); st.dir.copy(was.dir); st.up.copy(was.up); st.target.copy(keepH[act].target); st.halfH = keepH[act].halfH; }
+      if (viewsEl) { viewsEl.remove(); viewsEl = null; } const lab = $('#vpLabel'); if (lab) lab.style.left = lab.style.top = '';
+      win = null; hoverId = null; lastSceneTok = ''; resize(); if (ov) { Object.assign(ov.style, { left: '', top: '', right: '', bottom: '' }); ov.width = 0; } if (pvCanvas) Object.assign(pvCanvas.style, { left: '', top: '', right: '', bottom: '' });
+      applyQuality(); applyCubeSettings(); finish(); return true;
+    }
+    if (!enter3D()) return false;
+    if (split && split.kind === String(kind)) { enlarge(false); return true; }
+    if (split) setSplit(null);
+    const was = active(); if (!was) syncFrom2D(); arrive();
+    home = {}; stash(home);
+    split = { kind: String(kind), act: 0, big: null, panes: lay.map(([view, box]) => {
+      const dir = new THREE.Vector3(...VIEWS[view]).normalize(), g = new THREE.Group(); g.visible = false; scene.add(g);
+      return { box, view, style: 'Shaded with edges', persp: false, target: st.target.clone(), dir, up: upFor(dir), halfH: st.halfH, grid: [g, '', null], dirty: true, key: '', painted: 0 };
+    }) };
+    take(split.panes[0]); rectCache = null; lastSceneTok = ''; win = null; hoverId = null; shownDoc = I().tab ? I().tab() : null;
+    buildViews(); wipe(); applyQuality(); placeViews(); applyCubeSettings(); fitViews(); finish(); return true;
+  }
+  /* everything in every view: Top, Front and Right at one scale and in line (Front under Top, Right beside Front), the 3D view for itself */
+  function fitViews(ids) {
+    if (!split) return; syncScene(); let b = bounds(ids && ids.length ? new Set(ids) : null); const empty = b.isEmpty();
+    if (empty) { const l = (W().doc && W().doc.limits) || { x1: 0, y1: 0, x2: 420, y2: 297 }; b = new THREE.Box3(new THREE.Vector3(l.x1, l.y1, 0), new THREE.Vector3(l.x2, l.y2, 0)); }
+    const c = b.getCenter(new THREE.Vector3()), pts = cornersOf(b); let h = 1e-6; const r = b.getSize(new THREE.Vector3()).length() / 2;
+    arrive(); split.panes.forEach((p, i) => inView(i, () => { if (isLevel(st.dir)) h = Math.max(h, fitH(pts, c, 1.18), r * 0.05); }));
+    split.panes.forEach((p, i) => { inView(i, () => { st.target.copy(c); st.halfH = isLevel(st.dir) ? h : Math.max(1e-6, fitH(pts, c, 1.12)); }); p.dirty = true; });
+    I().render();
+  }
+  /* Top, Front and Right kept in line: they share the middle and the scale of the one that was moved last */
+  function lineUp() {
+    if (!link || !isLevel(st.dir) || dirAnim) return;
+    split.panes.forEach((p, i) => { if (i === split.act || !isLevel(p.dir)) return; if (p.halfH === st.halfH && p.target.distanceToSquared(st.target) < 1e-18) return;
+      const t = st.target.clone(), a = [st.dir.x, st.dir.y, st.dir.z].findIndex((v) => Math.abs(v) > 0.5); t.setComponent(a, p.target.getComponent(a)); if (p.halfH === st.halfH && t.distanceToSquared(p.target) < 1e-18) return; p.target.copy(t); p.halfH = st.halfH; p.dirty = true; });
+  }
+  let paintSerial = 0;
+  function paintOthers(fresh) {
+    if (fresh) paintSerial++;
+    syncSelection(); syncPreview(); const S = W().S, w = wholeRects().cv, key = [paintSerial, lastSelOnly, hideSig(), S.grid ? 1 : 0, S.ucsIcon === false ? 0 : 1, st.quality, w.width, w.height, split.big, S.gridSize, scene.background.getHex()].join('|');
+    if (split.panes[0].size !== w.width + 'x' + w.height) { split.panes[0].size = w.width + 'x' + w.height; wipe(); for (const p of split.panes) p.dirty = true; }
+    split.panes.forEach((p, i) => {
+      if (i === split.act || !shown(i) || (!p.dirty && p.key === key)) return;
+      p.key = key; p.dirty = interacting; p.painted++; inView(i, paint);
+    });
+  }
+  /* another drawing is on the screen: the views it had, or all of it */
+  function showDrawing(doc) {      // doc: its tab
+    if (!split || !doc || doc === shownDoc) return; arrive(); stash(split.panes[split.act]);
+    if (shownDoc) viewsOfDoc.set(shownDoc, split.panes.map((p) => ({ target: p.target.clone(), halfH: p.halfH }))); shownDoc = doc;
+    const v = viewsOfDoc.get(doc); if (v && v.length === split.panes.length) { split.panes.forEach((p, i) => { p.target.copy(v[i].target); p.halfH = v[i].halfH; p.dirty = true; }); take(split.panes[split.act]); I().render(); } else { take(split.panes[split.act]); fitViews(); }
+  }
+  /* the pointer over another view: an arrow; a click there makes that view the one that is worked in */
+  function bindViews() {
+    const busy = () => panDrag || orbitDrag || zoomDrag || gizmoDrag || (win && win.drag);
+    const other = (ev) => { if (!split || busy()) return -1; const i = viewAt(ev.clientX, ev.clientY); return i === split.act ? -1 : i; };
+    canvas.addEventListener('pointerdown', (ev) => {
+      const i = other(ev); if (i < 0 || ev.button === 2) return;
+      if (I().hideMenus) I().hideMenus(); if (I().closeTextEditor) I().closeTextEditor(true);
+      activate(i); canvas.style.cursor = st.orbit ? 'grab' : ''; if (ev.button === 1) return;
+      ev.preventDefault(); ev.stopImmediatePropagation(); $('#cmd').focus({ preventScroll: true });
+    });
+    canvas.addEventListener('pointermove', (ev) => {
+      if (!split) return; const i = other(ev);
+      if (i < 0) { if (canvas.style.cursor === 'default') canvas.style.cursor = st.orbit ? 'grab' : ''; return; }
+      ev.stopImmediatePropagation(); canvas.style.cursor = 'default';
+      if (mouse.in) { mouse.in = false; hoverId = null; hoverEdge = dimTarget = null; syncHover(); drawCursor(); }
+    });
+    canvas.addEventListener('dblclick', (ev) => {
+      if (!split || ev.button !== 0 || st.orbit || req() || pickEntity(ev.clientX, ev.clientY) != null) return;
+      win = null; ev.stopImmediatePropagation(); enlarge();
+    });
+  }
+
   /* ---------------- views ---------------- */
   function upFor(d) { return Math.abs(d.z) > 0.999 ? new THREE.Vector3(0, d.z > 0 ? 1 : -1, 0) : new THREE.Vector3(0, 0, 1); }
   function enter3D() {
@@ -305,8 +466,8 @@ const View3D = (() => {
     if (!enter3D()) return false;
     const was = active();
     if (!was) syncFrom2D();
-    st.view = name;
-    if (name === 'Top' && st.style === '2D Wireframe') { if (was) syncTo2D(); finish(); return true; }
+    st.view = name; if (split) split.panes[split.act].dirty = true;
+    if (!split && name === 'Top' && st.style === '2D Wireframe') { if (was) syncTo2D(); finish(); return true; }
     if (!was && st.style === '2D Wireframe' && name !== 'Top') st.style = W().api.allEntities().some((e) => e.type === 'solid') ? 'Shaded with edges' : 'Wireframe';
     animateTo(new THREE.Vector3(...d).normalize(), opts.instant || !was);
     if (!was || opts.fit) zoomExtents(true);
@@ -320,7 +481,7 @@ const View3D = (() => {
     const d = new THREE.Vector3(...v).normalize();
     st.view = Object.entries(VIEWS).find(([, x]) => new THREE.Vector3(...x).normalize().distanceTo(d) < 1e-3)?.[0] || 'Custom';
     if (!was && st.style === '2D Wireframe') st.style = W().api.allEntities().some((e) => e.type === 'solid') ? 'Shaded with edges' : 'Wireframe';
-    if (st.view === 'Top' && st.style === '2D Wireframe') { if (was) syncTo2D(); finish(); return; }
+    if (!split && st.view === 'Top' && st.style === '2D Wireframe') { if (was) syncTo2D(); finish(); return; }
     animateTo(d, instant || !was, customUp);
     finish();
   }
@@ -333,6 +494,7 @@ const View3D = (() => {
     if (!enter3D()) return false;
     const was = active();
     if (!was) syncFrom2D();
+    if (split && name === '2D Wireframe') name = 'Wireframe';
     st.style = name;
     if (st.view === 'Top' && name === '2D Wireframe') { if (was) syncTo2D(); finish(); return true; }
     if (!was) { st.dir.set(...VIEWS[st.view] || [0, 0, 1]).normalize(); st.up.copy(upFor(st.dir)); }
@@ -343,12 +505,14 @@ const View3D = (() => {
   function finish() {
     if (!ready) return;
     const on = active(), showCube = W() && W().S && W().S.viewCube !== false;
-    canvas.hidden = !on; if (pvCanvas) pvCanvas.hidden = !on; $('#cv').style.visibility = on ? 'hidden' : '';
+    const wasOff = canvas.hidden; canvas.hidden = !on; if (wasOff !== canvas.hidden) rectCache = null; if (pvCanvas) pvCanvas.hidden = !on; $('#cv').style.visibility = on ? 'hidden' : '';
     if (vcCanvas) vcCanvas.hidden = !on || !showCube;
     if (vcHome) { vcHome.hidden = vcWcs.hidden = !on || !showCube; vcRoll.forEach((b) => { b.hidden = vcHome.hidden; }); if (vcHome.hidden) vcArrows.forEach((b) => { b.hidden = true; }); }
     const vc = $('#viewcube'); if (vc) vc.style.visibility = (on || !showCube) ? 'hidden' : '';
     // the 3D cursor / grip overlay is only redrawn while 3D is on: back in 2D it must go, or its last crosshair stays on screen
     if (ov) { ov.hidden = !on; if (!on) ov.getContext('2d').clearRect(0, 0, ov.width, ov.height); }
+    if (viewsEl) viewsEl.hidden = !on || !split;
+    const host = $('#viewport'); if (host && host.classList) host.classList.toggle('several', !!split && on);
     updateLabel();
     I().render();
   }
@@ -382,7 +546,9 @@ const View3D = (() => {
   /* Layout reads are slow right after the page changed (the dimension-text overlay does that every frame): read the viewport
      and canvas boxes once per animation frame and reuse them. */
   let rectCache = null;
-  const rects = () => { if (!rectCache) { rectCache = { vp: $('#viewport').getBoundingClientRect(), cv: canvas.getBoundingClientRect() }; requestAnimationFrame(() => { rectCache = null; }); } return rectCache; };
+  const wholeRects = () => { if (!rectCache) { rectCache = { vp: $('#viewport').getBoundingClientRect(), cv: canvas.getBoundingClientRect(), panes: [] }; requestAnimationFrame(() => { rectCache = null; }); } return rectCache; };
+  /* the box of the view being worked in: all of the drawing area, or one of several views */
+  const rects = () => { const w = wholeRects(); if (!split) return w; const i = split.act; if (!w.panes[i]) { const r = paneRect(i); w.panes[i] = { vp: r, cv: r }; } return w.panes[i]; };
   function cam() {
     const r = rects().vp, asp = r.width / Math.max(1, r.height);
     const R = Math.max(st.halfH * 4, sceneRadius() * 3, 10);
@@ -434,7 +600,7 @@ const View3D = (() => {
   /* half the height of a view at the point c that shows all of pts, with a margin; in perspective a nearer point needs more room */
   function fitH(pts, c, margin) {
     const dir = goalDir(), right = new THREE.Vector3().crossVectors(goalUp(), dir).normalize(), up = new THREE.Vector3().crossVectors(dir, right).normalize();
-    const rr = $('#viewport').getBoundingClientRect(), asp = rr.width / Math.max(1, rr.height), k = st.persp ? Math.tan(THREE.MathUtils.degToRad(20)) : 0;
+    const rr = rects().vp, asp = rr.width / Math.max(1, rr.height), k = st.persp ? Math.tan(THREE.MathUtils.degToRad(20)) : 0;
     let h = 0; for (const p of pts) { const d = p.clone().sub(c); h = Math.max(h, d.dot(dir) * k + Math.max(Math.abs(d.dot(up)), Math.abs(d.dot(right)) / asp) * margin); }
     return h;
   }
@@ -498,6 +664,7 @@ const View3D = (() => {
     leave() { dirAnim = camAnim = anim = null; st.view = 'Top'; st.dir.set(0, 0, 1); st.up.set(0, 1, 0); st.style = '2D Wireframe'; finish(); },
   };
   function updateLabel() {
+    if (split) nameViews();
     const el = $('#vpLabel'); if (!el) return;
     const sp = el.querySelectorAll('span');
     if (sp[1]) sp[1].textContent = `[${st.view === 'Custom' ? 'Custom View' : st.view}]`;
@@ -529,11 +696,20 @@ const View3D = (() => {
     applyStyle(grp);
     return grp;
   }
-  function applyStyle(o) {
+  /* With several views the same solid is shown in several styles: what a style needs is kept (keep), else shaders were built anew at every redraw */
+  function dress(o) {
+    const u = o.userData, l = u.look === st.style ? null : u.looks && u.looks.get(st.style); if (u.look === st.style) return;
+    if (!l) { applyStyle(o, true); return; }
+    const [mesh, edges, sil] = o.children; mesh.material = l.material; mesh.visible = l.faces; mesh.castShadow = mesh.receiveShadow = l.shadow;
+    for (const e of [edges, sil]) { e.material.color.copy(l.ec); e.material.transparent = l.op < 1; e.material.opacity = l.op; e.visible = l.show; }
+    u.look = st.style;
+  }
+  function applyStyle(o, keep) {
+    if (!keep && o.userData.looks) { for (const l of o.userData.looks.values()) if (l.material !== o.children[0].material) l.material.dispose(); o.userData.looks = null; }
     const T = THREE, [mesh, edges, sil] = o.children, ent = o.userData.e, c = colorOf(ent), s = st.style;
     const enh = st.quality === 'enhanced';
     const dark = new T.Color(0x14181d);
-    mesh.material.dispose();
+    if (!keep) mesh.material.dispose();
     let faces = true, ec = c, showE = true, edgeOp = 1;
     const docMats = W() && W().doc && W().doc.materials ? W().doc.materials : null;
     const renderPresets = window.Render3D && window.Render3D.PRESETS ? window.Render3D.PRESETS : null;
@@ -609,6 +785,7 @@ const View3D = (() => {
     sil.material.transparent = edgeOp < 1; sil.material.opacity = edgeOp;
     edges.visible = showE; sil.visible = showE;
     o.userData.silDir = null;
+    (o.userData.looks = o.userData.looks || new Map()).set(s, { material: mesh.material, faces, shadow: mesh.castShadow, ec: ec.clone(), op: edgeOp, show: showE }); o.userData.look = s;
   }
   /* non-indexed geometry with normals averaged across creases below `deg` */
   function creaseGeometry(m, deg) {
@@ -910,7 +1087,7 @@ const View3D = (() => {
     const ents = api.visibleEntities();
     const all2d = proxies.length ? [...proxies, ...ents] : ents;
     /* dimensions in front of a shaded solid get a thin dark outline: white lines on a light face could not be seen */
-    const halo = !st.style.includes('Wireframe') && ents.some((e) => e.type === 'solid');
+    const halo = (split ? split.panes.some((p, i) => !(i === split.act ? st : p).style.includes('Wireframe')) : !st.style.includes('Wireframe')) && ents.some((e) => e.type === 'solid');
     const tok = [I().sceneToken ? I().sceneToken() : '', (W().doc && W().doc.annoScale) || 1, S.attDisp || 'Normal', S.pdmode || 0, S.pdsize || 0, S.wipeoutFrame ? 1 : 0, S.ltScale || 1, S.lwt ? 1 : 0, halo ? 1 : 0, proxies.length].join('|');
     let changed = all2d.length !== lastEnts.length || tok !== lastSceneTok;
     if (!changed) for (let i = 0; i < all2d.length; i++) if (all2d[i] !== lastEnts[i]) { changed = true; break; }
@@ -1050,9 +1227,13 @@ const View3D = (() => {
       const ng = new THREE.BufferGeometry(); ng.setAttribute('position', new THREE.Float32BufferAttribute(noteFill.pos, 3)); ng.setAttribute('color', new THREE.Float32BufferAttribute(noteFill.col, 3));
       const nm = new THREE.Mesh(ng, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false })); nm.renderOrder = 3; g2d.add(nm);
     }
+    if (split && halo && pos.length) {      // looked at straight, what is drawn lies over the solids: a dark edge keeps a white line readable on a light face
+      const n = pos.length / 6, col3 = new Array(3 * n); for (let i = 0; i < n; i++) { col3[3 * i] = bgInk.r; col3[3 * i + 1] = bgInk.g; col3[3 * i + 2] = bgInk.b; }
+      const o = lineObject({ pos, col: col3, w: 3.4 }, null, true); o.material.depthWrite = false; o.renderOrder = 1; o.userData.line = null; o.userData.halo = o.userData.over = true; g2d.add(o);
+    }
     lastSelOnly = lastHoverOnly = null;      // highlights are copies of these segments: rebuild them too, or they stay where the object was
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(tPos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(tCol, 3));
-    lines2d = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ toneMapped: false, vertexColors: true })); g2d.add(lines2d);
+    lines2d = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ toneMapped: false, vertexColors: true })); if (split) for (const o of [...g2d.children, lines2d]) if (!o.userData.halo) o.renderOrder = 3; g2d.add(lines2d);
     seg2d = Float64Array.from(pos); segIds = ids; segCol = col;
     const b = bounds(); sceneR = b.isEmpty() ? 100 : Math.max(1, b.getSize(new THREE.Vector3()).length());
     return true;
@@ -1148,7 +1329,7 @@ const View3D = (() => {
   function syncGrid() {
     const S = W().S;
     if (!S.grid) { gridKey = ''; clearGrid(); return; }
-    const vr = $('#viewport').getBoundingClientRect(), Hpx = Math.max(1, vr.height), asp = vr.width / Hpx;
+    const vr = rects().vp, Hpx = Math.max(1, vr.height), asp = vr.width / Hpx;
     const wp = workingPlane();
     const ox = wp ? wp.o.x : 0, oy = wp ? wp.o.y : 0, oz = wp ? wp.o.z : 0;
     const ax = wp ? wp.x : V(1, 0, 0), ay = wp ? wp.y : V(0, 1, 0);
@@ -1368,9 +1549,24 @@ const View3D = (() => {
   function draw() {
     if (!active() || contextLost) return;
     if (anim) anim();
-    syncScene();
+    const fresh = syncScene();
+    if (split) { lineUp(); paintOthers(fresh); }
+    const c = paint();
+    renderPreview(c);
+    if (split) onCubeView(drawViewCube); else drawViewCube();
+    drawCursor();
+    if (anim) requestAnimationFrame(() => I().render());
+  }
+  /* one view: the scene as its camera, style and grid show it, in its own box. Returns the camera. */
+  function paint() {
     const c = cam();
     const dir = st.dir.clone();
+    if (split) {
+      for (const o of gSolids.children) dress(o);
+      const level = Math.max(Math.abs(dir.x), Math.abs(dir.y), Math.abs(dir.z)) > 0.9999, plain = level || st.style.includes('Wireframe') || st.style === 'Hidden';
+      keyLight.castShadow = !plain && st.quality === 'enhanced' && !interacting; shadowPlane.visible = keyLight.castShadow; renderer.shadowMap.autoUpdate = !plain;
+      for (const o of g2d.children) { if (o.userData.halo) o.visible = !st.style.includes('Wireframe') && (!o.userData.over || level && st.style !== 'Hidden'); o.material.depthTest = !level; }      // looking straight at the part, what is drawn is never hidden behind a solid
+    }
     let totalTris = 0;
     if (interacting) for (const o of gSolids.children) totalTris += (o.userData.m && o.userData.m.t ? o.userData.m.t.length / 3 : 0);
     if (!interacting || totalTris <= 15000) {
@@ -1409,14 +1605,11 @@ const View3D = (() => {
     rimLight.position.copy(st.target).addScaledVector(st.dir, -dist * 0.9).addScaledVector(right, -dist * 0.4).addScaledVector(up, dist * 0.85);
     rimLight.target.position.copy(st.target);
     updateLineMats();
-    renderer.setScissorTest(false);
-    renderer.setViewport(0, 0, canvas.width / renderer.getPixelRatio(), canvas.height / renderer.getPixelRatio());
-    renderer.render(scene, c);
-    renderPreview(c);
+    if (split) { const [x, y, w, h] = glBox(); renderer.setScissorTest(true); renderer.setScissor(x, y, w, h); renderer.setViewport(x, y, w, h); }
+    else { renderer.setScissorTest(false); renderer.setViewport(0, 0, canvas.width / renderer.getPixelRatio(), canvas.height / renderer.getPixelRatio()); }
+    renderer.render(scene, c); renderer.setScissorTest(false);
     drawUCS();
-    drawViewCube();
-    drawCursor();
-    if (anim) requestAnimationFrame(() => I().render());
+    return c;
   }
 
   /* ---------------- UCS icon (lower left) ---------------- */
@@ -1451,7 +1644,7 @@ const View3D = (() => {
     ucsCam.position.copy(st.dir).multiplyScalar(5); ucsCam.up.copy(st.up); ucsCam.lookAt(0, 0, 0); ucsCam.updateProjectionMatrix();
     const s = 90;
     renderer.autoClear = false;
-    renderer.setScissorTest(true); renderer.setScissor(4, 4, s, s); renderer.setViewport(4, 4, s, s);
+    renderer.setScissorTest(true); const [bx, by] = split ? glBox() : [0, 0]; renderer.setScissor(bx + 4, by + 4, s, s); renderer.setViewport(bx + 4, by + 4, s, s);
     renderer.clearDepth(); renderer.render(ucsScene, ucsCam);
     renderer.setScissorTest(false); renderer.autoClear = true;
   }
@@ -1492,6 +1685,7 @@ const View3D = (() => {
       else { vcHi.visible = true; const sc = [], ps = []; d.forEach((q) => { sc.push(q ? 0.4 : 1.2); ps.push(q ? q * 0.8 : 0); }); vcHi.scale.set(sc[0] + 0.02, sc[1] + 0.02, sc[2] + 0.02); vcHi.position.set(ps[0] + (d[0] ? d[0] * 0.01 : 0), ps[1] + (d[1] ? d[1] * 0.01 : 0), ps[2] + (d[2] ? d[2] * 0.01 : 0)); }
       I().render();
     };
+    vcWrap.addEventListener('pointerdown', () => { if (split) activate(cubeView()); }, true);
     vcCanvas.addEventListener('pointerleave', () => setHover(null));
     vcCanvas.addEventListener('pointermove', (ev) => { if (!ev.buttons) setHover(zoneAt(ev)); });
     // Home (top-left) and the coordinate-system button under the cube
@@ -1558,6 +1752,10 @@ const View3D = (() => {
       transform: `scale(${k})`, transformOrigin: `${top ? 'top' : 'bottom'} ${right ? 'right' : 'left'}` });
     vcWrap.style.setProperty('--vc-op', String(c.opacity / 100));
     vcDecor.forEach((o) => { o.visible = !!c.compass; });
+    if (split) {
+      const r = paneRect(cubeView()), w = $('#viewport').getBoundingClientRect(), q = k * 0.75;
+      Object.assign(vcWrap.style, { top: top ? r.top - w.top + 'px' : 'auto', bottom: top ? 'auto' : w.bottom - r.bottom + 'px', left: right ? 'auto' : r.left - w.left + 'px', right: right ? w.right - r.right + 'px' : 'auto', transform: `scale(${q})` });
+    }
     if (vcWcs) vcWcs.style.display = c.wcs ? '' : 'none';
     if (I() && I().render) I().render();
   }
@@ -2489,6 +2687,7 @@ const View3D = (() => {
     x.restore();
   }
   function bindEvents() {
+    bindViews();
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('dblclick', (ev) => {
       if (ev.button !== 0 || st.orbit) return;
@@ -2745,15 +2944,18 @@ const View3D = (() => {
     window.addEventListener('blur', onWinBlur);
     canvas.addEventListener('wheel', (ev) => {
       ev.preventDefault();
-      beginInteract(); settleCam();
+      if (split) { const i = viewAt(ev.clientX, ev.clientY); if (i >= 0 && i !== split.act) { inView(i, () => wheelZoom(ev)); split.panes[i].dirty = true; I().render(); return; } }
+      beginInteract(); settleCam(); wheelZoom(ev);
+      I().render();
+      endInteractSoon();
+    }, { passive: false });
+    const wheelZoom = (ev) => {
       const k = Math.exp(ev.deltaY * (ev.deltaMode === 1 ? 0.05 : 0.0015));
       const before = planeAtTarget(ev.clientX, ev.clientY);
       st.halfH = Math.max(1e-6, st.halfH * k);
       const after = planeAtTarget(ev.clientX, ev.clientY);
       st.target.add(before.sub(after));
-      I().render();
-      endInteractSoon();
-    }, { passive: false });
+    };
     canvas.addEventListener('auxclick', (ev) => { if (ev.button === 1 && ev.detail === 2) zoomExtents(); });
     onDocKey = (ev) => {
       const ae = document.activeElement;
@@ -2850,7 +3052,7 @@ const View3D = (() => {
     if (!ov) { ov = document.createElement('canvas'); ov.id = 'cv3dov'; $('#viewport').appendChild(ov); }
     const r = rects().cv, dpr = window.devicePixelRatio || 1;
     ov.hidden = !active();
-    if (ov.width !== Math.round(r.width * dpr) || ov.height !== Math.round(r.height * dpr)) { ov.width = Math.round(r.width * dpr); ov.height = Math.round(r.height * dpr); ov.style.width = r.width + 'px'; ov.style.height = r.height + 'px'; }
+    if (ov.width !== Math.round(r.width * dpr) || ov.height !== Math.round(r.height * dpr)) { if (split) placeViews(); ov.width = Math.round(r.width * dpr); ov.height = Math.round(r.height * dpr); ov.style.width = r.width + 'px'; ov.style.height = r.height + 'px'; }
     const x = ov.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, r.width, r.height);
     drawHover(x); drawFlatPreview(x);
     const sel = W().selection;
@@ -2963,7 +3165,7 @@ const View3D = (() => {
   /* programmatic navigation for the steering wheel (pixel deltas) */
   function navPan(dx, dy) {
     if (!enter3D()) return; beginInteract();
-    const k = 2 * st.halfH / Math.max(1, canvas.clientHeight);
+    const k = 2 * st.halfH / Math.max(1, rects().cv.height);
     const right = new THREE.Vector3().crossVectors(st.up, st.dir).normalize(), up = new THREE.Vector3().crossVectors(st.dir, right).normalize();
     st.target.addScaledVector(right, -dx * k).addScaledVector(up, dy * k); I().render(); endInteractSoon();
   }
@@ -2972,7 +3174,7 @@ const View3D = (() => {
   function navCenter(cx, cy) { if (!enter3D()) return; const p = planeAtTarget(cx, cy); st.target.copy(p); I().render(); }
   function navWalk(dx, dy) {   // forward/back along the ground, turn left/right about the vertical axis through the target
     if (!enter3D()) return; beginInteract();
-    const k = 2 * st.halfH / Math.max(1, canvas.clientHeight), Z = new THREE.Vector3(0, 0, 1);
+    const k = 2 * st.halfH / Math.max(1, rects().cv.height), Z = new THREE.Vector3(0, 0, 1);
     const fwd = new THREE.Vector3(-st.dir.x, -st.dir.y, 0); if (fwd.lengthSq() < 1e-9) fwd.copy(st.up).setZ(0); fwd.normalize();
     st.target.addScaledVector(fwd, -dy * k);
     if (dx) { st.dir.applyAxisAngle(Z, -dx * 0.006); st.up.applyAxisAngle(Z, -dx * 0.006); st.dir.normalize(); }
@@ -2986,7 +3188,7 @@ const View3D = (() => {
     if (Math.abs(nd.z) < 0.999) st.dir.copy(nd);
     st.dir.normalize(); st.target.copy(eye).addScaledVector(st.dir, -L); st.view = 'Custom'; I().render(); updateLabel(); endInteractSoon();
   }
-  function navUpDown(dy) { if (!enter3D()) return; beginInteract(); st.target.z += -dy * 2 * st.halfH / Math.max(1, canvas.clientHeight); I().render(); endInteractSoon(); }
+  function navUpDown(dy) { if (!enter3D()) return; beginInteract(); st.target.z += -dy * 2 * st.halfH / Math.max(1, rects().cv.height); I().render(); endInteractSoon(); }
   function snapshot() { return { dir: st.dir.toArray(), up: st.up.toArray(), target: st.target.toArray(), halfH: st.halfH, view: st.view }; }
   function restore(sn) { st.dir.fromArray(sn.dir); st.up.fromArray(sn.up); st.target.fromArray(sn.target); st.halfH = sn.halfH; st.view = sn.view; dirAnim = camAnim = null; I().render(); updateLabel(); }
   function setPersp(on) { if (!enter3D()) return; if (on && !active()) { syncFrom2D(); st.view = DEFAULT_VIEW; st.dir.set(...VIEWS[DEFAULT_VIEW]).normalize(); st.up.copy(upFor(st.dir)); if (st.style === '2D Wireframe') st.style = 'Shaded with edges'; } st.persp = !!on; finish(); }
@@ -3005,7 +3207,7 @@ const View3D = (() => {
     if (Array.isArray(s.up) && s.up.length === 3) st.up.set(s.up[0], s.up[1], s.up[2]).normalize();
     if (typeof s.halfH === 'number' && s.halfH > 1e-9) st.halfH = s.halfH;
     if (s.persp != null) st.persp = !!s.persp;
-    if (s.tw && s.th) { const H = Math.max(1, canvas.clientHeight || 1), aspect = Math.max(0.1, (canvas.clientWidth || 1) / H); st.halfH = Math.max(st.halfH, (s.th || 1) / 2, ((s.tw || 1) / 2) / aspect); }
+    if (s.tw && s.th) { const H = Math.max(1, rects().cv.height || 1), aspect = Math.max(0.1, (rects().cv.width || 1) / H); st.halfH = Math.max(st.halfH, (s.th || 1) / 2, ((s.tw || 1) / 2) / aspect); }
     dirAnim = camAnim = null; I().render();
   }
   function dispose() {
@@ -3025,7 +3227,7 @@ const View3D = (() => {
     if (vcCanvas && vcCanvas.parentNode) vcCanvas.remove();
     if (vcHome) vcHome.remove(); if (vcWcs) vcWcs.remove(); vcRoll.concat(vcArrows).forEach((b) => b.remove()); vcRoll = []; vcArrows = []; if (vcWrap) vcWrap.remove(); vcWrap = null; vcDecor = []; vcHome = vcWcs = vcHi = null;
     if (ov && ov.parentNode) ov.remove();
-    canvas = null; vcCanvas = null; ov = null;
+    canvas = null; vcCanvas = null; ov = null; split = null; if (viewsEl) viewsEl.remove(); viewsEl = null;
     ready = false;
   }
 
@@ -3042,7 +3244,7 @@ const View3D = (() => {
       if (from) return same ? F(r, u) : F(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0));
       return { o, k, dir: st.dir.clone(), up: st.up.clone(), face: F(r, u), flat: F(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)), same: (f) => Math.abs(f.dir.dot(st.dir) - 1) < 1e-10 && Math.abs(f.up.dot(st.up) - 1) < 1e-10 };
     },
-    get halo() { return g2d ? g2d.children.some((o) => o.userData.halo) : false; },
+    get halo() { return g2d ? !(split && st.style.includes('Wireframe')) && g2d.children.some((o) => o.userData.halo) : false; },
     /* what the 3D scene holds for the drawing's lines: segment count and how many of each colour (used by tests) */
     sceneStats() {
       const out = { segments: segIds.length, colours: {}, fillTriangles: 0, images: 0, toneMapped: false, dashed: 0, wide: 0, drawn: 0 };
@@ -3056,6 +3258,9 @@ const View3D = (() => {
     get state() { return { view: st.view, style: st.style, quality: st.quality, persp: st.persp, dir: st.dir ? st.dir.toArray() : [0, 0, 1], up: st.up ? st.up.toArray() : [0, 1, 0], target: st.target ? st.target.toArray() : [0, 0, 0], halfH: st.halfH }; },
     VIEWS, STYLES, QUALITIES, DEFAULT_VIEW, WS_VIEW, navPan, navOrbit, navZoom, navCenter, navWalk, navLook, navUpDown, snapshot, restore, openCubeSettings, applyCubeSettings, active, still: () => !anim, init, draw, setView, setStyle, setQuality, setDir, setPersp, setOrbit, zoomExtents, labelMenus, dispose,
     toggleCube, syncVisibility, clearTransient, setState,
+    setSplit, fitViews, activate, solidView, showDrawing, enlarge, inView, setLink: (on) => { link = !!on; if (split) { fitViews(); } return link; },
+    get split() { return split ? { kind: split.kind, active: split.act, big: split.big, link, views: split.panes.map((p, i) => { const s = i === split.act ? st : p; return { name: viewName(i), view: s.view, style: s.style, halfH: s.halfH, target: s.target.toArray(), dir: s.dir.toArray(), rect: paneRect(i), painted: p.painted }; }) } : null; },
+    origin: () => { const r = ready ? rects().cv : null, w = r && wholeRects().cv; return r ? [r.left - w.left, r.top - w.top] : [0, 0]; },
     SOLID_CMDS, zoomer, screenRect,
     workingPlane, planeForPoint, dynPlane: () => (active() ? lastDynPlane : null),
     dimTarget: () => dimTarget, ctrlHeld: () => !!mouse.ctrl,

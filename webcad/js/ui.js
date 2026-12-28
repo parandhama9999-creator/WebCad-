@@ -200,6 +200,7 @@ const UI = (() => {
     xref: '<path d="M5 2h7l4 4v12H5z"/><path d="M12 2v4h4"/><path class="a" d="M7.5 9l5 6M12.5 9l-5 6"/>',
     layoutnew: '<rect x="2" y="4" width="13" height="11"/><rect class="a" x="4" y="6" width="6" height="5"/><path class="g" d="M16 12v6M13 15h6"/>',
     pagesetup: '<rect x="4" y="2" width="12" height="16"/><path class="a" d="M7 6h6M7 9h6M7 12h3"/><circle cx="14" cy="15" r="2.5" class="y"/>',
+    views4: '<rect x="2" y="2.5" width="16" height="15" rx="1"/><path d="M10 2.5v15M2 10h16"/><path class="a" d="M14 4.2l2.4 1.2v2L14 8.6l-2.4-1.2v-2z"/>',
     mview: '<rect x="2" y="3" width="16" height="14"/><rect class="a" x="4.5" y="5.5" width="11" height="9"/><path d="M6 12l3-3 2 2 3-3" opacity=".7"/>',
     mspace: '<rect x="2" y="3" width="16" height="14"/><rect class="a" x="4.5" y="5.5" width="11" height="9" stroke-width="2.2"/>',
     publish: '<rect x="5" y="2" width="11" height="13"/><rect x="3" y="4" width="11" height="13" fill="#3b4452"/><path class="a" d="M6 9h5M6 12h5"/><text x="8.5" y="7.2" font-size="3.6" font-weight="700" text-anchor="middle" stroke="none" class="tfr">PDF</text>',
@@ -614,8 +615,9 @@ const UI = (() => {
         L('NAVBAR', 'Navigation\nBar', 'navbar', 'Shows or hides the navigation bar.'),
       ] },
       { name: 'Model Viewports', items: [
-        L('VPORTS', 'Viewport\nConfiguration', 'mview', 'Controls the number and layout of viewports in model space.'),
-        { t: 'col', items: [S('VPORTS:SINGLE', 'Single', 'mview', 'Returns to a single viewport.'), S('VPORTS:2H', 'Two: Horizontal', 'mview', 'Splits into two horizontal viewports.'), S('VPORTS:2V', 'Two: Vertical', 'mview', 'Splits into two vertical viewports.')] },
+        L('VPORTS:4', '4 Views', 'views4', 'Shows Top, Front, Right and 3D together. What is drawn in one shows in all.'),
+        L('VPORTS', 'Viewport\nConfiguration', 'mview', 'Chooses how many views the model is shown in.'),
+        { t: 'col', items: [S('VPORTS:SINGLE', 'Single', 'mview', 'One large drawing area.'), S('VPORTS:2H', 'Two: Horizontal', 'mview', 'Top above Front.'), S('VPORTS:2V', 'Two: Vertical', 'mview', 'Front beside 3D.')] },
       ] },
       { name: 'Palettes', items: [
         L('PROPERTIES', 'Properties', 'props', 'Shows the Properties palette (Ctrl+1).'),

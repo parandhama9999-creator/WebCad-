@@ -1541,6 +1541,16 @@
     "options": []
   },
   {
+    "name": "FOURVIEWS",
+    "aliases": [],
+    "description": "Switches between 4 Views (Top, Front, Right and 3D together) and one large drawing area",
+    "options": [
+      "Top",
+      "Front",
+      "Right and 3D together"
+    ]
+  },
+  {
     "name": "GDTCLASS",
     "aliases": [],
     "description": "Class of the geometrical tolerances that 3DTO2D proposes: H, K, L or none; the sheet that is shown is renewed",
@@ -3416,6 +3426,12 @@
       "VP"
     ],
     "description": "Sets the 3D viewing direction from a point or two angles",
+    "options": []
+  },
+  {
+    "name": "VPORTS",
+    "aliases": [],
+    "description": "Shows the model in one, two, three or four views at once; makes one large, fits all, or keeps Top, Front and Right in line",
     "options": []
   },
   {
