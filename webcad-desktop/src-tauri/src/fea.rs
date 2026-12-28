@@ -592,6 +592,16 @@ where
     Ok(result)
 }
 
+/// Factor from the forces CalculiX prints to the forces of the whole part. An axisymmetric model is
+/// expanded to a 2 degree slice and its forces are those of the slice: 360 / 2 = 180 times too small.
+pub fn force_scale(inp_text: &str) -> f64 {
+    let axisym = inp_text.lines().any(|l| {
+        let l = l.to_ascii_uppercase().replace(' ', "");
+        l.starts_with("*ELEMENT,") && l.contains("TYPE=CAX")
+    });
+    if axisym { 180.0 } else { 1.0 }
+}
+
 /// Run CalculiX `ccx` inside an isolated temp dir on `inp_text` (no shell strings).
 pub fn run_ccx_deck<F>(
     ccx_path: &Path,
@@ -668,6 +678,10 @@ where
     if dat_path.exists() {
         if let Ok(dat_text) = std::fs::read_to_string(&dat_path) {
             result.forces = parse_dat_forces(&dat_text);
+            let scale = force_scale(inp_text);
+            for f in &mut result.forces {
+                f.force_kn *= scale;
+            }
         }
     }
     result.elapsed_ms = started.elapsed().as_millis() as u64;
@@ -700,6 +714,12 @@ mod tests {
         assert!((pts[0].time - 0.5).abs() < 1e-6);
         assert!((pts[0].force_kn - 125.0).abs() < 1e-4);
         assert!((pts[1].force_kn - 250.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn axisymmetric_forces_are_for_the_whole_part() {
+        assert_eq!(force_scale("*HEADING\n*Element, type=CAX4, ELSET=E\n1, 1, 2, 3, 4\n"), 180.0);
+        assert_eq!(force_scale("*ELEMENT, TYPE=C3D4, ELSET=E\n** TYPE=CAX4 only in a comment\n"), 1.0);
     }
 
     #[test]

@@ -19,14 +19,17 @@ const FormingStudio = (() => {
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
   ));
 
-  /* ================= Material Library (cold-forming Hollomon constants) ================= */
+  /* ================= Material Library (cold-forming Hollomon constants) =================
+   * Annealed, room temperature. K and n belong together with the yield and tensile strength of the same row:
+   * the curve itself gives a tensile strength of K*(n/e)^n, and that has to agree with uts (checked in the tests).
+   * Typical values: a mill certificate of the bar in hand is always better. */
   const MATERIALS = {
-    C1018:     { key: 'C1018',     name: 'Carbon Steel 1018',  K: 530,  n: 0.26, density: 7.87, yieldMPa: 310, uts: 440, costKg: 1.15, color: '#38bdf8' },
-    SS304:     { key: 'SS304',     name: 'Stainless 304',      K: 1275, n: 0.45, density: 8.00, yieldMPa: 215, uts: 515, costKg: 3.40, color: '#f97316' },
-    Ti6Al4V:   { key: 'Ti6Al4V',   name: 'Titanium Ti-6Al-4V', K: 1180, n: 0.14, density: 4.43, yieldMPa: 880, uts: 950, costKg: 28.0, color: '#a855f7' },
+    C1018:     { key: 'C1018',     name: 'Carbon Steel 1018 (annealed)', K: 620, n: 0.25, density: 7.87, yieldMPa: 220, uts: 341, costKg: 1.15, color: '#38bdf8' },
+    SS304:     { key: 'SS304',     name: 'Stainless 304 (annealed)', K: 1275, n: 0.45, density: 8.00, yieldMPa: 215, uts: 515, costKg: 3.40, color: '#f97316' },
+    Ti6Al4V:   { key: 'Ti6Al4V',   name: 'Titanium Ti-6Al-4V (annealed)', K: 1160, n: 0.05, density: 4.43, yieldMPa: 880, uts: 950, costKg: 28.0, color: '#a855f7' },
     Al6061:    { key: 'Al6061',    name: 'Aluminium 6061-O',   K: 205,  n: 0.20, density: 2.70, yieldMPa: 55,  uts: 125, costKg: 3.10, color: '#22c55e' },
-    BrassC260: { key: 'BrassC260', name: 'Brass C260',         K: 895,  n: 0.49, density: 8.53, yieldMPa: 110, uts: 325, costKg: 6.20, color: '#eab308' },
-    CopperC110:{ key: 'CopperC110',name: 'Copper C110',        K: 315,  n: 0.54, density: 8.94, yieldMPa: 70,  uts: 210, costKg: 8.90, color: '#ef4444' },
+    BrassC260: { key: 'BrassC260', name: 'Brass C260 (annealed)', K: 900,  n: 0.49, density: 8.53, yieldMPa: 110, uts: 325, costKg: 6.20, color: '#eab308' },
+    CopperC110:{ key: 'CopperC110',name: 'Copper C110 (annealed)', K: 400,  n: 0.30, density: 8.94, yieldMPa: 70,  uts: 210, costKg: 8.90, color: '#ef4444' },
   };
   const MAT_KEYS = Object.keys(MATERIALS);
   const TOOLING_ROLES = ['Upper Punch', 'Lower Die Insert', 'Shrink Ring', 'Ejector Pin', 'Workpiece / Billet', 'Unassigned'];
@@ -54,7 +57,7 @@ const FormingStudio = (() => {
       id: 'extrude', title: 'Forward Extrusion', desc: 'Shank diameter reduction through conical die with reduction-limit check.',
       d0: 16, l0: 34, matKey: 'SS304', tempC: 20,
       stages: [
-        { name: 'Stage 1 — Forward Extrude', mode: 'extrude', reduction: 0.44, dExit: 12, friction: 0.07, pressType: 'mechanical', capacityKN: 1500, strokeMm: 90, spm: 70 },
+        { name: 'Stage 1 — Forward Extrude', mode: 'extrude', reduction: 0.44, dExit: 12, pushFrac: 0.5, friction: 0.07, pressType: 'mechanical', capacityKN: 1500, strokeMm: 90, spm: 70 },
         { name: 'Stage 2 — Light Heading', mode: 'heading', reduction: 0.42, dExit: 12, friction: 0.09, pressType: 'mechanical', capacityKN: 1500, strokeMm: 90, spm: 70 },
       ],
     },
@@ -84,6 +87,8 @@ const FormingStudio = (() => {
       mode,
       reduction: clamp(num(s.reduction, 0.45), 0.05, 0.85),
       dExit: clamp(num(s.dExit, 8), 1, 500),
+      pushFrac: clamp(num(s.pushFrac, 0.5), 0.05, 1),
+      anneal: s.anneal === true,
       friction: clamp(num(s.friction, 0.10), 0.0, 0.50),
       pressType,
       capacityKN: clamp(num(s.capacityKN, 1000), 10, 50000),
@@ -131,10 +136,50 @@ const FormingStudio = (() => {
     return clamp(1.0 - 0.65 * t, 0.30, 1.0);
   }
 
+  /* Flow stress at the total true strain eps (strain of earlier stages included) */
   function flowStress(eps, mat, tempC = 20) {
-    const e = Math.max(0.001, eps);
-    const sig = mat.K * Math.pow(e, mat.n) * tempSofteningFactor(tempC);
-    return Math.max(mat.yieldMPa * 0.5 * tempSofteningFactor(tempC), sig);
+    return Math.max(mat.yieldMPa, mat.K * Math.pow(Math.max(0, eps), mat.n)) * tempSofteningFactor(tempC);
+  }
+
+  /* Mean flow stress while the total strain grows from e0 to e1 */
+  function meanFlowStress(e0, e1, mat, tempC = 20) {
+    const steps = 40;
+    if (!(e1 > e0)) return flowStress(e0, mat, tempC);
+    let sum = 0;
+    for (let i = 0; i < steps; i++) sum += flowStress(e0 + ((e1 - e0) * (i + 0.5)) / steps, mat, tempC);
+    return sum / steps;
+  }
+
+  /* Pressure on a flat die face over a disc (slab method): it grows from the flow stress at the rim to the
+   * centre; the friction stress is mu * pressure, but never more than the shear strength of the metal. */
+  function discPressure(sig, mu, r, h) {
+    const k = sig / Math.sqrt(3);
+    const a = (2 * mu) / h;
+    if (a * r < 1e-6) return { mean: sig, peak: sig };
+    const xs = Math.max(0, Math.log(k / (mu * sig)) / a);
+    const x1 = Math.min(r, xs);
+    const p1 = sig * Math.exp(a * x1);
+    let half = a * r < 1e-3
+      ? sig * (r * r) * 0.5 * (1 + (a * r) / 3)
+      : p1 * ((r - x1) / a + 1 / (a * a)) - sig * (r / a + 1 / (a * a));
+    let peak = p1;
+    if (r > xs) {
+      const w = r - xs, slope = (2 * k) / h;
+      half += p1 * w * w * 0.5 + (slope * w * w * w) / 6;
+      peak = p1 + slope * w;
+    }
+    return { mean: (2 * half) / (r * r), peak };
+  }
+
+  /* Ram pressure of forward extrusion with the length L still in the container:
+   * mean flow stress * (0.8 + 1.5 * strain) at the die, plus the friction on the container wall
+   * (mu * pressure, at most half the flow stress: that limit is the usual textbook term 2L/D). */
+  function ramPressure(yMean, epsStage, mu, L, D) {
+    const p0 = yMean * (0.8 + 1.5 * epsStage);
+    if (mu <= 0) return p0;
+    const pLim = yMean / (2 * mu);
+    const xs = pLim > p0 ? (Math.log(pLim / p0) * D) / (4 * mu) : 0;
+    return L <= xs ? p0 * Math.exp((4 * mu * L) / D) : Math.max(p0, pLim) + ((L - xs) * 2 * yMean) / D;
   }
 
   function calcBillet(d0, l0, matKey = 'C1018') {
@@ -162,6 +207,7 @@ const FormingStudio = (() => {
     const tempC = clamp(num(p.tempC, 20), -40, 1200);
     const mode = ['upset', 'heading', 'extrude'].includes(p.mode) ? p.mode : 'upset';
     const f = clamp(num(frac, 1), 0, 1);
+    const eps0 = Math.max(0, num(p.eps0, 0));
 
     const area0 = Math.PI * d0 * d0 * 0.25;
     const vol = area0 * l0;
@@ -171,18 +217,22 @@ const FormingStudio = (() => {
       const area1 = Math.PI * d1 * d1 * 0.25;
       const areaRed = clamp(1 - area1 / area0, 0.01, 0.95);
       const epsFull = Math.log(area0 / area1);
-      const eps = epsFull * Math.max(0.02, f);
-      const sig = flowStress(epsFull, mat, tempC);
-      const h = l0 * (1 - 0.5 * f);
-      const fricFactor = 1 + (2 * mu * l0 * (1 - 0.4 * f)) / Math.max(1, d0);
-      const ramFactor = 0.8 + 1.5 * epsFull;
-      const diePressureMPa = sig * fricFactor * ramFactor;
-      const steadyKN = (diePressureMPa * area0) / 1000;
-      const ramp = f < 0.15 ? (f / 0.15) : (f > 0.9 ? 1 + (f - 0.9) * 1.2 : 1.0);
-      const forceKN = f <= 0 ? 0 : steadyKN * ramp;
-      const travelMm = l0 * 0.5 * f;
-      const workKJ = (steadyKN * 0.92 * travelMm) / 1000;
-      return { mode, h, d: d1, strokeMm: travelMm, eps, sig, area: area0, areaRed, fricFactor, forceKN, workKJ, diePressureMPa };
+      const push = l0 * clamp(num(p.pushFrac, 0.5), 0.05, 1);
+      const yMean = meanFlowStress(eps0, eps0 + epsFull, mat, tempC);
+      const travelMm = push * f;
+      const headLen = l0 - travelMm;
+      const shankLen = travelMm * (area0 / area1);
+      const ram = ramPressure(yMean, epsFull, mu, headLen, d0);
+      const forceKN = ((ram * area0) / 1000) * Math.min(1, f / 0.04);
+      let workKJ = 0;
+      for (let i = 0; i < 24; i++) workKJ += (ramPressure(yMean, epsFull, mu, l0 - (travelMm * (i + 0.5)) / 24, d0) * area0 * travelMm) / 24 / 1e6;
+      const peakPressureMPa = ramPressure(yMean, epsFull, mu, l0, d0);
+      return {
+        mode, h: headLen, d: d1, headLen, shankLen, strokeMm: travelMm,
+        eps: f > 0 ? epsFull : 0, totalEps: eps0 + (f > 0 ? epsFull : 0), sig: flowStress(eps0 + epsFull, mat, tempC),
+        area: area0, areaRed, fricFactor: ram / (yMean * (0.8 + 1.5 * epsFull)), forceKN, workKJ,
+        avgPressureMPa: ram, diePressureMPa: peakPressureMPa, peakForceKN: (peakPressureMPa * area0) / 1000,
+      };
     }
 
     const red = clamp(num(p.reduction, 0.50), 0.05, 0.85);
@@ -192,10 +242,10 @@ const FormingStudio = (() => {
     const d = Math.sqrt((4 * area) / Math.PI);
     const r = d * 0.5;
     const eps = Math.max(0, Math.log(l0 / h));
-    const sig = flowStress(eps, mat, tempC);
-    const fricFactor = 1 + (2 * mu * r) / (3 * h);
-    const forceKN = f <= 0 ? 0 : (sig * area * fricFactor) / 1000;
-    const diePressureMPa = sig * (mode === 'heading' ? (1.15 + mu * 1.5) : (1.0 + mu));
+    const sig = flowStress(eps0 + eps, mat, tempC);
+    const press = discPressure(sig, mu, r, h);
+    const fricFactor = press.mean / sig;
+    const forceKN = f <= 0 ? 0 : (press.mean * area) / 1000;
 
     /* Trapezoidal work integral in kJ */
     let workKJ = 0;
@@ -209,14 +259,17 @@ const FormingStudio = (() => {
         const ai = vol / hi;
         const ri = Math.sqrt(ai / Math.PI);
         const ei = Math.max(0, Math.log(l0 / hi));
-        const si = flowStress(ei, mat, tempC);
-        const ffi = 1 + (2 * mu * ri) / (3 * hi);
-        const forcei = (si * ai * ffi) / 1000;
+        const si = flowStress(eps0 + ei, mat, tempC);
+        const forcei = (discPressure(si, mu, ri, hi).mean * ai) / 1000;
+        if (i === 1) prevF = (discPressure(flowStress(eps0, mat, tempC), mu, d0 * 0.5, l0).mean * area0) / 1000;
         workKJ += 0.5 * (prevF + forcei) * ds / 1000;
         prevF = forcei;
       }
     }
-    return { mode, h, d, strokeMm, eps, sig, area, areaRed: 1 - h / l0, fricFactor, forceKN, workKJ, diePressureMPa };
+    return {
+      mode, h, d, strokeMm, eps, totalEps: eps0 + eps, sig, area, areaRed: 1 - h / l0, fricFactor, forceKN, workKJ,
+      avgPressureMPa: press.mean, diePressureMPa: press.peak, peakForceKN: forceKN,
+    };
   }
 
   function calcForceCurve(params, samples = 40) {
@@ -233,55 +286,79 @@ const FormingStudio = (() => {
   function calcMultiStage(project) {
     const proj = sanitizeProject(project);
     const billet = calcBillet(proj.d0, proj.l0, proj.matKey);
-    let curD = proj.d0;
-    let curL = proj.l0;
+    /* The part as cylinders from the head end to the tip, each with the strain it has got so far.
+     * Heading and upsetting work on the head end, extrusion works on the tip. */
+    let segs = [{ d: proj.d0, l: proj.l0, eps: 0 }];
+    const partText = (list) => list.map((g) => `\u00d8${g.d.toFixed(1)}\u00d7${g.l.toFixed(1)}`).join(' + ');
     const stages = [];
     for (let i = 0; i < proj.stages.length; i++) {
       const st = proj.stages[i];
+      if (st.anneal) segs = segs.map((g) => ({ ...g, eps: 0 }));
+      const extrude = st.mode === 'extrude';
+      const at = extrude ? segs.length - 1 : 0;
+      const seg = segs[at];
+      const partIn = partText(segs);
       const stepParams = {
         matKey: proj.matKey,
         tempC: proj.tempC,
-        d0: curD,
-        l0: curL,
+        d0: seg.d,
+        l0: seg.l,
+        eps0: seg.eps,
         mode: st.mode,
         reduction: st.reduction,
-        dExit: st.mode === 'extrude' ? Math.min(st.dExit, curD * 0.98) : curD,
+        dExit: extrude ? Math.min(st.dExit, seg.d * 0.98) : seg.d,
+        pushFrac: st.pushFrac,
         friction: st.friction,
       };
       const curve = calcForceCurve(stepParams, 32);
       const end = calcStep(stepParams, 1);
-      const peakForceKN = curve.reduce((m, c) => Math.max(m, c.forceKN), 0);
+      const peakForceKN = curve.reduce((m, c) => Math.max(m, c.forceKN), end.peakForceKN);
       const utilPct = (peakForceKN / Math.max(1, st.capacityKN)) * 100;
-      const stageUpset = curL / Math.max(0.5, curD);
+      const stageUpset = seg.l / Math.max(0.5, seg.d);
       let status = 'PASS';
       const notes = [];
-      if (utilPct > 100) { status = 'RISK'; notes.push('Press overloaded (>100%)'); }
-      else if (utilPct > 85) { status = 'WARN'; notes.push('High press load (>85%)'); }
-      if (st.mode !== 'extrude' && stageUpset > 4.5 && i === 0 && proj.stages.length < 2) {
-        status = 'RISK'; notes.push(`Upset ratio ${stageUpset.toFixed(2)} > 4.5 (buckling risk)`);
-      } else if (st.mode !== 'extrude' && stageUpset > 2.3 && proj.stages.length < 2) {
-        if (status === 'PASS') status = 'WARN';
-        notes.push(`Upset ratio ${stageUpset.toFixed(2)} > 2.3 (consider 2-blow)`);
+      const mark = (level, text) => { if (level === 'RISK' || status === 'PASS') status = level; notes.push(text); };
+      if (utilPct > 100) mark('RISK', 'Press overloaded (>100%)');
+      else if (utilPct > 85) mark('WARN', 'High press load (>85%)');
+      if (!extrude) {
+        /* Free length that can be upset without bending: about 2.3 d in one blow, 4.5 d in two, 6.5 d in three */
+        let blows = 0;
+        while (i + blows < proj.stages.length && proj.stages[i + blows].mode !== 'extrude') blows++;
+        const ratio = stageUpset.toFixed(2);
+        if (blows === 1 && stageUpset > 4.5) mark('RISK', `Upset ratio ${ratio} > 4.5 (buckling risk, needs three blows)`);
+        else if (blows === 1 && stageUpset > 2.3) mark('WARN', `Upset ratio ${ratio} > 2.3 (buckling: use two blows)`);
+        else if (blows === 2 && stageUpset > 4.5) mark('RISK', `Upset ratio ${ratio} > 4.5 for two blows (buckling risk)`);
+        else if (blows >= 3 && stageUpset > 6.5) mark('RISK', `Upset ratio ${ratio} > 6.5 (buckling risk)`);
+        else if (blows >= 3 && stageUpset > 4.5) mark('WARN', `Upset ratio ${ratio} > 4.5 (only with well-guided tools)`);
       }
-      if (st.mode === 'extrude' && end.areaRed > 0.70) {
-        if (status === 'PASS') status = 'WARN';
-        notes.push(`Area reduction ${(end.areaRed * 100).toFixed(1)}% > 70%`);
-      }
-      if (!notes.length) notes.push('Within cold-forming safe envelope');
+      if (extrude && st.dExit >= seg.d) mark('RISK', `Exit \u00d8${st.dExit.toFixed(1)} is not smaller than the \u00d8${seg.d.toFixed(1)} that goes in`);
+      if (extrude && end.areaRed > 0.70) mark('WARN', `Area reduction ${(end.areaRed * 100).toFixed(1)}% > 70%`);
+      if (!notes.length) notes.push('Within the checked limits (press load, upset ratio, area reduction)');
+      if (st.mode === 'heading') notes.push('Load of an open head: a closed cavity or recess needs more');
+      if (proj.tempC > 120) notes.push('Effect of the temperature is only a rough estimate');
+      const made = extrude
+        ? [{ d: seg.d, l: end.headLen, eps: seg.eps }, { d: end.d, l: end.shankLen, eps: end.totalEps }].filter((g) => g.l > 1e-6)
+        : [{ d: end.d, l: end.h, eps: end.totalEps }];
+      segs = [...segs.slice(0, at), ...made, ...segs.slice(at + 1)];
       stages.push({
         index: i + 1,
         name: st.name,
         mode: st.mode,
-        inD: curD,
-        inL: curL,
+        inD: seg.d,
+        inL: seg.l,
         outD: end.d,
-        outH: end.h,
+        outH: extrude ? end.shankLen : end.h,
+        partIn,
+        partOut: partText(segs),
+        volumeOutMm3: segs.reduce((v, g) => v + (Math.PI * g.d * g.d * g.l) / 4, 0),
         peakForceKN,
         capacityKN: st.capacityKN,
         utilPct,
         energyKJ: end.workKJ,
-        maxStrain: end.eps,
+        stageStrain: end.eps,
+        maxStrain: end.totalEps,
         maxStressMPa: end.sig,
+        avgPressureMPa: end.avgPressureMPa,
         diePressureMPa: end.diePressureMPa,
         areaRedPct: end.areaRed * 100,
         status,
@@ -289,8 +366,6 @@ const FormingStudio = (() => {
         curve,
         params: stepParams,
       });
-      curD = end.d;
-      curL = end.h;
     }
     const totalEnergyKJ = stages.reduce((s, r) => s + r.energyKJ, 0);
     const overallStatus = stages.some((s) => s.status === 'RISK') ? 'RISK' : stages.some((s) => s.status === 'WARN') ? 'WARN' : 'PASS';
@@ -319,12 +394,12 @@ const FormingStudio = (() => {
       ['Project', proj.name, 'Material', mat.name, 'Billet d0 (mm)', proj.d0, 'Billet l0 (mm)', proj.l0, 'Temp (C)', proj.tempC].map(csvCell).join(','),
       ['Mass (g)', sum.billet.massG.toFixed(2), 'Upset Ratio', sum.billet.upsetRatio.toFixed(2), 'Buckling', sum.billet.bucklingStatus, 'Overall', sum.overallStatus].map(csvCell).join(','),
       '',
-      ['Stage', 'Name', 'Mode', 'In D (mm)', 'In L (mm)', 'Out D (mm)', 'Out H (mm)', 'Peak Force (kN)', 'Capacity (kN)', 'Util (%)', 'Energy (kJ)', 'Max Strain', 'Max Stress (MPa)', 'Die Pressure (MPa)', 'Status', 'Notes'].map(csvCell).join(','),
+      ['Stage', 'Name', 'Mode', 'Part In (mm)', 'Part Out (mm)', 'Peak Force (kN)', 'Capacity (kN)', 'Util (%)', 'Energy (kJ)', 'Total Strain', 'Max Stress (MPa)', 'Peak Die Pressure (MPa)', 'Status', 'Notes'].map(csvCell).join(','),
     ];
     for (const st of sum.stages) {
       lines.push([
         st.index, st.name, st.mode,
-        st.inD.toFixed(2), st.inL.toFixed(2), st.outD.toFixed(2), st.outH.toFixed(2),
+        st.partIn, st.partOut,
         st.peakForceKN.toFixed(1), st.capacityKN.toFixed(0), st.utilPct.toFixed(1),
         st.energyKJ.toFixed(3), st.maxStrain.toFixed(3), st.maxStressMPa.toFixed(1),
         st.diePressureMPa.toFixed(1), st.status, st.notes.join('; '),
@@ -340,8 +415,8 @@ const FormingStudio = (() => {
     const rows = sum.stages.map((st) => `
       <tr>
         <td>${st.index}</td><td>${esc(st.name)}</td><td>${esc(st.mode)}</td>
-        <td>Ø${st.inD.toFixed(2)} × ${st.inL.toFixed(2)}</td>
-        <td>Ø${st.outD.toFixed(2)} × ${st.outH.toFixed(2)}</td>
+        <td>${esc(st.partIn)}</td>
+        <td>${esc(st.partOut)}</td>
         <td>${st.peakForceKN.toFixed(1)} kN</td>
         <td>${st.utilPct.toFixed(1)}%</td>
         <td>${st.energyKJ.toFixed(3)} kJ</td>
@@ -363,8 +438,8 @@ const FormingStudio = (() => {
 </style></head><body>
   <h1>${esc(proj.name)}</h1>
   <div class="sub">Cadora Forming Studio · Material: <b>${esc(mat.name)}</b> · Billet: <b>Ø${proj.d0.toFixed(2)} × ${proj.l0.toFixed(2)} mm</b> (${sum.billet.massG.toFixed(1)} g) · Temp: ${proj.tempC}°C · Overall: <span class="badge">${esc(sum.overallStatus)}</span></div>
-  <div class="note"><b>Disclaimer:</b> Tier 1 Analytical Estimate (Hollomon σ = K·εⁿ + friction factor + volume constancy). Not full 3D nonlinear FEA. Verify critical tooling with physical trials or dedicated FEA before production.</div>
-  <table><thead><tr><th>#</th><th>Stage</th><th>Mode</th><th>Input</th><th>Output</th><th>Peak Load</th><th>Press Util</th><th>Energy</th><th>Strain</th><th>Flow Stress</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>
+  <div class="note"><b>Disclaimer:</b> Tier 1 Analytical Estimate (Hollomon σ = K·εⁿ with the strain of all stages, die-face friction, volume constancy). Not full 3D nonlinear FEA. Verify critical tooling with physical trials or dedicated FEA before production.</div>
+  <table><thead><tr><th>#</th><th>Stage</th><th>Mode</th><th>Input</th><th>Output</th><th>Peak Load</th><th>Press Util</th><th>Energy</th><th>Total Strain</th><th>Flow Stress</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>
   <h3>Engineering Checklist</h3><ul>${checks}</ul>
   <p><b>Total Energy:</b> ${sum.totalEnergyKJ.toFixed(3)} kJ · <b>Upset Ratio (l₀/d₀):</b> ${sum.billet.upsetRatio.toFixed(2)} (${esc(sum.billet.bucklingStatus)}) · <b>Est. Material Cost:</b> $${sum.billet.matCost.toFixed(3)} / part</p>
   <footer>Copyright (C) 2026 Parandama, trading as Parandama Systems. Generated offline by Cadora Forming Studio.</footer>
@@ -398,12 +473,17 @@ const FormingStudio = (() => {
   let feaJobId = '';
   let feaLog = [];
   let feaResult = null;
+  let feaMeta = null; /* what the shown result was solved for */
   let feaField = 'mises';
   let feaDensity = 'coarse';
   let feaScale = 1;
   let feaClipAxis = 'off';
   let feaClipFrac = 0.5;
   let showGrainFlow = true;
+
+  /* The 3D solver model has no die and billet surfaces for the contact yet, so it cannot be solved */
+  const FEA_3D_READY = false;
+  const FEA_3D_NOTE = '3D FEA is switched off for now: the 3D solver model is not finished.';
 
   const PAGES = [
     { id: 'start',    label: '1. Start & Templates' },
@@ -434,6 +514,8 @@ const FormingStudio = (() => {
   }
 
   function downloadFile(name, text, mime) {
+    /* The desktop app saves through its own file window */
+    if (typeof IO !== 'undefined' && IO.download) { IO.download(name, text, mime); return; }
     const blob = new Blob([text], { type: mime });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -607,6 +689,38 @@ const FormingStudio = (() => {
     ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill();
   }
 
+  /* Forward extrusion: billet in its container, the shank comes out of the die below */
+  function drawExtrusion(ctx, w, h, cx, st, step) {
+    const D = st.inD, d = st.outD, longest = st.inL + st.outH;
+    const scale = Math.min((w - 150) / (D * 1.9), (h - 96) / longest);
+    const throat = 50 + st.inL * scale;
+    const R = D * 0.5 * scale, r = d * 0.5 * scale, wall = D * 0.35 * scale;
+    const top = throat - step.headLen * scale, tip = throat + step.shankLen * scale;
+    const block = (x, y, bw, bh, fill) => {
+      ctx.fillStyle = fill; ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1.2;
+      ctx.fillRect(x, y, bw, bh); ctx.strokeRect(x, y, bw, bh);
+    };
+    const dieH = Math.min(22, Math.max(8, D * 0.3 * scale));
+    for (const sgn of [-1, 1]) {
+      block(sgn < 0 ? cx - R - wall : cx + R, throat - st.inL * scale, wall, st.inL * scale, '#475569');
+      block(sgn < 0 ? cx - R - wall : cx + r, throat, R + wall - r, dieH, '#334155');
+    }
+    ctx.fillStyle = jetRGB(0.22); ctx.fillRect(cx - R, top, 2 * R, throat - top);
+    ctx.fillStyle = jetRGB(0.75); ctx.fillRect(cx - r, throat, 2 * r, tip - throat);
+    ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1.4;
+    ctx.strokeRect(cx - R, top, 2 * R, throat - top);
+    if (tip > throat) ctx.strokeRect(cx - r, throat, 2 * r, tip - throat);
+    if (showGrainFlow) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1;
+      for (let i = -3; i <= 3; i++) {
+        ctx.beginPath(); ctx.moveTo(cx + (R * i) / 3.5, top); ctx.lineTo(cx + (R * i) / 3.5, throat - Math.min(6, throat - top));
+        if (tip > throat) { ctx.lineTo(cx + (r * i) / 3.5, throat); ctx.lineTo(cx + (r * i) / 3.5, tip); }
+        ctx.stroke();
+      }
+    }
+    block(cx - R, top - 26, 2 * R, 26, '#64748b');
+  }
+
   function draw2DView() {
     if (!modal || activePage !== 'view2d') return;
     const cv = modal.querySelector('#fsCanvas2d');
@@ -629,6 +743,9 @@ const FormingStudio = (() => {
     const maxDim = Math.max(st.inL, st.outD, st.inD) * 1.45;
     const scale = Math.min((w - 110) / maxDim, (h - 135) / maxDim);
 
+    const FP = (typeof window !== 'undefined' && window.FeaPhysics) || null;
+    if (st.mode === 'extrude') drawExtrusion(ctx, w, h, cx, st, step);
+    else {
     /* Lower Die block */
     const dieW = Math.max(st.outD, st.inD) * 1.45 * scale;
     ctx.fillStyle = '#475569'; ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1.5;
@@ -638,7 +755,7 @@ const FormingStudio = (() => {
     /* Billet / deformed workpiece with jet heatmap */
     const halfR = (step.d * 0.5) * scale;
     const bh = Math.max(10, step.h * scale);
-    const bulge = st.mode === 'extrude' ? 0 : (0.14 * simFrac * (st.params.friction / 0.10));
+    const bulge = 0.14 * simFrac * (st.params.friction / 0.10);
     const topY = baseY - bh;
 
     const slices = 16;
@@ -671,7 +788,6 @@ const FormingStudio = (() => {
     ctx.closePath(); ctx.stroke();
 
     /* Optional forging grain-flow fiber lines */
-    const FP = (typeof window !== 'undefined' && window.FeaPhysics) || null;
     if (showGrainFlow && FP && typeof FP.traceFlowLines === 'function') {
       const flines = FP.traceFlowLines(st.inD, st.inL, st.params.reduction, simFrac, st.params.friction, 7, 14);
       ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1.0;
@@ -693,7 +809,7 @@ const FormingStudio = (() => {
       for (const sgn of [-1, 1]) {
         const ax0 = cx + sgn * halfR * 0.22;
         const ax1 = cx + sgn * halfR * 0.76;
-        const dy = st.mode === 'extrude' ? 8 : 3 * (row - 0.5);
+        const dy = 3 * (row - 0.5);
         ctx.beginPath(); ctx.moveTo(ax0, ay); ctx.lineTo(ax1, ay + dy); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(ax1, ay + dy); ctx.lineTo(ax1 - sgn * 4, ay + dy - 3); ctx.moveTo(ax1, ay + dy); ctx.lineTo(ax1 - sgn * 4, ay + dy + 3); ctx.stroke();
       }
@@ -704,6 +820,7 @@ const FormingStudio = (() => {
     ctx.fillStyle = '#64748b'; ctx.strokeStyle = '#cbd5e1';
     ctx.fillRect(cx - punchW * 0.5, topY - 34, punchW, 34);
     ctx.strokeRect(cx - punchW * 0.5, topY - 34, punchW, 34);
+    }
 
     /* Centerline */
     ctx.setLineDash([7, 4, 2, 4]); ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.1;
@@ -725,21 +842,25 @@ const FormingStudio = (() => {
     ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 11px system-ui';
     ctx.fillText(`Stage ${st.index}: ${st.name} (${Math.round(simFrac * 100)}%)`, 10, 18);
     ctx.fillStyle = '#94a3b8'; ctx.font = '10px system-ui';
-    ctx.fillText(`Ø${step.d.toFixed(1)} × ${step.h.toFixed(1)} mm`, 10, 32);
+    ctx.fillText(st.mode === 'extrude'
+      ? `Ø${st.inD.toFixed(1)}×${step.headLen.toFixed(1)} + Ø${step.d.toFixed(1)}×${step.shankLen.toFixed(1)} mm`
+      : `Ø${step.d.toFixed(1)} × ${step.h.toFixed(1)} mm`, 10, 32);
+    ctx.fillStyle = '#fde68a';
+    ctx.fillText('Illustration: colours, bulge and flow lines are not calculated', 10, h - 6);
 
     const setTxt = (sel, txt) => { const n = modal.querySelector(sel); if (n) n.textContent = txt; };
     setTxt('#fsMForce', `${step.forceKN.toFixed(1)} kN`);
-    setTxt('#fsMStrain', step.eps.toFixed(3));
+    setTxt('#fsMStrain', step.totalEps.toFixed(3));
     setTxt('#fsMStress', `${step.sig.toFixed(0)} MPa`);
     setTxt('#fsMEnergy', `${step.workKJ.toFixed(3)} kJ`);
     setTxt('#fsPct', `${Math.round(simFrac * 100)}%`);
     if (FP) {
-      const wear = FP.archardWear(step.diePressureMPa, step.strokeMm * 0.4, 680, 1e-6);
+      const wear = FP.archardWear(step.avgPressureMPa, step.strokeMm * 0.4, 680, 1e-6);
       const defl = FP.pressDeflection(step.forceKN, 1500);
       const fm = (typeof window !== 'undefined' && window.FeaMaterials) || null;
       const cCrit = fm ? fm.get(project.matKey).Ccrit : 0.72;
-      const dmg = FP.cockcroftLatham([{ eps: 0, sigma1: 0, sigmaEq: 1 }, { eps: step.eps, sigma1: step.sig * 0.45, sigmaEq: Math.max(1, step.sig) }], cCrit);
-      setTxt('#fsExtraPhys', `CL Damage: ${(dmg.ratio * 100).toFixed(0)}% (${dmg.status}) · Die Wear: ${wear.depthPer100kMm.toFixed(3)} mm/100k · Frame Defl: ${defl.toFixed(2)} mm`);
+      const dmg = FP.cockcroftLatham([{ eps: 0, sigma1: 0, sigmaEq: 1 }, { eps: step.totalEps, sigma1: step.sig * 0.45, sigmaEq: Math.max(1, step.sig) }], cCrit);
+      setTxt('#fsExtraPhys', `Rough guide, assumed values (surface tension 45% of σ, wear factor 1e-6, frame 1500 kN/mm): damage ${(dmg.ratio * 100).toFixed(0)}% · die wear ${wear.depthPer100kMm.toFixed(3)} mm/100k · frame ${defl.toFixed(2)} mm`);
     }
     drawForceChart(modal.querySelector('#fsForceCv'), st, simFrac);
     drawHollomonChart(modal.querySelector('#fsFlowCv'), project.matKey);
@@ -793,6 +914,7 @@ const FormingStudio = (() => {
         el('label', {}, ['Length l₀ (mm) ', el('input', { type: 'number', min: '0.5', step: '1', value: String(project.l0), onchange: (e) => { project.l0 = clamp(num(e.target.value, 22), 0.5, 1500); renderPage(); } })]),
         el('label', {}, ['Temp (°C) ', el('input', { type: 'number', min: '-40', max: '1200', step: '10', value: String(project.tempC), onchange: (e) => { project.tempC = clamp(num(e.target.value, 20), -40, 1200); renderPage(); } })]),
       ]),
+      el('div', { class: 'fs-muted', style: 'margin:4px 0;' }, 'Heading and upsetting press the whole length l₀. For a head on a shank enter only the length that becomes the head.'),
       el('div', { class: 'fs-metrics' }, [
         el('div', { class: 'fs-metric' }, [el('span', {}, 'Volume'), el('b', {}, `${b.volumeMm3.toFixed(0)} mm³`)]),
         el('div', { class: 'fs-metric' }, [el('span', {}, 'Mass'), el('b', {}, `${b.massG.toFixed(2)} g`)]),
@@ -861,7 +983,7 @@ const FormingStudio = (() => {
             el('tbody', {}, solidRows),
           ]),
           el('div', { class: 'fs-grid2', style: 'margin-top:8px;' }, [
-            el('label', {}, ['Shrink Interf. (mm) ', el('input', { type: 'number', step: '0.01', value: String(mf.interferenceMm), onchange: (e) => { mf.interferenceMm = clamp(num(e.target.value, 0.08), 0, 2); renderPage(); } })]),
+            el('label', {}, ['Shrink Interf., radial (mm) ', el('input', { type: 'number', step: '0.01', value: String(mf.interferenceMm), onchange: (e) => { mf.interferenceMm = clamp(num(e.target.value, 0.08), 0, 2); renderPage(); } })]),
             el('label', {}, ['Punch Clearance (mm) ', el('input', { type: 'number', step: '0.01', value: String(mf.clearanceMm), onchange: (e) => { mf.clearanceMm = clamp(num(e.target.value, 0.05), 0, 5); renderPage(); } })]),
             el('label', {}, ['Ejector Stroke (mm) ', el('input', { type: 'number', step: '1', value: String(mf.ejectorStrokeMm), onchange: (e) => { mf.ejectorStrokeMm = clamp(num(e.target.value, 14), 0, 300); renderPage(); } })]),
             el('label', {}, ['Cavity Depth (mm) ', el('input', { type: 'number', step: '1', value: String(mf.cavityDepthMm), onchange: (e) => { mf.cavityDepthMm = clamp(num(e.target.value, 18), 1, 500); renderPage(); } })]),
@@ -908,6 +1030,12 @@ const FormingStudio = (() => {
           st.mode === 'extrude'
             ? el('label', {}, ['Exit Ø d₁ (mm)', el('input', { type: 'number', step: '0.5', value: String(st.dExit), onchange: (e) => { st.dExit = clamp(num(e.target.value, 10), 0.5, 500); renderPage(); } })])
             : el('label', {}, ['Height Reduction (%)', el('input', { type: 'number', min: '5', max: '85', step: '1', value: String(Math.round(st.reduction * 100)), onchange: (e) => { st.reduction = clamp(num(e.target.value, 45) / 100, 0.05, 0.85); renderPage(); } })]),
+          st.mode === 'extrude'
+            ? el('label', {}, ['Length pushed through (%)', el('input', { id: 'fsPush', type: 'number', min: '5', max: '100', step: '5', value: String(Math.round(st.pushFrac * 100)), onchange: (e) => { st.pushFrac = clamp(num(e.target.value, 50) / 100, 0.05, 1); renderPage(); } })])
+            : null,
+          activeStageIdx > 0
+            ? el('label', {}, ['Annealed before this stage', el('input', { id: 'fsAnneal', type: 'checkbox', checked: st.anneal, onchange: (e) => { st.anneal = e.target.checked; renderPage(); } })])
+            : null,
           el('label', {}, ['Friction μ', el('input', { type: 'number', min: '0', max: '0.5', step: '0.01', value: String(st.friction), onchange: (e) => { st.friction = clamp(num(e.target.value, 0.10), 0, 0.5); renderPage(); } })]),
           el('label', {}, ['Press Type', el('select', { onchange: (e) => { st.pressType = e.target.value; renderPage(); } }, ['mechanical', 'hydraulic'].map((m) => el('option', { value: m, selected: st.pressType === m }, m)))]),
           el('label', {}, ['Capacity (kN)', el('input', { type: 'number', min: '10', step: '50', value: String(st.capacityKN), onchange: (e) => { st.capacityKN = clamp(num(e.target.value, 1000), 10, 50000); renderPage(); } })]),
@@ -918,7 +1046,8 @@ const FormingStudio = (() => {
           el('div', { class: 'fs-lbl' }, 'Punch Velocity vs Crank Angle'),
           el('canvas', { id: 'fsVelCv', width: 290, height: 170, class: 'fs-cv' }),
           el('div', { class: `fs-banner ${stSum.status.toLowerCase()}`, style: 'margin-top:8px;' },
-            `Peak ${stSum.peakForceKN.toFixed(1)} kN / ${stSum.capacityKN} kN (${stSum.utilPct.toFixed(1)}%) — ${stSum.status}`),
+            `Peak ${stSum.peakForceKN.toFixed(1)} kN / ${stSum.capacityKN} kN (${stSum.utilPct.toFixed(1)}%) — ${stSum.status}: ${stSum.notes.join(' · ')}`),
+          el('div', { class: 'fs-muted', style: 'margin-top:6px;' }, `${stSum.partIn} → ${stSum.partOut} mm`),
         ]),
       ]),
     ]);
@@ -953,13 +1082,13 @@ const FormingStudio = (() => {
         el('input', { id: 'fsStroke', type: 'range', min: '0', max: '100', value: String(Math.round(simFrac * 100)), style: 'flex:1;', oninput: (e) => { stopSim(); simFrac = +e.target.value / 100; draw2DView(); } }),
         el('b', { id: 'fsPct', style: 'width:38px;text-align:right;' }, `${Math.round(simFrac * 100)}%`),
       ]),
-      el('div', { id: 'fsExtraPhys', class: 'fs-banner', style: 'margin:0 0 6px;padding:4px 8px;font-size:11px;' }, 'CL Damage: — · Die Wear: — · Frame Defl: —'),
+      el('div', { id: 'fsExtraPhys', class: 'fs-banner', style: 'margin:0 0 6px;padding:4px 8px;font-size:11px;' }, '—'),
       el('div', { class: 'fs-split' }, [
         el('canvas', { id: 'fsCanvas2d', width: 390, height: 290, class: 'fs-cv' }),
         el('div', { style: 'display:flex;flex-direction:column;gap:8px;' }, [
           el('div', { class: 'fs-grid2' }, [
-            el('div', { class: 'fs-metric' }, [el('span', {}, 'Peak Force'), el('b', { id: 'fsMForce' }, '—')]),
-            el('div', { class: 'fs-metric' }, [el('span', {}, 'True Strain ε'), el('b', { id: 'fsMStrain' }, '—')]),
+            el('div', { class: 'fs-metric' }, [el('span', {}, 'Force now'), el('b', { id: 'fsMForce' }, '—')]),
+            el('div', { class: 'fs-metric' }, [el('span', {}, 'Total Strain ε'), el('b', { id: 'fsMStrain' }, '—')]),
             el('div', { class: 'fs-metric' }, [el('span', {}, 'Flow Stress σ'), el('b', { id: 'fsMStress' }, '—')]),
             el('div', { class: 'fs-metric' }, [el('span', {}, 'Work Energy'), el('b', { id: 'fsMEnergy' }, '—')]),
           ]),
@@ -980,20 +1109,29 @@ const FormingStudio = (() => {
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(0, 0, w, h);
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const n of feaResult.nodes) {
+    /* The nodes behind the billet nodes are those of the dies */
+    const nBillet = (feaMeta && feaMeta.nBillet) || Infinity;
+    const billet = feaResult.nodes.filter((n) => n.id <= nBillet);
+    const dies = feaResult.nodes.filter((n) => n.id > nBillet);
+    for (const n of billet) {
       const px = n.x + n.ux, py = n.y + n.uy;
       minX = Math.min(minX, px); maxX = Math.max(maxX, px);
       minY = Math.min(minY, py); maxY = Math.max(maxY, py);
     }
-    const span = Math.max(1e-3, maxX - minX, maxY - minY);
-    const scale = Math.min((w - 76) / span, (h - 36) / span);
-    const ox = (w - 40) * 0.5 - ((minX + maxX) * 0.5) * scale;
+    /* Shown with its mirror image, so twice the radius has to fit */
+    const scale = Math.min((w - 76) / Math.max(1e-3, 2 * maxX), (h - 44) / Math.max(1e-3, maxY - minY));
+    const ox = (w - 40) * 0.5;
     const oy = h * 0.5 + ((minY + maxY) * 0.5) * scale;
-    const vmax = Math.max(1e-6, feaField === 'peeq' ? feaResult.max_peeq : feaResult.max_mises);
-    for (const n of feaResult.nodes) {
+    const disp = (n) => Math.hypot(n.ux, n.uy);
+    const vmax = Math.max(1e-6, feaField === 'peeq' ? feaResult.max_peeq : feaField === 'disp' ? Math.max(...billet.map(disp)) : feaResult.max_mises);
+    if (dies.length) {
+      ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2;
+      for (const y of [minY, maxY]) { ctx.beginPath(); ctx.moveTo(8, oy - y * scale); ctx.lineTo(w - 48, oy - y * scale); ctx.stroke(); }
+    }
+    for (const n of billet) {
       const px = ox + (n.x + n.ux) * scale;
       const py = oy - (n.y + n.uy) * scale;
-      const val = feaField === 'peeq' ? n.peeq : n.mises;
+      const val = feaField === 'peeq' ? n.peeq : feaField === 'disp' ? disp(n) : n.mises;
       ctx.fillStyle = jetRGB(val / vmax);
       ctx.beginPath();
       ctx.arc(px, py, 3.6, 0, Math.PI * 2);
@@ -1011,8 +1149,8 @@ const FormingStudio = (() => {
     }
     ctx.strokeStyle = '#cbd5e1'; ctx.strokeRect(lx, ly, 10, lh);
     ctx.fillStyle = '#e2e8f0'; ctx.font = '10px system-ui';
-    ctx.fillText(feaField === 'peeq' ? 'PEEQ' : 'MPa', lx - 14, ly - 4);
-    ctx.fillText(vmax.toFixed(feaField === 'peeq' ? 2 : 0), lx - 28, ly + 10);
+    ctx.fillText(feaField === 'peeq' ? 'PEEQ' : feaField === 'disp' ? 'mm' : 'MPa', lx - 14, ly - 4);
+    ctx.fillText(vmax.toFixed(feaField === 'peeq' || feaField === 'disp' ? 2 : 0), lx - 28, ly + 10);
     ctx.fillText('0', lx - 10, ly + lh);
   }
 
@@ -1095,7 +1233,17 @@ const FormingStudio = (() => {
       try { feaTools = await D.feaChooseTool(tool); } catch (e) { feaLog.push(`Select error: ${e}`); }
       renderPage();
     };
-    const runCcxDeck = async (inpText, label) => {
+    /* The stage as it really starts: size and strain that the earlier stages left */
+    const sp = stageSum.params;
+    const maxRed = FD ? FD.MAX_AXISYM_REDUCTION : 0.75;
+    const why2D = sp.mode === 'extrude' ? 'The 2D solver model is for heading and upsetting: it cannot extrude.'
+      : sp.reduction > maxRed ? `The 2D solver model was checked up to ${Math.round(maxRed * 100)}% height reduction; this stage has ${Math.round(sp.reduction * 100)}%.` : '';
+    const deck2D = () => FD.buildAxisymDeck({ d0: sp.d0, l0: sp.l0, eps0: sp.eps0, matKey: sp.matKey, tempC: sp.tempC, reduction: sp.reduction, friction: sp.friction, meshDensity: feaDensity });
+    const stageKey = JSON.stringify([sp.d0, sp.l0, sp.eps0, sp.matKey, sp.tempC, sp.reduction, sp.friction, sp.mode]);
+    const meta2D = () => ({ key: stageKey, label: `Stage ${stageSum.index}`, formulaKN: stageSum.peakForceKN, nBillet: FD.axisymMesh({ d0: sp.d0, l0: sp.l0, meshDensity: feaDensity }).nodes.length });
+    const peakOf = (res) => (res.forces || []).reduce((m, p) => Math.max(m, p.force_kn || 0), 0);
+
+    const runCcxDeck = async (inpText, label, meta) => {
       if (!hasBridge || feaBusy) return;
       feaBusy = true;
       feaJobId = `fea-${Date.now()}`;
@@ -1103,7 +1251,18 @@ const FormingStudio = (() => {
       renderPage();
       try {
         const res = await D.feaRunCcx(feaJobId, inpText, 300);
+        const peak = peakOf(res);
+        const reached = (res.forces || []).reduce((m, p) => Math.max(m, p.time || 0), 0);
+        if (meta.selfTest) {
+          const good = Math.abs(peak / meta.formulaKN - 1) < 0.03 && reached > 0.999;
+          feaLog.push(good
+            ? `Self-test PASSED: solver ${peak.toFixed(2)} kN, exact ${meta.formulaKN.toFixed(2)} kN.`
+            : `Self-test FAILED: solver ${peak.toFixed(2)} kN, exact ${meta.formulaKN.toFixed(2)} kN. Do not use the results of this solver version.`);
+          return;
+        }
         feaResult = res;
+        feaMeta = { ...meta, peak, reached };
+        if (reached < 0.999) feaLog.push(`The solver stopped at ${(reached * 100).toFixed(0)}% of the stroke: the result is not the finished stage.`);
         feaLog.push(`Solved in ${(res.elapsed_ms / 1000).toFixed(2)} s · ${res.nodes.length} nodes · Max von Mises ${res.max_mises.toFixed(1)} MPa · Max PEEQ ${res.max_peeq.toFixed(3)}`);
         if (W() && W().log) W().log(`CalculiX finished: max von Mises ${res.max_mises.toFixed(1)} MPa.`);
       } catch (e) {
@@ -1135,6 +1294,7 @@ const FormingStudio = (() => {
         const inpText = FD.build3DDeck({ matKey: project.matKey, tempC: project.tempC, friction: st.friction, strokeMm: project.l0 * st.reduction });
         const res = await D.feaRun3D(feaJobId, stepText, geoText, inpText, 600);
         feaResult = res;
+        feaMeta = null;
         const ok3d = applyFea3DOverlay();
         feaLog.push(`3D solved in ${(res.elapsed_ms / 1000).toFixed(2)} s · ${res.surface ? res.surface.tri_count : 0} exterior tris${ok3d ? ' · Shown in 3D view' : ''}`);
       } catch (e) {
@@ -1167,7 +1327,7 @@ const FormingStudio = (() => {
       el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [
         el('div', { class: 'fs-card-t' }, 'Tier 2 External FEA Setup (Gmsh + CalculiX ccx — User-Installed, Licence-Safe)'),
         el('div', { class: 'fs-card-d' }, hasBridge
-          ? 'External CLI solvers run in isolated temp folders — zero GPL code bundled in Cadora. Install CalculiX (ccx) for 2D axisymmetric FEA; add Gmsh for full 3D STEP contact FEA.'
+          ? 'External CLI solvers run in isolated temp folders — zero GPL code bundled in Cadora. Install CalculiX (ccx) for 2D axisymmetric FEA and run the self-test once.'
           : 'Desktop Tauri bridge is unavailable in browser mode. Export ready-to-run CalculiX (.inp) and Gmsh (.geo) decks below.'),
         hasBridge ? el('div', { class: 'fs-row', style: 'margin-top:6px;' }, [
           toolBadge(feaTools && feaTools.ccx, 'CalculiX'),
@@ -1175,7 +1335,7 @@ const FormingStudio = (() => {
           el('button', { onclick: () => chooseTool('ccx') }, 'Set ccx Path'),
           el('button', { onclick: () => chooseTool('gmsh') }, 'Set gmsh Path'),
           el('button', { onclick: refreshTools }, '↻ Re-detect'),
-          el('button', { disabled: feaBusy || !(feaTools && feaTools.ready_axisym), onclick: () => FD && runCcxDeck(FD.buildSelfTestDeck(), 'Self-Test') }, 'Run Self-Test'),
+          el('button', { disabled: feaBusy || !(feaTools && feaTools.ready_axisym), onclick: () => FD && runCcxDeck(FD.buildSelfTestDeck(), 'Self-Test', { selfTest: true, formulaKN: FD.selfTestForceKN() }) }, 'Run Self-Test'),
         ]) : null,
       ]),
       el('div', { class: 'fs-card', style: 'cursor:default;' }, [
@@ -1184,22 +1344,34 @@ const FormingStudio = (() => {
           el('label', {}, ['Mesh ', el('select', { onchange: (e) => { feaDensity = e.target.value; } }, ['coarse', 'medium', 'fine'].map((d) => el('option', { value: d, selected: feaDensity === d }, d)))]),
           hasBridge ? el('button', {
             class: 'fs-pri',
-            disabled: feaBusy || !(feaTools && feaTools.ready_axisym),
-            onclick: () => FD && runCcxDeck(FD.buildAxisymDeck({ d0: project.d0, l0: project.l0, matKey: project.matKey, tempC: project.tempC, reduction: st.reduction, friction: st.friction, meshDensity: feaDensity }), `Stage ${activeStageIdx + 1}`),
-          }, feaBusy ? 'Solving...' : '▶ Run 2D FEA (ccx)') : null,
+            disabled: feaBusy || Boolean(why2D) || !(feaTools && feaTools.ready_axisym),
+            onclick: () => FD && runCcxDeck(deck2D(), `Stage ${stageSum.index}`, meta2D()),
+          }, feaBusy ? 'Solving...' : `▶ Run 2D FEA (Stage ${stageSum.index})`) : null,
           hasBridge ? el('button', {
             class: 'fs-pri',
-            disabled: feaBusy || !(feaTools && feaTools.ready_3d),
+            disabled: feaBusy || !FEA_3D_READY || !(feaTools && feaTools.ready_3d),
+            title: FEA_3D_READY ? '' : FEA_3D_NOTE,
             onclick: runFull3D,
           }, '▶ Run 3D FEA (Gmsh+ccx)') : null,
           feaBusy && hasBridge ? el('button', { onclick: () => D.feaCancel(feaJobId) }, 'Cancel') : null,
-          el('button', { onclick: () => FD && downloadFile('cadora-axisym.inp', FD.buildAxisymDeck({ d0: project.d0, l0: project.l0, matKey: project.matKey, tempC: project.tempC, reduction: st.reduction, friction: st.friction, meshDensity: feaDensity }), 'text/plain') }, 'Export 2D .inp'),
+          el('button', { disabled: Boolean(why2D), onclick: () => FD && downloadFile('cadora-axisym.inp', deck2D(), 'text/plain') }, 'Export 2D .inp'),
           el('button', { onclick: () => FD && downloadFile('cadora-mesh3d-tagged.geo', (FD.buildGmshTaggedGeo ? FD.buildGmshTaggedGeo({ d0: project.d0, l0: project.l0, meshDensity: feaDensity }) : FD.buildGmshGeo({ d0: project.d0, meshDensity: feaDensity })), 'text/plain') }, 'Export Tagged .geo'),
-          el('button', { onclick: () => FD && downloadFile('cadora-3d.inp', FD.build3DDeck({ matKey: project.matKey, tempC: project.tempC, friction: st.friction, strokeMm: project.l0 * st.reduction }), 'text/plain') }, 'Export 3D .inp'),
+          el('button', { disabled: !FEA_3D_READY, title: FEA_3D_READY ? '' : FEA_3D_NOTE, onclick: () => FD && downloadFile('cadora-3d.inp', FD.build3DDeck({ matKey: project.matKey, tempC: project.tempC, friction: st.friction, strokeMm: project.l0 * st.reduction }), 'text/plain') }, 'Export 3D .inp'),
           el('button', { onclick: () => { if (FD && FD.buildBenchmarkDeck) { const bm = FD.buildBenchmarkDeck('upset'); downloadFile('cadora-bench-upset.inp', bm.inp, 'text/plain'); } } }, 'Benchmark: Upset'),
           el('button', { onclick: () => { if (FD && FD.buildBenchmarkDeck) { const bm = FD.buildBenchmarkDeck('ring'); downloadFile('cadora-bench-ring.inp', bm.inp, 'text/plain'); } } }, 'Benchmark: Ring'),
           el('button', { onclick: () => { if (FD && FD.buildShrinkFitDeck) { downloadFile('cadora-bench-shrink.inp', FD.buildShrinkFitDeck({ rInner: Math.max(1, project.d0 * 0.5), rInterface: project.d0 * 1.2, rOuter: project.d0 * 2.4, interferenceMm: project.moldFit.interferenceMm }), 'text/plain'); } } }, 'Benchmark: Shrink'),
         ]),
+        el('div', { class: 'fs-row', style: 'margin-top:6px;' }, [
+          el('label', {}, ['Stage ', el('select', { id: 'fsFeaStage', onchange: (e) => { activeStageIdx = +e.target.value; renderPage(); } },
+            project.stages.map((q, i) => el('option', { value: String(i), selected: i === activeStageIdx }, `${i + 1}: ${q.name}`)))]),
+          el('span', { class: 'fs-muted' }, `Starts as Ø${sp.d0.toFixed(1)}×${sp.l0.toFixed(1)} mm, earlier strain ${sp.eps0.toFixed(2)}. Flat rigid dies with friction μ ${sp.friction}.`),
+        ]),
+        why2D ? el('div', { class: 'fs-banner warn', style: 'margin-top:6px;' }, why2D) : null,
+        FEA_3D_READY ? null : el('div', { class: 'fs-muted', style: 'margin-top:6px;' }, FEA_3D_NOTE),
+        feaResult && feaMeta ? el('div', { class: `fs-banner ${feaMeta.key !== stageKey || feaMeta.reached < 0.999 ? 'warn' : 'pass'}`, style: 'margin-top:6px;' },
+          `${feaMeta.label}: solver ${feaMeta.peak.toFixed(1)} kN, formula ${feaMeta.formulaKN.toFixed(1)} kN`
+          + (feaMeta.reached < 0.999 ? ` (stopped at ${(feaMeta.reached * 100).toFixed(0)}% of the stroke)` : '')
+          + (feaMeta.key !== stageKey ? ' — solved before the stage was changed: run it again' : '')) : null,
         feaResult ? el('div', { style: 'margin-top:8px;' }, [
           el('div', { class: 'fs-row', style: 'margin-bottom:6px;' }, [
             el('div', { class: 'fs-badge pass' }, `Max von Mises: ${feaResult.max_mises.toFixed(1)} MPa`),
@@ -1237,7 +1409,7 @@ const FormingStudio = (() => {
     ]);
     if (feaResult) setTimeout(() => {
       drawFeaCanvas(wrap.querySelector('#fsFeaCv'));
-      drawForceCompareChart(wrap.querySelector('#fsCmpCv'), stageSum, feaResult.forces || []);
+      drawForceCompareChart(wrap.querySelector('#fsCmpCv'), stageSum, feaMeta && feaMeta.key === stageKey ? feaResult.forces || [] : []);
     }, 0);
     return wrap;
   }
@@ -1246,7 +1418,7 @@ const FormingStudio = (() => {
     const sum = calcMultiStage(project);
     const strip = sum.stages.map((st) => el('div', { class: 'fs-stage-chip' }, [
       el('div', { class: 'fs-stage-hd' }, `Stage ${st.index}: ${st.status}`),
-      el('div', { class: 'fs-stage-sub' }, `Ø${st.inD.toFixed(1)}×${st.inL.toFixed(1)} → Ø${st.outD.toFixed(1)}×${st.outH.toFixed(1)} mm`),
+      el('div', { class: 'fs-stage-sub' }, `${st.partIn} → ${st.partOut} mm`),
       el('div', { class: 'fs-stage-sub' }, `${st.peakForceKN.toFixed(1)} kN · ${st.energyKJ.toFixed(2)} kJ`),
     ]));
     const rows = sum.stages.map((st) => el('tr', {}, [
@@ -1264,7 +1436,7 @@ const FormingStudio = (() => {
       el('h3', { class: 'fs-h3' }, 'Multi-Stage Engineering Report & Export'),
       el('div', { class: 'fs-row', style: 'flex-wrap:wrap;margin-bottom:8px;' }, strip),
       el('div', { style: 'overflow:auto;' }, el('table', { class: 'fs-tbl' }, [
-        el('thead', {}, el('tr', {}, ['#', 'Stage', 'Mode', 'Peak Load', 'Util', 'Energy', 'Strain', 'Die Press.', 'Status'].map((h) => el('th', {}, h)))),
+        el('thead', {}, el('tr', {}, ['#', 'Stage', 'Mode', 'Peak Load', 'Util', 'Energy', 'Total Strain', 'Peak Die Press.', 'Status'].map((h) => el('th', {}, h)))),
         el('tbody', {}, rows),
       ])),
       el('ul', { class: 'fs-checks' }, sum.stages.map((st) => el('li', {}, `Stage ${st.index} (${st.status}): ${st.notes.join(' · ')}`))),

@@ -1,0 +1,50 @@
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
+/* Forming Studio: are the numbers right? Loads against finite-element results of CalculiX 2.21 (the solver files of
+ * fea-deck.js, whole part), extrusion against a textbook example, volume, work hardening, buckling, material values.
+ * Run with: node webcad/tests/forming-results.test.js */
+'use strict';
+const path = require('path'); const js = (f) => require(path.join(__dirname, '..', 'js', f));
+const FS = js('forming-studio.js'), FD = js('fea-deck.js'), FM = js('fea-materials.js');
+let fails = 0; const say = (ok, n, t) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ? '' : '  ' + t)); if (!ok) fails++; };
+const near = (n, a, b, part) => say(Math.abs(a / b - 1) <= part, n, `${a} instead of ${b}`), eq = (n, a, b) => say(JSON.stringify(a) === JSON.stringify(b), n, `${JSON.stringify(a)} instead of ${JSON.stringify(b)}`);
+const up = (matKey, d0, l0, reduction, friction, eps0 = 0) => FS.calcStep({ mode: 'upset', matKey, d0, l0, reduction, friction, eps0 }, 1);
+
+/* upsetting load [material, d, l, reduction, friction, earlier strain, solver kN] */
+for (const [m, d, l, red, mu, e0, kn] of [['C1018', 12, 18, 0.45, 0.1, 0, 117.9], ['SS304', 12, 18, 0.45, 0.1, 0, 217.3], ['Ti6Al4V', 12, 18, 0.45, 0.1, 0, 244.3], ['Al6061', 12, 18, 0.45, 0.1, 0, 40.0], ['BrassC260', 12, 18, 0.45, 0.1, 0, 150.0], ['CopperC110', 12, 18, 0.45, 0.1, 0, 74.1],
+  ['C1018', 10, 15, 0.4, 0, 0, 68.3], ['C1018', 10, 15, 0.4, 0.5, 0, 88.5], ['C1018', 10, 15, 0.75, 0.3, 0, 379.8], ['Al6061', 30, 8, 0.5, 0.15, 0, 482.7]]) near(`load ${m} d${d} l${l} ${red * 100}% mu ${mu}`, up(m, d, l, red, mu, e0).forceKN, kn, 0.03);
+const two = FS.calcMultiStage(FS.defaultProject('twoBlow')); near('second blow: the metal is harder from the first', two.stages[1].peakForceKN, 212.1, 0.03);
+eq('strain adds up over the stages', [two.stages[1].params.eps0.toFixed(3), two.stages[1].maxStrain.toFixed(3)], ['0.478', '1.346']);
+const soft = FS.defaultProject('twoBlow'); soft.stages[1].anneal = true; const sf = FS.calcMultiStage(soft).stages[1]; eq('annealing before the second blow takes the hardness out', [sf.params.eps0, sf.peakForceKN < 0.95 * two.stages[1].peakForceKN], [0, true]);
+
+/* pressure: the mean is force / area, the peak in the centre is higher */
+for (const [d, l, red, mu] of [[4, 3.2, 0.8, 0.3], [10, 15, 0.4, 0.1], [10, 15, 0.4, 0]]) { const s = up('C1018', d, l, red, mu); near(`mean pressure = force / area, mu ${mu}`, s.avgPressureMPa, s.forceKN * 1000 / s.area, 1e-9); say(mu ? s.diePressureMPa > s.avgPressureMPa : Math.abs(s.diePressureMPa - s.sig) < 1e-9, `peak pressure, mu ${mu}`, `${s.diePressureMPa} ${s.avgPressureMPa}`); }
+{ const a = up('C1018', 10, 15, 0.4, 1e-7), b = up('C1018', 10, 15, 0.4, 0.002), c = up('C1018', 10, 15, 0.4, 0.004); say(b.forceKN > a.forceKN && Math.abs((c.forceKN - a.forceKN) / (b.forceKN - a.forceKN) - 2) < 0.02, 'very small friction: no jump', [a, b, c].map((s) => s.forceKN).join()); }
+
+/* extrusion: billet 25 x 75 to 12.5, K 415, n 0.18; ram pressure 373 (0.8 + 1.5 ln 4 + 2L/D) with a sticking container */
+FS.MATERIALS.TESTBAR = { ...FS.MATERIALS.C1018, key: 'TESTBAR', K: 415, n: 0.18, yieldMPa: 1 };
+const ex = (friction, f, o = {}) => FS.calcStep({ mode: 'extrude', matKey: 'TESTBAR', d0: 25, l0: 75, dExit: 12.5, pushFrac: 1, friction, ...o }, f);
+near('extrusion, sticking container, L 75', ex(0.5, 0.5).diePressureMPa, 3312, 0.005); near('extrusion, sticking container, L 25', ex(0.5, 2 / 3).avgPressureMPa, 1820, 0.005); near('extrusion without friction', ex(0, 0.5).avgPressureMPa, 1074, 0.005);
+say(ex(0.05, 0.5).diePressureMPa > 1074 && ex(0.05, 0.5).diePressureMPa < ex(0.1, 0.5).diePressureMPa && ex(0.1, 0.5).diePressureMPa < 3312, 'friction lies between', ''); near('work = force x way without friction', ex(0, 1).workKJ, 1074 * Math.PI * 156.25 * 75 / 1e6, 0.005); delete FS.MATERIALS.TESTBAR;
+
+/* no metal gets lost, whatever the order of the stages */
+const E = FS.calcMultiStage(FS.defaultProject('extrude')); eq('extrusion: head and shank', E.stages.map((s) => [s.partIn, s.partOut]), [['Ø16.0×34.0', 'Ø16.0×17.0 + Ø12.0×30.2'], ['Ø16.0×17.0 + Ø12.0×30.2', 'Ø21.0×9.9 + Ø12.0×30.2']]);
+eq('the head end was not strained by the extrusion', E.stages[1].params.eps0, 0); near('peak load is the load at the start', E.stages[0].peakForceKN, FS.calcStep(E.stages[0].params, 0).peakForceKN, 1e-9);
+for (const modes of [['extrude', 'heading', 'upset'], ['extrude', 'extrude', 'heading'], ['upset', 'extrude', 'heading']]) for (const pushFrac of [0.3, 1]) { const p = FS.sanitizeProject({ d0: 20, l0: 40, stages: modes.map((mode, i) => ({ mode, pushFrac, dExit: 16 - 3 * i, reduction: 0.3 })) }); const s = FS.calcMultiStage(p); say(s.stages.every((q) => Math.abs(q.volumeOutMm3 / s.billet.volumeMm3 - 1) < 1e-9), `volume stays: ${modes.join(', ')} ${pushFrac}`, s.stages.map((q) => q.volumeOutMm3).join()); }
+eq('an exit that is not smaller is refused', FS.calcMultiStage(FS.sanitizeProject({ d0: 10, l0: 20, stages: [{ mode: 'extrude', dExit: 12 }] })).overallStatus, 'RISK');
+
+/* buckling counts for several blows too */
+const bend = (n, q) => FS.calcMultiStage(FS.sanitizeProject({ d0: 10, l0: 10 * q, stages: Array.from({ length: n }, () => ({ mode: 'upset', reduction: 0.35, capacityKN: 50000 })) })).stages[0].status;
+eq('buckling', [[1, 2], [1, 3], [1, 5], [2, 3.6], [2, 4.6], [2, 10], [3, 4], [3, 5], [3, 7]].map(([n, q]) => bend(n, q)), ['PASS', 'WARN', 'RISK', 'PASS', 'RISK', 'RISK', 'PASS', 'WARN', 'RISK']);
+
+/* material rows agree with themselves and with the other two lists */
+for (const [k, m] of Object.entries(FS.MATERIALS)) { near(`${k}: tensile strength of the curve`, m.K * (m.n / Math.E) ** m.n, m.uts, 0.2); say(m.yieldMPa < m.uts, `${k}: yield below tensile strength`, ''); for (const [n, o] of [['solver', FD.ELASTIC_PROPS[k]], ['database', FM.DB[k]]]) eq(`${k}: same curve in the ${n} list`, [o.K, o.n], [m.K, m.n]); eq(`${k}: same yield for the solver`, FD.ELASTIC_PROPS[k].yieldMPa, m.yieldMPa); }
+
+/* solver files */
+const deck = (o) => FD.buildAxisymDeck({ d0: 10, l0: 15, matKey: 'C1018', reduction: 0.4, ...o });
+eq('friction goes into the solver file', [0, 0.1, 0.3].map((mu) => (deck({ friction: mu }).match(/\*FRICTION\n([\d.]+)/) || [0, NaN])[1]).map(Number), [NaN, 0.1, 0.3]);
+eq('earlier strain goes into the solver file', [0, 0.5].map((e) => +deck({ eps0: e }).match(/\*PLASTIC\n([\d.]+)/)[1]), [220, +(620 * 0.5 ** 0.25).toFixed(3)]);
+{ const t = deck({ friction: 0.1 }), n = t.match(/\*NODE, NSET=NALL\n([\s\S]*?)\n\*/)[1].split('\n').map((l) => +l.split(',')[0]); eq('nodes are numbered without gaps', n, n.map((_, i) => i + 1)); eq('one heading', t.match(/\*HEADING/g).length, 1); }
+eq('the ring has a bore', /^1, 4\.50*, 0, 0$/m.test(FD.buildBenchmarkDeck('ring').inp), true);
+const dat = ' total force (fx,fy,fz) for set NTOP and time  1.0000000E+00\n\n        1.0E-12 -3.209490E+02 -4.0E-12\n'; near('forces of the 2 degree slice become those of the part', FD.parseDatForces(dat, FD.AXISYM_FORCE_SCALE)[0].forceKN, 57.77, 0.001);
+near('self-test: solver gave 36.13 kN', FD.selfTestForceKN(), 36.13, 0.01);
+console.log(fails ? `${fails} failed` : 'All passed'); process.exit(fails ? 1 : 0);

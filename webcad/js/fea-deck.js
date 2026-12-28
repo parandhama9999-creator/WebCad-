@@ -19,13 +19,19 @@ const FeaDeck = (() => {
 
   /* Elastic + thermal defaults paired with FormingStudio.MATERIALS */
   const ELASTIC_PROPS = {
-    C1018:      { E: 205000, nu: 0.29, K: 530,  n: 0.26, yieldMPa: 310, density: 7.87e-9, alpha: 1.2e-5 },
+    C1018:      { E: 205000, nu: 0.29, K: 620,  n: 0.25, yieldMPa: 220, density: 7.87e-9, alpha: 1.2e-5 },
     SS304:      { E: 193000, nu: 0.29, K: 1275, n: 0.45, yieldMPa: 215, density: 8.00e-9, alpha: 1.7e-5 },
-    Ti6Al4V:    { E: 114000, nu: 0.34, K: 1180, n: 0.14, yieldMPa: 880, density: 4.43e-9, alpha: 8.6e-6 },
+    Ti6Al4V:    { E: 114000, nu: 0.34, K: 1160, n: 0.05, yieldMPa: 880, density: 4.43e-9, alpha: 8.6e-6 },
     Al6061:     { E: 68900,  nu: 0.33, K: 205,  n: 0.20, yieldMPa: 55,  density: 2.70e-9, alpha: 2.3e-5 },
-    BrassC260:  { E: 110000, nu: 0.34, K: 895,  n: 0.49, yieldMPa: 110, density: 8.53e-9, alpha: 2.0e-5 },
-    CopperC110: { E: 115000, nu: 0.34, K: 315,  n: 0.54, yieldMPa: 70,  density: 8.94e-9, alpha: 1.65e-5 },
+    BrassC260:  { E: 110000, nu: 0.34, K: 900,  n: 0.49, yieldMPa: 110, density: 8.53e-9, alpha: 2.0e-5 },
+    CopperC110: { E: 115000, nu: 0.34, K: 400,  n: 0.30, yieldMPa: 70,  density: 8.94e-9, alpha: 1.65e-5 },
   };
+
+  /* CalculiX expands an axisymmetric model to a 2 degree slice and prints the forces of that slice:
+   * the whole part has 360 / 2 = 180 times as much. */
+  const AXISYM_FORCE_SCALE = 180;
+  /* Most height reduction the axisymmetric deck was checked for */
+  const MAX_AXISYM_REDUCTION = 0.75;
 
   function getMat(matKey) {
     return ELASTIC_PROPS[matKey] || ELASTIC_PROPS.C1018;
@@ -37,22 +43,21 @@ const FeaDeck = (() => {
     return clamp(1.0 - 0.65 * clamp((t - 120) / 1000, 0, 1), 0.30, 1.0);
   }
 
-  /* Strictly monotonic isotropic hardening table for CalculiX *PLASTIC (stress MPa, plastic strain) */
-  function plasticTable(matKey = 'C1018', tempC = 20, points = 16) {
+  /* Strictly monotonic isotropic hardening table for CalculiX *PLASTIC (stress MPa, plastic strain).
+   * eps0 = true strain the metal already got in earlier stages. Points lie closer together at the start,
+   * where the curve bends most. */
+  function plasticTable(matKey = 'C1018', tempC = 20, points = 30, eps0 = 0) {
     const m = getMat(matKey);
     const soft = tempSoftening(tempC);
-    const nPts = clamp(Math.floor(num(points, 16)), 4, 40);
-    const sy0 = Math.max(20, m.yieldMPa * soft);
-    const rows = [{ stress: sy0, pstrain: 0.0 }];
-    let prevSig = sy0;
-    for (let i = 1; i < nPts; i++) {
-      const epsP = (1.5 * i) / (nPts - 1);
-      const epsTotal = epsP + prevSig / m.E;
-      const sigRaw = m.K * Math.pow(Math.max(0.002, epsTotal), m.n) * soft;
-      /* Ensure strictly increasing hardening so Newton-Raphson remains well-conditioned */
-      const sig = Math.max(prevSig + 1.5, sigRaw);
-      rows.push({ stress: +sig.toFixed(2), pstrain: +epsP.toFixed(5) });
-      prevSig = sig;
+    const nPts = clamp(Math.floor(num(points, 30)), 4, 40);
+    const e0 = Math.max(0, num(eps0, 0));
+    const rows = [];
+    let prev = 0;
+    for (let i = 0; i < nPts; i++) {
+      const epsP = 3 * Math.pow(i / (nPts - 1), 2.2);
+      const sig = Math.max(prev + 0.05, Math.max(m.yieldMPa, m.K * Math.pow(e0 + epsP, m.n)) * soft);
+      rows.push({ stress: +sig.toFixed(3), pstrain: +epsP.toFixed(6) });
+      prev = sig;
     }
     return rows;
   }
@@ -62,6 +67,7 @@ const FeaDeck = (() => {
     const d0 = clamp(num(params.d0, 10), 0.5, 500);
     const l0 = clamp(num(params.l0, 20), 0.5, 1500);
     const r0 = d0 * 0.5;
+    const rIn = clamp(num(params.dInner, 0) * 0.5, 0, r0 * 0.95);
     const density = params.meshDensity || 'coarse';
     const nr = clamp(Math.floor(num(params.nr, density === 'fine' ? 12 : density === 'medium' ? 8 : 5)), 2, 40);
     const nz = clamp(Math.floor(num(params.nz, density === 'fine' ? 20 : density === 'medium' ? 14 : 8)), 2, 60);
@@ -72,7 +78,7 @@ const FeaDeck = (() => {
       const z = (l0 * iz) / nz;
       for (let ir = 0; ir <= nr; ir++) {
         /* Slight outward clustering is unnecessary; uniform grid keeps element Jacobian clean in large upset */
-        const r = (r0 * ir) / nr;
+        const r = rIn + ((r0 - rIn) * ir) / nr;
         nodes.push({ id: nid(ir, iz), r, z });
       }
     }
@@ -95,7 +101,7 @@ const FeaDeck = (() => {
       bottomNodes.push(nid(ir, 0));
       topNodes.push(nid(ir, nz));
     }
-    return { r0, l0, nr, nz, nodes, elements, axisNodes, bottomNodes, topNodes, outerNodes };
+    return { r0, rIn, l0, nr, nz, nodes, elements, axisNodes, bottomNodes, topNodes, outerNodes };
   }
 
   function formatIdList(ids, perLine = 10) {
@@ -106,36 +112,82 @@ const FeaDeck = (() => {
     return out.join('\n');
   }
 
-  /* Fast 2D Axisymmetric CalculiX (.inp) nonlinear upsetting/heading deck */
+  /* Fast 2D axisymmetric CalculiX (.inp) deck: billet (or ring) upset between two rigid flat dies.
+   * The dies are fully held elements, so they do not deform; between them and the billet there is real
+   * contact with Coulomb friction. The rim of the billet may roll over onto the dies.
+   * Forces come out of the solver for a 2 degree slice: see AXISYM_FORCE_SCALE. */
   function buildAxisymDeck(params = {}) {
     const matKey = ELASTIC_PROPS[params.matKey] ? params.matKey : 'C1018';
     const mat = getMat(matKey);
     const tempC = clamp(num(params.tempC, 20), -40, 1200);
-    const reduction = clamp(num(params.reduction, 0.30), 0.05, 0.65);
+    const reduction = clamp(num(params.reduction, 0.30), 0.05, MAX_AXISYM_REDUCTION);
     const friction = clamp(num(params.friction, 0.10), 0.0, 0.5);
+    const eps0 = Math.max(0, num(params.eps0, 0));
     const mesh = axisymMesh(params);
-    const stroke = -(mesh.l0 * reduction);
-    const ptab = plasticTable(matKey, tempC, 16);
-    const incMax = clamp(Math.floor(num(params.maxInc, 200)), 20, 1000);
+    const { nr, nz, r0, rIn, l0 } = mesh;
+    const stroke = -(l0 * reduction);
+    const ptab = plasticTable(matKey, tempC, 30, eps0);
+    const incMax = clamp(Math.floor(num(params.maxInc, 1000)), 20, 5000);
     const lines = [
       `** Cadora Forming Studio — Tier 2 Axisymmetric Nonlinear FEA Deck`,
-      `** Material: ${matKey} | d0=${fmt(mesh.r0 * 2, 3)} mm | l0=${fmt(mesh.l0, 3)} mm | red=${fmt(reduction * 100, 1)}% | mu=${fmt(friction, 3)}`,
+      `** Material: ${matKey} | d0=${fmt(r0 * 2, 3)} mm | l0=${fmt(l0, 3)} mm | red=${fmt(reduction * 100, 1)}% | mu=${fmt(friction, 3)} | earlier strain=${fmt(eps0, 3)}`,
+      `** Reaction forces are those of a 2 degree slice: multiply by ${AXISYM_FORCE_SCALE} for the whole part`,
       `*HEADING`,
       `Cadora Axisymmetric Cold Upsetting (${matKey})`,
       `*NODE, NSET=NALL`,
     ];
-    for (const nd of mesh.nodes) {
-      lines.push(`${nd.id}, ${fmt(nd.r, 6)}, ${fmt(nd.z, 6)}, 0`);
-    }
+    for (const nd of mesh.nodes) lines.push(`${nd.id}, ${fmt(nd.r, 6)}, ${fmt(nd.z, 6)}, 0`);
+
+    /* Dies: one row of elements each, wide enough for the billet after upsetting */
+    const nDie = 6;
+    const rDie = 1.6 * r0 / Math.sqrt(1 - reduction);
+    const tDie = Math.max(1, r0 * 0.3);
+    let nid = mesh.nodes.length;
+    const die = (z0, z1) => {
+      const ids = [];
+      for (const z of [z0, z1]) {
+        for (let k = 0; k <= nDie; k++) {
+          ids.push(++nid);
+          lines.push(`${nid}, ${fmt((rDie * k) / nDie, 6)}, ${fmt(z, 6)}, 0`);
+        }
+      }
+      return ids;
+    };
+    const lower = die(-tDie, 0);
+    const upper = die(l0, l0 + tDie);
     lines.push(`*ELEMENT, TYPE=CAX4, ELSET=EBILLET`);
-    for (const el of mesh.elements) {
-      lines.push(`${el.id}, ${el.n[0]}, ${el.n[1]}, ${el.n[2]}, ${el.n[3]}`);
+    for (const el of mesh.elements) lines.push(`${el.id}, ${el.n[0]}, ${el.n[1]}, ${el.n[2]}, ${el.n[3]}`);
+    let eid = mesh.elements.length;
+    for (const [ids, set] of [[lower, 'EDIELOW'], [upper, 'EDIEUP']]) {
+      lines.push(`*ELEMENT, TYPE=CAX4, ELSET=${set}`);
+      for (let k = 0; k < nDie; k++) lines.push(`${++eid}, ${ids[k]}, ${ids[k + 1]}, ${ids[nDie + 1 + k + 1]}, ${ids[nDie + 1 + k]}`);
     }
-    lines.push(`*NSET, NSET=NAXIS`, formatIdList(mesh.axisNodes));
-    lines.push(`*NSET, NSET=NBOT`, formatIdList(mesh.bottomNodes));
-    lines.push(`*NSET, NSET=NTOP`, formatIdList(mesh.topNodes));
-    lines.push(`*NSET, NSET=NOUTER`, formatIdList(mesh.outerNodes));
+
+    /* Billet faces that can touch a die: the end face and the side next to it */
+    const elAt = (ir, iz) => iz * nr + ir + 1;
+    const range = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+    const half = Math.floor(nz / 2);
+    const sets = [
+      ['EBOT', range(nr, (i) => elAt(i, 0))],
+      ['ETOP', range(nr, (i) => elAt(i, nz - 1))],
+      ['ESIDELOW', range(half, (i) => elAt(nr - 1, i))],
+      ['ESIDEUP', range(nz - half, (i) => elAt(nr - 1, half + i))],
+    ];
+    if (rIn > 0) {
+      sets.push(['EBORELOW', range(half, (i) => elAt(0, i))]);
+      sets.push(['EBOREUP', range(nz - half, (i) => elAt(0, half + i))]);
+    }
+    for (const [name, ids] of sets) lines.push(`*ELSET, ELSET=${name}`, formatIdList(ids));
+    if (rIn === 0) lines.push(`*NSET, NSET=NAXIS`, formatIdList(mesh.axisNodes));
+    lines.push(`*NSET, NSET=NBOT`, formatIdList(lower));
+    lines.push(`*NSET, NSET=NTOP`, formatIdList(upper));
+    lines.push(`*SURFACE, NAME=SBILLETLOW, TYPE=ELEMENT`, `EBOT, S1`, `ESIDELOW, S2`);
+    if (rIn > 0) lines.push(`EBORELOW, S4`);
+    lines.push(`*SURFACE, NAME=SBILLETUP, TYPE=ELEMENT`, `ETOP, S3`, `ESIDEUP, S2`);
+    if (rIn > 0) lines.push(`EBOREUP, S4`);
     lines.push(
+      `*SURFACE, NAME=SDIELOW, TYPE=ELEMENT`, `EDIELOW, S3`,
+      `*SURFACE, NAME=SDIEUP, TYPE=ELEMENT`, `EDIEUP, S1`,
       `*MATERIAL, NAME=${matKey}`,
       `*DENSITY`,
       `${mat.density.toExponential(4)}`,
@@ -143,36 +195,36 @@ const FeaDeck = (() => {
       `${fmt(mat.E, 1)}, ${fmt(mat.nu, 3)}`,
       `*PLASTIC`,
     );
-    for (const row of ptab) lines.push(`${fmt(row.stress, 2)}, ${fmt(row.pstrain, 5)}`);
+    for (const row of ptab) lines.push(`${fmt(row.stress, 3)}, ${fmt(row.pstrain, 6)}`);
     lines.push(
+      `*MATERIAL, NAME=RIGIDDIE`,
+      `*ELASTIC`,
+      `210000, 0.3`,
       `*SOLID SECTION, ELSET=EBILLET, MATERIAL=${matKey}`,
-      `** Boundary conditions: axisymmetric axis r=0 (UX=0)`,
-      `*BOUNDARY`,
-      `NAXIS, 1, 1, 0.0`,
+      `*SOLID SECTION, ELSET=EDIELOW, MATERIAL=RIGIDDIE`,
+      `*SOLID SECTION, ELSET=EDIEUP, MATERIAL=RIGIDDIE`,
+      `*SURFACE INTERACTION, NAME=DIEFACE`,
+      `*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=LINEAR`,
+      `1000000`,
     );
-    if (friction <= 0.001) {
-      /* Frictionless flat platens: bottom UY=0, free radial sliding */
-      lines.push(`NBOT, 2, 2, 0.0`);
-    } else {
-      /* Conservative sticking/rough-die approximation on axisym billet base when rigid die contact isn't meshed */
-      lines.push(`NBOT, 1, 2, 0.0`);
-    }
+    if (friction > 0) lines.push(`*FRICTION`, `${fmt(friction, 4)}, 100000`);
+    lines.push(
+      `*CONTACT PAIR, INTERACTION=DIEFACE, TYPE=NODE TO SURFACE`, `SBILLETLOW, SDIELOW`,
+      `*CONTACT PAIR, INTERACTION=DIEFACE, TYPE=NODE TO SURFACE`, `SBILLETUP, SDIEUP`,
+      `*BOUNDARY`,
+      `NBOT, 1, 2, 0.0`,
+      `NTOP, 1, 1, 0.0`,
+    );
+    if (rIn === 0) lines.push(`NAXIS, 1, 1, 0.0`);
     lines.push(
       `*STEP, NLGEOM, INC=${incMax}`,
       `*STATIC`,
-      `0.05, 1.0, 1e-5, 0.1`,
+      `0.005, 1.0, 1e-6, 0.02`,
       `*BOUNDARY`,
       `NTOP, 2, 2, ${fmt(stroke, 5)}`,
-    );
-    if (friction > 0.001) {
-      /* Lateral friction restraint scaling smoothly with mu for realistic barreling */
-      const maxSlip = (mesh.r0 * reduction * 0.45) * (1 - clamp(friction / 0.5, 0, 0.92));
-      lines.push(`** Friction mu=${fmt(friction, 3)} (die-face radial constraint hint: max slip ${fmt(maxSlip, 3)} mm)`);
-    }
-    lines.push(
-      `*NODE FILE, FREQUENCY=1`,
+      `*NODE FILE, FREQUENCY=10`,
       `U, RF`,
-      `*EL FILE, FREQUENCY=1`,
+      `*EL FILE, FREQUENCY=10`,
       `S, PEEQ, E`,
       `*NODE PRINT, NSET=NTOP, TOTALS=ONLY, FREQUENCY=1`,
       `RF`,
@@ -213,7 +265,7 @@ const FeaDeck = (() => {
     const tempC = clamp(num(job.tempC, 20), -40, 1200);
     const friction = clamp(num(job.friction, 0.10), 0, 0.5);
     const strokeMm = clamp(num(job.strokeMm, 10), 0.1, 500);
-    const ptab = plasticTable(matKey, tempC, 16);
+    const ptab = plasticTable(matKey, tempC, 30);
     const lines = [
       `** Cadora Forming Studio — Tier 2 Full 3D Nonlinear Contact Deck`,
       `*HEADING`,
@@ -262,8 +314,9 @@ const FeaDeck = (() => {
     return lines.join('\n') + '\n';
   }
 
-  /* Parse CalculiX .dat TOTALS=ONLY reaction force blocks into [{ time, forceKN }] */
-  function parseDatForces(datText) {
+  /* Parse CalculiX .dat TOTALS=ONLY reaction force blocks into [{ time, forceKN }].
+   * scale: AXISYM_FORCE_SCALE for an axisymmetric model, 1 for a 3D model */
+  function parseDatForces(datText, scale = 1) {
     const out = [];
     const lines = String(datText || '').split(/\r?\n/);
     let curTime = null;
@@ -274,8 +327,7 @@ const FeaDeck = (() => {
       if (expectTotal && raw.trim()) {
         const nums = raw.trim().match(/[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g);
         if (nums && nums.length >= 2) {
-          /* In CAX4 axisym, RF2 (vertical) is already integrated over 1 radian or 2*pi depending on version */
-          const fy = Math.abs(parseFloat(nums[1]));
+          const fy = Math.abs(parseFloat(nums[1])) * scale;
           if (Number.isFinite(fy)) {
             out.push({ time: curTime == null ? out.length + 1 : curTime, forceN: fy, forceKN: fy / 1000 });
           }
@@ -295,7 +347,13 @@ const FeaDeck = (() => {
 
   /* Quick sanity check on self-test deck (verifies ccx produces positive stress & displacement) */
   function buildSelfTestDeck() {
-    return buildAxisymDeck({ d0: 10, l0: 15, matKey: 'C1018', reduction: 0.15, friction: 0.0, meshDensity: 'coarse', nr: 2, nz: 3, maxInc: 50 });
+    return buildAxisymDeck({ d0: 10, l0: 15, matKey: 'C1018', reduction: 0.15, friction: 0.0, meshDensity: 'coarse', nr: 3, nz: 4 });
+  }
+
+  /* Force the self-test must give: without friction the billet stays a cylinder, so it is known exactly */
+  function selfTestForceKN() {
+    const m = getMat('C1018');
+    return (Math.max(m.yieldMPa, m.K * Math.pow(Math.log(1 / 0.85), m.n)) * (Math.PI * 25 / 0.85)) / 1000;
   }
 
   /* Automatic Gmsh .geo with OpenCASCADE bounding-box physical surface tagging */
@@ -326,7 +384,7 @@ const FeaDeck = (() => {
     const ro = clamp(num(params.rOuter, 34), rc + 1, 500);
     const h = clamp(num(params.height, 40), 2, 400);
     const delta = clamp(num(params.interferenceMm, 0.06), 0.005, 1.0);
-    const nr = 4, nz = 4;
+    const nr = 16, nz = 4;
     const lines = [
       `** Cadora Forming Studio — Shrink-Fit Die Prestress Deck (Lamé validation)`,
       `*HEADING`,
@@ -383,7 +441,7 @@ const FeaDeck = (() => {
   /* Validation benchmark deck generator ('upset' | 'ring' | 'lame' | 'shrink') */
   function buildBenchmarkDeck(kind = 'upset') {
     if (kind === 'ring') {
-      return { name: 'Ring Compression (OD:ID:H = 6:3:2, mu=0.10)', target: 'ID decreases for high mu, increases for low mu', inp: buildAxisymDeck({ d0: 18, l0: 6, matKey: 'Al6061', reduction: 0.35, friction: 0.10, meshDensity: 'medium' }) };
+      return { name: 'Ring Compression (OD:ID:H = 6:3:2, mu=0.10)', target: 'Bore grows with low friction and shrinks with high friction', inp: buildAxisymDeck({ d0: 18, dInner: 9, l0: 6, matKey: 'Al6061', reduction: 0.35, friction: 0.10, meshDensity: 'medium' }) };
     }
     if (kind === 'shrink') {
       return { name: 'Shrink-Fit Die Prestress (WC-Co + H13)', target: 'Compare bore hoop stress with Lamé analytical solution (<3%)', inp: buildShrinkFitDeck({ rInner: 6, rInterface: 16, rOuter: 34, height: 40, interferenceMm: 0.06 }) };
@@ -395,7 +453,7 @@ const FeaDeck = (() => {
   }
 
   return {
-    ELASTIC_PROPS, getMat, plasticTable, axisymMesh,
+    ELASTIC_PROPS, AXISYM_FORCE_SCALE, MAX_AXISYM_REDUCTION, selfTestForceKN, getMat, plasticTable, axisymMesh,
     buildAxisymDeck, buildGmshGeo, buildGmshTaggedGeo, build3DDeck,
     buildShrinkFitDeck, buildBenchmarkDeck, buildSelfTestDeck,
     parseDatForces, vonMises,

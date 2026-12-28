@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.2.176
+Forming Studio (`FORMINGSTUDIO`): wrong results corrected. **Work out studies made with v1.2.171 to v1.2.175 again.**
+- **2D FEA load was 180 times too small.** The solver prints the force of a 2 degree slice; now it is the force of the whole part. The self-test compares the solver with a force that is known exactly.
+- **2D FEA with friction**: the value of the friction had no effect. The billet now lies between two rigid dies with real contact and friction, and may roll over onto them.
+- **2D FEA of the stage that is chosen**, with the size and hardness the earlier stages left. Before, it always solved the first billet. Extrusion stages and height reductions over 75% are refused, because the model was not made or checked for them. A solver that stops early is reported.
+- **Work hardening adds up** over the stages: the load of a second blow was too low (by about 12% for 1018 steel in the two-blow template, more for stainless steel). New: *Annealed before this stage*.
+- **Extrusion keeps its metal**: the part is now a head end and a shank (for example Ø16×17 + Ø12×30.2); before, most of the volume was lost. New: *Length pushed through*. Heading after it works on the head end. The load follows the textbook formula with the friction on the container wall.
+- **Buckling is checked for two and three blows too** (4.5 and 6.5 diameters). Before, any length passed with two blows.
+- **Die pressure** is the peak in the centre of the die; before, it could be lower than force divided by area. At high friction the load is higher than before.
+- **Material values** of 1018, Ti-6Al-4V, brass and copper: flow curve, yield and tensile strength now fit together, for annealed metal. They are typical values: use the certificate of your bar for a decision.
+- **3D FEA is switched off** until its solver model is finished: it could not be solved.
+- The *Ring* benchmark is a ring now (it was a solid disc), and the *Shrink* benchmark has a finer mesh.
+- The 2D view says that its colours, bulge and flow lines are an illustration; damage, die wear and frame deflection are marked as a rough guide with assumed values.
+- Reports and solver files are saved through the file window of the desktop app.
+
 ## v1.2.175
 - **Metal-Forming Physics & Validation Expansion (Phase 1+2 foundation toward full enterprise parity):**
   - **New `webcad/js/fea-materials.js`:** expanded reference library with **26 engineering alloys** (carbon/CHQ/boron/alloy/stainless/superalloy/aluminium/titanium/copper/tool steels & WC-Co), including Elastic (`E`, `ν`), Thermal (`k`, `cp`, `α`), Hollomon (`K`, `n`), **Johnson–Cook** (`A`, `B`, `n`, `C`, `m`, `T_m`), **Cockcroft–Latham `C_crit`**, Hardness (`HV`), and custom **CSV tensile-curve importer** (`parseMaterialCSV`).
