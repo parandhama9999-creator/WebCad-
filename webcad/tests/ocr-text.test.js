@@ -24,6 +24,8 @@ check('extractCallouts finds diameters with tolerance', c.diameters.includes('Ø
 check('extractCallouts finds radii', c.radii.includes('R0.6') && c.radii.includes('R100.98'), J(c.radii));
 check('extractCallouts finds roughness', c.roughness.includes('Ra1.25'), J(c.roughness));
 check('extractCallouts finds quantities (EN + RU)', c.quantities.some((q) => /4 places/i.test(q)) && c.quantities.some((q) => /4 отв/i.test(q)) && c.quantities.some((q) => /6 holes/i.test(q)), J(c.quantities));
+const gradeC = O.extractCallouts('16X GOST 10160-75, 4x M6');
+check('extractCallouts ignores steel grade 16X GOST', !gradeC.quantities.some((q) => /16X/i.test(q)) && gradeC.quantities.some((q) => /4x/i.test(q)), J(gradeC.quantities));
 
 // placeWords coordinate mapping & confidence flagging
 const placed = O.placeWords([

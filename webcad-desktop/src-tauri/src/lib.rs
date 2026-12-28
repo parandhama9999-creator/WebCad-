@@ -381,6 +381,49 @@ async fn fea_run_ccx(app: AppHandle, state: State<'_, AppState>, job_id: String,
 }
 
 #[tauri::command]
+async fn fea_run_3d(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    job_id: String,
+    step_text: String,
+    geo_text: String,
+    inp_text: String,
+    timeout_secs: Option<u64>,
+) -> Result<fea::FrdResult, String> {
+    if step_text.len() > 50 * 1024 * 1024 || inp_text.len() > 25 * 1024 * 1024 {
+        return Err("3D FEA input exceeds safety size limit.".into());
+    }
+    let tools = {
+        let s = state.settings.lock().unwrap();
+        fea::detect_tools(s.gmsh_path.as_deref(), s.ccx_path.as_deref())
+    };
+    let gmsh_path = tools.gmsh.path.ok_or_else(|| "Gmsh not found. Install Gmsh or set its path in Forming Studio.".to_string())?;
+    let ccx_path = tools.ccx.path.ok_or_else(|| "CalculiX (ccx) not found. Install CalculiX or set its path in Forming Studio.".to_string())?;
+    let flag = state.fea_jobs.register(&job_id);
+    let jid = job_id.clone();
+    let app_ev = app.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        fea::run_gmsh_and_ccx(
+            Path::new(&gmsh_path),
+            Path::new(&ccx_path),
+            &step_text,
+            &geo_text,
+            &inp_text,
+            tools.threads,
+            timeout_secs.unwrap_or(600),
+            flag,
+            |line| {
+                let _ = app_ev.emit("fea://log", serde_json::json!({ "jobId": jid, "line": line }));
+            },
+        )
+    })
+    .await
+    .map_err(|e| format!("FEA 3D task failed: {e}"))?;
+    state.fea_jobs.finish(&job_id);
+    res
+}
+
+#[tauri::command]
 fn fea_cancel_job(state: State<AppState>, job_id: String) -> bool {
     state.fea_jobs.cancel(&job_id)
 }
@@ -735,7 +778,7 @@ pub fn run() {
             open_drawing, save_text, save_dwg, save_binary, quit_app, converter_status, choose_converter, recent_files, startup_file,
             set_dirty, ask_user, occ_resource_path, t2d_execute, ai_set_key, ai_key_status, ai_allow_host, ai_call, ai_request, mesh_boolean, backup_write, backup_delete, recover_list, recover_read, recover_discard,
             licence_status, licence_machine_id, licence_verify_key, licence_activate, licence_remove_key,
-            fea_detect_tools, fea_choose_tool, fea_run_ccx, fea_cancel_job
+            fea_detect_tools, fea_choose_tool, fea_run_ccx, fea_run_3d, fea_cancel_job
         ])
         .build(tauri::generate_context!())
         .expect("error while building Cadora");

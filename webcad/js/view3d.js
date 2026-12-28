@@ -3349,6 +3349,85 @@ const View3D = (() => {
       }
       I().render();
     },
+    /* FEA 3D exterior-surface heatmap overlay (vertexColors + deformation scale + clip plane) */
+    setFeaMesh: (surface, opts = {}) => {
+      if (!ready || !scene || !surface || !surface.positions || !surface.indices) return false;
+      const prev = scene.getObjectByName('__feaOverlay');
+      if (prev) {
+        scene.remove(prev);
+        if (prev.geometry) prev.geometry.dispose();
+        if (prev.material) prev.material.dispose();
+      }
+      const field = opts.field || 'mises';
+      const scale = Number.isFinite(opts.deformScale) ? opts.deformScale : 1;
+      const yieldMPa = Math.max(1, Number(opts.yieldMPa) || 310);
+      const pos = surface.positions;
+      const disp = surface.displacements || [];
+      const n = Math.floor(pos.length / 3);
+      const outPos = new Float32Array(n * 3);
+      const colors = new Float32Array(n * 3);
+      const vals = field === 'peeq' ? (surface.peeq || [])
+        : field === 'disp' ? (surface.disp_mag || [])
+        : (surface.mises || []);
+      let vmax = 1e-6;
+      for (let i = 0; i < n; i++) {
+        const v = field === 'safety' ? Math.min(5, yieldMPa / Math.max(1, surface.mises[i] || 1)) : (vals[i] || 0);
+        if (v > vmax) vmax = v;
+      }
+      const cl = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+      for (let i = 0; i < n; i++) {
+        outPos[i * 3] = pos[i * 3] + (disp[i * 3] || 0) * scale;
+        outPos[i * 3 + 1] = pos[i * 3 + 1] + (disp[i * 3 + 1] || 0) * scale;
+        outPos[i * 3 + 2] = pos[i * 3 + 2] + (disp[i * 3 + 2] || 0) * scale;
+        const raw = field === 'safety' ? Math.min(5, yieldMPa / Math.max(1, surface.mises[i] || 1)) : (vals[i] || 0);
+        const t = field === 'safety' ? cl(1 - raw / 5) : cl(raw / vmax);
+        colors[i * 3] = cl(1.5 - Math.abs(4 * t - 3));
+        colors[i * 3 + 1] = cl(1.5 - Math.abs(4 * t - 2));
+        colors[i * 3 + 2] = cl(1.5 - Math.abs(4 * t - 1));
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geo.setIndex(surface.indices);
+      geo.computeVertexNormals();
+      geo.computeBoundingBox();
+
+      const clips = [];
+      if (opts.clipAxis && opts.clipAxis !== 'off' && geo.boundingBox) {
+        const bb = geo.boundingBox;
+        const ax = opts.clipAxis === 'x' ? 0 : opts.clipAxis === 'y' ? 1 : 2;
+        const mn = bb.min.getComponent(ax), mx = bb.max.getComponent(ax);
+        const frac = cl(Number.isFinite(opts.clipFrac) ? opts.clipFrac : 0.5);
+        const cut = mn + (mx - mn) * frac;
+        const nrm = new THREE.Vector3(ax === 0 ? -1 : 0, ax === 1 ? -1 : 0, ax === 2 ? -1 : 0);
+        clips.push(new THREE.Plane(nrm, cut));
+        if (renderer) renderer.localClippingEnabled = true;
+      }
+      const mat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.45,
+        metalness: 0.15,
+        side: THREE.DoubleSide,
+        clippingPlanes: clips,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.name = '__feaOverlay';
+      scene.add(mesh);
+      I().render();
+      return true;
+    },
+    clearFeaMesh: () => {
+      if (!ready || !scene) return;
+      const prev = scene.getObjectByName('__feaOverlay');
+      if (prev) {
+        scene.remove(prev);
+        if (prev.geometry) prev.geometry.dispose();
+        if (prev.material) prev.material.dispose();
+        I().render();
+      }
+    },
   };
   return api;
 })();

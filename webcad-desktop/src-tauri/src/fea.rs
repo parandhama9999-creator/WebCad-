@@ -49,6 +49,24 @@ pub struct FrdNode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FeaSurfaceMesh {
+    /// Flattened base vertex positions [x0, y0, z0, ...]
+    pub positions: Vec<f32>,
+    /// Flattened vertex displacements [ux0, uy0, uz0, ...]
+    pub displacements: Vec<f32>,
+    /// Exterior boundary triangle indices [a0, b0, c0, ...]
+    pub indices: Vec<u32>,
+    /// Per-vertex von Mises stress (MPa)
+    pub mises: Vec<f32>,
+    /// Per-vertex equivalent plastic strain (PEEQ)
+    pub peeq: Vec<f32>,
+    /// Per-vertex displacement magnitude (mm)
+    pub disp_mag: Vec<f32>,
+    pub element_count: usize,
+    pub tri_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FrdResult {
     pub nodes: Vec<FrdNode>,
     pub max_mises: f64,
@@ -58,6 +76,7 @@ pub struct FrdResult {
     pub last_time: f64,
     pub elapsed_ms: u64,
     pub log_tail: String,
+    pub surface: Option<FeaSurfaceMesh>,
 }
 
 #[derive(Default)]
@@ -238,16 +257,120 @@ fn parse_frd_chunks(line: &str) -> Vec<f64> {
     vals
 }
 
-/// Parse CalculiX ASCII `.frd` result file keeping only the latest converged step.
+/// Add a triangle face keyed by sorted vertex IDs so interior shared faces cancel out.
+fn push_tri_face(faces: &mut HashMap<[i64; 3], [i64; 3]>, counts: &mut HashMap<[i64; 3], usize>, tri: [i64; 3]) {
+    let mut key = tri;
+    key.sort_unstable();
+    let c = counts.entry(key).or_insert(0);
+    *c += 1;
+    if *c == 1 {
+        faces.insert(key, tri);
+    } else {
+        faces.remove(&key);
+    }
+}
+
+/// Build an exterior-only indexed triangle mesh from parsed nodes + solid elements.
+fn build_surface_mesh(nodes: &[FrdNode], tets: &[[i64; 4]], hexes: &[[i64; 8]], quads: &[[i64; 4]]) -> Option<FeaSurfaceMesh> {
+    if tets.is_empty() && hexes.is_empty() && quads.is_empty() {
+        return None;
+    }
+    let mut faces: HashMap<[i64; 3], [i64; 3]> = HashMap::new();
+    let mut counts: HashMap<[i64; 3], usize> = HashMap::new();
+    for t in tets {
+        let [a, b, c, d] = *t;
+        push_tri_face(&mut faces, &mut counts, [a, c, b]);
+        push_tri_face(&mut faces, &mut counts, [a, b, d]);
+        push_tri_face(&mut faces, &mut counts, [b, c, d]);
+        push_tri_face(&mut faces, &mut counts, [a, d, c]);
+    }
+    for h in hexes {
+        let [n0, n1, n2, n3, n4, n5, n6, n7] = *h;
+        let qfaces = [
+            [n0, n3, n2, n1], [n4, n5, n6, n7],
+            [n0, n1, n5, n4], [n2, n3, n7, n6],
+            [n0, n4, n7, n3], [n1, n2, n6, n5],
+        ];
+        for [a, b, c, d] in qfaces {
+            push_tri_face(&mut faces, &mut counts, [a, b, c]);
+            push_tri_face(&mut faces, &mut counts, [a, c, d]);
+        }
+    }
+    if tets.is_empty() && hexes.is_empty() {
+        for q in quads {
+            let [a, b, c, d] = *q;
+            faces.insert([a, b, c], [a, b, c]);
+            faces.insert([a, c, d], [a, c, d]);
+        }
+    }
+    if faces.is_empty() {
+        return None;
+    }
+    let node_by_id: HashMap<i64, &FrdNode> = nodes.iter().map(|n| (n.id, n)).collect();
+    let mut remap: HashMap<i64, u32> = HashMap::new();
+    let mut positions = Vec::new();
+    let mut displacements = Vec::new();
+    let mut mises = Vec::new();
+    let mut peeq = Vec::new();
+    let mut disp_mag = Vec::new();
+    let mut indices = Vec::with_capacity(faces.len() * 3);
+
+    for tri in faces.values() {
+        if !tri.iter().all(|id| node_by_id.contains_key(id)) {
+            continue;
+        }
+        for &id in tri {
+            let idx = *remap.entry(id).or_insert_with(|| {
+                let n = node_by_id[&id];
+                let k = (positions.len() / 3) as u32;
+                positions.push(n.x as f32);
+                positions.push(n.y as f32);
+                positions.push(n.z as f32);
+                displacements.push(n.ux as f32);
+                displacements.push(n.uy as f32);
+                displacements.push(n.uz as f32);
+                mises.push(n.mises as f32);
+                peeq.push(n.peeq as f32);
+                disp_mag.push((n.ux * n.ux + n.uy * n.uy + n.uz * n.uz).sqrt() as f32);
+                k
+            });
+            indices.push(idx);
+        }
+    }
+    let tri_count = indices.len() / 3;
+    if tri_count == 0 {
+        return None;
+    }
+    Some(FeaSurfaceMesh {
+        positions,
+        displacements,
+        indices,
+        mises,
+        peeq,
+        disp_mag,
+        element_count: tets.len() + hexes.len() + quads.len(),
+        tri_count,
+    })
+}
+
+/// Parse CalculiX ASCII `.frd` result file keeping the latest converged step and exterior surface.
 pub fn parse_frd(frd_text: &str) -> FrdResult {
     let mut nodes_map: HashMap<i64, FrdNode> = HashMap::new();
-    let mut mode = ""; // "nodes" | "disp" | "stress" | "peeq"
+    let mut tets: Vec<[i64; 4]> = Vec::new();
+    let mut hexes: Vec<[i64; 8]> = Vec::new();
+    let mut quads: Vec<[i64; 4]> = Vec::new();
+    let mut mode = ""; // "nodes" | "elems" | "disp" | "stress" | "peeq"
+    let mut cur_etype: i64 = 0;
     let mut last_time = 0.0f64;
 
     for line in frd_text.lines() {
         let trimmed = line.trim_start();
         if line.starts_with("    2C") {
             mode = "nodes";
+            continue;
+        }
+        if line.starts_with("    3C") {
+            mode = "elems";
             continue;
         }
         if line.starts_with("  100C") {
@@ -275,6 +398,21 @@ pub fn parse_frd(frd_text: &str) -> FrdResult {
         }
         if line.starts_with(" -3") {
             mode = "";
+            continue;
+        }
+        if mode == "elems" {
+            if trimmed.starts_with("-1") {
+                let toks: Vec<i64> = trimmed.split_whitespace().filter_map(|s| s.parse::<i64>().ok()).collect();
+                cur_etype = if toks.len() >= 3 { toks[2] } else { 0 };
+            } else if trimmed.starts_with("-2") {
+                let ids: Vec<i64> = trimmed.split_whitespace().skip(1).filter_map(|s| s.parse::<i64>().ok()).collect();
+                match cur_etype {
+                    3 | 6 if ids.len() >= 4 => tets.push([ids[0], ids[1], ids[2], ids[3]]), // C3D4 / C3D10 corner nodes
+                    1 if ids.len() >= 8 => hexes.push([ids[0], ids[1], ids[2], ids[3], ids[4], ids[5], ids[6], ids[7]]), // C3D8
+                    9 if ids.len() >= 4 => quads.push([ids[0], ids[1], ids[2], ids[3]]), // CAX4/S4
+                    _ => {}
+                }
+            }
             continue;
         }
         if !trimmed.starts_with("-1") {
@@ -329,6 +467,7 @@ pub fn parse_frd(frd_text: &str) -> FrdResult {
         let d = (n.ux * n.ux + n.uy * n.uy + n.uz * n.uz).sqrt();
         max_disp = max_disp.max(d);
     }
+    let surface = build_surface_mesh(&nodes, &tets, &hexes, &quads);
 
     FrdResult {
         nodes,
@@ -339,7 +478,118 @@ pub fn parse_frd(frd_text: &str) -> FrdResult {
         last_time,
         elapsed_ms: 0,
         log_tail: String::new(),
+        surface,
     }
+}
+
+/// Run Gmsh (STEP -> mesh3d.inp) followed by CalculiX `ccx` inside an isolated temp directory.
+pub fn run_gmsh_and_ccx<F>(
+    gmsh_path: &Path,
+    ccx_path: &Path,
+    step_text: &str,
+    geo_text: &str,
+    inp_text: &str,
+    threads: usize,
+    timeout_secs: u64,
+    cancel_flag: Arc<Mutex<bool>>,
+    mut on_log: F,
+) -> Result<FrdResult, String>
+where
+    F: FnMut(&str),
+{
+    let started = Instant::now();
+    let dir = tempfile::tempdir().map_err(|e| format!("tempdir failed: {e}"))?;
+    std::fs::write(dir.path().join("assembly.step"), step_text)
+        .map_err(|e| format!("failed to write assembly.step: {e}"))?;
+    std::fs::write(dir.path().join("job.geo"), geo_text)
+        .map_err(|e| format!("failed to write job.geo: {e}"))?;
+    std::fs::write(dir.path().join("job.inp"), inp_text)
+        .map_err(|e| format!("failed to write job.inp: {e}"))?;
+
+    on_log("Meshing 3D STEP geometry with Gmsh...");
+    let mut gcmd = Command::new(gmsh_path);
+    gcmd.current_dir(dir.path())
+        .arg("-3")
+        .arg("job.geo")
+        .arg("-o")
+        .arg("mesh3d.inp")
+        .arg("-format")
+        .arg("inp")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        gcmd.creation_flags(0x0800_0000);
+    }
+    let gout = gcmd.output().map_err(|e| format!("failed to launch gmsh: {e}"))?;
+    if !gout.status.success() || !dir.path().join("mesh3d.inp").exists() {
+        return Err(format!(
+            "Gmsh meshing failed ({}):\n{}",
+            gout.status,
+            String::from_utf8_lossy(&gout.stderr)
+        ));
+    }
+    if *cancel_flag.lock().unwrap() {
+        return Err("FEA job cancelled after meshing.".into());
+    }
+    on_log("Gmsh mesh3d.inp complete. Starting CalculiX ccx...");
+
+    let mut ccmd = Command::new(ccx_path);
+    ccmd.current_dir(dir.path())
+        .arg("-i")
+        .arg("job")
+        .env("OMP_NUM_THREADS", threads.clamp(1, 16).to_string())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        ccmd.creation_flags(0x0800_0000);
+    }
+    let mut child = ccmd.spawn().map_err(|e| format!("failed to launch ccx: {e}"))?;
+    let limit = Duration::from_secs(timeout_secs.clamp(10, 3600));
+    let mut tail: Vec<String> = Vec::new();
+    if let Some(out) = child.stdout.take() {
+        for line_res in BufReader::new(out).lines() {
+            if *cancel_flag.lock().unwrap() {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("FEA job cancelled by user.".into());
+            }
+            if started.elapsed() > limit {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("FEA 3D job timed out after {} s.", limit.as_secs()));
+            }
+            if let Ok(line) = line_res {
+                let t = line.trim();
+                if !t.is_empty() {
+                    on_log(t);
+                    tail.push(t.to_string());
+                    if tail.len() > 25 {
+                        tail.remove(0);
+                    }
+                }
+            }
+        }
+    }
+    let status = child.wait().map_err(|e| format!("ccx wait failed: {e}"))?;
+    let frd_path = dir.path().join("job.frd");
+    if !frd_path.exists() {
+        return Err(format!("CalculiX exited ({status}) without job.frd.\n{}", tail.join("\n")));
+    }
+    let frd_text = std::fs::read_to_string(&frd_path).map_err(|e| format!("read job.frd: {e}"))?;
+    let mut result = parse_frd(&frd_text);
+    let dat_path = dir.path().join("job.dat");
+    if dat_path.exists() {
+        if let Ok(dat_text) = std::fs::read_to_string(&dat_path) {
+            result.forces = parse_dat_forces(&dat_text);
+        }
+    }
+    result.elapsed_ms = started.elapsed().as_millis() as u64;
+    result.log_tail = tail.join("\n");
+    Ok(result)
 }
 
 /// Run CalculiX `ccx` inside an isolated temp dir on `inp_text` (no shell strings).
@@ -478,6 +728,22 @@ mod tests {
         assert!((res.max_peeq - 0.41).abs() < 1e-4);
         assert!((res.last_time - 1.0).abs() < 1e-6);
         assert!(res.max_disp > 3.2);
+    }
+
+    #[test]
+    fn extracts_exterior_surface_for_two_tets() {
+        let nodes = vec![
+            FrdNode { id: 1, x: 0.0, y: 0.0, z: 0.0, ux: 0.0, uy: 0.0, uz: 0.0, mises: 100.0, peeq: 0.1 },
+            FrdNode { id: 2, x: 1.0, y: 0.0, z: 0.0, ux: 0.0, uy: 0.0, uz: 0.0, mises: 200.0, peeq: 0.2 },
+            FrdNode { id: 3, x: 0.0, y: 1.0, z: 0.0, ux: 0.0, uy: 0.0, uz: 0.0, mises: 150.0, peeq: 0.15 },
+            FrdNode { id: 4, x: 0.0, y: 0.0, z: 1.0, ux: 0.0, uy: 0.0, uz: 0.5, mises: 300.0, peeq: 0.3 },
+            FrdNode { id: 5, x: 0.0, y: 0.0, z: -1.0, ux: 0.0, uy: 0.0, uz: -0.5, mises: 120.0, peeq: 0.05 },
+        ];
+        // Two tetrahedra sharing interior face (1,2,3): 4 + 4 - 2 = 6 exterior triangles
+        let surf = build_surface_mesh(&nodes, &[[1, 2, 3, 4], [1, 2, 3, 5]], &[], &[]).unwrap();
+        assert_eq!(surf.tri_count, 6);
+        assert_eq!(surf.element_count, 2);
+        assert_eq!(surf.positions.len(), surf.mises.len() * 3);
     }
 
     #[test]

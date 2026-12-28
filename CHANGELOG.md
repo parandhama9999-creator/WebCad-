@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.173
+- **Fixed `tauri.conf.json` double-comma JSON syntax typo** introduced in `v1.2.172`.
+- **Tier 2 Nonlinear FEA (`M4 + M5`) — Full 3D Pipeline, Exterior-Mesh Parser & Post-Processing:**
+  - `webcad-desktop/src-tauri/src/fea.rs`: added `build_surface_mesh` exterior-boundary triangle extractor (shared interior faces cancelled out for `C3D4`/`C3D10`/`C3D8`), `run_gmsh_and_ccx` (`Gmsh` STEP→`mesh3d.inp` + `CalculiX ccx`), and unit test `extracts_exterior_surface_for_two_tets`.
+  - Registered `fea_run_3d` in `lib.rs` and `feaRun3D` in `desktop.js`.
+  - `webcad/js/view3d.js`: added `setFeaMesh` / `clearFeaMesh` Three.js overlay with `vertexColors` jet heatmap (`von Mises`, `PEEQ`, `Displacement`, `Safety Factor`), deformation scaling (`0×`, `1×`, `2×`, `5×`), and real-time `X`/`Y`/`Z` section clipping plane.
+  - `webcad/js/forming-studio.js` Page 6: added **Run 3D FEA (`Gmsh+ccx`)** (via existing `Step.toSTEP`), **Show/Clear in 3D**, **Clip Plane slider**, **Tier 1 Analytical vs Tier 2 CalculiX `RF` Force–Stroke comparison chart**, and compact **`Save Summary`** (`doc.formingProject.feaSummary`, no heavy mesh).
+- **Fixed `OCRTEXT` edge case:** steel grades like `16X GOST 10160-75` are no longer misclassified as `quantities` in `webcad/js/ocr-text.js` (added regression test in `webcad/tests/ocr-text.test.js`).
+
 ## v1.2.172
 - **Tier 2 Nonlinear FEA Foundation (`M1 + M2 + M3` — external `Gmsh + CalculiX ccx` bridge):**
   - **New pure deck generator (`webcad/js/fea-deck.js`):** builds monotonic Hollomon `*PLASTIC` tables, built-in structured **2D Axisymmetric `CAX4` `NLGEOM`** meshes (runs real nonlinear FEA with `ccx` alone, zero Gmsh needed!), **Gmsh `.geo`** 3D tetrahedral mesh scripts, **full 3D `*CONTACT PAIR` + `*FRICTION`** CalculiX `.inp` decks, `.dat` reaction-force parser, and `vonMises` stress helper.

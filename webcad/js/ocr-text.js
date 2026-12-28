@@ -36,7 +36,7 @@ const OCRText = (() => {
       diameters: uniq(s.match(/[Øø⌀]\s*\d+(?:[.,]\d+)?(?:\s*[±+-]\s*\d+(?:[.,]\d+)?)?/g)),
       radii: uniq(s.match(/\bR\s*\d+(?:[.,]\d+)?(?:\s*[±+-]\s*\d+(?:[.,]\d+)?)?\b/g)),
       roughness: uniq(s.match(/\bRa\s*\d+(?:[.,]\d+)?\b/gi)),
-      quantities: uniq(s.match(/\b\d+\s*(?:places?|holes?|отв\.?|места?|[x×])(?=$|[\s,.;:)\]])/gi)),
+      quantities: uniq(s.match(/\b\d+\s*(?:places?|holes?|отв\.?|места?|[x×])(?=$|[\s,.;:)\]])(?![\s-]+(?:GOST|ГОСТ|DIN|ISO|ASTM|EN|SAE|AISI)\b)/gi)),
     };
   }
 
