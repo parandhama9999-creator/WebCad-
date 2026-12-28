@@ -403,6 +403,7 @@ const FormingStudio = (() => {
   let feaScale = 1;
   let feaClipAxis = 'off';
   let feaClipFrac = 0.5;
+  let showGrainFlow = true;
 
   const PAGES = [
     { id: 'start',    label: '1. Start & Templates' },
@@ -669,6 +670,22 @@ const FormingStudio = (() => {
     ctx.quadraticCurveTo(cx + halfR * (1 + bulge * 1.25), (topY + baseY) * 0.5, cx + halfR, topY);
     ctx.closePath(); ctx.stroke();
 
+    /* Optional forging grain-flow fiber lines */
+    const FP = (typeof window !== 'undefined' && window.FeaPhysics) || null;
+    if (showGrainFlow && FP && typeof FP.traceFlowLines === 'function') {
+      const flines = FP.traceFlowLines(st.inD, st.inL, st.params.reduction, simFrac, st.params.friction, 7, 14);
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1.0;
+      for (const pts of flines) {
+        ctx.beginPath();
+        pts.forEach((p, i) => {
+          const px = cx + p.r * scale;
+          const py = baseY - p.z * scale;
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+      }
+    }
+
     /* White flow arrows */
     ctx.strokeStyle = 'rgba(255,255,255,0.82)'; ctx.lineWidth = 1.2;
     for (let row = 0.28; row <= 0.78; row += 0.25) {
@@ -716,6 +733,14 @@ const FormingStudio = (() => {
     setTxt('#fsMStress', `${step.sig.toFixed(0)} MPa`);
     setTxt('#fsMEnergy', `${step.workKJ.toFixed(3)} kJ`);
     setTxt('#fsPct', `${Math.round(simFrac * 100)}%`);
+    if (FP) {
+      const wear = FP.archardWear(step.diePressureMPa, step.strokeMm * 0.4, 680, 1e-6);
+      const defl = FP.pressDeflection(step.forceKN, 1500);
+      const fm = (typeof window !== 'undefined' && window.FeaMaterials) || null;
+      const cCrit = fm ? fm.get(project.matKey).Ccrit : 0.72;
+      const dmg = FP.cockcroftLatham([{ eps: 0, sigma1: 0, sigmaEq: 1 }, { eps: step.eps, sigma1: step.sig * 0.45, sigmaEq: Math.max(1, step.sig) }], cCrit);
+      setTxt('#fsExtraPhys', `CL Damage: ${(dmg.ratio * 100).toFixed(0)}% (${dmg.status}) · Die Wear: ${wear.depthPer100kMm.toFixed(3)} mm/100k · Frame Defl: ${defl.toFixed(2)} mm`);
+    }
     drawForceChart(modal.querySelector('#fsForceCv'), st, simFrac);
     drawHollomonChart(modal.querySelector('#fsFlowCv'), project.matKey);
   }
@@ -916,6 +941,10 @@ const FormingStudio = (() => {
             el('option', { value: 'stress', selected: simField === 'stress' }, 'Effective Stress'),
             el('option', { value: 'flow', selected: simField === 'flow' }, 'Material Flow'),
           ]),
+          el('label', { style: 'display:flex;align-items:center;gap:3px;font-size:11px;' }, [
+            el('input', { type: 'checkbox', checked: showGrainFlow, onchange: (e) => { showGrainFlow = e.target.checked; draw2DView(); } }),
+            'Grain Flow',
+          ]),
         ]),
         el('div', { class: `fs-badge ${st.status.toLowerCase()}` }, `${st.status} · ${st.utilPct.toFixed(0)}% press`),
       ]),
@@ -924,6 +953,7 @@ const FormingStudio = (() => {
         el('input', { id: 'fsStroke', type: 'range', min: '0', max: '100', value: String(Math.round(simFrac * 100)), style: 'flex:1;', oninput: (e) => { stopSim(); simFrac = +e.target.value / 100; draw2DView(); } }),
         el('b', { id: 'fsPct', style: 'width:38px;text-align:right;' }, `${Math.round(simFrac * 100)}%`),
       ]),
+      el('div', { id: 'fsExtraPhys', class: 'fs-banner', style: 'margin:0 0 6px;padding:4px 8px;font-size:11px;' }, 'CL Damage: — · Die Wear: — · Frame Defl: —'),
       el('div', { class: 'fs-split' }, [
         el('canvas', { id: 'fsCanvas2d', width: 390, height: 290, class: 'fs-cv' }),
         el('div', { style: 'display:flex;flex-direction:column;gap:8px;' }, [
