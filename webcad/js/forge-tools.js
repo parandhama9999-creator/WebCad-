@@ -8,7 +8,7 @@
 
 const ForgeTools = (() => {
   const load = (g, f) => { if (typeof window !== 'undefined' && window[g]) return window[g]; try { if (typeof require !== 'undefined') return require(f); } catch (e) { /* not there */ } return null; };
-  const Head = () => load('FeaHead', './fea-head.js'), PTF = () => load('PartToForge', './part-to-forge.js');
+  const Head = () => load('FeaHead', './fea-head.js'), PTF = () => load('PartToForge', './part-to-forge.js'), Flow = () => load('FlowSolver', './flow-solver.js');
   const r2 = (v) => +v.toFixed(2), rad = (a) => (a * Math.PI) / 180;
   const ringVol = (p) => { let v = 0; for (let i = 1; i < p.length; i++) v += ((p[i][0] ** 2 + p[i][0] * p[i - 1][0] + p[i - 1][0] ** 2) * (p[i][1] - p[i - 1][1])) / 3; return Math.abs(v) * Math.PI; };
 
@@ -89,15 +89,20 @@ const ForgeTools = (() => {
   }
   const keyOf = (res) => JSON.stringify([res.part, res.best.dWire]);
   async function simulate(job, mesh, solve, say = () => {}) {
-    const H = Head(), G = H.MESH[mesh] || H.MESH.coarse, size = G.h * Math.cbrt(job.volume), body = H.blank(job.d, job.h, Math.max(6, Math.round(job.d / 2 / size)), Math.max(8, Math.round(job.h / size)), G.layers), set = { matKey: job.matKey, friction: job.friction, mesh, outer: job.outer };
-    const cone = await H.blow(body, H.conePunch(job.cone), job.cone.depth, job.cone.gap, set, solve, (q) => say({ blow: 'Cone preform', ...q })); if (cone.reached < 0.999) return { key: job.key, mesh, cone, head: null, done: false };
+    const H = Head(), G = H.MESH[mesh] || H.MESH.coarse, size = G.h * Math.cbrt(job.volume), body = H.blank(job.d, job.h, Math.max(6, Math.round(job.d / 2 / size)), Math.max(8, Math.round(job.h / size)), G.layers), set = { matKey: job.matKey, friction: job.friction, mesh, outer: job.outer, mat: job.mat || H.metal(job.matKey), ...(solve ? {} : { own: Flow().step }) }, solver = solve ? 'CalculiX' : 'Cadora', full = job.volume / H.room(H.conePunch(job.cone), job.cone.gap, job.cone.big / 2);
+    const cone = await H.blow(body, H.conePunch(job.cone), job.cone.depth, job.cone.gap, set, solve, (q) => say({ blow: 'Cone preform', ...q })); if (cone.reached < 0.999) return { key: job.key, mesh, solver, full, cone, head: null, done: false };
     const head = await H.blow(cone.body, H.headPunch(job.head), job.head.depth, job.head.gap, set, solve, (q) => say({ blow: 'Finish blow', ...q })); head.gap = job.head.gap;
-    return { key: job.key, mesh, cone, head, done: head.reached > 0.999, size: H.measure(head, job.head), lost: 1 - H.volume(head.body) / job.volume };
+    return { key: job.key, mesh, solver, full, cone, head, done: head.reached > 0.999, size: H.measure(head, job.head), lost: 1 - H.volume(head.body) / job.volume };
+  }
+  /* the same beside the window with Cadora's own solver. Answers { result, stop } */
+  function apart(job, mesh, say) {
+    let w = null, no = null; const result = new Promise((ok, bad) => { no = bad; w = new Worker(new URL('js/flow-worker.js', document.baseURI).href); w.onmessage = (e) => { const d = e.data; if (d.say) say(d.say); else { w.terminate(); if (d.error) bad(new Error(d.error)); else ok(d.sim); } }; w.onerror = (e) => { w.terminate(); bad(new Error(e.message || 'the background work did not start')); }; w.postMessage({ job: { ...job, mat: Head().metal(job.matKey) }, mesh }); });
+    return { result, stop: () => { if (w) w.terminate(); no(new Error('cancelled')); } };
   }
   /* answer of the desktop app -> what fea-head.js reads */
   const answer = (r) => ({ time: (r && r.last_time) || 0, nodes: new Map(((r && r.nodes) || []).map((n) => [n.id, [n.ux, n.uy, n.uz, n.peeq]])), force: ((r && r.forces) || []).map((p) => [p.time, p.fz_kn == null ? p.force_kn : p.fz_kn]), why: r && r.log_tail });
   function told(sim, job) {
-    const out = [`Cone preform: ${sim.cone.peak.toFixed(0)} kN${sim.cone.reached > 0.999 ? '' : `, stopped at ${(100 * sim.cone.reached).toFixed(0)}% of the stroke`}.`]; if (!sim.head) return out;
+    const out = [`Cone preform: ${sim.cone.peak.toFixed(0)} kN${sim.cone.reached > 0.999 ? '' : `, stopped at ${(100 * sim.cone.reached).toFixed(0)}% of the stroke`}.`]; if (sim.full > 0.995) out.push('The room in the cone punch is no larger than the metal, so its load shoots up in the last hundredths of a millimetre. Set the press to stop a little earlier.'); if (!sim.head) return out;
     const near = sim.head.force.filter((q) => q[0] <= 0.955 * sim.head.stroke).reduce((m, q) => Math.max(m, q[1]), 0);
     out.push(`Finish blow: ${sim.done ? `${near.toFixed(0)} kN at 95% of the stroke, ${sim.head.peak.toFixed(0)} kN at its end` : `STOPPED at ${(100 * sim.head.reached).toFixed(0)}% of the stroke (${sim.head.peak.toFixed(0)} kN so far): no statement about the finished head`}.`); if (!sim.done) return out;
     const s = sim.size, F = s.flange; if (job.head.hex) out.push(`Width over the edges ${s.corners.toFixed(2)} of ${s.cavity.toFixed(2)} mm at the widest place.`); if (job.head.flangeD) out.push(`Flange Ø${F[0].toFixed(1)} in the middle of a flat, Ø${F.at(-1).toFixed(1)} at the edge (pocket Ø${job.head.flangeD}).${F[0] - F.at(-1) > 0.03 * F[0] ? ' It is not round: the metal goes out over the flats first.' : ''}`);
@@ -174,7 +179,7 @@ const ForgeTools = (() => {
 
   const loadCSV = (sim) => ['blow,way mm,load kN', ...[sim.cone, sim.head].flatMap((r, i) => (r ? r.force.map((p) => `${LINES[i][0]},${p[0].toFixed(4)},${p[1].toFixed(2)}`) : []))].join('\n') + '\n';
 
-  return { cavity, tools, words, draw, headJob, keyOf, simulate, answer, told, paint, steps, faces, paint3D, paintLoad, loadCSV };
+  return { cavity, tools, words, draw, headJob, keyOf, simulate, apart, answer, told, paint, steps, faces, paint3D, paintLoad, loadCSV };
 })();
 
 if (typeof module !== 'undefined') module.exports = ForgeTools;

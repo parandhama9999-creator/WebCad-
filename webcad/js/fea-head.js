@@ -162,7 +162,7 @@ const FeaHead = (() => {
       }
       return { name, nodes, els };
     };
-    const tools = [tool('PUNCH', (t) => punch(t).map(([r, z]) => [r, z + z0])), tool('DIE', () => [[0, 0], [job.outer / 3, 0], [(job.outer * 2) / 3, 0], [job.outer, 0]])];
+    const tools = [tool('PUNCH', (t) => punch(t).map(([r, z]) => [r, z + z0])), tool('DIE', () => job.die || [[0, 0], [job.outer / 3, 0], [(job.outer * 2) / 3, 0], [job.outer, 0]])];
     L.push('*ELEMENT, TYPE=C3D8, ELSET=EB', ...hex, '*ELEMENT, TYPE=C3D6, ELSET=EB', ...wed); for (const t of tools) L.push(`*ELEMENT, TYPE=C3D8, ELSET=E${t.name}`, ...t.els.map(([k, q]) => `${k}, ${q.join(', ')}`));
     const every = Array.from({ length: count }, (_, i) => i + 1), axis = [], y0 = [], cut = []; back.forEach(([j, q], i) => { if (q % N === 0) axis.push(i + 1); else if (j === 0) y0.push(i + 1); else if (j === layers) cut.push(i + 1); });
     L.push('*NSET, NSET=NB', ...ids(every), '*NSET, NSET=NAX', ...ids(axis), '*NSET, NSET=NY', ...ids(y0)); for (const t of tools) L.push(`*NSET, NSET=N${t.name}`, ...ids(t.nodes));
@@ -177,6 +177,9 @@ const FeaHead = (() => {
     L.push('*BOUNDARY', 'NAX, 1, 2', 'NY, 2, 2', 'NDIE, 1, 3', 'NPUNCH, 1, 2', `NPUNCH, 3, 3, ${f(-dz)}`, '*NODE FILE, NSET=NB', 'U', '*EL FILE, NSET=NB', 'S, PEEQ', '*NODE PRINT, NSET=NPUNCH, TOTALS=ONLY', 'RF', '*END STEP');
     return { text: L.join('\n') + '\n', id, count, back };
   }
+
+  /* number of every node as in the text: the axis belongs to the first plane only */
+  function numbers(b) { const N = b.nr + 1, S = N * (b.nz + 1), id = []; let n = 0; for (let j = 0; j < b.planes.length; j++) for (let q = 0; q < S; q++) id.push(q % N === 0 && j ? id[q] : ++n); return id; }
 
   /* the formed head after a step: every node moved, then the planes are cut again at their own angles */
   /* a solver that broke down writes a last picture without numbers, or with absurd ones: that is no place to go on from */
@@ -202,14 +205,16 @@ const FeaHead = (() => {
   }
 
   /* One blow. body: what is pressed; punch(t): outline; height: how high the head is when the punch has arrived (cavity depth + gap).
-   * job: { matKey, friction, mesh, outer }. Answers { body, force: [[way, kN]…], reached (0…1), steps } */
+   * job: { matKey, friction, mesh, outer, die: outline of the die [r, z] from the axis outwards when it is not flat, own: the step of flow-solver.js in place of CalculiX }. Answers { body, force: [[way, kN]…], reached (0…1), steps } */
+  const metal = (key) => { const row = Mats.get(key), base = Mats.flowRow(key); return { K: base.K, n: base.n, E: row.E, nu: row.nu }; };
   async function blow(body, punch, depth, gap, job, solve, say = () => {}) {
-    const row = Mats.get(job.matKey), base = Mats.flowRow(job.matKey), J = { ...job, mat: { K: base.K, n: base.n, E: row.E, nu: row.nu } }, G = MESH[job.mesh] || MESH.coarse, want = volume(body), top = firstTouch(body, punch) + depth, stroke = top - depth - gap, size = G.h * Math.cbrt(want) * 1.0, force = [], frames = [{ way: 0, body }];
-    const order = job.order || STIFF, used = []; let lead = 0, s = 0, b = body, step = 0.05, fails = 0, n = 0, worst = 90; if (!(stroke > 0)) throw new Error('The punch does not touch the metal before it arrives.');
+    const J = { ...job, mat: job.mat || metal(job.matKey) }, G = MESH[job.mesh] || MESH.coarse, want = volume(body), top = firstTouch(body, punch) + depth, stroke = top - depth - gap, size = G.h * Math.cbrt(want) * 1.0, force = [], frames = [{ way: 0, body }];
+    const order = job.order || STIFF, used = []; let lead = 0, s = 0, b = body, step = job.own ? 0.03 : 0.05, fails = 0, n = 0, worst = 90; if (!(stroke > 0)) throw new Error('The punch does not touch the metal before it arrives.');
     while (s < stroke - 1e-6 && n < 120 && fails < 6) {
-      n++; const z0 = top - depth - s, lines = (t) => [punch(t).map(([r, z]) => [r, z + z0]), [[0, 0], [job.outer, 0]]];
+      n++; const z0 = top - depth - s, lines = (t) => [punch(t).map(([r, z]) => [r, z + z0]), job.die || [[0, 0], [job.outer, 0]]];
       const now = renew(b, size * (fails % 2 ? 0.93 : 1), want, lines), high = Math.max(...now.planes[0].p.map((q) => q[1])), left = stroke - s, big = step * high, dz = left <= big * 1.3 ? left : left < 2 * big ? left / 2 : big;
       let D = null, res = null, done = 0, why = '';
+      if (job.own) { const r = await job.own(now, punch, z0, dz, J); if (r && r.time === 1 && r.nodes && sane(r.nodes, high)) { done = 1; res = r; D = { id: numbers(now) }; used.push(J.stiff || 0); } else why = (r && r.why) || 'no result'; } else
       for (const [i, stiff] of order.entries()) {
         const pace = (lead + i) % PACE.length, T = deck(now, punch, z0, dz, { ...J, stiff, pace: PACE[pace] }); let r = null; try { r = await solve(T.text, T); } catch (e) { if (/cancel|abort/i.test(String(e && e.message))) throw e; r = { why: String((e && e.message) || e) }; }
         const part = r && r.time > 0.02 && r.nodes && r.nodes.size >= T.count && sane(r.nodes, high) ? Math.min(1, r.time) : 0; if (r && r.why) why = r.why; if (part > done) { done = part; res = r; D = T; } if (done > 0.999) { used.push(stiff); lead = pace; break; }
@@ -217,11 +222,18 @@ const FeaHead = (() => {
       if (done < 0.3) done = 0;
       if (!done) { fails++; step *= 0.5; say({ way: s / stroke, failed: true, why }); continue; }
       if (done < 1 && left - done * dz < 0.35 * big && step > 0.008) { step *= 0.5; say({ way: s / stroke, again: true }); continue; }      // no tiny rest: its load would come out too low
-      b = moved(now, D, res.nodes); for (const [t, kN] of res.force) if (t <= done + 1e-6) force.push([s + t * dz, kN * COPIES]); s += done * dz; frames.push({ way: s, body: b }); worst = skew(b); fails = 0; step = done > 0.999 ? Math.min(0.06, step * 1.25) : Math.max(0.008, step * 0.6);
+      const next = moved(now, D, res.nodes); if (job.own && skew(next) < 5 && dz > 0.0045 * high) { step = (0.5 * dz) / high; say({ way: s / stroke, again: true }); continue; }      // the elements were bent too much in one go
+      b = next; for (const [t, kN] of res.force) if (t <= done + 1e-6) force.push([s + t * dz, kN * COPIES]); s += done * dz; frames.push({ way: s, body: b }); worst = skew(b); fails = 0; step = done > 0.999 ? Math.min(job.own ? 0.035 : 0.06, step * 1.25) : Math.max(0.008, step * 0.6);
       say({ way: s / stroke, force: force.length ? force[force.length - 1][1] : 0, elements: now.nr * now.nz * (now.planes.length - 1), skew: worst, steps: n });
     }
-    const last = renew(b, size, want, (t) => [punch(t).map(([r, z]) => [r, z + top - depth - s]), [[0, 0], [job.outer, 0]]]);
+    const last = renew(b, size, want, (t) => [punch(t).map(([r, z]) => [r, z + top - depth - s]), job.die || [[0, 0], [job.outer, 0]]]);
     return { body: last, force, frames, reached: s / stroke, stroke, stiff: used, skew: worst, steps: n, volume: want, peak: force.reduce((m, q) => Math.max(m, q[1]), 0) };
+  }
+
+  /* room between the closed tools inside the radius R, in mm3 of the whole head */
+  function room(punch, gap, R, die) {
+    const high = (l, r, top) => { let y = null; for (let i = 1; i < l.length; i++) { const a = l[i - 1], b = l[i]; if (a[0] !== b[0] && (a[0] - r) * (b[0] - r) <= 0) { const z = lerp(a[1], b[1], (r - a[0]) / (b[0] - a[0])); y = y == null ? z : top ? Math.max(y, z) : Math.min(y, z); } } return y || 0; }, n = 24, m = 600; let v = 0;
+    for (let j = 0; j < n; j++) { const o = punch(((j + 0.5) * SECTOR) / n); for (let i = 0; i < m; i++) { const r = ((i + 0.5) * R) / m; v += r * (gap + high(o, r, true) - (die ? high(die, r, false) : 0)); } } return (v * (R / m) * 2 * Math.PI) / n;
   }
 
   /* how well the tool is filled: largest distance from the metal to the wall of the hexagon at the edge, width over the edges, flange */
@@ -231,7 +243,7 @@ const FeaHead = (() => {
     return { corners: 2 * wide(last[lay], lo + gap, hi + gap), flats: 2 * wide(last[0], lo + gap, hi + gap), cavity: 2 * (q.hex ? hexR(q.size, q.edgeR || 0, SECTOR) : q.size / 2), flange: last.map((pl) => 2 * wide(pl, ...all)), strain: Math.max(...last.flatMap((pl) => pl.e)) };
   }
 
-  return { SECTOR, COPIES, MESH, conePunch, headPunch, hexR, blank, renew, volume, outline, skew, deck, moved, firstTouch, blow, measure };
+  return { SECTOR, COPIES, MESH, conePunch, headPunch, hexR, blank, renew, volume, outline, skew, deck, moved, firstTouch, numbers, metal, room, blow, measure };
 })();
 
 if (typeof module !== 'undefined') module.exports = FeaHead;

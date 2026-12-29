@@ -331,7 +331,7 @@ const PartToForge = (() => {
 
   function reportHTML(res, sim) {
     const FT = getFT(), toolRows = FT ? FT.tools(res).map((t) => `<li>${esc(FT.words(t))}</li>`).join('') : '';
-    const simHtml = sim && FT && sim.key === FT.keyOf(res) ? `<h3>Head pressed step by step (CalculiX, ${esc(sim.mesh)} mesh)</h3><ul>${FT.told(sim, FT.headJob(res)).map((q) => `<li>${esc(q)}</li>`).join('')}</ul>` : '';
+    const simHtml = sim && FT && sim.key === FT.keyOf(res) ? `<h3>Head pressed step by step (solver: ${esc(sim.solver)}, ${esc(sim.mesh)} mesh)</h3><ul>${FT.told(sim, FT.headJob(res)).map((q) => `<li>${esc(q)}</li>`).join('')}</ul>` : '';
     const rows = res.candidates.map((c, i) => `
       <tr${c === res.best ? ' style="background:#e0f2fe;font-weight:600;"' : ''}>
         <td>${i + 1}</td><td>Ø${c.dWire}</td><td>${c.lBlank} mm</td><td>${c.massG} g</td>
@@ -359,7 +359,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
   const V = () => (typeof window !== 'undefined' ? window.View3D : null);
   let modal = null;
   let part = sanitizePart(DEFAULT_PART);
-  let lastRes = null, chosen = 0, sim = null, simNote = '', simMesh = 'coarse', run = null, look = {};
+  let lastRes = null, chosen = 0, sim = null, simNote = '', simMesh = 'coarse', simWith = 'own', run = null, look = {};
 
   function el(tag, attrs, children) {
     const node = document.createElement(tag);
@@ -431,14 +431,15 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     if (w.log) w.log(`Drew ${list.length} tools with their sizes. They are start values by rules and formulas: check them before making a tool.`);
   }
 
-  /* the head pressed with CalculiX on the user's own computer */
+  /* the head pressed with Cadora's own solver, or with CalculiX on the user's own computer to compare */
   const bridge = () => { const D = typeof window !== 'undefined' ? window.WebCADDesktop : null; return D && D.feaRunCcx ? D : null; };
   async function runHead() {
-    const D = bridge(), FT = getFT(), res = lastRes, job = FT.headJob(res); if (!D || run || job.why) return;
-    const me = run = { id: `ptf-${Date.now()}`, text: 'Starting CalculiX...', stop: false }; sim = null; render();
+    const D = bridge(), FT = getFT(), res = lastRes, job = FT.headJob(res), own = simWith !== 'ccx' || !D; if (run || job.why) return;
+    const me = run = { id: `ptf-${Date.now()}`, text: 'Starting...', stop: false, end: null }; sim = null; render();
     const solve = async (text) => { if (me.stop) throw new Error('cancelled'); const ask = (t, s) => D.feaRunCcx(me.id, t, s); return FT.answer(await (window.FeaSolve ? window.FeaSolve.ask(ask, text, 600) : ask(text, 600))); };
     try {
-      sim = await FT.simulate(job, simMesh, solve, (q) => { me.text = `${q.blow}: ${(100 * q.way).toFixed(0)}% of the stroke${q.force ? `, ${q.force.toFixed(1)} kN` : ''}${q.failed ? ' (a step did not converge, trying a shorter one)' : ''}`; const n = modal && modal.querySelector('#ptfRun'); if (n) n.textContent = me.text; });
+      const say = (q) => { me.text = `${q.blow}: ${(100 * q.way).toFixed(0)}% of the stroke${q.force ? `, ${q.force.toFixed(1)} kN` : ''}${q.failed ? ' (a step did not converge, trying a shorter one)' : ''}`; const n = modal && modal.querySelector('#ptfRun'); if (n) n.textContent = me.text; };
+      if (own) { const a = FT.apart(job, simMesh, say); me.end = a.stop; sim = await a.result; } else sim = await FT.simulate(job, simMesh, solve, say);
       simNote = '';
     } catch (e) { simNote = me.stop ? 'The calculation was cancelled.' : `The calculation failed: ${e && e.message ? e.message : e}`; } finally { run = null; render(); }
   }
@@ -457,14 +458,14 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
   function headCard(b) {
     const FT = getFT(), D = bridge(), job = FT.headJob(lastRes), shown = sim && sim.key === job.key, lines = [];
     if (job.why) lines.push(el('div', { class: 'fs-card-d' }, `Not possible for this plan: ${job.why}.`));
-    else if (!D) lines.push(el('div', { class: 'fs-card-d' }, 'Needs the desktop app with CalculiX.'));
     else lines.push(el('div', { class: 'fs-row' }, [
       el('label', {}, ['Mesh ', el('select', { id: 'ptfMesh', disabled: Boolean(run), onchange: (e) => { simMesh = e.target.value; } }, [['coarse', 'Coarse'], ['medium', 'Medium (slower)']].map(([v, l]) => el('option', { value: v, selected: simMesh === v }, l)))]),
-      run ? el('button', { onclick: () => { run.stop = true; try { Promise.resolve(D.feaCancel(run.id)).catch(() => {}); } catch (e) { /* already over */ } } }, 'Cancel') : el('button', { class: 'fs-pri', onclick: runHead }, 'Press the head'), el('span', { id: 'ptfRun' }, run ? run.text : ''),
+      D ? el('label', {}, ['Solver ', el('select', { id: 'ptfWith', disabled: Boolean(run), onchange: (e) => { simWith = e.target.value; } }, [['own', 'Cadora (built in)'], ['ccx', 'CalculiX (to compare)']].map(([v, l]) => el('option', { value: v, selected: simWith === v }, l)))]) : '',
+      run ? el('button', { onclick: () => { run.stop = true; if (run.end) { run.end(); return; } try { Promise.resolve(D.feaCancel(run.id)).catch(() => {}); } catch (e) { /* already over */ } } }, 'Cancel') : el('button', { class: 'fs-pri', onclick: runHead }, 'Press the head'), el('span', { id: 'ptfRun' }, run ? run.text : ''),
     ]));
     if (simNote && !run) lines.push(el('div', { class: 'fs-banner risk', style: 'padding:4px 8px;' }, simNote));
     if (shown) { const cv = el('canvas', { id: 'ptfSim', width: 800, height: 300, class: 'fs-cv', style: 'margin:6px 0;max-width:100%;' }); lines.push(cv, ...pictures(FT, job), el('div', { class: `fs-banner ${sim.done ? 'warn' : 'risk'}`, style: 'padding:4px 8px;' }, sim.done ? 'Calculated, not proven by a trial.' : 'NOT COMPLETE: do not use this load.'), el('ul', { class: 'fs-checks', style: 'margin:4px 0 0;' }, FT.told(sim, job).map((q) => el('li', {}, q)))); setTimeout(() => FT.paint(cv, sim, job), 0); }
-    return el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [el('div', { class: 'fs-card-t' }, `Head pressed step by step: cone preform, then ${lastRes.part.headShape === 'hex' ? 'hexagon' : 'round head'}${lastRes.part.flangeD > lastRes.part.headD ? ' with flange' : ''} (3D, CalculiX)`), el('div', { class: 'fs-card-d' }, 'One twelfth of the head in stiff tools, cold. Folds, bending to one side and metal going into the shank are not seen.'), ...lines]);
+    return el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [el('div', { class: 'fs-card-t' }, `Head pressed step by step: cone preform, then ${lastRes.part.headShape === 'hex' ? 'hexagon' : 'round head'}${lastRes.part.flangeD > lastRes.part.headD ? ' with flange' : ''} (3D)`), el('div', { class: 'fs-card-d' }, 'One twelfth of the head in stiff tools, cold. Nothing else has to be installed. The metal is taken as flowing without spring, so there is no springback. Folds, bending to one side and metal going into the shank are not seen.'), ...lines]);
   }
 
   function render() {
@@ -561,7 +562,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     setTimeout(() => drawStageStrip(cv, lastRes), 0);
   }
 
-  function closeModal() { if (run) { run.stop = true; const D = bridge(); if (D) Promise.resolve(D.feaCancel(run.id)).catch(() => {}); } if (modal) { modal.remove(); modal = null; } }
+  function closeModal() { if (run) { run.stop = true; const D = bridge(); if (run.end) run.end(); else if (D) Promise.resolve(D.feaCancel(run.id)).catch(() => {}); } if (modal) { modal.remove(); modal = null; } }
   function openModal() {
     if (modal) { render(); return; }
     const hd = el('div', { class: 'fs-hd' }, [

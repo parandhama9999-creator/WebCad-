@@ -92,6 +92,24 @@ Solved with CalculiX 2.21 (cylinder) and 2.24 (hexagon), contact face to face, m
 - An older round model of our own gave 103 kN for a comparable round head. Its load broke down in the very small last steps, so it is not used as proof.
 - No case was compared with a press trial.
 
+## Cadora's own solver for the head (`flow-solver.js`, since v1.2.189)
+
+Rigid-plastic flow in bricks with eight nodes and one mean volume change each. The displacements of a step make plastic work, volume penalty, contact penalty and friction together smallest. A step counts only when the forces on punch and die agree within 5 %.
+
+| Case | Own solver | Compared with |
+|---|---|---|
+| Upsetting Ø10 x 10 to 9, no friction | 31.2 kN | 31.2 kN, formula for the middle of the step (33.0 kN at its end) |
+| The same, friction 0.1 | load x 1.032 | x 1.039, slab formula |
+| Flanged M10 hexagon (invented), finish blow at 30 / 50 / 70 / 90 / 95 / 100 % of the stroke, medium elements | 69 / 90 / 132 / 230 / 278 / 393 kN | CalculiX: 67 / 85 / 110 / 143 / 211 / 398 kN |
+| The same, coarse elements | 69 / 90 / 132 / 223 / 276 / 378 kN | CalculiX: 67 / 85 / 111 / 151 / 225 / 468 kN |
+| Cone preform of the same part, at half the stroke / at the end | 43 / 111 kN (101 medium) | CalculiX: 37 / 59 kN |
+
+- The curves differ most between 70 and 95 % of the stroke. CalculiX dips after every new mesh there, which is not real; which of the two is nearer to a press is not known.
+- At the end of the cone preform the room in the punch (2265 mm3) is as large as the metal: the tool is closed and full, the load has no upper limit, and the figures depend on hundredths of a millimetre and on the stiffness of the contact (88 kN with 60000, 135 kN with 200000 N/mm3, twelve steps).
+- Up to 90 % of the cone's stroke, 12 or 24 steps and coarse or medium elements changed the load by less than 4 %.
+- The load of a step belongs to the shape in its middle; it is written at its end.
+- Not in it: elasticity, springback, heat, speed, bending of the tools, folds. Finish blows in a completely closed pocket stopped at 88 to 93 % of the stroke in two trials, and after a hexagon preform with collar, in a pocket with 1 to 2 % free room, at 68 to 94 % in three trials. CalculiX reached the end in those three.
+
 ## Self-test with friction
 
 The billet of the self-test with friction 0.1 gives 37.18 kN with CalculiX 2.21 and 2.24, each with its own solver, with SPOOLES and with the iterative solver (Linux builds). The Windows build 2.24 of conda-forge, run under Wine, gives the same as the Linux build for a stage of Ø9.7 × 21.1 mm (377.9 kN).

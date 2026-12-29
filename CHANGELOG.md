@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.189
+- **`PARTTOFORGE`, *Press the head* no longer needs another program.** Cadora now has its own solver for the cone preform and the finish blow of a hexagon or round head, with or without flange. It runs in the desktop app and in the browser, beside the window, and can be cancelled. The desktop app can still use CalculiX to compare (*Solver*).
+- **How far it was checked:** plain upsetting against the formula (within 0.5 % for the middle of a step), and one flanged M10 hexagon head against CalculiX: 90 and 85 kN at half the stroke, 393 and 398 kN at its end with medium elements, 378 and 468 kN with coarse ones. Between 70 and 95 % of the stroke the own solver gives 20 to 60 % more. No trial in a press. See `docs/FEA-VALIDATION.md`.
+- **What it does not do:** no springback, no heat, no stress in the tools. A finish blow in a closed pocket that is nearly full can stop before its end (in trials between 68 and 94 % of the stroke); then Cadora says NOT COMPLETE.
+- **A cone punch with no more room than the metal is now told.** Its load shoots up in the last hundredths of a millimetre.
+- The 2D and 3D FEA pages of the Forming Studio still need CalculiX (and Gmsh for 3D).
+
 ## v1.2.188
 - ***Press the head*: new meshes no longer fold over at the inner corner between head and flange.** With a finer mesh a blow could stop there before its end. The elements now stay apart at such corners. Tried with 108 head shapes (flat and conical flanges, small and large roots): the old method had a turned over or nearly flat element in all of them, the new one in none. The loads of the heads solved again stay the same at 95 % of the stroke and differ by up to 4 % at its end. The solver can still bend elements strongly within the last step; the result says so when it happens.
 - **A blow now begins where the punch first touches the head, wherever that is.** Before, only the middle of the head was looked at. The cone preforms that `PARTTOFORGE` plans touch there first, so their results do not change; it matters for preforms that already have a collar.

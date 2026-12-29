@@ -104,7 +104,7 @@ A 3D job may run for up to four hours, then it is stopped. *Cancel* stops it at 
 
 ## The head from PARTTOFORGE
 
-*Press the head* solves the cone preform and the finish blow of a cold headed part in 3D: hexagon or round head, with or without flange. It needs CalculiX, but not Gmsh.
+*Press the head* solves the cone preform and the finish blow of a cold headed part in 3D: hexagon or round head, with or without flange. It runs with Cadora's own solver, in the desktop app and in the browser; nothing else has to be installed (one to four minutes). The metal is taken as rigid until it flows, so there is no springback. With the desktop app and CalculiX you can choose CalculiX under *Solver* to compare.
 
 - Only one twelfth is solved (30 degrees, from the middle of a flat to an edge); the loads are given for the whole head. After every short step the head gets new, even elements.
 - The tools are stiff. The shank is held and takes no part. Folds, bending to one side, heat, springback and metal that flows into the shank are not seen.
