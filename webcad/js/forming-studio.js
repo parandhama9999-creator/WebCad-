@@ -500,6 +500,7 @@ const FormingStudio = (() => {
   let feaBusy = false;
   let feaJobId = '';
   let feaLog = [];
+  let feaSelfTest = null;
   let feaResult = null;
   let feaMeta = null; /* what the shown result was solved for */
   let feaModel = null;      // section and time steps of a 2D result (fea-view.js)
@@ -1424,11 +1425,13 @@ const FormingStudio = (() => {
 
     const refreshTools = async () => {
       if (!hasBridge) return;
+      feaSelfTest = null;
       try { feaTools = await D.feaDetect(); } catch (e) { feaLog.push(`Detect error: ${e}`); }
       renderPage();
     };
     const chooseTool = async (tool) => {
       if (!hasBridge) return;
+      feaSelfTest = null;
       try { feaTools = await D.feaChooseTool(tool); } catch (e) { feaLog.push(`Select error: ${e}`); }
       renderPage();
     };
@@ -1463,9 +1466,12 @@ const FormingStudio = (() => {
         const reached = (meta.springback ? res.last_time || 0 : (res.forces || []).reduce((m, p) => Math.max(m, p.time || 0), 0)) / (meta.springback ? 2 : 1);
         if (meta.selfTest) {
           const good = Math.abs(peak / meta.formulaKN - 1) < 0.03 && reached > 0.999;
-          feaLog.push(good
+          const msg = good
             ? `Self-test PASSED: solver ${peak.toFixed(2)} kN, exact ${meta.formulaKN.toFixed(2)} kN.`
-            : `Self-test FAILED: solver ${peak.toFixed(2)} kN, exact ${meta.formulaKN.toFixed(2)} kN. Do not use the results of this solver version.`);
+            : `Self-test FAILED: solver ${peak.toFixed(2)} kN, exact ${meta.formulaKN.toFixed(2)} kN (reached ${(reached * 100).toFixed(0)}%). Do not use the results of this solver version.`;
+          feaSelfTest = { ok: good, text: msg };
+          feaLog.push(msg);
+          if (!good && res.log_tail) feaLog.push(...String(res.log_tail).split(/\r?\n/).filter((l) => l.trim()).slice(-6));
           return;
         }
         newResult(res, { ...meta, peak, reached, renewed: renewed ? renewed.remeshed : 0 });
@@ -1473,7 +1479,10 @@ const FormingStudio = (() => {
           const f = checksOf().summary({ params: { ...sp }, mesh: renewed ? renewed.mesh : FD.axisymMesh(meta.remesh), nodes: feaModel.frames[feaModel.frames.length - 1].nodes, peakKN: peak, reached, renewed: feaMeta.renewed, good: !renewed || renewed.good, density: meta.remesh.meshDensity });
           project.feaSummary = [...(project.feaSummary || []).filter((q) => q.key !== f.key), f].slice(-8);
         }
-        if (reached < 0.999) feaLog.push(`The solver stopped at ${(reached * 100).toFixed(0)}% of the stroke: the result is not the finished stage.`);
+        if (reached < 0.999) {
+          feaLog.push(`The solver stopped at ${(reached * 100).toFixed(0)}% of the stroke: the result is not the finished stage.`);
+          if (res.log_tail) feaLog.push(...String(res.log_tail).split(/\r?\n/).filter((l) => l.trim()).slice(-6));
+        }
         feaLog.push(`Solved in ${(res.elapsed_ms / 1000).toFixed(2)} s · ${res.nodes.length} nodes · Max von Mises ${res.max_mises.toFixed(1)} MPa · Max PEEQ ${res.max_peeq.toFixed(3)}`);
         if (W() && W().log) W().log(`CalculiX finished: max von Mises ${res.max_mises.toFixed(1)} MPa.`);
       } catch (e) {
@@ -1519,6 +1528,8 @@ const FormingStudio = (() => {
       const ok = t && t.found;
       return el('span', { class: `fs-badge ${ok ? 'pass' : 'warn'}` }, `${name}: ${ok ? (t.version || 'Found') : 'Not found'}`);
     };
+    const urgentLog = Boolean(feaLog.length && (!feaResult || feaBusy || (feaMeta && feaMeta.reached < 0.999) || feaLog.some((l) => /Error|FAILED|stopped|cancelled/i.test(l))));
+    const logBox = () => el('pre', { style: 'margin:8px 0 0;padding:6px;background:#0f172a;color:#e2e8f0;font:10.5px/1.35 monospace;border-radius:4px;max-height:110px;overflow:auto;' }, feaLog.slice(-12).join('\n'));
 
     const wrap = el('div', {}, [
       el('h3', { class: 'fs-h3' }, '3D Assembly Preview & Nonlinear FEA (M1–M5)'),
@@ -1544,6 +1555,7 @@ const FormingStudio = (() => {
           el('button', { onclick: refreshTools }, '↻ Re-detect'),
           el('button', { disabled: feaBusy || !(feaTools && feaTools.ready_axisym), onclick: () => FD && runCcxDeck(FD.buildSelfTestDeck(), 'Self-Test', { selfTest: true, formulaKN: FD.selfTestForceKN() }) }, 'Run Self-Test'),
         ]) : null,
+        feaSelfTest ? el('div', { class: `fs-banner ${feaSelfTest.ok ? 'pass' : 'risk'}`, style: 'margin-top:6px;margin-bottom:0;' }, feaSelfTest.text) : null,
       ]),
       el('div', { class: 'fs-card', style: 'cursor:default;' }, [
         el('div', { class: 'fs-card-t' }, 'Solve Nonlinear FEA (2D Axisym CAX4 / Full 3D Gmsh+ccx) & Deck Export'),
@@ -1590,6 +1602,7 @@ disabled: feaBusy || !(feaTools && feaTools.ready_3d),
           + (feaMeta.reached < 0.999 ? ` (stopped at ${(feaMeta.reached * 100).toFixed(0)}% of the stroke)` : '')
           + (feaMeta.springback && !feaMeta.solid && feaMeta.reached > 0.999 ? ` · height in the dies ${feaMeta.formedH.toFixed(3)} mm, after springback ${freeHeight().toFixed(3)} mm (colours: what is left after unloading)` : '')
           + (feaMeta.key !== stageKey ? ' — solved before the stage was changed: run it again' : '')) : null,
+        urgentLog ? logBox() : null,
         feaResult ? el('div', { style: 'margin-top:8px;' }, [
           el('div', { class: 'fs-row', style: 'margin-bottom:6px;' }, [
             el('div', { class: 'fs-badge pass' }, `Max von Mises: ${feaResult.max_mises.toFixed(1)} MPa`),
@@ -1641,7 +1654,7 @@ disabled: feaBusy || !(feaTools && feaTools.ready_3d),
         ]) : null,
         el('div', { class: 'fs-lbl', style: 'margin-top:8px;' }, `Defects & Tool Life (Stage ${stageSum.index})`),
         checkList(stageSum),
-        feaLog.length ? el('pre', { style: 'margin:8px 0 0;padding:6px;background:#0f172a;color:#e2e8f0;font:10.5px/1.35 monospace;border-radius:4px;max-height:92px;overflow:auto;' }, feaLog.slice(-12).join('\n')) : null,
+        feaLog.length && !urgentLog ? logBox() : null,
       ]),
     ]);
     if (feaResult) setTimeout(() => {
@@ -1710,9 +1723,12 @@ disabled: feaBusy || !(feaTools && feaTools.ready_3d),
       }, p.label));
     }
     const body = modal.querySelector('#fsMain');
+    const keepScroll = body.dataset.page === activePage ? body.scrollTop : 0;
+    body.dataset.page = activePage;
     body.innerHTML = '';
     const map = { start: pageStart, billet: pageBillet, mold: pageMold, press: pagePress, view2d: pageView2D, view3d: pageView3D, report: pageReport };
     body.appendChild((map[activePage] || pageStart)());
+    body.scrollTop = keepScroll;
   }
 
   function closeModal() {

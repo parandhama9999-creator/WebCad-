@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.183
+- **Forming Studio Scroll, Self-Test & Windows FEA Solver Fixes (`webcad/css/style.css`, `webcad/js/forming-studio.js`, `webcad-desktop/src-tauri/src/fea.rs`):**
+  - Fixed CSS Grid scrolling inside `.fs-modal .fs-shell` / `.fs-main` (`min-height: 0; grid-template-rows: minmax(0, 1fr); overflow: hidden`) and preserved `#fsMain` `scrollTop` on same-page updates, plus `user-select: none` on modal buttons to prevent accidental drag `🚫` cursors on Windows WebView2.
+  - Added immediate **Self-Test result banner** directly below `Run Self-Test` and surfaced solver `log_tail` lines + urgent log box directly below the stage status banner when CalculiX stops early or errors, eliminating the need to scroll to read errors.
+  - Improved Windows `ccx` / `gmsh` auto-detection in `fea.rs` to scan subfolders and versioned executables (`ccx_*.exe`, `gmsh*.exe`) inside `C:\CalculiX`, `C:\gmsh`, `Program Files`, and `Downloads`.
+
 ## v1.2.182
 - **`PARTTOFORGE` Hex Corner-Filling Solutions (`webcad/js/part-to-forge.js`):**
   - Added **Head Shape** selector (`Round / Cylinder` vs `Hexagon (AF)`) preserving existing round-head defaults and test formulas.

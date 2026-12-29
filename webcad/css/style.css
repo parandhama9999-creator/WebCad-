@@ -1551,12 +1551,12 @@ html.ui-light .st-how-head h2, html.ui-light .st-how-t b { color: #000; } html.u
 .fs-modal { position: fixed; top: 52px; left: 50%; transform: translateX(-50%); width: min(920px, 96vw); max-height: 86vh; display: flex; flex-direction: column; background: #fff; color: #111; border: 1px solid #94a3b8; border-radius: 8px; box-shadow: 0 12px 36px rgba(0,0,0,.35); z-index: 9300; font: 12px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; overflow: hidden; }
 .fs-modal .fs-hd { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: #f1f5f9; border-bottom: 1px solid #cbd5e1; font-weight: 700; color: #111; cursor: move; }
 .fs-modal .fs-hd button { background: transparent; border: none; color: #111; font-size: 18px; cursor: pointer; padding: 0 6px; line-height: 1; }
-.fs-modal .fs-shell { display: grid; grid-template-columns: 182px minmax(0, 1fr); min-height: 410px; max-height: calc(86vh - 38px); }
-.fs-modal .fs-nav { background: #f8fafc; border-right: 1px solid #cbd5e1; padding: 8px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+.fs-modal .fs-shell { display: grid; grid-template-columns: 182px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.fs-modal .fs-nav { background: #f8fafc; border-right: 1px solid #cbd5e1; padding: 8px; display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .fs-modal .fs-nav-btn { text-align: left; background: #fff; color: #111; border: 1px solid #cbd5e1; border-radius: 4px; padding: 7px 8px; font-size: 11.5px; cursor: pointer; }
 .fs-modal .fs-nav-btn:hover { background: #e2e8f0; }
 .fs-modal .fs-nav-btn.on { background: #0284c7; color: #fff; border-color: #0284c7; font-weight: 600; }
-.fs-modal .fs-main { padding: 12px 14px; overflow: auto; background: #fff; color: #111; }
+.fs-modal .fs-main { padding: 12px 14px; min-height: 0; overflow-y: auto; overflow-x: auto; overscroll-behavior: contain; background: #fff; color: #111; }
 .fs-modal .fs-h3 { margin: 0 0 8px; font-size: 14px; color: #111; }
 .fs-modal .fs-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .fs-modal .fs-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -1565,7 +1565,7 @@ html.ui-light .st-how-head h2, html.ui-light .st-how-t b { color: #000; } html.u
 .fs-modal .fs-form label { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #111; font-size: 11.5px; }
 .fs-modal label { color: #111; font-size: 11.5px; }
 .fs-modal input[type=text], .fs-modal input[type=number], .fs-modal select { background: #fff; color: #111; border: 1px solid #94a3b8; border-radius: 3px; padding: 3px 6px; font-size: 11.5px; }
-.fs-modal button { background: #f8fafc; color: #111; border: 1px solid #94a3b8; border-radius: 4px; padding: 4px 10px; font-size: 11.5px; cursor: pointer; }
+.fs-modal button { background: #f8fafc; color: #111; border: 1px solid #94a3b8; border-radius: 4px; padding: 4px 10px; font-size: 11.5px; cursor: pointer; user-select: none; -webkit-user-select: none; }
 .fs-modal button:hover { background: #e2e8f0; }
 .fs-modal button.fs-pri { background: #0284c7; color: #fff; border-color: #0284c7; font-weight: 600; }
 .fs-modal button:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -1605,7 +1605,7 @@ html.ui-light .st-how-head h2, html.ui-light .st-how-t b { color: #000; } html.u
 .fs-modal .fs-stage-sub { font-size: 11px; color: #475569; }
 .fs-modal .fs-checks { margin: 8px 0; padding-left: 18px; font-size: 11.5px; color: #111; }
 @media (max-width: 720px) {
-  .fs-modal .fs-shell { grid-template-columns: 1fr; }
+  .fs-modal .fs-shell { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
   .fs-modal .fs-nav { flex-direction: row; flex-wrap: wrap; border-right: none; border-bottom: 1px solid #cbd5e1; }
   .fs-modal .fs-split, .fs-modal .fs-metrics, .fs-modal .fs-grid2 { grid-template-columns: 1fr; }
 }

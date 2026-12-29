@@ -131,20 +131,71 @@ fn candidate_paths(names: &[&str], custom: Option<&str>) -> Vec<PathBuf> {
         }
     }
     if cfg!(target_os = "windows") {
-        for base in [
+        let prefix = if names.iter().any(|n| n.starts_with("gmsh")) { "gmsh" } else { "ccx" };
+        let mut dirs: Vec<PathBuf> = [
             "C:\\Program Files\\Gmsh",
             "C:\\Program Files\\CalculiX",
             "C:\\CalculiX",
             "C:\\gmsh",
-        ] {
+        ]
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+        let mut roots: Vec<PathBuf> = ["C:\\", "C:\\Program Files", "C:\\Program Files (x86)"]
+            .into_iter()
+            .map(PathBuf::from)
+            .collect();
+        if let Ok(home) = std::env::var("USERPROFILE") {
+            roots.push(PathBuf::from(&home).join("Downloads"));
+        }
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            roots.push(PathBuf::from(local));
+        }
+        for root in roots {
+            if let Ok(entries) = std::fs::read_dir(&root) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.is_dir() {
+                        let lo = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                        if lo.starts_with("gmsh") || lo.starts_with("calculix") || lo.starts_with("ccx") {
+                            dirs.push(p);
+                        }
+                    }
+                }
+            }
+        }
+        let mut subdirs = Vec::new();
+        for d in &dirs {
+            if let Ok(entries) = std::fs::read_dir(d) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.is_dir() {
+                        subdirs.push(p);
+                    }
+                }
+            }
+        }
+        dirs.extend(subdirs);
+        for base in &dirs {
             for n in names {
-                let p = PathBuf::from(base).join(n);
+                let p = base.join(n);
                 if p.exists() {
                     out.push(p);
                 }
-                let p_exe = PathBuf::from(base).join(format!("{n}.exe"));
+                let p_exe = base.join(format!("{n}.exe"));
                 if p_exe.exists() {
                     out.push(p_exe);
+                }
+            }
+        }
+        for base in &dirs {
+            if let Ok(entries) = std::fs::read_dir(base) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    let lo = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                    if p.is_file() && lo.starts_with(prefix) && lo.ends_with(".exe") {
+                        out.push(p);
+                    }
                 }
             }
         }
