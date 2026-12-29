@@ -67,4 +67,17 @@ ok('nothing is called verified', !/best verified|verified design|optimal/i.test(
   ok('insert and ring meet: difference of their ways is the interference', near(u2 - u1, d.interferenceMm, 0.02));
 }
 
+/* 9. Hex corner-filling solutions: exact hex volume (+10.3%), AC bore, button preform, corner pressure */
+{
+  const roundM10 = PTF.partVolumes({ headShape: 'round', headD: 16, headH: 6.4, shankD: 10, shankL: 30 });
+  const hexM10 = PTF.partVolumes({ headShape: 'hex', headD: 16, headH: 6.4, shankD: 10, shankL: 30 });
+  ok('hex head volume is ~10.3% larger than round AF cylinder', near(hexM10.vHead / roundM10.vHead, (Math.sqrt(3) / 2) / (Math.PI / 4), 0.002));
+  ok('acrossCorners equals AF / cos(30 deg)', near(hexM10.acrossCorners, 16 * 2 / Math.sqrt(3), 0.01));
+  const hexOpt = PTF.optimizeForging({ name: '5/16-18 UNC Hex Flange SS304', matKey: 'SS304', headShape: 'hex', headD: 12.7, headH: 5.6, flangeD: 17.0, flangeH: 2.0, shankD: 7.02, shankL: 50.8, maxPressKN: 1000 });
+  ok('hex candidate enforces >= 2 blows with button preform', hexOpt.best.headBlows >= 2 && hexOpt.best.stages.some((s) => /Button Preform|Preform/i.test(s.name)));
+  ok('hexFill computes AC bore, corner pressure > flat pressure, fillet and vent', Boolean(hexOpt.best.hexFill && hexOpt.best.hexFill.acrossCornersMm > 14.5 && hexOpt.best.hexFill.cornerFillPressureMPa > hexOpt.best.stages[hexOpt.best.stages.length - 1].pressureMPa && hexOpt.best.hexFill.ventHoleMm >= 0.8 && hexOpt.best.hexFill.solutions.length >= 4));
+  const hexHtml = PTF.reportHTML(hexOpt);
+  ok('hex HTML report includes AC corner notes without forbidden claim words', hexHtml.includes('Hex Corner-Filling Notes') && !/best verified|verified design|optimal/i.test(hexHtml));
+}
+
 console.log(`part-to-forge: ${passed} assertions passed`);

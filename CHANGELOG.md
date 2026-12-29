@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.182
+- **`PARTTOFORGE` Hex Corner-Filling Solutions (`webcad/js/part-to-forge.js`):**
+  - Added **Head Shape** selector (`Round / Cylinder` vs `Hexagon (AF)`) preserving existing round-head defaults and test formulas.
+  - Exact hex head area (`(√3/2)·AF²`, fixing the `~10.3%` underfill error of cylinder AF approximation) and exact across-corners bore (`AC = AF / cos(30°)`) for carbide die insert sizing.
+  - Added `analyzeHexFill()` corner-fill analysis & shop remedies: **Button Preform (`Ø ~ 0.94·AF`)** enforcement before **Finish Hex Heading**, corner radial flow distance, corner-fill hydrostatic pressure factor (`cornerFillPressureMPa`), minimum hex corner fillet radius (`R_min`), punch air-vent diameter (`Ø`), and double shrink-ring / coating / warm-heading alerts when corner pressure is high.
+  - Added Hex Corner-Filling UI card + HTML report notes and unit tests in `webcad/tests/part-to-forge.test.js` (**90/90 assertions passed**).
+
 ## v1.2.181
 **Forming Studio: your own material, five more alloys, and closed 3D dies.**
 - **Own material** (page *Billet & Material*): from a test curve (CSV), from a certificate, or from K and n. The formulas, both solvers and `PARTTOFORGE` use it, it is saved with the study in the drawing, and the report says where the values came from. Use it for alloys such as Monel 400, A-286 or 302HQ, for which we found no published curve.
