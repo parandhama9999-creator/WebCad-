@@ -12,6 +12,12 @@ let fails = 0, n = 0; const ok = (name, c, more = '') => { n++; if (!c) { fails+
   ok('hexagon with round edges is smaller at the edge only', H.hexR(16, 1, H.SECTOR) < 8 / Math.cos(H.SECTOR) - 0.1 && near(H.hexR(16, 1, 0), 8, 1e-9));
   const b = H.blank(10, 15, 8, 18, 5); ok('volume of a cylinder', near(H.volume(b), Math.PI * 25 * 15, 0.01)); ok('even elements', H.skew(b) > 85);
   const lines = () => [[[20, 15], [0, 15]], [[0, 0], [20, 0]]], r = H.renew(b, 0.8, H.volume(b), lines); ok('a new mesh keeps the volume', near(H.volume(r) / H.volume(b), 1, 1e-4)); ok('a new mesh is even', H.skew(r) > 75, H.skew(r));
+  /* more metal towards an edge than towards a flat: a new mesh must not level that out */
+  const share = (x) => x.planes.map((q) => H.volume({ ...x, planes: [q, q] })), hexa = { ...b, planes: b.planes.map((q, j) => { const k = H.hexR(10, 0.3, (H.SECTOR * j) / 5) / 5; return { p: q.p.map(([x, z]) => [x * k, z]), e: q.e }; }) }, remade = H.renew(hexa, 0.8, H.volume(hexa), () => [[[20, 15], [0, 15]], [[0, 0], [20, 0]]]);
+  ok('a new mesh leaves the metal of a hexagon where it is', share(hexa).every((v, j) => near(share(remade)[j] / v, 1, 1e-3)) && share(hexa)[5] > share(hexa)[0] * 1.2, share(remade).map((v, j) => (v / share(hexa)[j]).toFixed(3)).join(' '));
+  const tight = H.renew(hexa, 0.8, H.volume(hexa), () => [[[20, 15], [0, 15]], [[5.6, -1], [5.6, 16]], [[0, 0], [20, 0]]]);
+  ok('no metal gets lost at a wall that is reached', near(H.volume(tight) / H.volume(hexa), 1, 2e-3), H.volume(tight) / H.volume(hexa));
+  ok('hexagon with large edge radius keeps its flats', [0, 0.05, 0.1, 0.15].every((t) => near(H.hexR(16, 3.5, t), 8 / Math.cos(t), 1e-9)));
   const e = { ...b, planes: b.planes.map((q) => ({ p: q.p, e: q.p.map(([x, z]) => 0.1 * x + 0.02 * z) })) }, f = H.renew(e, 0.7, H.volume(e), lines); ok('the strain goes along to its place', f.planes[2].p.every(([x, z], i) => near(f.planes[2].e[i], 0.1 * x + 0.02 * z, 0.02)));
 
   /* the text for the solver */

@@ -226,8 +226,7 @@ const FeaDeck = (() => {
     lines.push(
       `*STEP, NLGEOM, INC=${incMax}`,
       `*STATIC`,
-      /* equal steps from the start: a small first step ends just where the metal begins to yield, the next one then fails and has to be repeated, and
-       * some Windows builds of CalculiX do not recover from a repeated step */
+      /* equal steps from the start: a small first step ends just where the metal begins to yield, the next one then fails and has to be repeated */
       `0.02, 1.0, 1e-6, 0.02`,
       `*BOUNDARY`,
       `NTOP, 2, 2, ${fmt(stroke, 5)}`,

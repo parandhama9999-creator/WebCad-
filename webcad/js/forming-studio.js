@@ -1603,11 +1603,11 @@ disabled: feaBusy || !(feaTools && feaTools.ready_3d),
           el('label', {}, [el('input', { type: 'checkbox', checked: spring3D, onchange: (e) => { spring3D = e.target.checked; } }), ' then springback (3D)']),
           el('span', { class: 'fs-muted' }, '3D: the solids of the drawing as they stand, with the roles from page 3. The tools are rigid; material, friction and earlier strain are those of the stage.'),
         ]) : null,
-        feaResult && feaMeta ? el('div', { class: `fs-banner ${feaMeta.key !== stageKey || feaMeta.reached < 0.999 || apart ? 'warn' : 'pass'}`, style: 'margin-top:6px;' },
+        feaResult && feaMeta ? el('div', { class: `fs-banner ${feaMeta.key !== stageKey || feaMeta.reached < 0.999 || apart || broken ? 'warn' : 'pass'}`, style: 'margin-top:6px;' },
           `${feaMeta.label}: solver ${feaMeta.peak.toFixed(1)} kN${feaMeta.formulaKN ? `, formula ${feaMeta.formulaKN.toFixed(1)} kN` : ' on the punch'}`
           + (apart ? ` · ${(Math.abs(feaMeta.peak / feaMeta.formulaKN - 1) * 100).toFixed(0)}% apart: plan with the higher load` : '')
           + (feaMeta.reached < 0.999 ? ` (STOPPED at ${(feaMeta.reached * 100).toFixed(0)}% of the stroke: no result of this stage, do not use the load)` : '')
-          + (feaMeta.springback && !feaMeta.solid && feaMeta.reached > 0.999 ? ` · height in the dies ${feaMeta.formedH.toFixed(3)} mm, after springback ${freeHeight().toFixed(3)} mm (colours: what is left after unloading)` : '')
+          + (feaMeta.springback && !feaMeta.solid && !broken && feaMeta.reached > 0.999 ? ` · height in the dies ${feaMeta.formedH.toFixed(3)} mm, after springback ${freeHeight().toFixed(3)} mm (colours: what is left after unloading)` : '')
           + (feaMeta.key !== stageKey ? ' — solved before the stage was changed: run it again' : '')) : null,
         feaResult && feaMeta && feaMeta.when ? el('div', { class: 'fs-muted' }, `Result of the run at ${feaMeta.when}.`) : null,
         urgentLog ? logBox() : null,

@@ -327,6 +327,10 @@ fn parse_frd_chunks(line: &str) -> Vec<f64> {
             while i < b.len() && b[i].is_ascii_digit() {
                 i += 1;
             }
+            // "1.00000E-0012.50000E+000": no blank before a positive number, its first digit is not part of the exponent
+            if i < b.len() && b[i] == b'.' {
+                i -= 1;
+            }
         }
         if i == start {
             break;
@@ -792,6 +796,8 @@ mod tests {
     fn numbers_with_three_digit_exponents_are_read() {
         assert_eq!(parse_frd_chunks(" -1         1 0.00000E+00-1.49896E-04 2.50000E+00"), vec![0.0, -1.49896e-4, 2.5]);
         assert_eq!(parse_frd_chunks(" -1         1 0.00000E+000-1.49896E-004 2.50000E+000"), vec![0.0, -1.49896e-4, 2.5]);
+        // older Windows builds: positive numbers stand side by side, also right behind the node number
+        assert_eq!(parse_frd_chunks(" -1         21.00000E-0012.50000E+000-3.00000E+0026.12323E-017"), vec![0.1, 2.5, -300.0, 6.12323e-17]);
         assert_eq!(parse_frd_chunks(" -1         1 1.00000E+00         NaN 2.00000E+00"), vec![1.0, 0.0, 2.0]);
     }
 

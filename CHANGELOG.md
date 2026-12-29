@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.187
+- **Forming Studio, 2D and 3D FEA and *Press the head* on older Windows builds of CalculiX: the results were read wrongly, by Cadora, not calculated wrongly.** Those builds write positive numbers side by side without a blank, and Cadora took the first digit of the next number for a part of the exponent. This stopped *Run 2D FEA* at 1 or 2 % of the stroke and gave heights after springback of thousands of kilometres. Repeated here with the same faulty numbers, corrected, and both stages concerned now go to the end. The reason given with v1.2.186 (a solver that does not recover from a repeated step) was wrong.
+- **A springback result with senseless numbers is no longer shown in green.**
+- ***Press the head* with a hexagon: every new mesh took metal from the edges and gave it to the flats.** The edges and the flange were shown too empty at the edges. Corrected; loads change by a few percent. **Please run hexagon heads again that were solved with v1.2.184 to v1.2.186.**
+- Hexagons with a large edge radius had dented flats in that calculation. Corrected; with the radius that the plan uses the difference was very small.
+
 ## v1.2.186
 - **Forming Studio, *Run 2D FEA* stopped at 1 % of the stroke on some Windows computers although the self-test passed.** Just where the metal begins to yield one step did not converge at once and had to be repeated; some Windows builds of CalculiX do not recover from that. The job now goes in equal steps that did not have to be repeated in any of the stages tried. The loads stay the same (within 0.2 %).
 - **A job that dies at the beginning is now always tried in other ways** (shorter steps, then two other equation solvers). Since v1.2.184 this was left out once the self-test had passed: my mistake.

@@ -12,7 +12,7 @@
 const FeaHead = (() => {
   const load = (g, f) => { if (typeof window !== 'undefined' && window[g]) return window[g]; try { if (typeof require !== 'undefined') return require(f); } catch (e) { /* not there */ } return null; };
   const Mats = load('FeaMaterials', './fea-materials.js');
-  const PACE = [[0.1, 0.1], [0.01, 0.05], [0.03, 0.2]];      // first and longest step of a job. A step that has to be repeated is the end in some builds of CalculiX, and which pace needs none differs from job to job: so they take turns
+  const PACE = [[0.1, 0.1], [0.01, 0.05], [0.03, 0.2]];      // first and longest step of a job. Which pace gets through without repeated steps differs from job to job: so they take turns
   const STIFF = [60000, 60000, 100000, 150000, 40000, 30000];      // of the contact, MPa per mm: the load hardly depends on it, but one of them often gets through a step where another does not
   const SECTOR = Math.PI / 6, COPIES = 12, MESH = { coarse: { h: 0.075, layers: 5 }, medium: { h: 0.058, layers: 6 }, fine: { h: 0.045, layers: 8 } };
 
@@ -27,7 +27,7 @@ const FeaHead = (() => {
   /* half width of a hexagon with rounded edges at the angle t from the middle of a flat */
   function hexR(af, edgeR, t) {
     t = Math.abs(t); if (t > SECTOR) t = 2 * SECTOR - t;      // beyond the edge comes the next flat
-    const c = (af / 2 - edgeR) / Math.cos(SECTOR), flat = af / 2 / Math.cos(t), s = c * Math.sin(SECTOR - t), k = edgeR * edgeR - s * s; if (k < 0) return flat;
+    const c = (af / 2 - edgeR) / Math.cos(SECTOR), flat = af / 2 / Math.cos(t), s = c * Math.sin(SECTOR - t), k = edgeR * edgeR - s * s; if (k < 0 || (af / 2) * Math.tan(t) <= c * Math.sin(SECTOR)) return flat;
     const round = c * Math.cos(SECTOR - t) + Math.sqrt(k); return Math.min(flat, round);
   }
   /* head: { hex, size (across flats or diameter), edgeR, depth, chamfer (diameter of the flat top, 30 degrees), flangeD, rim, cone (degrees) } */
@@ -85,11 +85,19 @@ const FeaHead = (() => {
   }
   /* new even elements in every plane. want: volume to keep; lines(t): faces of the tools at the angle t */
   function renew(b, size, want, lines) {
-    const layers = b.planes.length - 1, th = angles(layers), parts = b.planes.map((pl, j) => {
+    /* every plane keeps its own share of the metal: there is more of it towards an edge than towards a flat */
+    const layers = b.planes.length - 1, th = angles(layers), own = b.planes.map((pl) => ringVol(outline(b, pl))), part = (l) => l.reduce((q, x, j) => q + (j && j < layers ? x : x / 2), 0) / layers, all = want / part(own);
+    const shaped = b.planes.map((pl, j) => {
       let o = outline(b, pl); const L = lines(th[j]), zt = o[o.length - 1][1];
       const fix = (q) => q.map((p, i) => { let r = p; for (const l of L) r = outOf(r, l); if (i === 0 || i === q.length - 1) r = [0, r[1]]; return [Math.max(0, r[0]), Math.max(0, r[1])]; }); o = fix(o);
       /* what the soft contact let into the tool goes back to where the surface is free */
-      for (let n = 0; n < 40; n++) { const k = Math.sqrt(want / ringVol(o)); if (Math.abs(k - 1) < 1e-5) break; o = fix(o.map(([r, z]) => [r * k, z])); }
+      const grow = (goal) => { for (let n = 0; n < 40; n++) { const v = ringVol(o), k = Math.sqrt(goal / v); if (Math.abs(k - 1) < 1e-5) break; const q = fix(o.map(([r, z]) => [r * k, z])); if ((ringVol(q) - v) * (goal - v) <= 1e-6 * v * Math.abs(goal - v)) break; o = q; } return ringVol(o); };
+      return { grow, line: () => o, v: grow(own[j] * all) };
+    });
+    /* what does not go into a full plane goes to those that still have room */
+    for (let n = 0; n < 12; n++) { const k = want / part(shaped.map((q) => q.v)); if (Math.abs(k - 1) < 1e-5) break; for (const q of shaped) { const f = Math.max(0.98, Math.min(1.02, 1 + (k - 1) * 1.5)); q.v = q.grow(q.v * (Math.abs(k - 1) < 1e-3 ? k : f)); } }
+    const parts = shaped.map((q) => {
+      const o = q.line();
       /* the corners: where the outline, coming from the axis along the end faces, has turned by 45 degrees */
       const turn = (i, d) => Math.abs(o[i + d][1] - o[i][1]) > Math.abs(o[i + d][0] - o[i][0]) || (o[i + d][0] - o[i][0]) < 0; let a = 1, c = o.length - 2; while (a < c - 3 && !turn(a, 1)) a++; while (c > a + 3 && !turn(c, -1)) c--;
       return [o.slice(0, a + 1), o.slice(a, c + 1), o.slice(c).reverse()];

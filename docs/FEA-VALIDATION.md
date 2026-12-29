@@ -73,17 +73,19 @@ CalculiX 2.21, gmsh 4.12.1 on linux, 2026-12-28.
 
 ## Head in shaped tools (one twelfth, `fea-head.js`)
 
-Solved with CalculiX 2.21, contact face to face, material 10B21 (typical values), friction 0.1.
+Solved with CalculiX 2.21 (cylinder) and 2.24 (hexagon), contact face to face, material 10B21 (typical values), friction 0.1.
 
 | Case | Result | Compared with |
 |---|---|---|
 | Cylinder Ø10 × 15, 30 % between flat dies | 55.9 kN | 57.4 kN from the round 2D model: -3 % |
-| Cone preform, coarse and medium mesh | 32.2 and 31.7 kN | each other: 1.4 % |
-| Hexagon with flange, 95 % of the stroke | 112 kN coarse, 108 kN medium | each other: 4 % |
-| the same, end of the stroke | 158 kN coarse, 156 kN medium | each other: 1 % |
-| the same with a contact 2.5 times as stiff | 126 kN at 95 %, 191 kN at the end | 12 % and 21 % more |
+| Hexagon 16 with flange, wire Ø14: cone preform, coarse and medium mesh | 69 and 69 kN | each other |
+| the same, finish blow at 95 % of the stroke | 273 kN coarse, 268 kN medium | each other: 2 % |
+| the same, end of the stroke | 485 kN coarse, 443 kN medium | each other: 9 % |
+| the same, coarse, with a contact 2.5 times as stiff | 315 kN at 95 %, 570 kN at the end | 15 % and 18 % more |
+| the same, flange on the flats and at the edge | Ø22.7 and 21.6 coarse, Ø23.3 and 21.5 medium | each other: 0.6 mm |
 
-- The metal keeps its volume within 0.3 %.
+- These rows are of v1.2.187. **Before, every new mesh gave each plane through the axis the same amount of metal.** In a hexagon there is more towards an edge, so metal was taken from the edges and given to the flats: up to 16 % of an edge plane in one test shape. Edges and flange came out too empty at the edge and too wide over the flats. For a hexagon 10 with flange the flange is now Ø14.8 over the flats and 13.0 at the edge, before 15.8 and 12.8; the load at 95 % of the stroke 87 kN, before 92.
+- The metal keeps its volume within 0.3 % in the new meshes. The solver itself loses up to 0.8 % in the last step, where the metal is pressed a little into the walls or against them. Gaps in the last corners of that size cannot be told from a full cavity.
 - In the last step some elements were turned over or very skew in both meshes, so the end load is only a rough value.
 - An older round model of our own gave 103 kN for a comparable round head. Its load broke down in the very small last steps, so it is not used as proof.
 - No case was compared with a press trial.
@@ -92,7 +94,9 @@ Solved with CalculiX 2.21, contact face to face, material 10B21 (typical values)
 
 The billet of the self-test with friction 0.1 gives 37.18 kN with CalculiX 2.21 and 2.24, each with its own solver, with SPOOLES and with the iterative solver (Linux builds). The Windows build 2.24 of conda-forge, run under Wine, gives the same as the Linux build for a stage of Ø9.7 × 21.1 mm (377.9 kN).
 
-**Steps that have to be repeated.** One Windows build stopped at 1 % of the stroke in real stages while it passed the self-test: the self-test never repeats a step, those stages did once or twice where the metal begins to yield, and afterwards the displacements were senseless. The 2D job now takes equal steps of 2 % of the stroke. In seven stages (three alloys, friction 0.05 to 0.2, all three meshes, 15 to 68 % reduction) no step had to be repeated, and the largest load changed by at most 0.2 % against finer steps. Checked with a stand-in that breaks down at the first repeated step, not with that Windows build itself.
+**Numbers without a blank between them.** Older Windows builds of CalculiX write exponents with three digits, and then two positive numbers stand side by side in the picture file: `1.00000E-0012.50000E+000`. Up to v1.2.186 Cadora read the first digit of the second number as part of the exponent. Displacements became senseless, the new mesh was built on them, and the stage ended at 1 or 2 % of the stroke, although the solver had worked. A report from the computer in question shows twelve jobs solved to the end with the same loads as here. With a stand-in that writes its numbers this way, the old reader gave the same faulty numbers as on that computer, and the corrected one gives 66.2 kN (Ø10 × 36, 1018, 38 %) and 377.9 kN (Ø9.7 × 21.1, 316L), both to the end. The explanation given with v1.2.186, a solver that does not recover from a repeated step, was wrong.
+
+**Steps.** The 2D job takes equal steps of 2 % of the stroke. In seven stages (three alloys, friction 0.05 to 0.2, all three meshes, 15 to 68 % reduction) no step had to be repeated, and the largest load changed by at most 0.2 % against finer steps.
 
 ## Material curves (K and n)
 

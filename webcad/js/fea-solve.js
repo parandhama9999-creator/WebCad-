@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* A second and third way for a CalculiX job that dies.
- * Seen on Windows: the self-test passes, but a job in which one step does not converge at once never recovers. Other builds repeat the step
- * with a smaller one and go on; there the displacements are no numbers any more. So a job that dies at the very beginning is asked again
+ * A job that dies at the very beginning is asked again
  *   1. with other steps, so that no step has to be repeated,  2. with SPOOLES,  3. with the iterative solver.
  * The way that gets through is kept for the next jobs, but a later job that dies early tries the others again: a passed self-test proves nothing here.
  * Pure (webcad/tests/fea-solve.test.js); run(text, seconds) -> answer of the desktop app. */
