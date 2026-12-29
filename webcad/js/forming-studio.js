@@ -1271,10 +1271,12 @@ const FormingStudio = (() => {
     const F = feaOf(), [, hi] = window.FeaView.range(feaModel, F.of);
     return { lo: feaField === 'temp' ? feaMeta.tempC : 0, hi: Math.max(hi, (feaField === 'temp' ? feaMeta.tempC : 0) + 1e-6) };
   }
+  /* numbers that no metal has: the solver broke down */
+  const broke = (r) => !(r.max_mises < 1e5 && r.max_disp < 1e4);
   function newResult(res, meta) {
-    feaResult = res; feaMeta = meta; feaPick = null; feaLine = []; feaCut = 0; stopFea();
+    feaResult = res; feaMeta = { ...meta, when: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }; feaPick = null; feaLine = []; feaCut = 0; stopFea();
     feaModel = meta && meta.model ? meta.model : meta && meta.nBillet && window.FeaView ? window.FeaView[meta.solid ? 'solidModel' : 'model'](res, meta.nBillet) : null;
-    if (feaModel && !feaModel.tris.length) feaModel = null;
+    if (feaModel && (!feaModel.tris.length || broke(res))) feaModel = null;
     feaFrame = feaModel ? feaModel.frames.length - 1 : 0;
   }
 
@@ -1532,6 +1534,7 @@ const FormingStudio = (() => {
       const ok = t && t.found;
       return el('span', { class: `fs-badge ${ok ? 'pass' : 'warn'}` }, `${name}: ${ok ? (t.version || 'Found') : 'Not found'}`);
     };
+    const broken = Boolean(feaResult && broke(feaResult));
     const urgentLog = Boolean(feaLog.length && (!feaResult || feaBusy || (feaMeta && feaMeta.reached < 0.999) || feaLog.some((l) => /Error|FAILED|stopped|cancelled/i.test(l))));
     const logBox = () => el('pre', { style: 'margin:8px 0 0;padding:6px;background:#0f172a;color:#e2e8f0;font:10.5px/1.35 monospace;border-radius:4px;max-height:110px;overflow:auto;' }, feaLog.slice(-12).join('\n'));
 
@@ -1603,11 +1606,12 @@ disabled: feaBusy || !(feaTools && feaTools.ready_3d),
         feaResult && feaMeta ? el('div', { class: `fs-banner ${feaMeta.key !== stageKey || feaMeta.reached < 0.999 || apart ? 'warn' : 'pass'}`, style: 'margin-top:6px;' },
           `${feaMeta.label}: solver ${feaMeta.peak.toFixed(1)} kN${feaMeta.formulaKN ? `, formula ${feaMeta.formulaKN.toFixed(1)} kN` : ' on the punch'}`
           + (apart ? ` · ${(Math.abs(feaMeta.peak / feaMeta.formulaKN - 1) * 100).toFixed(0)}% apart: plan with the higher load` : '')
-          + (feaMeta.reached < 0.999 ? ` (stopped at ${(feaMeta.reached * 100).toFixed(0)}% of the stroke)` : '')
+          + (feaMeta.reached < 0.999 ? ` (STOPPED at ${(feaMeta.reached * 100).toFixed(0)}% of the stroke: no result of this stage, do not use the load)` : '')
           + (feaMeta.springback && !feaMeta.solid && feaMeta.reached > 0.999 ? ` · height in the dies ${feaMeta.formedH.toFixed(3)} mm, after springback ${freeHeight().toFixed(3)} mm (colours: what is left after unloading)` : '')
           + (feaMeta.key !== stageKey ? ' — solved before the stage was changed: run it again' : '')) : null,
+        feaResult && feaMeta && feaMeta.when ? el('div', { class: 'fs-muted' }, `Result of the run at ${feaMeta.when}.`) : null,
         urgentLog ? logBox() : null,
-        feaResult ? el('div', { style: 'margin-top:8px;' }, [
+        feaResult && broken ? el('div', { class: 'fs-muted', style: 'margin-top:8px;' }, 'The solver broke down: its last picture has no usable numbers and is not shown.') : feaResult ? el('div', { style: 'margin-top:8px;' }, [
           el('div', { class: 'fs-row', style: 'margin-bottom:6px;' }, [
             el('div', { class: 'fs-badge pass' }, `Max von Mises: ${feaResult.max_mises.toFixed(1)} MPa`),
             el('div', { class: 'fs-badge warn' }, `Max PEEQ: ${feaResult.max_peeq.toFixed(3)}`),

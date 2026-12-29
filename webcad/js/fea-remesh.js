@@ -71,7 +71,9 @@ const FeaRemesh = (() => {
       try { r = await solve(Deck.buildAxisymDeck({ ...params, mesh, peeqEl: strain, strokeMm: left, frameEvery: 2 })); } catch (e) { if (!round || /cancel/i.test(String(e))) throw e; failed = e; }
       if (failed) { say(`The new mesh could not be pressed further: ${String(failed).split('\n')[0].slice(0, 160)}`); break; }
       res = r; log.ms += r.elapsed_ms || 0;
-      const m = View.model(r, mesh.nodes.length); if (!round && (!m.tris.length || m.frames[0].nodes.length !== mesh.nodes.length)) return { plain: r };      // nothing to look at
+      const m = View.model(r, mesh.nodes.length), far = 3 * params.l0; m.frames = m.frames.filter((f) => f.nodes.every((n) => Math.abs(n.ux) < far && Math.abs(n.uy) < far));      // a solver that broke down: the last pictures have no usable numbers
+      if (!m.frames.length) { if (!round) return { plain: r }; say('CalculiX broke down after the new mesh.'); break; }
+      if (!round && (!m.tris.length || m.frames[0].nodes.length !== mesh.nodes.length)) return { plain: r };      // nothing to look at
       const reach = Math.min(1, (r.forces || []).reduce((x, p) => Math.max(x, p.time || 0), 0)), Q = m.frames.map((f) => quality(mesh, f.nodes)); let k = 0;
       while (k + 1 < Q.length && good(Q[k + 1])) k++;
       /* back to the metal as it was before the first press: place and strain at the start of this round are added */

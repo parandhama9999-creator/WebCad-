@@ -110,8 +110,9 @@ A 3D job may run for up to four hours, then it is stopped. *Cancel* stops it at 
 - The tools are stiff. The shank is held and takes no part. Folds, bending to one side, heat, springback and metal that flows into the shank are not seen.
 - **Read the load as a range.** It rises steeply in the last few hundredths of a millimetre, when the cavity closes. The page gives it at 95 % of the stroke and at its end. The end value depends on the mesh, on the contact stiffness and above all on how much metal there really is.
 - Plans with two cones in a row, warm forging, a recess or open flash are not in the model; the page says so.
+- The 3D picture shows the calculated twelfth put together to the whole head; the grey shank is only drawn. Drag to turn, wheel to zoom, *cut open* for the inside, *Step* for all steps of both blows. The load graph shows the raw loads: the dips come from the new meshes. *Load as CSV* gives them as a table.
 - If a blow stops early, the page says how far it came. Do not use that load.
 
 ## If CalculiX stops at the very beginning
 
-Every build of CalculiX brings its own equation solver. If a job ends within the first percent of the stroke, Cadora asks again with SPOOLES and then with the iterative solver, and keeps the one that works. Run the self-test on page 6 first: its second part has friction and shows such a fault.
+Every build of CalculiX brings its own equation solver. If a job ends within the first percent of the stroke, Cadora asks again with shorter steps, then with SPOOLES and then with the iterative solver, and keeps the one that works. Run the self-test on page 6 first: its second part has friction and shows such a fault.

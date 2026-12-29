@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.186
+- **Forming Studio, *Run 2D FEA* stopped at 1 % of the stroke on some Windows computers although the self-test passed.** Just where the metal begins to yield one step did not converge at once and had to be repeated; some Windows builds of CalculiX do not recover from that. The job now goes in equal steps that did not have to be repeated in any of the stages tried. The loads stay the same (within 0.2 %).
+- **A job that dies at the beginning is now always tried in other ways** (shorter steps, then two other equation solvers). Since v1.2.184 this was left out once the self-test had passed: my mistake.
+- **Results of a solver that broke down are no longer used or shown.** Before, the new mesh was built on senseless numbers and ended in an error. The line with the result now tells the time of the run, and that a stopped run is no result.
+- **`PARTTOFORGE`, *Press the head*: 3D picture and load graph.** Turn the head with the mouse, zoom with the wheel, cut it open, and go through all steps of both blows; the load graph marks the step that is shown and gives the values under the mouse. Both can be saved as pictures, the load as CSV. A head job that does not get through is asked again with other steps. For a hexagon head with flange the load at 95 % of the stroke came out 92 instead of 101 kN, at the end 170 instead of 175 kN: the size of the scatter that the page tells.
+
 ## v1.2.185
 - **`PARTTOFORGE`, hexagon notes corrected:** with a wire too thick for the hexagon they still said GOOD and named a preform wider than the hexagon, although the plan above was marked RISK. Now they say that it does not fit, how thin the wire must be, and to check the shank diameter. For all other parts the notes name the same preform as the station, and the estimated corner pressure follows from it.
 

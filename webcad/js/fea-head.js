@@ -12,7 +12,8 @@
 const FeaHead = (() => {
   const load = (g, f) => { if (typeof window !== 'undefined' && window[g]) return window[g]; try { if (typeof require !== 'undefined') return require(f); } catch (e) { /* not there */ } return null; };
   const Mats = load('FeaMaterials', './fea-materials.js');
-  const STIFF = [60000, 100000, 150000, 40000, 30000];      // of the contact, MPa per mm: the load hardly depends on it, but one of them often gets through a step where another does not
+  const PACE = [[0.1, 0.1], [0.01, 0.05], [0.03, 0.2]];      // first and longest step of a job. A step that has to be repeated is the end in some builds of CalculiX, and which pace needs none differs from job to job: so they take turns
+  const STIFF = [60000, 60000, 100000, 150000, 40000, 30000];      // of the contact, MPa per mm: the load hardly depends on it, but one of them often gets through a step where another does not
   const SECTOR = Math.PI / 6, COPIES = 12, MESH = { coarse: { h: 0.075, layers: 5 }, medium: { h: 0.058, layers: 6 }, fine: { h: 0.045, layers: 8 } };
 
   /* ---------------- outlines of the punch: [r, z] from the outside to the axis, z from the face of the punch upwards ---------------- */
@@ -139,12 +140,14 @@ const FeaHead = (() => {
     L.push('*MATERIAL, NAME=T', '*ELASTIC', '210000, 0.3', '*SOLID SECTION, ELSET=EB, MATERIAL=B', '*SOLID SECTION, ELSET=EPUNCH, MATERIAL=T', '*SOLID SECTION, ELSET=EDIE, MATERIAL=T');
     L.push('*SURFACE INTERACTION, NAME=I', '*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=LINEAR', String(job.stiff || STIFF[0]), '*FRICTION', `${job.friction}, ${job.stick || 6000}`); for (const t of tools) L.push('*CONTACT PAIR, INTERACTION=I, TYPE=SURFACE TO SURFACE', `SB, S${t.name}`);
     const heat = [...temp.map((x, i) => `${i + 1}, ${Math.min(5, x).toFixed(5)}`), 'NPUNCH, 0', 'NDIE, 0'];
-    L.push('*INITIAL CONDITIONS, TYPE=TEMPERATURE', ...heat, '*STEP, NLGEOM, INC=200', '*CONTROLS, PARAMETERS=TIME INCREMENTATION', '11, 14, 9, 25, 14, 4, , 5', '0.4, 0.5, 0.75, 0.85, , , 1.5', '*CONTROLS, PARAMETERS=FIELD', '0.02, 0.05, , , 0.2', '*STATIC', `${job.first || 0.03}, 1, 0.003, 0.2`, '*TEMPERATURE', ...heat);
+    L.push('*INITIAL CONDITIONS, TYPE=TEMPERATURE', ...heat, '*STEP, NLGEOM, INC=200', '*CONTROLS, PARAMETERS=TIME INCREMENTATION', '11, 14, 9, 25, 14, 4, , 5', '0.4, 0.5, 0.75, 0.85, , , 1.5', '*CONTROLS, PARAMETERS=FIELD', '0.02, 0.05, , , 0.2', '*STATIC', `${(job.pace || PACE[0])[0]}, 1, 0.003, ${(job.pace || PACE[0])[1]}`, '*TEMPERATURE', ...heat);
     L.push('*BOUNDARY', 'NAX, 1, 2', 'NY, 2, 2', 'NDIE, 1, 3', 'NPUNCH, 1, 2', `NPUNCH, 3, 3, ${f(-dz)}`, '*NODE FILE, NSET=NB', 'U', '*EL FILE, NSET=NB', 'S, PEEQ', '*NODE PRINT, NSET=NPUNCH, TOTALS=ONLY', 'RF', '*END STEP');
     return { text: L.join('\n') + '\n', id, count, back };
   }
 
   /* the formed head after a step: every node moved, then the planes are cut again at their own angles */
+  /* a solver that broke down writes a last picture without numbers, or with absurd ones: that is no place to go on from */
+  const sane = (U, h) => { for (const u of U.values()) for (let k = 0; k < 4; k++) if (!Number.isFinite(u[k]) || (k < 3 ? Math.abs(u[k]) > 3 * h : u[k] < -0.01 || u[k] > 20)) return false; return true; };
   function moved(b, D, U) {
     const layers = b.planes.length - 1, th = angles(layers), S = (b.nr + 1) * (b.nz + 1), P = [];
     for (let j = 0; j <= layers; j++) P.push(b.planes[j].p.map(([r, z], q) => { const u = U.get(D.id[j * S + q]), x = r * Math.cos(th[j]) + u[0], y = r * Math.sin(th[j]) + u[1]; return { t: Math.atan2(y, x), r: Math.hypot(x, y), z: z + u[2], e: b.planes[j].e[q] + u[3] }; }));
@@ -155,14 +158,14 @@ const FeaHead = (() => {
    * job: { matKey, friction, mesh, outer }. Answers { body, force: [[way, kN]…], reached (0…1), steps } */
   async function blow(body, punch, depth, gap, job, solve, say = () => {}) {
     const row = Mats.get(job.matKey), base = Mats.flowRow(job.matKey), J = { ...job, mat: { K: base.K, n: base.n, E: row.E, nu: row.nu } }, G = MESH[job.mesh] || MESH.coarse, want = volume(body), top = Math.max(...body.planes[0].p.map((q) => q[1])), stroke = top - depth - gap, size = G.h * Math.cbrt(want) * 1.0, force = [], frames = [{ way: 0, body }];
-    const order = job.order || STIFF, used = []; let s = 0, b = body, step = 0.05, fails = 0, n = 0, worst = 90; if (!(stroke > 0)) throw new Error('The punch does not touch the metal before it arrives.');
+    const order = job.order || STIFF, used = []; let lead = 0, s = 0, b = body, step = 0.05, fails = 0, n = 0, worst = 90; if (!(stroke > 0)) throw new Error('The punch does not touch the metal before it arrives.');
     while (s < stroke - 1e-6 && n < 120 && fails < 6) {
       n++; const z0 = top - depth - s, lines = (t) => [punch(t).map(([r, z]) => [r, z + z0]), [[0, 0], [job.outer, 0]]];
       const now = renew(b, size * (fails % 2 ? 0.93 : 1), want, lines), high = Math.max(...now.planes[0].p.map((q) => q[1])), left = stroke - s, big = step * high, dz = left <= big * 1.3 ? left : left < 2 * big ? left / 2 : big;
       let D = null, res = null, done = 0, why = '';
-      for (const stiff of order) {
-        const T = deck(now, punch, z0, dz, { ...J, stiff }); let r = null; try { r = await solve(T.text, T); } catch (e) { if (/cancel|abort/i.test(String(e && e.message))) throw e; r = { why: String((e && e.message) || e) }; }
-        const part = r && r.time > 0.02 && r.nodes && r.nodes.size >= T.count ? Math.min(1, r.time) : 0; if (r && r.why) why = r.why; if (part > done) { done = part; res = r; D = T; } if (done > 0.999) { used.push(stiff); break; }
+      for (const [i, stiff] of order.entries()) {
+        const pace = (lead + i) % PACE.length, T = deck(now, punch, z0, dz, { ...J, stiff, pace: PACE[pace] }); let r = null; try { r = await solve(T.text, T); } catch (e) { if (/cancel|abort/i.test(String(e && e.message))) throw e; r = { why: String((e && e.message) || e) }; }
+        const part = r && r.time > 0.02 && r.nodes && r.nodes.size >= T.count && sane(r.nodes, high) ? Math.min(1, r.time) : 0; if (r && r.why) why = r.why; if (part > done) { done = part; res = r; D = T; } if (done > 0.999) { used.push(stiff); lead = pace; break; }
       }
       if (done < 0.3) done = 0;
       if (!done) { fails++; step *= 0.5; say({ way: s / stroke, failed: true, why }); continue; }

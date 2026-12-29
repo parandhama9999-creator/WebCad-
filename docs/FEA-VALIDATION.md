@@ -90,7 +90,9 @@ Solved with CalculiX 2.21, contact face to face, material 10B21 (typical values)
 
 ## Self-test with friction
 
-The billet of the self-test with friction 0.1 gives 37.18 kN with CalculiX 2.21 and 2.24, each with its own solver, with SPOOLES and with the iterative solver (Linux builds). No Windows build was available for our tests.
+The billet of the self-test with friction 0.1 gives 37.18 kN with CalculiX 2.21 and 2.24, each with its own solver, with SPOOLES and with the iterative solver (Linux builds). The Windows build 2.24 of conda-forge, run under Wine, gives the same as the Linux build for a stage of Ø9.7 × 21.1 mm (377.9 kN).
+
+**Steps that have to be repeated.** One Windows build stopped at 1 % of the stroke in real stages while it passed the self-test: the self-test never repeats a step, those stages did once or twice where the metal begins to yield, and afterwards the displacements were senseless. The 2D job now takes equal steps of 2 % of the stroke. In seven stages (three alloys, friction 0.05 to 0.2, all three meshes, 15 to 68 % reduction) no step had to be repeated, and the largest load changed by at most 0.2 % against finer steps. Checked with a stand-in that breaks down at the first repeated step, not with that Windows build itself.
 
 ## Material curves (K and n)
 

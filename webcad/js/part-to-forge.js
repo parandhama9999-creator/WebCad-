@@ -359,7 +359,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
   const V = () => (typeof window !== 'undefined' ? window.View3D : null);
   let modal = null;
   let part = sanitizePart(DEFAULT_PART);
-  let lastRes = null, chosen = 0, sim = null, simNote = '', simMesh = 'coarse', run = null;
+  let lastRes = null, chosen = 0, sim = null, simNote = '', simMesh = 'coarse', run = null, look = {};
 
   function el(tag, attrs, children) {
     const node = document.createElement(tag);
@@ -442,6 +442,18 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       simNote = '';
     } catch (e) { simNote = me.stop ? 'The calculation was cancelled.' : `The calculation failed: ${e && e.message ? e.message : e}`; } finally { run = null; render(); }
   }
+  /* 3D picture with all steps, and the load beside it; the step that is shown is marked in the load */
+  function pictures(FT, job) {
+    const s = sim, count = FT.steps(s).length, big = Math.min(2, Math.max(1, (typeof window !== 'undefined' && window.devicePixelRatio) || 1)), W = Math.round(420 * big), H = Math.round(330 * big), css = 'width:420px;height:330px;max-width:100%;border:1px solid #cbd5e1;border-radius:4px;'; if (look.of !== s) look = { of: s, step: count - 1, turn: 0.55, tilt: 0.45, open: true, zoom: 1 };
+    const solid = el('canvas', { id: 'ptfSolid', width: W, height: H, title: 'Drag to turn, wheel to zoom', style: `${css}cursor:grab;touch-action:none;` }), load = el('canvas', { id: 'ptfLoad', width: W, height: H, style: css }), slide = el('input', { id: 'ptfStep', type: 'range', min: 0, max: count - 1, value: look.step, style: 'width:220px;', 'aria-label': 'Step of the blows' });
+    let mouse = null, due = 0; const show = () => { if (due) return; due = requestAnimationFrame(() => { due = 0; FT.paint3D(solid, s, job, look); FT.paintLoad(load, s, { step: look.step, mouse }); }); };
+    slide.addEventListener('input', () => { look.step = Number(slide.value); show(); });
+    solid.addEventListener('pointerdown', (e) => { solid.setPointerCapture(e.pointerId); let x = e.clientX, y = e.clientY; const go = (m) => { look.turn += (m.clientX - x) * 0.01; look.tilt = Math.max(-1.4, Math.min(1.5, look.tilt + (m.clientY - y) * 0.01)); x = m.clientX; y = m.clientY; show(); }, off = () => { solid.removeEventListener('pointermove', go); }; solid.addEventListener('pointermove', go); solid.addEventListener('pointerup', off, { once: true }); solid.addEventListener('pointercancel', off, { once: true }); });
+    solid.addEventListener('wheel', (e) => { e.preventDefault(); look.zoom = Math.max(0.5, Math.min(6, look.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); show(); }, { passive: false });
+    load.addEventListener('pointermove', (e) => { const r = load.getBoundingClientRect(); mouse = ((e.clientX - r.left) * W) / r.width; show(); }); load.addEventListener('pointerleave', () => { mouse = null; show(); });
+    const save = (cv, name) => cv.toBlob((b) => { if (b) downloadFile(name, b, 'image/png'); }); show();
+    return [el('div', { class: 'fs-row', style: 'align-items:flex-start;gap:10px;' }, [solid, load]), el('div', { class: 'fs-row', style: 'margin:4px 0;' }, [el('label', {}, ['Step ', slide]), el('label', {}, [el('input', { id: 'ptfOpen', type: 'checkbox', checked: look.open, onchange: (e) => { look.open = e.target.checked; show(); } }), ' cut open']), el('button', { onclick: () => save(solid, 'cadora-head-3d.png') }, 'Save 3D picture'), el('button', { onclick: () => { mouse = null; FT.paintLoad(load, s, {}); save(load, 'cadora-head-load.png'); show(); } }, 'Save load graph'), el('button', { onclick: () => downloadFile('cadora-head-load.csv', FT.loadCSV(s), 'text/csv;charset=utf-8') }, 'Load as CSV')])];
+  }
   function headCard(b) {
     const FT = getFT(), D = bridge(), job = FT.headJob(lastRes), shown = sim && sim.key === job.key, lines = [];
     if (job.why) lines.push(el('div', { class: 'fs-card-d' }, `Not possible for this plan: ${job.why}.`));
@@ -451,7 +463,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       run ? el('button', { onclick: () => { run.stop = true; try { Promise.resolve(D.feaCancel(run.id)).catch(() => {}); } catch (e) { /* already over */ } } }, 'Cancel') : el('button', { class: 'fs-pri', onclick: runHead }, 'Press the head'), el('span', { id: 'ptfRun' }, run ? run.text : ''),
     ]));
     if (simNote && !run) lines.push(el('div', { class: 'fs-banner risk', style: 'padding:4px 8px;' }, simNote));
-    if (shown) { const cv = el('canvas', { id: 'ptfSim', width: 800, height: 300, class: 'fs-cv', style: 'margin:6px 0;max-width:100%;' }); lines.push(cv, el('div', { class: `fs-banner ${sim.done ? 'warn' : 'risk'}`, style: 'padding:4px 8px;' }, sim.done ? 'Calculated, not proven by a trial.' : 'NOT COMPLETE: do not use this load.'), el('ul', { class: 'fs-checks', style: 'margin:4px 0 0;' }, FT.told(sim, job).map((q) => el('li', {}, q)))); setTimeout(() => FT.paint(cv, sim, job), 0); }
+    if (shown) { const cv = el('canvas', { id: 'ptfSim', width: 800, height: 300, class: 'fs-cv', style: 'margin:6px 0;max-width:100%;' }); lines.push(cv, ...pictures(FT, job), el('div', { class: `fs-banner ${sim.done ? 'warn' : 'risk'}`, style: 'padding:4px 8px;' }, sim.done ? 'Calculated, not proven by a trial.' : 'NOT COMPLETE: do not use this load.'), el('ul', { class: 'fs-checks', style: 'margin:4px 0 0;' }, FT.told(sim, job).map((q) => el('li', {}, q)))); setTimeout(() => FT.paint(cv, sim, job), 0); }
     return el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [el('div', { class: 'fs-card-t' }, `Head pressed step by step: cone preform, then ${lastRes.part.headShape === 'hex' ? 'hexagon' : 'round head'}${lastRes.part.flangeD > lastRes.part.headD ? ' with flange' : ''} (3D, CalculiX)`), el('div', { class: 'fs-card-d' }, 'One twelfth of the head in stiff tools, cold. Folds, bending to one side and metal going into the shank are not seen.'), ...lines]);
   }
 

@@ -85,7 +85,7 @@ const ForgeTools = (() => {
     const why = !cones.length ? 'this plan has no cone preform' : cones.length > 1 ? 'two cones in a row are not in the model' : !cold ? 'the model knows cold metal only' : part.recessVolMm3 > 0 ? 'a recess is not in the model' : part.processMode === 'open_flash' ? 'flash is not in the model' : '';
     if (why) return { why }; const s = cones[0], q = cavity(part, c.headVol); if (q.full) return { why: 'the cavity is too small for the metal' };
     const wide = Math.max(q.corner, q.flangeD, s.cone.big), outer = wide / 2 + Math.max(2.5, wide * 0.25);
-    return { d: c.dWire, h: c.headVol / (Math.PI * (c.dWire / 2) ** 2), volume: c.headVol, matKey: part.matKey, friction: part.friction, outer, cone: { ...s.cone, depth: s.cone.h - 0.3, gap: 0.3, mouth: 0.5, bottom: 0.5, outer }, head: { ...q, outer }, press: part.maxPressKN, key: keyOf(res) };
+    return { d: c.dWire, shank: part.shankD, h: c.headVol / (Math.PI * (c.dWire / 2) ** 2), volume: c.headVol, matKey: part.matKey, friction: part.friction, outer, cone: { ...s.cone, depth: s.cone.h - 0.3, gap: 0.3, mouth: 0.5, bottom: 0.5, outer }, head: { ...q, outer }, press: part.maxPressKN, key: keyOf(res) };
   }
   const keyOf = (res) => JSON.stringify([res.part, res.best.dWire]);
   async function simulate(job, mesh, solve, say = () => {}) {
@@ -117,7 +117,64 @@ const ForgeTools = (() => {
     for (let i = 0; i < 120; i++) { g.fillStyle = colour(i / 120); g.fillRect(12 + i, h - 15, 1.5, 8); } g.fillStyle = '#111'; g.font = '11px system-ui'; g.textAlign = 'left'; g.fillText(`plastic strain 0 to ${max} · left: middle of a flat, right: edge · mesh ${sim.mesh}`, 140, h - 7);
   }
 
-  return { cavity, tools, words, draw, headJob, keyOf, simulate, answer, told, paint };
+  /* ---------------- 3D picture: the whole head from its one twelfth, all steps of both blows ---------------- */
+  const steps = (sim) => [...sim.cone.frames.map((f, i) => ({ blow: 0, body: f.body, way: f.way, first: !i })), ...(sim.head ? sim.head.frames.slice(1).map((f) => ({ blow: 1, body: f.body, way: f.way })) : [])];
+  /* faces { p: four points [x, y, z], e: strain, or null for the shank }; open: a quarter is taken away and the two cuts are shown */
+  function faces(body, open, shank, long) {
+    const H = Head(), n = body.planes.length - 1, N = body.nr + 1, out = [], from = open ? 3 : 0, line = Array.from({ length: body.nr + 1 }, (_, i) => i).concat(Array.from({ length: body.nz }, (_, k) => body.nr + (k + 1) * N), Array.from({ length: body.nr }, (_, i) => body.nz * N + body.nr - 1 - i));
+    const at = (w, j, q) => { const t = (w + (w % 2 ? n - j : j) / n) * H.SECTOR, [r, z] = body.planes[j].p[q]; return [r * Math.cos(t), r * Math.sin(t), z]; }, E = (js, qs) => { let s = 0; for (const j of js) for (const q of qs) s += body.planes[j].e[q]; return s / js.length / qs.length; };
+    for (let w = from; w < 12; w++) for (let j = 0; j < n; j++) for (let i = 1; i < line.length; i++) out.push({ p: [at(w, j, line[i - 1]), at(w, j, line[i]), at(w, j + 1, line[i]), at(w, j + 1, line[i - 1])], e: E([j, j + 1], [line[i - 1], line[i]]) });
+    if (open) for (const [w, j] of [[3, n], [11, 0]]) for (let k = 0; k < body.nz; k++) for (let i = 0; i < body.nr; i++) { const c = [i + k * N, i + 1 + k * N, i + 1 + (k + 1) * N, i + (k + 1) * N]; out.push({ p: c.map((q) => at(w, j, q)), e: E([j], c), cut: true }); }
+    const M = 48, m0 = open ? M / 4 : 0, R = shank / 2, ring = (m, z, r = R) => [r * Math.cos((m * 2 * Math.PI) / M), r * Math.sin((m * 2 * Math.PI) / M), z], L = Math.max(1, Math.round(long / (R || 1)));
+    if (long > 0) { for (let m = m0; m < M; m++) { for (let k = 0; k < L; k++) out.push({ p: [ring(m, (-long * k) / L), ring(m + 1, (-long * k) / L), ring(m + 1, (-long * (k + 1)) / L), ring(m, (-long * (k + 1)) / L)], e: null }); out.push({ p: [ring(m, -long), ring(m + 1, -long), [0, 0, -long], [0, 0, -long]], e: null }); } if (open) for (const m of [M / 4, M]) for (let k = 0; k < L; k++) out.push({ p: [[0, 0, (-long * k) / L], ring(m, (-long * k) / L), ring(m, (-long * (k + 1)) / L), [0, 0, (-long * (k + 1)) / L]], e: null, cut: true }); }
+    return out;
+  }
+  /* depth by point, not by face: a small canvas of its own, so that nothing lies in front of what covers it */
+  function paint3D(cv, sim, job, view = {}) {
+    const all = steps(sim), f = all[Math.max(0, Math.min(all.length - 1, view.step == null ? all.length - 1 : view.step))], long = job.d, list = faces(f.body, view.open !== false, job.shank || job.d, long), a = view.turn == null ? 0.55 : view.turn, b = view.tilt == null ? 0.45 : view.tilt, w = cv.width, h = cv.height, g = cv.getContext('2d');
+    const flat = f.body.planes.flatMap((q) => q.p), high = Math.max(...flat.map((q) => q[1])), wide = Math.max(...flat.map((q) => q[0])), scale = Math.min(w / (2.4 * wide), (h - 0.18 * h) / ((high + long) * Math.cos(b) + 2 * wide * Math.abs(Math.sin(b)))) * (view.zoom || 1), ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), mid = (high - long) / 2, max = 2;
+    /* screen x, screen y, towards the eye */
+    const P = ([x, y, z]) => { const u = x * ca - y * sa, v = x * sa + y * ca, q = z - mid; return [w / 2 + u * scale, h / 2 - (q * cb - v * sb) * scale, v * cb + q * sb]; };
+    const img = g.createImageData(w, h), D = img.data, Z = new Float32Array(w * h).fill(-Infinity); for (let i = 0; i < D.length; i++) D[i] = 255;
+    const rgb = (e) => (e == null ? [148, 163, 184] : colour(e / max).match(/\d+/g).map(Number));
+    for (const q of list) {
+      const s = q.p.map(P), n = [0, 0, 0]; for (let i = 0; i < 4; i++) { const A = s[i], B = s[(i + 1) % 4]; n[0] += (A[1] - B[1]) * (A[2] + B[2]) * scale; n[1] += (A[2] - B[2]) * scale * (A[0] + B[0]); n[2] += (A[0] - B[0]) * (A[1] + B[1]); }
+      const len = Math.hypot(...n) || 1, lit = q.cut ? 1 : 0.5 + 0.5 * Math.abs((0.35 * Math.sign(n[2] || 1) * n[0] - 0.45 * Math.sign(n[2] || 1) * n[1] + 0.82 * Math.abs(n[2])) / len), c = rgb(q.e).map((x) => Math.round(x * Math.min(1, lit)));
+      for (const t of [[s[0], s[1], s[2]], [s[0], s[2], s[3]]]) {
+        const [A, B, C] = t, d = (B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]); if (Math.abs(d) < 1e-9) continue;
+        const x0 = Math.max(0, Math.floor(Math.min(A[0], B[0], C[0]))), x1 = Math.min(w - 1, Math.ceil(Math.max(A[0], B[0], C[0]))), y0 = Math.max(0, Math.floor(Math.min(A[1], B[1], C[1]))), y1 = Math.min(h - 1, Math.ceil(Math.max(A[1], B[1], C[1])));
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const u = ((x - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (y - A[1])) / d, v = ((B[0] - A[0]) * (y - A[1]) - (x - A[0]) * (B[1] - A[1])) / d; if (u < -1e-3 || v < -1e-3 || u + v > 1.001) continue; const z = A[2] + u * (B[2] - A[2]) + v * (C[2] - A[2]), i = y * w + x; if (z > Z[i]) { Z[i] = z; D[4 * i] = c[0]; D[4 * i + 1] = c[1]; D[4 * i + 2] = c[2]; } }
+      }
+    }
+    g.putImageData(img, 0, 0); const kN = loadAt(sim, f), k = w / 420; g.fillStyle = '#111'; g.font = `bold ${12 * k}px system-ui`; g.textAlign = 'left'; g.fillText(`${f.blow ? 'Finish blow' : f.first ? 'Wire' : 'Cone preform'}${f.first ? '' : ` · ${f.way.toFixed(2)} mm · ${kN.toFixed(0)} kN`}${sim.done ? '' : ' · NOT COMPLETE'}`, 8 * k, 16 * k);
+    for (let i = 0; i < 100; i++) { g.fillStyle = colour(i / 100); g.fillRect((8 + i) * k, h - 14 * k, 1.5 * k, 8 * k); } g.fillStyle = '#111'; g.font = `${11 * k}px system-ui`; g.fillText(`plastic strain 0 to ${max}, grey: shank, not calculated`, 114 * k, h - 6 * k);
+    return { step: all.indexOf(f), count: all.length, faces: list.length };
+  }
+  const loadAt = (sim, f) => { const F = (f.blow ? sim.head : sim.cone).force; let m = null; for (const p of F) if (p[0] <= f.way + 1e-6) m = p; return m ? m[1] : 0; };
+
+  /* ---------------- load over the way of the punch, both blows on one scale ---------------- */
+  const LINES = [['Cone preform', '#257de0'], ['Finish blow', '#f47230']];
+  function paintLoad(cv, sim, view = {}) {
+    const g = cv.getContext('2d'), w = cv.width, h = cv.height, k = w / 420, runs = [sim.cone, sim.head].map((r) => (r ? [[0, 0], ...r.force] : [])), pts = runs.flat(), nice = (v) => { const p = 10 ** Math.floor(Math.log10(v)), q = v / p; return (q <= 1 ? 1 : q <= 2 ? 2 : q <= 5 ? 5 : 10) * p; };
+    const dy = nice(Math.max(1, ...pts.map((p) => p[1])) / 4), top = Math.ceil((Math.max(1, ...pts.map((p) => p[1])) * 1.05) / dy) * dy, dx = nice(Math.max(0.1, ...pts.map((p) => p[0])) / 5), end = Math.max(0.1, ...pts.map((p) => p[0])) * 1.02, L = 40 * k, R = w - 12 * k, T = 40 * k, B = h - 34 * k, X = (x) => L + (x / end) * (R - L), Y = (y) => B - (y / top) * (B - T), dig = (d) => (d < 1 ? 1 : 0);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.fillStyle = '#111'; g.textAlign = 'left'; g.font = `bold ${12 * k}px system-ui`; g.fillText('Load on the punch, kN', 8 * k, 16 * k); g.font = `${11 * k}px system-ui`; let x = 8 * k;
+    LINES.forEach(([name, c], i) => { if (!runs[i].length) return; g.fillStyle = c; g.fillRect(x, 26 * k, 14 * k, 3 * k); g.fillStyle = '#334155'; const s = `${name}, highest ${Math.max(...runs[i].map((p) => p[1])).toFixed(0)} kN`; g.fillText(s, x + 19 * k, 31 * k); x += 34 * k + g.measureText(s).width; });
+    g.lineWidth = k; g.strokeStyle = '#e2e8f0'; g.fillStyle = '#475569'; g.textAlign = 'right'; for (let y = 0; y <= top + 1e-9; y += dy) { g.beginPath(); g.moveTo(L, Y(y)); g.lineTo(R, Y(y)); g.stroke(); g.fillText(y.toFixed(dig(dy)), L - 5 * k, Y(y) + 4 * k); }
+    g.textAlign = 'center'; for (let q = 0; q <= end + 1e-9; q += dx) g.fillText(q.toFixed(dig(dx)), X(q), B + 14 * k); g.fillText('way of the punch in each blow, mm (dips: a new mesh, not real)', (L + R) / 2, h - 5 * k);
+    runs.forEach((r, i) => { if (!r.length) return; g.strokeStyle = LINES[i][1]; g.lineWidth = 2 * k; g.lineJoin = 'round'; g.beginPath(); r.forEach((p, n) => (n ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1])))); g.stroke(); });
+    const all = steps(sim), f = view.step == null ? null : all[Math.max(0, Math.min(all.length - 1, view.step))], dot = (i, p) => { g.fillStyle = LINES[i][1]; g.strokeStyle = '#fff'; g.lineWidth = 2 * k; g.beginPath(); g.arc(X(p[0]), Y(p[1]), 5 * k, 0, 7); g.fill(); g.stroke(); };
+    if (f) dot(f.blow, [f.way, f.first ? 0 : loadAt(sim, f)]);
+    /* mouse: the nearest way on both lines */
+    if (view.mouse != null && view.mouse >= L && view.mouse <= R) {
+      const q = ((view.mouse - L) / (R - L)) * end, near = runs.map((r) => (r.length && q <= r[r.length - 1][0] * 1.02 ? r.reduce((m, p) => (Math.abs(p[0] - q) < Math.abs(m[0] - q) ? p : m)) : null)), rows = near.map((p, i) => (p ? [LINES[i][1], `${LINES[i][0]} ${p[1].toFixed(1)} kN at ${p[0].toFixed(2)} mm`] : null)).filter(Boolean);
+      g.strokeStyle = '#94a3b8'; g.lineWidth = k; g.beginPath(); g.moveTo(view.mouse, T); g.lineTo(view.mouse, B); g.stroke(); near.forEach((p, i) => { if (p) dot(i, p); });
+      if (rows.length) { const bw = Math.max(...rows.map((r) => g.measureText(r[1]).width)) + 26 * k, bx = view.mouse + bw + 12 * k > R ? view.mouse - bw - 8 * k : view.mouse + 8 * k; g.fillStyle = '#fff'; g.strokeStyle = '#94a3b8'; g.fillRect(bx, T + 4 * k, bw, (rows.length * 16 + 6) * k); g.strokeRect(bx, T + 4 * k, bw, (rows.length * 16 + 6) * k); g.textAlign = 'left'; rows.forEach(([c, s], i) => { g.fillStyle = c; g.fillRect(bx + 6 * k, T + (13 + 16 * i) * k, 10 * k, 3 * k); g.fillStyle = '#111'; g.fillText(s, bx + 20 * k, T + (18 + 16 * i) * k); }); }
+    }
+  }
+
+  const loadCSV = (sim) => ['blow,way mm,load kN', ...[sim.cone, sim.head].flatMap((r, i) => (r ? r.force.map((p) => `${LINES[i][0]},${p[0].toFixed(4)},${p[1].toFixed(2)}`) : []))].join('\n') + '\n';
+
+  return { cavity, tools, words, draw, headJob, keyOf, simulate, answer, told, paint, steps, faces, paint3D, paintLoad, loadCSV };
 })();
 
 if (typeof module !== 'undefined') module.exports = ForgeTools;

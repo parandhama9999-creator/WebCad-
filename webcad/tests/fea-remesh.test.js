@@ -38,6 +38,9 @@ async function solve(inp) {
   calls.length = 0; stopAt = () => 1; let e = null; try { await R.run(P, async () => { throw new Error('cancelled'); }); } catch (x) { e = x; } ok('a stop by the user stops it', e && /cancel/.test(e.message));
   const plain = await R.run(P, async (t) => ({ ...(await solve(t)), surface: null })); ok('an answer without elements is passed on as it is', Boolean(plain.plain));
 
+  /* a solver that broke down: pictures with absurd numbers or none are no ground for a new mesh */
+  for (const bad of [5e9, NaN]) { calls.length = 0; stopAt = () => 0.01; const broken = await R.run(P, async (t) => { const a = await solve(t); return { ...a, frames: null, nodes: a.nodes.map((q) => ({ ...q, ux: bad, uy: bad })) }; }); ok(`numbers without sense (${bad}) end the job, no new mesh`, Boolean(broken.plain) && calls.length === 1, String(calls.length)); }
+
   const inp = D.buildAxisymDeck({ ...P, mesh: m0, peeqEl: m0.elements.map((_, i) => i / 200), strokeMm: 3 }), sec = [...inp.matchAll(/\*SOLID SECTION, ELSET=EGROUP/g)].length, el = [...inp.matchAll(/\*ELSET, ELSET=EGROUP\d+\n([\s\S]*?)\n\*/g)].flatMap((q) => q[1].split(/[,\n]/).map(Number).filter(Boolean));
   ok('elements of different hardness get their own material, each element once', sec > 10 && sec <= 42 && el.length === m0.elements.length && new Set(el).size === el.length, `${sec} ${el.length}`);
   console.log(fails ? `${fails} FAILED` : 'All passed'); process.exit(fails ? 1 : 0);
