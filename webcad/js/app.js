@@ -260,6 +260,7 @@
   function normalizeDoc(d) {
     if (!d || typeof d !== 'object') d = emptyDoc();
     if (!Array.isArray(d.entities)) d.entities = [];
+    for (const e of d.entities) if (e && e.type === 'polyline' && Array.isArray(e.pts)) e.type = 'pline';      // PARTTOFORGE wrote stages under a wrong name up to 1.2.183: they were not shown
     d.entities = keepValid(d.entities);
     d.layers = (Array.isArray(d.layers) ? d.layers : []).filter((l) => l && typeof l === 'object').map((l) => ({ ...newLayer(l.name, l.color), ...l }));
     if (!d.layers.some((l) => l.name === '0')) d.layers.unshift(newLayer('0'));

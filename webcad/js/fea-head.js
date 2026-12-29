@@ -1,0 +1,188 @@
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
+/* A screw head pressed in shaped tools, solved step by step with CalculiX: cone preform, then hexagon (or round head) with flange.
+ *   - A hexagon repeats itself twelve times: only the 30 degrees from the middle of a flat to a corner are solved, forces count twelve
+ *     times. The head alone is solved. It stands on a flat die; the shank below it is held and does not take part.
+ *   - After every short step the head gets new, even elements. They lie in planes through the axis; the outline of each plane and the
+ *     strain are taken over from the step before. The strain is given to the solver as a temperature that only sets the hardness.
+ *   - Tools are stiff, the metal follows its flow curve, friction is Coulomb. Folds, bending to one side, heat, metal that flows into
+ *     the bore of the die and springback are not seen.
+ * Pure (webcad/tests/fea-head.test.js); solve(text) -> answer of the desktop app. All sizes in millimetres. */
+'use strict';
+
+const FeaHead = (() => {
+  const load = (g, f) => { if (typeof window !== 'undefined' && window[g]) return window[g]; try { if (typeof require !== 'undefined') return require(f); } catch (e) { /* not there */ } return null; };
+  const Mats = load('FeaMaterials', './fea-materials.js');
+  const STIFF = [60000, 100000, 150000, 40000, 30000];      // of the contact, MPa per mm: the load hardly depends on it, but one of them often gets through a step where another does not
+  const SECTOR = Math.PI / 6, COPIES = 12, MESH = { coarse: { h: 0.075, layers: 5 }, medium: { h: 0.058, layers: 6 }, fine: { h: 0.045, layers: 8 } };
+
+  /* ---------------- outlines of the punch: [r, z] from the outside to the axis, z from the face of the punch upwards ---------------- */
+  const conePunch = (c) => () => [[c.outer, 0], ...arc([c.outer, 0], [c.big / 2, 0], [c.small / 2, c.depth], c.mouth), ...arc([c.big / 2, 0], [c.small / 2, c.depth], [0, c.depth], c.bottom), [0, c.depth]];
+  function arc(a, b, c, r, n = 5) {
+    if (!(r > 0)) return [b];
+    const U = (p, q) => { const d = [q[0] - p[0], q[1] - p[1]], l = Math.hypot(...d); return [d[0] / l, d[1] / l]; }, u = U(b, a), v = U(b, c), th = Math.acos(Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1]))), t = r / Math.tan(th / 2);
+    const m = U([0, 0], [u[0] + v[0], u[1] + v[1]]), C = [b[0] + (m[0] * r) / Math.sin(th / 2), b[1] + (m[1] * r) / Math.sin(th / 2)], p = [b[0] + u[0] * t, b[1] + u[1] * t], q = [b[0] + v[0] * t, b[1] + v[1] * t], a0 = Math.atan2(p[1] - C[1], p[0] - C[0]);
+    let da = Math.atan2(q[1] - C[1], q[0] - C[0]) - a0; da = ((((da + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI; const out = []; for (let k = 0; k <= n; k++) out.push([C[0] + r * Math.cos(a0 + (da * k) / n), C[1] + r * Math.sin(a0 + (da * k) / n)]); return out;
+  }
+  /* half width of a hexagon with rounded edges at the angle t from the middle of a flat */
+  function hexR(af, edgeR, t) {
+    t = Math.abs(t); if (t > SECTOR) t = 2 * SECTOR - t;      // beyond the edge comes the next flat
+    const c = (af / 2 - edgeR) / Math.cos(SECTOR), flat = af / 2 / Math.cos(t), s = c * Math.sin(SECTOR - t), k = edgeR * edgeR - s * s; if (k < 0) return flat;
+    const round = c * Math.cos(SECTOR - t) + Math.sqrt(k); return Math.min(flat, round);
+  }
+  /* head: { hex, size (across flats or diameter), edgeR, depth, chamfer (diameter of the flat top, 30 degrees), flangeD, rim, cone (degrees) } */
+  const headPunch = (q) => (t) => {
+    const w = q.hex ? hexR(q.size, q.edgeR || 0, t) : q.size / 2, top = Math.min(q.chamfer ? q.chamfer / 2 : w, w - 1e-3), drop = q.chamfer ? (w - top) * Math.tan(Math.PI / 6) : 0, wall = [w, q.depth - drop], end = q.chamfer ? [[top, q.depth]] : [], rR = q.rootR == null ? 0.3 : q.rootR;
+    if (!(q.flangeD > q.size)) return [[q.outer, 0], ...arc([q.outer, 0], [w, 0], wall, rR), wall, ...end, [0, q.depth]];
+    const F = q.flangeD / 2, foot = [w, q.rim + (F - w) * Math.tan(((q.cone || 0) * Math.PI) / 180)];
+    return [[q.outer, 0], [F, 0], [F, q.rim], ...arc([F, q.rim], foot, wall, rR), wall, ...end, [0, q.depth]];
+  };
+
+  /* ---------------- the head as planes through the axis ----------------
+   * body: { nr, nz, planes: [ { p: [[r, z]…], e: [strain…] } … ] }, node (i, k) = i + k (nr + 1), i from the axis outwards, k upwards */
+  const angles = (n) => Array.from({ length: n + 1 }, (_, j) => (SECTOR * j) / n);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  function evenly(line, n, grade) {
+    const s = [0]; for (let i = 1; i < line.length; i++) s.push(s[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
+    const L = s[s.length - 1], out = []; let m = 0;
+    for (let k = 0; k <= n; k++) { const g = grade ? grade(k / n) : k / n, x = L * g; while (m < s.length - 2 && s[m + 1] < x) m++; const t = s[m + 1] > s[m] ? Math.min(1, Math.max(0, (x - s[m]) / (s[m + 1] - s[m]))) : 0; out.push([lerp(line[m][0], line[m + 1][0], t), lerp(line[m][1], line[m + 1][1], t)]); } return out;
+  }
+  /* fill the area between axis and outline: first from the four sides, then every node goes to the middle of its neighbours */
+  function fill(bottom, side, top, nr, nz) {
+    const N = nr + 1, P = new Array(N * (nz + 1)), z0 = bottom[0][1], z1 = top[0][1];
+    for (let k = 0; k <= nz; k++) for (let i = 0; i <= nr; i++) {
+      const x = i / nr, y = k / nz, B = bottom[i], T = top[i], S = side[k], A = [0, lerp(z0, z1, y)], c = [bottom[0], bottom[nr], top[0], top[nr]];
+      P[i + k * N] = [0, 1].map((d) => (1 - y) * B[d] + y * T[d] + (1 - x) * A[d] + x * S[d] - ((1 - x) * (1 - y) * c[0][d] + x * (1 - y) * c[1][d] + (1 - x) * y * c[2][d] + x * y * c[3][d]));
+    }
+    for (let round = 0; round < 60; round++) for (let k = 1; k < nz; k++) { P[k * N] = [0, (P[(k - 1) * N][1] + P[(k + 1) * N][1] + P[1 + k * N][1]) / 3]; for (let i = 1; i < nr; i++) { const q = i + k * N, a = P[q - 1], b = P[q + 1], c = P[q - N], d = P[q + N]; P[q] = [(a[0] + b[0] + c[0] + d[0]) / 4, (a[1] + b[1] + c[1] + d[1]) / 4]; } }
+    return P;
+  }
+  const sideOf = (b, pl) => ({ bottom: pl.p.slice(0, b.nr + 1), side: Array.from({ length: b.nz + 1 }, (_, k) => pl.p[b.nr + k * (b.nr + 1)]), top: pl.p.slice(b.nz * (b.nr + 1)) });
+  const outline = (b, pl) => { const s = sideOf(b, pl); return [...s.bottom, ...s.side.slice(1), ...s.top.slice(0, -1).reverse()]; };
+  const ringVol = (p) => { let v = 0; for (let i = 1; i < p.length; i++) v += ((p[i][0] ** 2 + p[i][0] * p[i - 1][0] + p[i - 1][0] ** 2) * (p[i][1] - p[i - 1][1])) / 3; return Math.abs(v) * Math.PI; };
+  const volume = (b) => { const v = b.planes.map((q) => ringVol(outline(b, q))), n = v.length - 1; return v.reduce((s, x, j) => s + (j && j < n ? x : x / 2), 0) / n; };
+
+  /* strain of the old plane at a point: in the triangles of its elements, else the nearest node */
+  function strainAt(b, pl) {
+    const N = b.nr + 1, tri = []; for (let k = 0; k < b.nz; k++) for (let i = 0; i < b.nr; i++) { const a = i + k * N; tri.push([a, a + 1, a + 1 + N], [a, a + 1 + N, a + N]); }
+    const boxes = tri.map((t) => { const x = t.map((q) => pl.p[q][0]), y = t.map((q) => pl.p[q][1]); return [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)]; });
+    return ([r, z]) => {
+      for (let n = 0; n < tri.length; n++) { const bx = boxes[n]; if (r < bx[0] - 1e-9 || r > bx[1] + 1e-9 || z < bx[2] - 1e-9 || z > bx[3] + 1e-9) continue; const [A, B, C] = tri[n].map((q) => pl.p[q]), D = (B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]); if (Math.abs(D) < 1e-14) continue; const u = ((r - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (z - A[1])) / D, v = ((B[0] - A[0]) * (z - A[1]) - (r - A[0]) * (B[1] - A[1])) / D; if (u >= -1e-6 && v >= -1e-6 && u + v <= 1 + 1e-6) return pl.e[tri[n][0]] * (1 - u - v) + pl.e[tri[n][1]] * u + pl.e[tri[n][2]] * v; }
+      let best = 0, d = Infinity; pl.p.forEach((q, i) => { const w = (q[0] - r) ** 2 + (q[1] - z) ** 2; if (w < d) { d = w; best = i; } }); return pl.e[best];
+    };
+  }
+  /* back to the face of a tool for points that lie a little inside it; the metal lies to the left of the line */
+  function outOf(p, line) {
+    let d = Infinity, at = p, side = 0;
+    for (let i = 1; i < line.length; i++) { const a = line[i - 1], u = [line[i][0] - a[0], line[i][1] - a[1]], l = u[0] * u[0] + u[1] * u[1]; if (l < 1e-18) continue; const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1]) / l)), q = [a[0] + t * u[0], a[1] + t * u[1]], w = Math.hypot(p[0] - q[0], p[1] - q[1]), s = -u[1] * (p[0] - q[0]) + u[0] * (p[1] - q[1]); if (w < d - 1e-9) { d = w; at = q; side = s; } else if (w < d + 1e-9 && s > side) side = s; }
+    return side < 0 && d < 0.4 ? at : p;
+  }
+
+  /* a plain cylinder or cone to start with */
+  function blank(d, h, nr, nz, layers, eps = 0) {
+    const R = d / 2, n = (nr + 1) * (nz + 1), P = fill(evenly([[0, 0], [R, 0]], nr), evenly([[R, 0], [R, h]], nz), evenly([[0, h], [R, h]], nr), nr, nz);
+    return { nr, nz, planes: angles(layers).map(() => ({ p: P.map((q) => q.slice()), e: new Array(n).fill(eps) })) };
+  }
+  /* new even elements in every plane. want: volume to keep; lines(t): faces of the tools at the angle t */
+  function renew(b, size, want, lines) {
+    const layers = b.planes.length - 1, th = angles(layers), parts = b.planes.map((pl, j) => {
+      let o = outline(b, pl); const L = lines(th[j]), zt = o[o.length - 1][1];
+      const fix = (q) => q.map((p, i) => { let r = p; for (const l of L) r = outOf(r, l); if (i === 0 || i === q.length - 1) r = [0, r[1]]; return [Math.max(0, r[0]), Math.max(0, r[1])]; }); o = fix(o);
+      /* what the soft contact let into the tool goes back to where the surface is free */
+      for (let n = 0; n < 40; n++) { const k = Math.sqrt(want / ringVol(o)); if (Math.abs(k - 1) < 1e-5) break; o = fix(o.map(([r, z]) => [r * k, z])); }
+      /* the corners: where the outline, coming from the axis along the end faces, has turned by 45 degrees */
+      const turn = (i, d) => Math.abs(o[i + d][1] - o[i][1]) > Math.abs(o[i + d][0] - o[i][0]) || (o[i + d][0] - o[i][0]) < 0; let a = 1, c = o.length - 2; while (a < c - 3 && !turn(a, 1)) a++; while (c > a + 3 && !turn(c, -1)) c--;
+      return [o.slice(0, a + 1), o.slice(a, c + 1), o.slice(c).reverse()];
+    });
+    const long = (l) => l.reduce((s, p, i) => (i ? s + Math.hypot(p[0] - l[i - 1][0], p[1] - l[i - 1][1]) : 0), 0), most = (k) => Math.max(...parts.map((q) => long(q[k])));
+    const nr = Math.max(6, Math.round(Math.max(most(0), most(2)) / size)), nz = Math.max(8, Math.round(most(1) / size));
+    return { nr, nz, planes: parts.map(([lo, si, up], j) => { const p = fill(evenly(lo, nr), evenly(si, nz), evenly(up, nr), nr, nz), at = strainAt(b, b.planes[j]); return { p, e: p.map((q) => Math.max(0, at(q))) }; }) };
+  }
+  /* smallest corner angle of the elements in the planes, turned over ones count as 0 */
+  function skew(b) {
+    const N = b.nr + 1; let m = 180; for (const { p } of b.planes) for (let k = 0; k < b.nz; k++) for (let i = 0; i < b.nr; i++) { const c = [i + k * N, i + 1 + k * N, i + 1 + (k + 1) * N, i + (k + 1) * N].map((q) => p[q]); for (let s = 0; s < 4; s++) { const a = c[(s + 3) % 4], o = c[s], n = c[(s + 1) % 4], u = [n[0] - o[0], n[1] - o[1]], v = [a[0] - o[0], a[1] - o[1]], w = (Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]) * 180) / Math.PI; m = Math.min(m, w <= 0 ? 0 : w, 180 - w); } } return Math.max(0, m);
+  }
+
+  /* ---------------- text for the solver: one step, the punch goes down by dz ---------------- */
+  const f = (x) => (Math.abs(x) < 1e-12 ? '0' : String(+x.toFixed(7)));
+  const ids = (l) => { const o = []; for (let i = 0; i < l.length; i += 12) o.push(l.slice(i, i + 12).join(', ') + ','); return o; };
+  function deck(b, punch, z0, dz, job) {
+    const layers = b.planes.length - 1, th = angles(layers), N = b.nr + 1, M = b.nz + 1, L = ['*HEADING', 'Cadora: head in shaped tools, one twelfth', '*NODE, NSET=NALL'], id = new Array((layers + 1) * N * M); let n = 0; const temp = [], back = [];
+    for (let j = 0; j <= layers; j++) b.planes[j].p.forEach(([r, z], q) => { const axis = q % N === 0; if (axis && j) { id[j * N * M + q] = id[q]; return; } id[j * N * M + q] = ++n; back.push([j, q]); L.push(`${n}, ${f(r * Math.cos(th[j]))}, ${f(r * Math.sin(th[j]))}, ${f(z)}`); temp.push(b.planes[j].e[q]); });
+    const count = n, at = (j, i, k) => id[j * N * M + i + k * N], hex = [], wed = []; let e = 0; const faces = [], bottomF = [], sideF = [], topF = [];
+    for (let j = 0; j < layers; j++) for (let k = 0; k < b.nz; k++) for (let i = 0; i < b.nr; i++) {
+      e++;
+      if (i === 0) wed.push(`${e}, ${[at(j, 0, k), at(j, 1, k), at(j + 1, 1, k), at(j, 0, k + 1), at(j, 1, k + 1), at(j + 1, 1, k + 1)].join(', ')}`);
+      else hex.push(`${e}, ${[at(j, i, k), at(j, i + 1, k), at(j + 1, i + 1, k), at(j + 1, i, k), at(j, i, k + 1), at(j, i + 1, k + 1), at(j + 1, i + 1, k + 1), at(j + 1, i, k + 1)].join(', ')}`);
+      if (k === 0) bottomF.push(`${e}, S1`); if (k === b.nz - 1) topF.push(`${e}, S2`); if (i === b.nr - 1) sideF.push(`${e}, S4`);
+    }
+    faces.push(...bottomF, ...sideF, ...topF);
+    /* faces of the tools: one flat brick behind every piece of the outline, a little wider than the sector */
+    const tool = (name, line) => {
+      const wide = SECTOR / layers / 2, ang = [-wide, ...Array.from({ length: 2 * layers + 1 }, (_, j) => (SECTOR * j) / (2 * layers)), SECTOR + wide], rows = ang.map(line), nodes = [], els = [], put = (t, r, z) => { nodes.push(++n); L.push(`${n}, ${f(r * Math.cos(t))}, ${f(r * Math.sin(t))}, ${f(z)}`); return n; };
+      const thick = 0.8, back2 = rows.map((q) => q.slice(1).map((p, i) => { const a = q[i], l = Math.hypot(p[0] - a[0], p[1] - a[1]) || 1; return [((p[1] - a[1]) / l) * thick, (-(p[0] - a[0]) / l) * thick]; }));
+      for (let a = 0; a + 1 < ang.length; a++) for (let i = 0; i + 1 < rows[a].length; i++) {
+        const c = [[a, i], [a + 1, i], [a + 1, i + 1], [a, i + 1]].map(([s, k]) => [ang[s], Math.max(rows[s][k][0], 0.02), rows[s][k][1], back2[s][i]]), P3 = (q, o) => { const r = Math.max(0.01, q[1] + (o ? q[3][0] : 0)); return [r * Math.cos(q[0]), r * Math.sin(q[0]), q[2] + (o ? q[3][1] : 0)]; };
+        if (Math.hypot(c[0][1] - c[3][1], c[0][2] - c[3][2]) < 1e-5) continue;
+        const A = P3(c[0]), B = P3(c[1]), D = P3(c[3]), E = P3(c[0], 1), s = (p, q) => p.map((x, m) => x - q[m]), u = s(B, A), v = s(D, A), w = s(E, A), det = u[0] * (v[1] * w[2] - v[2] * w[1]) - u[1] * (v[0] * w[2] - v[2] * w[0]) + u[2] * (v[0] * w[1] - v[1] * w[0]), o = det > 0 ? c : [c[0], c[3], c[2], c[1]];
+        const face = o.map((q) => put(q[0], q[1], q[2])), rear = o.map((q) => put(q[0], Math.max(0.01, q[1] + q[3][0]), q[2] + q[3][1])); els.push([++e, [...face, ...rear]]);
+      }
+      return { name, nodes, els };
+    };
+    const tools = [tool('PUNCH', (t) => punch(t).map(([r, z]) => [r, z + z0])), tool('DIE', () => [[0, 0], [job.outer / 3, 0], [(job.outer * 2) / 3, 0], [job.outer, 0]])];
+    L.push('*ELEMENT, TYPE=C3D8, ELSET=EB', ...hex, '*ELEMENT, TYPE=C3D6, ELSET=EB', ...wed); for (const t of tools) L.push(`*ELEMENT, TYPE=C3D8, ELSET=E${t.name}`, ...t.els.map(([k, q]) => `${k}, ${q.join(', ')}`));
+    const every = Array.from({ length: count }, (_, i) => i + 1), axis = [], y0 = [], cut = []; back.forEach(([j, q], i) => { if (q % N === 0) axis.push(i + 1); else if (j === 0) y0.push(i + 1); else if (j === layers) cut.push(i + 1); });
+    L.push('*NSET, NSET=NB', ...ids(every), '*NSET, NSET=NAX', ...ids(axis), '*NSET, NSET=NY', ...ids(y0)); for (const t of tools) L.push(`*NSET, NSET=N${t.name}`, ...ids(t.nodes));
+    for (const i of cut) L.push('*EQUATION', '2', `${i}, 2, ${f(Math.cos(SECTOR))}, ${i}, 1, ${f(-Math.sin(SECTOR))}`);      // the second plane of symmetry
+    L.push('*SURFACE, NAME=SB, TYPE=ELEMENT', ...faces); for (const t of tools) L.push(`*SURFACE, NAME=S${t.name}, TYPE=ELEMENT`, ...t.els.map(([k]) => `${k}, S1`));
+    const m = job.mat, sig = (x) => Math.max(m.K * Math.pow(Math.max(x, 0.004), m.n), 1); L.push('*MATERIAL, NAME=B', '*ELASTIC', `${m.E}, ${m.nu}`, '*PLASTIC');
+    for (const T of [0, 0.02, 0.05, 0.1, 0.2, 0.35, 0.5, 0.75, 1, 1.4, 1.9, 2.5, 3.5, 5]) for (const p of [0, 0.005, 0.01, 0.02, 0.04, 0.07, 0.11, 0.17, 0.25, 0.35, 0.5, 0.7, 1, 1.5, 2.5]) L.push(`${sig(T + p).toFixed(3)}, ${p}, ${T}`);
+    L.push('*MATERIAL, NAME=T', '*ELASTIC', '210000, 0.3', '*SOLID SECTION, ELSET=EB, MATERIAL=B', '*SOLID SECTION, ELSET=EPUNCH, MATERIAL=T', '*SOLID SECTION, ELSET=EDIE, MATERIAL=T');
+    L.push('*SURFACE INTERACTION, NAME=I', '*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=LINEAR', String(job.stiff || STIFF[0]), '*FRICTION', `${job.friction}, ${job.stick || 6000}`); for (const t of tools) L.push('*CONTACT PAIR, INTERACTION=I, TYPE=SURFACE TO SURFACE', `SB, S${t.name}`);
+    const heat = [...temp.map((x, i) => `${i + 1}, ${Math.min(5, x).toFixed(5)}`), 'NPUNCH, 0', 'NDIE, 0'];
+    L.push('*INITIAL CONDITIONS, TYPE=TEMPERATURE', ...heat, '*STEP, NLGEOM, INC=200', '*CONTROLS, PARAMETERS=TIME INCREMENTATION', '11, 14, 9, 25, 14, 4, , 5', '0.4, 0.5, 0.75, 0.85, , , 1.5', '*CONTROLS, PARAMETERS=FIELD', '0.02, 0.05, , , 0.2', '*STATIC', `${job.first || 0.03}, 1, 0.003, 0.2`, '*TEMPERATURE', ...heat);
+    L.push('*BOUNDARY', 'NAX, 1, 2', 'NY, 2, 2', 'NDIE, 1, 3', 'NPUNCH, 1, 2', `NPUNCH, 3, 3, ${f(-dz)}`, '*NODE FILE, NSET=NB', 'U', '*EL FILE, NSET=NB', 'S, PEEQ', '*NODE PRINT, NSET=NPUNCH, TOTALS=ONLY', 'RF', '*END STEP');
+    return { text: L.join('\n') + '\n', id, count, back };
+  }
+
+  /* the formed head after a step: every node moved, then the planes are cut again at their own angles */
+  function moved(b, D, U) {
+    const layers = b.planes.length - 1, th = angles(layers), S = (b.nr + 1) * (b.nz + 1), P = [];
+    for (let j = 0; j <= layers; j++) P.push(b.planes[j].p.map(([r, z], q) => { const u = U.get(D.id[j * S + q]), x = r * Math.cos(th[j]) + u[0], y = r * Math.sin(th[j]) + u[1]; return { t: Math.atan2(y, x), r: Math.hypot(x, y), z: z + u[2], e: b.planes[j].e[q] + u[3] }; }));
+    return { nr: b.nr, nz: b.nz, planes: th.map((t, j) => { const p = [], e = []; for (let q = 0; q < S; q++) { let o; if (q % (b.nr + 1) === 0) o = { ...P[0][q], r: 0 }; else if (j === 0 || j === layers) o = P[j][q]; else { let a = 0; while (a < layers - 1 && P[a + 1][q].t < t) a++; const A = P[a][q], B = P[a + 1][q], w = Math.abs(B.t - A.t) > 1e-9 ? Math.max(0, Math.min(1, (t - A.t) / (B.t - A.t))) : 0; o = { r: lerp(A.r, B.r, w), z: lerp(A.z, B.z, w), e: lerp(A.e, B.e, w) }; } p.push([o.r, o.z]); e.push(o.e); } return { p, e }; }) };
+  }
+
+  /* One blow. body: what is pressed; punch(t): outline; height: how high the head is when the punch has arrived (cavity depth + gap).
+   * job: { matKey, friction, mesh, outer }. Answers { body, force: [[way, kN]…], reached (0…1), steps } */
+  async function blow(body, punch, depth, gap, job, solve, say = () => {}) {
+    const row = Mats.get(job.matKey), base = Mats.flowRow(job.matKey), J = { ...job, mat: { K: base.K, n: base.n, E: row.E, nu: row.nu } }, G = MESH[job.mesh] || MESH.coarse, want = volume(body), top = Math.max(...body.planes[0].p.map((q) => q[1])), stroke = top - depth - gap, size = G.h * Math.cbrt(want) * 1.0, force = [], frames = [{ way: 0, body }];
+    const order = job.order || STIFF, used = []; let s = 0, b = body, step = 0.05, fails = 0, n = 0, worst = 90; if (!(stroke > 0)) throw new Error('The punch does not touch the metal before it arrives.');
+    while (s < stroke - 1e-6 && n < 120 && fails < 6) {
+      n++; const z0 = top - depth - s, lines = (t) => [punch(t).map(([r, z]) => [r, z + z0]), [[0, 0], [job.outer, 0]]];
+      const now = renew(b, size * (fails % 2 ? 0.93 : 1), want, lines), high = Math.max(...now.planes[0].p.map((q) => q[1])), left = stroke - s, big = step * high, dz = left <= big * 1.3 ? left : left < 2 * big ? left / 2 : big;
+      let D = null, res = null, done = 0, why = '';
+      for (const stiff of order) {
+        const T = deck(now, punch, z0, dz, { ...J, stiff }); let r = null; try { r = await solve(T.text, T); } catch (e) { if (/cancel|abort/i.test(String(e && e.message))) throw e; r = { why: String((e && e.message) || e) }; }
+        const part = r && r.time > 0.02 && r.nodes && r.nodes.size >= T.count ? Math.min(1, r.time) : 0; if (r && r.why) why = r.why; if (part > done) { done = part; res = r; D = T; } if (done > 0.999) { used.push(stiff); break; }
+      }
+      if (done < 0.3) done = 0;
+      if (!done) { fails++; step *= 0.5; say({ way: s / stroke, failed: true, why }); continue; }
+      if (done < 1 && left - done * dz < 0.35 * big && step > 0.008) { step *= 0.5; say({ way: s / stroke, again: true }); continue; }      // no tiny rest: its load would come out too low
+      b = moved(now, D, res.nodes); for (const [t, kN] of res.force) if (t <= done + 1e-6) force.push([s + t * dz, kN * COPIES]); s += done * dz; frames.push({ way: s, body: b }); worst = skew(b); fails = 0; step = done > 0.999 ? Math.min(0.06, step * 1.25) : Math.max(0.008, step * 0.6);
+      say({ way: s / stroke, force: force.length ? force[force.length - 1][1] : 0, elements: now.nr * now.nz * (now.planes.length - 1), skew: worst, steps: n });
+    }
+    const last = renew(b, size, want, (t) => [punch(t).map(([r, z]) => [r, z + top - depth - s]), [[0, 0], [job.outer, 0]]]);
+    return { body: last, force, frames, reached: s / stroke, stroke, stiff: used, skew: worst, steps: n, volume: want, peak: force.reduce((m, q) => Math.max(m, q[1]), 0) };
+  }
+
+  /* how well the tool is filled: largest distance from the metal to the wall of the hexagon at the edge, width over the edges, flange */
+  function measure(res, q) {
+    const last = res.body.planes, lay = last.length - 1, wide = (pl, lo, hi) => { let m = 0; const o = outline(res.body, pl); for (let i = 1; i < o.length; i++) for (let k = 0; k <= 8; k++) { const z = lerp(o[i - 1][1], o[i][1], k / 8); if (z >= lo && z <= hi) m = Math.max(m, lerp(o[i - 1][0], o[i][0], k / 8)); } return m; }, all = [0, Infinity];
+    const foot = q.flangeD > q.size ? q.rim + ((q.flangeD - q.size) / 2) * Math.tan(((q.cone || 0) * Math.PI) / 180) : 0, lo = foot + 0.15 * (q.depth - foot), hi = foot + 0.75 * (q.depth - foot), gap = res.gap || 0;
+    return { corners: 2 * wide(last[lay], lo + gap, hi + gap), flats: 2 * wide(last[0], lo + gap, hi + gap), cavity: 2 * (q.hex ? hexR(q.size, q.edgeR || 0, SECTOR) : q.size / 2), flange: last.map((pl) => 2 * wide(pl, ...all)), strain: Math.max(...last.flatMap((pl) => pl.e)) };
+  }
+
+  return { SECTOR, COPIES, MESH, conePunch, headPunch, hexR, blank, renew, volume, outline, skew, deck, moved, blow, measure };
+})();
+
+if (typeof module !== 'undefined') module.exports = FeaHead;
+if (typeof window !== 'undefined') window.FeaHead = FeaHead;

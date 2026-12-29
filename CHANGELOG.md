@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.184
+**PARTTOFORGE presses the head step by step, gives the tools of every station, and the solver no longer gives up at the start.**
+- **Press the head** (desktop app with CalculiX): cone preform and finish blow, hexagon or round head, with or without flange, solved in 3D on one twelfth of the head with new elements after every step. Shows the sections, the load, how far the edges and the flange are filled. About half a minute with the coarse mesh, some minutes with the medium one. **The load at the end of the stroke is a rough value:** between two contact settings it differed by about a fifth. Folds, bending, heat and metal going into the shank are not seen. A blow that does not reach the end is marked and gives no result.
+- **Tools of every station:** extrusion die, cone punch, finish punch and heading die, each with insert, ring and interference, and *Draw Tools in 2D* with dimensions. Radii, angles and gaps are usual start values, not calculated.
+- **Cone preforms with real sizes:** wide enough to stay short, narrow enough to go into the finish punch. Before, the preform was only given as a cylinder that could be wider than the hexagon.
+- **Thread:** type M8, M8x1 or 1/4-20 UNC and the shank gets the diameter to roll the thread from. **Flange cone** angle counts in the volume. **Another wire:** click its row.
+- **Interference is now given on the radius and on the diameter.** Before, the page did not say that its value was on the radius: on the diameter it is twice as much. Insert and ring are now 2.4 and 4.8 times the bore, as in Forming Studio; the two gave different stresses before.
+- **Corrected: *Draw Stages in 2D* drew outlines that could not be seen** (since v1.2.178), only the texts showed. Drawings saved with them show them now.
+- **Solver that stops within the first percent of the stroke:** the job is asked again with another equation solver, and the one that works is kept. The self-test now has a second part with friction, because the first part alone could pass on a solver that fails in real stages. Result files with three-digit exponents are read. This was reported from a Windows computer; it could not be reproduced here, so please run the self-test again there.
+
 ## v1.2.183
 - **Forming Studio Scroll, Self-Test & Windows FEA Solver Fixes (`webcad/css/style.css`, `webcad/js/forming-studio.js`, `webcad-desktop/src-tauri/src/fea.rs`):**
   - Fixed CSS Grid scrolling inside `.fs-modal .fs-shell` / `.fs-main` (`min-height: 0; grid-template-rows: minmax(0, 1fr); overflow: hidden`) and preserved `#fsMain` `scrollTop` on same-page updates, plus `user-select: none` on modal buttons to prevent accidental drag `🚫` cursors on Windows WebView2.

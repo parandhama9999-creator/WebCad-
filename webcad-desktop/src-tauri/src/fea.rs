@@ -33,6 +33,8 @@ pub struct FeaTools {
 pub struct ForcePoint {
     pub time: f64,
     pub force_kn: f64,
+    /// part of it along Z: a tool pressed on a sector also gets a sideways force
+    pub fz_kn: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -293,6 +295,7 @@ pub fn parse_dat_forces(dat_text: &str, axisym: bool) -> Vec<ForcePoint> {
                     out.push(ForcePoint {
                         time: cur_time.unwrap_or((out.len() + 1) as f64),
                         force_kn: fy / 1000.0,
+                        fz_kn: nums.get(2).map_or(0.0, |z| z.abs() / 1000.0),
                     });
                 }
                 expect_total = false;
@@ -302,22 +305,33 @@ pub fn parse_dat_forces(dat_text: &str, axisym: bool) -> Vec<ForcePoint> {
     out
 }
 
-/// Parse CalculiX fixed-width 12-char floating point chunks starting at byte offset 13.
+/// Numbers of a result line from byte 13 on: 12 characters each. Some Windows builds write exponents with three digits (1.0E-001),
+/// which makes every number wider, so each one is read up to the end of its exponent. "NaN" and the like count as 0.
 fn parse_frd_chunks(line: &str) -> Vec<f64> {
-    let bytes = line.as_bytes();
-    if bytes.len() <= 13 {
-        return Vec::new();
-    }
+    let b = line.as_bytes();
     let mut vals = Vec::new();
     let mut i = 13usize;
-    while i < bytes.len() {
-        let end = (i + 12).min(bytes.len());
-        if let Ok(slice) = std::str::from_utf8(&bytes[i..end]) {
-            if let Ok(v) = slice.trim().parse::<f64>() {
-                vals.push(v);
+    while i < b.len() {
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let start = i;
+        while i < b.len() && !b[i].is_ascii_whitespace() && b[i] != b'E' && b[i] != b'e' && !(i > start && (b[i] == b'-' || b[i] == b'+')) {
+            i += 1;
+        }
+        if i < b.len() && (b[i] == b'E' || b[i] == b'e') {
+            i += 1;
+            if i < b.len() && (b[i] == b'-' || b[i] == b'+') {
+                i += 1;
+            }
+            while i < b.len() && b[i].is_ascii_digit() {
+                i += 1;
             }
         }
-        i += 12;
+        if i == start {
+            break;
+        }
+        vals.push(std::str::from_utf8(&b[start..i]).ok().and_then(|t| t.parse::<f64>().ok()).filter(|v| v.is_finite()).unwrap_or(0.0));
     }
     vals
 }
@@ -671,6 +685,7 @@ where
     let mut child = cmd.spawn().map_err(|e| format!("failed to launch ccx: {e}"))?;
     let stdout = child.stdout.take();
     let mut tail: Vec<String> = Vec::new();
+    let mut solver = String::new(); // which equation solver this build uses
     let limit = Duration::from_secs(timeout_secs.clamp(10, 4 * 3600));
 
     if let Some(out) = stdout {
@@ -689,6 +704,9 @@ where
             if let Ok(line) = line_res {
                 let t = line.trim();
                 if !t.is_empty() {
+                    if solver.is_empty() && t.starts_with("Factoring the system") {
+                        solver = t.to_string();
+                    }
                     on_log(t);
                     tail.push(t.to_string());
                     if tail.len() > 25 {
@@ -720,6 +738,9 @@ where
         }
     }
     result.elapsed_ms = started.elapsed().as_millis() as u64;
+    if !solver.is_empty() {
+        tail.push(solver);
+    }
     result.log_tail = tail.join("\n");
     Ok(result)
 }
@@ -765,6 +786,13 @@ mod tests {
         let t = Instant::now();
         assert!(run(&["slow"], true).unwrap_err().contains("cancelled"));
         assert!(t.elapsed().as_secs() < 10);
+    }
+
+    #[test]
+    fn numbers_with_three_digit_exponents_are_read() {
+        assert_eq!(parse_frd_chunks(" -1         1 0.00000E+00-1.49896E-04 2.50000E+00"), vec![0.0, -1.49896e-4, 2.5]);
+        assert_eq!(parse_frd_chunks(" -1         1 0.00000E+000-1.49896E-004 2.50000E+000"), vec![0.0, -1.49896e-4, 2.5]);
+        assert_eq!(parse_frd_chunks(" -1         1 1.00000E+00         NaN 2.00000E+00"), vec![1.0, 0.0, 2.0]);
     }
 
     #[test]

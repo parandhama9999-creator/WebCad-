@@ -272,9 +272,11 @@ const FeaDeck = (() => {
   }
 
   /* Quick sanity check on self-test deck (verifies ccx produces positive stress & displacement) */
-  function buildSelfTestDeck() {
-    return buildAxisymDeck({ d0: 10, l0: 15, matKey: 'C1018', reduction: 0.15, friction: 0.0, meshDensity: 'coarse', nr: 3, nz: 4 });
+  function buildSelfTestDeck(rub = false) {
+    return buildAxisymDeck({ d0: 10, l0: 15, matKey: 'C1018', reduction: 0.15, friction: rub ? 0.1 : 0.0, meshDensity: 'coarse', nr: 3, nz: 4 });
   }
+
+  const SELF_TEST_FRICTION_KN = 37.18;      // the same billet with friction 0.1: CalculiX 2.21 and 2.24, SPOOLES and iterative solver, all agree
 
   /* Force the self-test must give: without friction the billet stays a cylinder, so it is known exactly */
   function selfTestForceKN() {
@@ -376,7 +378,7 @@ const FeaDeck = (() => {
   }
 
   return {
-    ELASTIC_PROPS, AXISYM_FORCE_SCALE, MAX_AXISYM_REDUCTION, selfTestForceKN, getMat, plasticTable, axisymMesh,
+    ELASTIC_PROPS, AXISYM_FORCE_SCALE, MAX_AXISYM_REDUCTION, SELF_TEST_FRICTION_KN, selfTestForceKN, getMat, plasticTable, axisymMesh,
     buildAxisymDeck,
     SHRINK_MESH, buildShrinkFitDeck, buildSpringbackDeck, adiabaticRise,
     buildBenchmarkDeck, buildSelfTestDeck,

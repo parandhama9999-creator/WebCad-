@@ -1,0 +1,124 @@
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
+/* PARTTOFORGE, second half: the tools of every station with their sizes, their drawing, and the head pressed step by step.
+ *   - tools(res): extrusion die, cone punch, heading die, finish punch; every insert with ring and interference from Lame's formulas
+ *   - draw(tools): sections with dimensions as Cadora objects
+ *   - headJob(res) and simulate(job, solve, say): cone preform and finish blow with fea-head.js (one twelfth of the head)
+ * Radii, angles and gaps are usual start values, not calculated; the page says so. Pure (webcad/tests/forge-tools.test.js). */
+'use strict';
+
+const ForgeTools = (() => {
+  const load = (g, f) => { if (typeof window !== 'undefined' && window[g]) return window[g]; try { if (typeof require !== 'undefined') return require(f); } catch (e) { /* not there */ } return null; };
+  const Head = () => load('FeaHead', './fea-head.js'), PTF = () => load('PartToForge', './part-to-forge.js');
+  const r2 = (v) => +v.toFixed(2), rad = (a) => (a * Math.PI) / 180;
+  const ringVol = (p) => { let v = 0; for (let i = 1; i < p.length; i++) v += ((p[i][0] ** 2 + p[i][0] * p[i - 1][0] + p[i - 1][0] ** 2) * (p[i][1] - p[i - 1][1])) / 3; return Math.abs(v) * Math.PI; };
+
+  /* the cavity of the finish punch; the flange pocket is made as wide as the metal needs, so that the tool does not close on a full cavity */
+  function cavity(part, metal) {
+    const H = Head(), hex = part.headShape === 'hex', flange = part.flangeD > part.headD && part.flangeH > 0, gap = flange ? Math.min(0.3, part.flangeH / 4) : 0.2, high = part.headH + (flange ? part.flangeH : 0), corner = hex ? part.headD / Math.cos(H.SECTOR) : part.headD;
+    const q = { hex, size: part.headD, edgeR: hex ? r2(Math.max(0.15, part.headD * 0.03)) : 0, depth: high - gap, chamfer: hex ? part.headD * 0.95 : 0, rim: flange ? part.flangeH - gap : 0, cone: flange ? part.flangeConeDeg || 0 : 0, rootR: 0.3, flangeD: 0 };
+    const room = () => { const n = 24; let v = 0; for (let j = 0; j <= n; j++) v += ringVol(H.headPunch({ ...q, outer: 1000 })((H.SECTOR * j) / n).slice(1)) * (j && j < n ? 1 : 0.5); return v / n + Math.PI * ((q.flangeD || q.size) / 2) ** 2 * gap; };
+    if (flange) { q.flangeD = Math.max(part.flangeD * 1.02, corner + 0.4); while (room() < metal * 1.03 && q.flangeD < part.flangeD * 1.25) q.flangeD += 0.02; q.flangeD = r2(q.flangeD); }
+    return { ...q, gap, corner: r2(corner), room: room(), full: room() < metal };
+  }
+
+  function tools(res) {
+    const c = res.best, part = res.part, fit = (r, p, least) => PTF().optimizeShrinkFit(r, p, least), out = [], S = c.stages;
+    S.forEach((s, i) => {
+      if (s.kind === 'extrude') {
+        const from = S[i - 1].segs.at(-1).d, to = s.segs.at(-1).d, half = 15, deep = s.segs.at(-1).l;
+        out.push({ station: s.station, kind: 'extrude', name: `Extrusion die, station ${s.station}`, bore: r2(from + 0.03), exit: r2(to), halfAngle: half, land: r2(Math.max(0.5, to * 0.15)), relief: r2(to + 0.2), entry: r2(Math.max(5, from)), below: r2(Math.max(8, deep)), forceKN: s.forceKN, ...pick(fit(from / 2, s.meanMPa)) });
+      }
+      if (s.kind === 'preform' && s.cone) out.push({ station: s.station, kind: 'cone', name: `Cone punch, station ${s.station}`, big: s.cone.big, small: s.cone.small, depth: r2(s.cone.h - 0.3), gap: 0.3, mouthR: 0.5, bottomR: 0.5, angle: r2((Math.atan((s.cone.big - s.cone.small) / 2 / s.cone.h) * 180) / Math.PI), forceKN: s.forceKN, ...pick(fit(s.cone.big / 2, s.meanMPa)) });
+      if (s.kind === 'finish') {
+        const q = cavity(part, c.headVol), wide = Math.max(q.corner, q.flangeD); out.push({ station: s.station, kind: 'finish', name: `Finish punch, station ${s.station}`, cavity: q, depth: r2(q.depth), forceKN: s.forceKN, ...pick(fit(wide / 2, s.meanMPa * (c.hexFill ? c.hexFill.cornerFactor : 1))) });
+        if (part.shankL > 0.5) out.push({ station: s.station, kind: 'heading', name: 'Heading die', bore: r2(part.shankD + 0.05), rootR: r2(Math.max(0.2, part.shankD * 0.05)), long: r2(part.shankL), forceKN: s.forceKN, ...pick(fit((part.shankD + 0.05) / 2, s.meanMPa, wide * 0.6)) });
+      }
+    });
+    return out;
+  }
+  const pick = (f) => ({ insertOD: f.insertOD, ringOD: f.ringOD, fitRadius: f.interferenceMm, fitDia: f.interferenceDiaMm, borePressureMPa: f.borePressureMPa, safetyRing: f.safetyRing, status: f.status });
+  const words = (t) => {
+    const fit = `insert Ø${t.insertOD}, ring Ø${t.ringOD}, interference ${t.fitDia.toFixed(3)} mm on the diameter (${t.fitRadius.toFixed(3)} on the radius)${t.status === 'SAFE' ? '' : `, ${t.status}: see the die note`}`;
+    if (t.kind === 'extrude') return `${t.name}: bore Ø${t.bore}, exit Ø${t.exit}, half angle ${t.halfAngle}°, land ${t.land}, behind it Ø${t.relief}; ${fit}`;
+    if (t.kind === 'cone') return `${t.name}: Ø${t.big} to Ø${t.small}, ${t.depth} deep, side ${t.angle}°; ${fit}`;
+    if (t.kind === 'heading') return `${t.name}: bore Ø${t.bore}, radius ${t.rootR} at the head, ${t.long} deep; ${fit}`;
+    const q = t.cavity; return `${t.name}: ${q.hex ? `hexagon ${q.size} across flats, edges R${q.edgeR} (Ø${q.corner} sharp)` : `Ø${q.size}`}, ${t.depth} deep${q.flangeD ? `, flange pocket Ø${q.flangeD} × ${r2(q.rim)}${q.cone ? ` with ${q.cone}° cone` : ''}` : ''}, stops ${r2(q.gap)} above the die${q.full ? '. THE CAVITY IS TOO SMALL FOR THE METAL' : ''}; ${fit}`;
+  };
+
+  /* ---------------- the drawing: every tool cut in half, working side up ---------------- */
+  function half(t) {      // inner outline [r, y] of the insert from the working face downwards
+    if (t.kind === 'extrude') { const a = (t.bore - t.exit) / 2 / Math.tan(rad(t.halfAngle)), y1 = -t.entry, y2 = y1 - a, y3 = y2 - t.land; return [[t.bore / 2, 0], [t.bore / 2, y1], [t.exit / 2, y2], [t.exit / 2, y3], [t.relief / 2, y3], [t.relief / 2, y3 - t.below]]; }
+    if (t.kind === 'heading') return [[t.bore / 2, 0], [t.bore / 2, -t.long]];
+    if (t.kind === 'cone') return [[t.big / 2, 0], [t.small / 2, -t.depth], [0, -t.depth]];
+    const q = t.cavity, p = Head().headPunch({ ...q, rootR: 0, outer: 1000 })(0).slice(1); return p.map(([r, z]) => [r, -z]);
+  }
+  function draw(list, x0 = 0, y0 = 0) {
+    const out = []; let x = x0;
+    const text = (px, y, s, h = 2.5) => out.push({ type: 'text', layer: 'DIMS', x: px, y, h, rot: 0, text: s.replace(/Ø/g, '%%c').replace(/°/g, '%%d') });
+    const dia = (cx, d, y, oy) => out.push({ type: 'dim', layer: 'DIMS', dimstyle: 'FORGE', rot: 0, text: '%%c<>', x1: cx - d / 2, y1: y, x2: cx + d / 2, y2: y, ox: cx, oy });
+    const deep = (px, y1, y2, ox) => out.push({ type: 'dim', layer: 'DIMS', dimstyle: 'FORGE', rot: Math.PI / 2, text: '', x1: px, y1, x2: px, y2, ox, oy: (y1 + y2) / 2 });
+    for (const t of list) {
+      const p = half(t), low = Math.min(...p.map((q) => q[1])), closed = p.at(-1)[0] === 0, bottom = closed ? low - Math.max(6, t.insertOD * 0.3) : low, R = t.ringOD / 2, I = t.insertOD / 2, cx = x + R + 22, at = (r, y) => ({ x: cx + r, y: y0 + y });
+      const poly = (pts, layer) => out.push({ type: 'pline', layer, closed: true, pts });
+      if (closed) poly([at(-I, 0), ...p.map(([r, y]) => at(-r, y)), ...p.slice(0, -1).reverse().map(([r, y]) => at(r, y)), at(I, 0), at(I, bottom), at(-I, bottom)], 'INSERT');
+      else for (const s of [-1, 1]) poly([at(s * I, 0), ...p.map(([r, y]) => at(s * r, y)), at(s * I, bottom)], 'INSERT');
+      for (const s of [-1, 1]) poly([at(s * I, 0), at(s * R, 0), at(s * R, bottom), at(s * I, bottom)], 'RING');
+      out.push({ type: 'line', layer: 'CENTER', x1: cx, y1: y0 + 5, x2: cx, y2: y0 + bottom - 5 });
+      let up = y0 + 8; const D = (d, y) => { dia(cx, d, y0 + y, up); up += 7; };
+      if (t.kind === 'finish') { const q = t.cavity, foot = q.flangeD ? q.rim + ((q.flangeD - q.size) / 2) * Math.tan(rad(q.cone)) : 0; out.push({ type: 'dim', layer: 'DIMS', dimstyle: 'FORGE', rot: 0, text: q.hex ? 'HEX <>' : '%%c<>', x1: cx - q.size / 2, y1: y0 - foot, x2: cx + q.size / 2, y2: y0 - foot, ox: cx, oy: up }); up += 7; if (q.flangeD) D(q.flangeD, 0); }
+      else if (t.kind === 'cone') { dia(cx, t.small, y0 - t.depth, y0 + bottom - 8); D(t.big, 0); }
+      else { D(t.bore, 0); if (t.kind === 'extrude') dia(cx, t.exit, y0 + p[3][1], y0 + bottom - 8); }
+      deep(cx + p[0][0], y0, y0 + (t.kind === 'extrude' ? p[1][1] : low), cx + R + 8); D(t.insertOD, 0); D(t.ringOD, 0);
+      if (t.kind === 'finish' && t.cavity.flangeD) deep(cx - t.cavity.flangeD / 2, y0, y0 - t.cavity.rim, cx - R - 8);
+      const left = cx - R; let y = y0 + bottom - 20; const say = (s) => { text(left, y, s); y -= 4.5; };
+      say(t.name.toUpperCase()); say(`INTERFERENCE ${t.fitDia.toFixed(3)} ON DIAMETER (${t.fitRadius.toFixed(3)} ON RADIUS)`);
+      if (t.kind === 'extrude') say(`HALF ANGLE ${t.halfAngle}°, LAND ${t.land}, RELIEF Ø${t.relief}`); if (t.kind === 'cone') say(`SIDE ${t.angle}°, R${t.mouthR} AT THE MOUTH, R${t.bottomR} INSIDE`); if (t.kind === 'heading') say(`R${t.rootR} AT THE HEAD`);
+      if (t.kind === 'finish') { if (t.cavity.hex) say(`EDGES R${t.cavity.edgeR}, Ø${t.cavity.corner} SHARP`); if (t.cavity.cone) say(`FLANGE CONE ${t.cavity.cone}°`); say(`STOPS ${r2(t.cavity.gap)} ABOVE THE DIE`); }
+      say('START VALUES BY RULES AND FORMULAS. NOT PROVEN.'); x = cx + Math.max(R + 14, 60);
+    }
+    return out;
+  }
+
+  /* ---------------- the head pressed step by step ---------------- */
+  function headJob(res) {
+    const c = res.best, part = res.part, cones = c.stages.filter((s) => s.kind === 'preform' && s.cone), cold = part.tempC <= 100;
+    const why = !cones.length ? 'this plan has no cone preform' : cones.length > 1 ? 'two cones in a row are not in the model' : !cold ? 'the model knows cold metal only' : part.recessVolMm3 > 0 ? 'a recess is not in the model' : part.processMode === 'open_flash' ? 'flash is not in the model' : '';
+    if (why) return { why }; const s = cones[0], q = cavity(part, c.headVol); if (q.full) return { why: 'the cavity is too small for the metal' };
+    const wide = Math.max(q.corner, q.flangeD, s.cone.big), outer = wide / 2 + Math.max(2.5, wide * 0.25);
+    return { d: c.dWire, h: c.headVol / (Math.PI * (c.dWire / 2) ** 2), volume: c.headVol, matKey: part.matKey, friction: part.friction, outer, cone: { ...s.cone, depth: s.cone.h - 0.3, gap: 0.3, mouth: 0.5, bottom: 0.5, outer }, head: { ...q, outer }, press: part.maxPressKN, key: keyOf(res) };
+  }
+  const keyOf = (res) => JSON.stringify([res.part, res.best.dWire]);
+  async function simulate(job, mesh, solve, say = () => {}) {
+    const H = Head(), G = H.MESH[mesh] || H.MESH.coarse, size = G.h * Math.cbrt(job.volume), body = H.blank(job.d, job.h, Math.max(6, Math.round(job.d / 2 / size)), Math.max(8, Math.round(job.h / size)), G.layers), set = { matKey: job.matKey, friction: job.friction, mesh, outer: job.outer };
+    const cone = await H.blow(body, H.conePunch(job.cone), job.cone.depth, job.cone.gap, set, solve, (q) => say({ blow: 'Cone preform', ...q })); if (cone.reached < 0.999) return { key: job.key, mesh, cone, head: null, done: false };
+    const head = await H.blow(cone.body, H.headPunch(job.head), job.head.depth, job.head.gap, set, solve, (q) => say({ blow: 'Finish blow', ...q })); head.gap = job.head.gap;
+    return { key: job.key, mesh, cone, head, done: head.reached > 0.999, size: H.measure(head, job.head), lost: 1 - H.volume(head.body) / job.volume };
+  }
+  /* answer of the desktop app -> what fea-head.js reads */
+  const answer = (r) => ({ time: (r && r.last_time) || 0, nodes: new Map(((r && r.nodes) || []).map((n) => [n.id, [n.ux, n.uy, n.uz, n.peeq]])), force: ((r && r.forces) || []).map((p) => [p.time, p.fz_kn == null ? p.force_kn : p.fz_kn]), why: r && r.log_tail });
+  function told(sim, job) {
+    const out = [`Cone preform: ${sim.cone.peak.toFixed(0)} kN${sim.cone.reached > 0.999 ? '' : `, stopped at ${(100 * sim.cone.reached).toFixed(0)}% of the stroke`}.`]; if (!sim.head) return out;
+    const near = sim.head.force.filter((q) => q[0] <= 0.955 * sim.head.stroke).reduce((m, q) => Math.max(m, q[1]), 0);
+    out.push(`Finish blow: ${sim.done ? `${near.toFixed(0)} kN at 95% of the stroke, ${sim.head.peak.toFixed(0)} kN at its end` : `STOPPED at ${(100 * sim.head.reached).toFixed(0)}% of the stroke (${sim.head.peak.toFixed(0)} kN so far): no statement about the finished head`}.`); if (!sim.done) return out;
+    const s = sim.size, F = s.flange; if (job.head.hex) out.push(`Width over the edges ${s.corners.toFixed(2)} of ${s.cavity.toFixed(2)} mm at the widest place.`); if (job.head.flangeD) out.push(`Flange Ø${F[0].toFixed(1)} in the middle of a flat, Ø${F.at(-1).toFixed(1)} at the edge (pocket Ø${job.head.flangeD}).${F[0] - F.at(-1) > 0.03 * F[0] ? ' It is not round: the metal goes out over the flats first.' : ''}`);
+    out.push(`Highest plastic strain ${s.strain.toFixed(2)}; metal lost by the calculation ${(100 * sim.lost).toFixed(1)}%.`, `The load at the end is only a rough value: it rises steeply there, and other settings of the calculation gave up to a quarter more.${sim.head.skew < 12 ? ' Some elements were very skew at the end.' : ''} A little more metal or stroke changes it a lot.`, 'Every new mesh makes a dip in the load curve that is not real.'); if (job.press && sim.head.peak > job.press) out.push(`This is more than the ${job.press} kN of the press.`); return out;
+  }
+  const colour = (x) => { const s = [[48, 18, 59], [63, 120, 235], [32, 200, 200], [120, 240, 80], [240, 200, 40], [225, 80, 20], [122, 4, 3]], v = Math.max(0, Math.min(0.9999, x)) * (s.length - 1), i = Math.floor(v), t = v - i; return `rgb(${[0, 1, 2].map((k) => Math.round(s[i][k] + (s[i + 1][k] - s[i][k]) * t)).join(',')})`; };
+  /* sections: the edge on the right, the middle of a flat on the left */
+  function paint(cv, sim, job) {
+    let h = cv.height; const g = cv.getContext('2d'), w = cv.width, F = sim.cone.frames, shots = [['Wire', F[0], job.cone, 1, F], ['Cone preform', F.at(-1), job.cone, 1, F]], H = Head(); if (sim.head) { const K = sim.head.frames, near = (t) => K.reduce((m, q) => (Math.abs(q.way - t) < Math.abs(m.way - t) ? q : m)); shots.push(['Finish blow, 70%', near(0.7 * sim.head.stroke), job.head, 0, K], [sim.done ? 'Finished' : `NOT COMPLETE ${(100 * sim.head.reached).toFixed(0)}%`, K.at(-1), job.head, 0, K]); }
+    { const high = Math.max(...F[0].body.planes[0].p.map((q) => q[1])) + 6, fit = Math.round(((w / shots.length - 14) / (2 * job.outer)) * high) + 62; if (cv.height > fit) { cv.height = fit; h = fit; } }
+    const top = Math.max(...F[0].body.planes[0].p.map((q) => q[1])), col = w / shots.length, k = Math.min((col - 14) / (2 * job.outer), (h - 62) / (top + 2)), base = h - 34, max = 2; g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+    shots.forEach(([name, f, q, isCone, all], n) => {
+      const cx = col * (n + 0.5), P = ([r, z], s) => [cx + s * r * k, base - z * k], z0 = Math.max(...all[0].body.planes[0].p.map((p) => p[1])) - q.depth - f.way, shape = isCone ? H.conePunch(q) : H.headPunch(q), clip = 24; g.strokeStyle = '#475569'; g.lineWidth = 1;
+      for (const s of [-1, 1]) { const o = shape(s > 0 ? H.SECTOR : 0).map(([r, z]) => P([r, z + z0], s)); g.fillStyle = '#c3ccd6'; g.beginPath(); o.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.lineTo(cx, clip); g.lineTo(o[0][0], clip); g.closePath(); g.fill(); g.stroke(); const b = f.body, pl = b.planes[s > 0 ? b.planes.length - 1 : 0], N = b.nr + 1; for (let j = 0; j < b.nz; j++) for (let i = 0; i < b.nr; i++) { const c = [i + j * N, i + 1 + j * N, i + 1 + (j + 1) * N, i + (j + 1) * N]; g.fillStyle = colour(c.reduce((m, x) => m + pl.e[x], 0) / 4 / max); g.beginPath(); c.forEach((x, m) => (m ? g.lineTo(...P(pl.p[x], s)) : g.moveTo(...P(pl.p[x], s)))); g.closePath(); g.fill(); g.strokeStyle = 'rgba(0,0,0,.18)'; g.lineWidth = 0.5; g.stroke(); } g.lineWidth = 1; g.strokeStyle = '#475569'; }
+      g.fillStyle = '#94a3b8'; g.fillRect(cx - job.outer * k, base, 2 * job.outer * k, 8); g.fillStyle = '#111'; g.font = 'bold 12px system-ui'; g.textAlign = 'center'; g.fillText(name, cx, 15);
+    });
+    for (let i = 0; i < 120; i++) { g.fillStyle = colour(i / 120); g.fillRect(12 + i, h - 15, 1.5, 8); } g.fillStyle = '#111'; g.font = '11px system-ui'; g.textAlign = 'left'; g.fillText(`plastic strain 0 to ${max} · left: middle of a flat, right: edge · mesh ${sim.mesh}`, 140, h - 7);
+  }
+
+  return { cavity, tools, words, draw, headJob, keyOf, simulate, answer, told, paint };
+})();
+
+if (typeof module !== 'undefined') module.exports = ForgeTools;
+if (typeof window !== 'undefined') window.ForgeTools = ForgeTools;

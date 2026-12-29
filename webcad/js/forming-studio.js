@@ -1425,13 +1425,13 @@ const FormingStudio = (() => {
 
     const refreshTools = async () => {
       if (!hasBridge) return;
-      feaSelfTest = null;
+      feaSelfTest = null; if (window.FeaSolve) window.FeaSolve.reset();
       try { feaTools = await D.feaDetect(); } catch (e) { feaLog.push(`Detect error: ${e}`); }
       renderPage();
     };
     const chooseTool = async (tool) => {
       if (!hasBridge) return;
-      feaSelfTest = null;
+      feaSelfTest = null; if (window.FeaSolve) window.FeaSolve.reset();
       try { feaTools = await D.feaChooseTool(tool); } catch (e) { feaLog.push(`Select error: ${e}`); }
       renderPage();
     };
@@ -1449,6 +1449,8 @@ const FormingStudio = (() => {
     const freeHeight = () => { const ax = feaResult.nodes.filter((n) => n.id <= feaMeta.nBillet && n.x < 1e-6).map((n) => n.y + n.uy); return Math.max(...ax) - Math.min(...ax); };
     const peakOf = (res) => (res.forces || []).reduce((m, p) => Math.max(m, p.force_kn || 0), 0);
 
+    /* every job goes this way: another equation solver when CalculiX dies at the very beginning */
+    const askCcx = (id, text, seconds) => (window.FeaSolve ? window.FeaSolve.ask((t, s) => D.feaRunCcx(id, t, s), text, seconds, (t) => { feaLog.push(t); renderPage(); }) : D.feaRunCcx(id, text, seconds));
     const runCcxDeck = async (inpText, label, meta) => {
       if (!hasBridge || feaBusy) return;
       feaBusy = true;
@@ -1456,7 +1458,7 @@ const FormingStudio = (() => {
       feaLog = [`Starting CalculiX (${label})...`];
       renderPage();
       try {
-        let res, renewed = null; const ask = (text) => D.feaRunCcx(feaJobId, text, 300);
+        let res, renewed = null; const ask = (text) => askCcx(feaJobId, text, 300);
         if (meta.remesh && feaRemesh && window.FeaRemesh) {
           const R = await window.FeaRemesh.run(meta.remesh, ask, (t) => { feaLog.push(t); renderPage(); }); res = R.plain || R.res;
           if (!R.plain) { renewed = R.log; meta = { ...meta, model: R.model }; }
@@ -1465,10 +1467,12 @@ const FormingStudio = (() => {
         const peak = peakOf(res);
         const reached = (meta.springback ? res.last_time || 0 : (res.forces || []).reduce((m, p) => Math.max(m, p.time || 0), 0)) / (meta.springback ? 2 : 1);
         if (meta.selfTest) {
-          const good = Math.abs(peak / meta.formulaKN - 1) < 0.03 && reached > 0.999;
+          /* second part, with friction: other equations, solved by another part of CalculiX */
+          const right = Math.abs(peak / meta.formulaKN - 1) < 0.03 && reached > 0.999, rub = right ? await ask(FD.buildSelfTestDeck(true)) : null, rubKN = rub ? peakOf(rub) : 0, rubTo = rub ? (rub.forces || []).reduce((m, p) => Math.max(m, p.time || 0), 0) : 0, good = right && rubTo > 0.999 && Math.abs(rubKN / FD.SELF_TEST_FRICTION_KN - 1) < 0.03;
           const msg = good
-            ? `Self-test PASSED: solver ${peak.toFixed(2)} kN, exact ${meta.formulaKN.toFixed(2)} kN.`
-            : `Self-test FAILED: solver ${peak.toFixed(2)} kN, exact ${meta.formulaKN.toFixed(2)} kN (reached ${(reached * 100).toFixed(0)}%). Do not use the results of this solver version.`;
+            ? `Self-test PASSED: solver ${peak.toFixed(2)} kN, exact ${meta.formulaKN.toFixed(2)} kN. With friction ${rubKN.toFixed(2)} kN, expected ${FD.SELF_TEST_FRICTION_KN.toFixed(2)} kN.`
+            : right ? `Self-test FAILED with friction: ${rubKN.toFixed(2)} kN instead of ${FD.SELF_TEST_FRICTION_KN.toFixed(2)} kN (reached ${(rubTo * 100).toFixed(0)}%). Without friction it is right. Do not use the results of this solver version.`
+            : `Self-test FAILED: solver ${peak.toFixed(2)} kN, exact ${meta.formulaKN.toFixed(2)} kN (reached ${(reached * 100).toFixed(0)}%). Do not use the results of this solver version.`; if (rub) res = rub;
           feaSelfTest = { ok: good, text: msg };
           feaLog.push(msg);
           if (!good && res.log_tail) feaLog.push(...String(res.log_tail).split(/\r?\n/).filter((l) => l.trim()).slice(-6));
@@ -1515,7 +1519,7 @@ const FormingStudio = (() => {
         const deck = F3.deck(mesh, plan, { matKey: sp.matKey, tempC: sp.tempC, eps0: sp.eps0, friction: sp.friction, strokeMm: stroke, springback: spring3D }); deck3D = deck.text;
         for (const [q, name] of [[plan.toPunch, 'punch'], [plan.toDie, 'die']]) if (Math.abs(q) > 0.005) feaLog.push(`The ${name} was ${q.toFixed(2)} mm away from the workpiece: moved until it touches.`);
         say(`Punch along ${'XYZ'[plan.axis]}, stroke ${stroke.toFixed(2)} mm, ${deck.eBillet} elements. CalculiX needs some minutes...`);
-        const res = await D.feaRunCcx(id, deck.text, 4 * 3600), peak = peakOf(res), reached = spring3D ? (res.last_time || 0) / 2 : (res.forces || []).reduce((m, p) => Math.max(m, p.time || 0), 0);
+        const res = await askCcx(id, deck.text, 4 * 3600), peak = peakOf(res), reached = spring3D ? (res.last_time || 0) / 2 : (res.forces || []).reduce((m, p) => Math.max(m, p.time || 0), 0);
         newResult(res, { ...meta2D(), solid: true, springback: spring3D, label: '3D', formulaKN: null, l0: stroke, formedH: 0, nBillet: deck.nBillet, peak, reached });
         if (reached < 0.999) feaLog.push(`The solver stopped at ${(reached * 100).toFixed(0)}% of the stroke: the result is not the finished part.`);
         feaLog.push(`3D solved in ${(res.elapsed_ms / 1000).toFixed(0)} s · force on the punch ${peak.toFixed(1)} kN · Show in 3D to see it.`);

@@ -71,6 +71,27 @@ CalculiX 2.21, gmsh 4.12.1 on linux, 2026-12-28.
 - CalculiX has no heat from plastic work. The temperature in the program is worked out from the strain for the case that no heat is lost, so it is an upper limit for a slow press.
 - Damage, die wear, press deflection and die life use assumed constants. They are a rough guide and were not compared with tests.
 
+## Head in shaped tools (one twelfth, `fea-head.js`)
+
+Solved with CalculiX 2.21, contact face to face, material 10B21 (typical values), friction 0.1.
+
+| Case | Result | Compared with |
+|---|---|---|
+| Cylinder Ø10 × 15, 30 % between flat dies | 55.9 kN | 57.4 kN from the round 2D model: -3 % |
+| Cone preform, coarse and medium mesh | 32.2 and 31.7 kN | each other: 1.4 % |
+| Hexagon with flange, 95 % of the stroke | 112 kN coarse, 108 kN medium | each other: 4 % |
+| the same, end of the stroke | 158 kN coarse, 156 kN medium | each other: 1 % |
+| the same with a contact 2.5 times as stiff | 126 kN at 95 %, 191 kN at the end | 12 % and 21 % more |
+
+- The metal keeps its volume within 0.3 %.
+- In the last step some elements were turned over or very skew in both meshes, so the end load is only a rough value.
+- An older round model of our own gave 103 kN for a comparable round head. Its load broke down in the very small last steps, so it is not used as proof.
+- No case was compared with a press trial.
+
+## Self-test with friction
+
+The billet of the self-test with friction 0.1 gives 37.18 kN with CalculiX 2.21 and 2.24, each with its own solver, with SPOOLES and with the iterative solver (Linux builds). No Windows build was available for our tests.
+
 ## Material curves (K and n)
 
 "Published" means that K and n agree with a source that can be looked up. All others are typical values that nobody has confirmed; the program says so next to them and in the report.

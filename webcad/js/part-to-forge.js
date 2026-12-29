@@ -34,6 +34,21 @@ const PartToForge = (() => {
     return null;
   }
 
+  function getTS() {
+    if (typeof ThreadStd !== 'undefined') return ThreadStd;
+    try { if (typeof require !== 'undefined') return require('./threads.js').ThreadStd; } catch (e) { /* ignore */ }
+    return null;
+  }
+  const getFT = () => { if (typeof window !== 'undefined' && window.ForgeTools) return window.ForgeTools; try { if (typeof require !== 'undefined') return require('./forge-tools.js'); } catch (e) { /* ignore */ } return null; };
+
+  /* Diameter to roll a thread from: near the largest pitch diameter that is allowed (metric position g, grade 6), a quarter of the
+   * tolerance below it. Rolling moves metal from the root to the crest, the pitch diameter stays about the same */
+  function threadBlank(text) {
+    const T = getTS(), t = T && String(text || '').trim() ? T.parse(String(text).trim()) : null; if (!t) return null;
+    const d2 = T.dims(t).d2, es = (15 + 11 * t.P) / 1000, tol = (90 * Math.pow(t.P, 0.4) * Math.pow(t.d, 0.1)) / 1000;
+    return { name: t.name, d: t.d, P: t.P, d2: +d2.toFixed(3), blank: +(d2 - es - tol / 4).toFixed(2) };
+  }
+
   /* Standard ISO/DIN cold-heading wire diameters (mm) */
   const STD_WIRES = [
     2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10,
@@ -62,7 +77,8 @@ const PartToForge = (() => {
     const r = raw || {};
     const processMode = ['closed', 'warm', 'open_flash'].includes(r.processMode) ? r.processMode : 'closed';
     const headShape = r.headShape === 'hex' ? 'hex' : 'round';
-    const shankD = clamp(num(r.shankD, 12), 1, 250);
+    const thread = String(r.thread || '').trim().slice(0, 24), tb = threadBlank(thread);
+    const shankD = clamp(tb ? tb.blank : num(r.shankD, 12), 1, 250);      // a thread says from which diameter it is rolled
     const headD = clamp(num(r.headD, Math.max(shankD * 1.4, 14)), shankD * 0.5, 400);
     const flangeD = clamp(num(r.flangeD, 0), 0, 500);
     const flangeH = flangeD > 0 ? clamp(num(r.flangeH, 0), 0, 120) : 0;
@@ -74,6 +90,8 @@ const PartToForge = (() => {
       headH: clamp(num(r.headH, 7.5), 0.5, 250),
       flangeD,
       flangeH,
+      flangeConeDeg: flangeD > headD ? clamp(num(r.flangeConeDeg, 0), 0, 45) : 0,
+      thread,
       shankD,
       shankL: clamp(num(r.shankL, 35), 0, 800),
       recessVolMm3: clamp(num(r.recessVolMm3, 0), 0, 5e6),
@@ -86,12 +104,26 @@ const PartToForge = (() => {
     };
   }
 
+  /* the cone on top of the flange, only what lies outside the head: for every height the circle less the hexagon or round head */
+  function coneOutside(p) {
+    const F = p.flangeD / 2, h = p.headD / 2, n = 200; if (!(p.flangeConeDeg > 0) || F <= h) return 0;
+    const area = (q) => { if (q <= h) return 0; if (p.headShape !== 'hex') return Math.PI * (q * q - h * h); return q >= (2 * h) / Math.sqrt(3) ? Math.PI * q * q - 2 * Math.sqrt(3) * h * h : 6 * (q * q * Math.acos(h / q) - h * Math.sqrt(q * q - h * h)); };
+    const t = Math.tan((p.flangeConeDeg * Math.PI) / 180), low = Math.max(h, F - p.headH / t); let v = 0; for (let i = 0; i < n; i++) v += area(low + ((F - low) * (i + 0.5)) / n); return (v * t * (F - low)) / n;
+  }
+  /* A cone that the finish punch can take: small end just over the wire, free length at most 1.75 diameters, wide end that still goes
+   * into the head cavity. null when the wire is already too thick for it */
+  function coneFor(part, dWire, lHead, vol) {
+    const small = dWire * 1.03, limit = part.headD * 0.94, high = (D) => (12 * vol) / (Math.PI * (D * D + D * small + small * small)); if (limit <= small) return null;
+    let D = small; while (D < limit && high(D) / ((D + small) / 2) > 1.75) D += 0.01; while (D < limit && high(D) > lHead * 0.92) D += 0.01;      // at least a small blow
+    D = Math.min(D, limit); return high(D) < lHead * 0.98 ? { big: D, small, h: high(D) } : null;
+  }
+
   function partVolumes(spec) {
     const p = sanitizePart(spec);
     const hexArea = (Math.sqrt(3) / 2) * p.headD * p.headD;
     const cylArea = Math.PI * (p.headD * 0.5) ** 2;
     const vHead = (p.headShape === 'hex' ? hexArea : cylArea) * p.headH;
-    const vFlange = p.flangeD > 0 ? Math.PI * (p.flangeD * 0.5) ** 2 * p.flangeH : 0;
+    const vFlange = (p.flangeD > 0 ? Math.PI * (p.flangeD * 0.5) ** 2 * p.flangeH : 0) + coneOutside(p);
     const vShank = Math.PI * (p.shankD * 0.5) ** 2 * p.shankL;
     const vNet = Math.max(10, vHead + vFlange + vShank - p.recessVolMm3);
     const flashPct = p.processMode === 'open_flash' ? 0.10 : p.processMode === 'warm' ? 0.04 : 0.02;
@@ -122,7 +154,7 @@ const PartToForge = (() => {
     else if (needsButtonPreform || ac / Math.max(1, dWire) > 1.5) cornerFillStatus = 'PREFORM_NEEDED';
     const solutions = [
       `Size carbide insert bore for AC Ø${ac} mm (not AF Ø${af} mm) and add ${extraVolVsCylPct}% hex corner volume to blank.`,
-      `Form a round/tapered button preform Ø${recommendedPreformD} mm (cone 8–12°) so corners need only ${radialTravelMm.toFixed(2)} mm radial flow.`,
+      `Form a cone preform, at most Ø${recommendedPreformD} mm wide so that it goes into the hexagon; corners then need ${radialTravelMm.toFixed(2)} mm radial flow.`,
       `Keep hex corner fillet radius ≥ R${cornerFilletMinMm} mm (sharp corners trap air and overload edges).`,
       `Drill ${ventHoleMm} mm vent hole(s) in upper hex punch to bleed trapped air/lube out of corners.`,
     ];
@@ -138,17 +170,19 @@ const PartToForge = (() => {
 
   const matProps = (matKey) => getFM().flowRow(matKey);
 
-  /* Carbide insert in a steel ring (outer diameters 2.2 and 4.4 times the bore, a usual start): interference from Lame's
-   * formulas for both parts. The pressure in the bore stretches the insert against the ring as well. */
-  function optimizeShrinkFit(boreR, borePressureMPa) {
-    const fp = getFP(), rIn = Math.max(1, boreR), rInt = +(rIn * 2.2).toFixed(2), rOut = +(rIn * 4.4).toFixed(2), a = rIn * rIn, c = rInt * rInt, o = rOut * rOut;
+  /* Carbide insert in a steel ring (outer diameters 2.4 and 4.8 times the bore, as the Forming Studio checks it): interference from Lame's
+   * formulas for both parts. The pressure in the bore stretches the insert against the ring as well. interferenceMm is measured on the RADIUS
+   * (as in Lame's formula and in the Forming Studio), interferenceDiaMm is the difference of the two diameters. leastR: the insert is
+   * at least this big */
+  function optimizeShrinkFit(boreR, borePressureMPa, leastR = 0) {
+    const fp = getFP(), rIn = Math.max(1, boreR), rInt = +Math.max(rIn * 2.4, leastR).toFixed(2), rOut = +(rInt * 2).toFixed(2), a = rIn * rIn, c = rInt * rInt, o = rOut * rOut;
     const E1 = 540000, E2 = 210000, k1 = ((c + a) / (c - a) - 0.22) / E1, k2 = ((o + c) / (o - c) + 0.30) / E2, pWork = (2 * borePressureMPa * a) / ((c - a) * E1 * (k1 + k2));
     let best = null;
     for (let i = 1; i <= 60; i++) {
       const interf = +(rInt * 0.0002 * i).toFixed(4), sf = fp.lameShrinkFit({ rInner: rIn, rInterface: rInt, rOuter: rOut, interferenceMm: interf, E1, E2, nu1: 0.22, nu2: 0.30 });
       const pAll = sf.pContactMPa + pWork, bore = (borePressureMPa * (c + a)) / (c - a) - (pAll * 2 * c) / (c - a), ring = (pAll * (o + c)) / (o - c), safety = 1200 / Math.max(1, ring), ringOk = safety >= 1.35, boreOk = bore <= 0;
       const penalty = (ringOk ? 0 : 1000 * (1.35 - safety) + 1000) + (boreOk ? 0 : 200 + bore) + interf / rInt;      // the smallest interference that keeps the bore in compression
-      if (!best || penalty < best.penalty) best = { insertID: +(rIn * 2).toFixed(2), insertOD: +(rInt * 2).toFixed(2), ringOD: +(rOut * 2).toFixed(2), interferenceMm: +interf.toFixed(3), pContactMPa: +sf.pContactMPa.toFixed(1), hoopInnerPrestressMPa: +sf.hoopInnerMPa.toFixed(1), borePressureMPa: +borePressureMPa.toFixed(0), netBoreHoopMPa: +bore.toFixed(1), hoopRingMPa: +ring.toFixed(1), safetyRing: +safety.toFixed(2), status: ringOk && boreOk ? 'SAFE' : safety >= 1.1 && bore <= 300 ? 'WARN' : 'RISK', penalty };      // carbide breaks under tension
+      if (!best || penalty < best.penalty) best = { insertID: +(rIn * 2).toFixed(2), insertOD: +(rInt * 2).toFixed(2), ringOD: +(rOut * 2).toFixed(2), interferenceMm: +interf.toFixed(3), interferenceDiaMm: +(2 * +interf.toFixed(3)).toFixed(3), pContactMPa: +sf.pContactMPa.toFixed(1), hoopInnerPrestressMPa: +sf.hoopInnerMPa.toFixed(1), borePressureMPa: +borePressureMPa.toFixed(0), netBoreHoopMPa: +bore.toFixed(1), hoopRingMPa: +ring.toFixed(1), safetyRing: +safety.toFixed(2), status: ringOk && boreOk ? 'SAFE' : safety >= 1.1 && bore <= 300 ? 'WARN' : 'RISK', penalty };      // carbide breaks under tension
     }
     return best;
   }
@@ -164,14 +198,18 @@ const PartToForge = (() => {
     const needExtrude = part.shankL > 0.5 && dWire > part.shankD + 0.05, totalExtRed = needExtrude ? 1 - (part.shankD / dWire) ** 2 : 0, extPasses = !needExtrude ? 0 : totalExtRed <= 0.65 ? 1 : 2;
     const minBlowsForHex = (part.headShape === 'hex' && (dieHeadBoreD / dWire > 1.38 || part.flangeD > 0)) ? 2 : 1;
     const headBlows = Math.max(minBlowsForHex, upsetRatio <= 2.3 ? 1 : upsetRatio <= 4.5 ? 2 : 3), stations = 1 + extPasses + headBlows, press = { friction: part.friction, pressType: 'mechanical', capacityKN: part.maxPressKN, strokeMm: 75, spm: 95 };
-    const red = 1 - Math.pow(Math.min(1, hEnd / lHead), 1 / headBlows), plan = [];      // the same strain in every blow
+    /* heights after every blow: the last preform is a cone that goes into the finish punch; without room for one the strain is shared evenly */
+    const headVol = vols.vGross - vols.vShank, coneEnd = headBlows > 1 ? coneFor(part, dWire, lHead, headVol) : null, highs = [lHead];
+    for (let k = 1; k < headBlows; k++) highs.push(coneEnd ? lHead * Math.pow(coneEnd.h / lHead, k / (headBlows - 1)) : lHead * Math.pow(Math.min(1, hEnd / lHead), k / headBlows)); highs.push(Math.min(hEnd, highs[highs.length - 1]));
+    const reds = highs.slice(1).map((h, k) => 1 - h / highs[k]), red = Math.max(...reds), plan = [];
+    const coneAt = (h) => { const small = dWire * 1.03, q = (12 * headVol) / (Math.PI * h) - small * small; return { big: +((-small + Math.sqrt(small * small + 4 * q)) / 2).toFixed(2), small: +small.toFixed(2), h: +h.toFixed(2) }; };
     for (let k = 1; k <= extPasses; k++) plan.push({ ...press, name: `Forward Extrude ${k}`, mode: 'extrude', kind: 'extrude', dExit: dWire * Math.pow(part.shankD / dWire, k / extPasses), pushFrac: 1 });      // the shank alone rubs in the die, the head end stands outside
-    for (let k = 1; k <= headBlows; k++) plan.push({ ...press, name: k === headBlows ? (part.headShape === 'hex' ? 'Finish Hex Heading' : 'Finish Heading') : (part.headShape === 'hex' && k === headBlows - 1 ? 'Button Preform (Hex)' : `Preform Cone ${k}`), mode: k === headBlows ? 'heading' : 'upset', kind: k === headBlows ? 'finish' : 'preform', reduction: red });
-    const project = { name: `${part.name} (proposal)`, template: headBlows >= 2 ? 'twoBlow' : 'heading', d0: dWire, l0: lBlank, heldMm: lShank, matKey: part.matKey, tempC: part.tempC, tooling: [], stages: plan };
+    for (let k = 1; k <= headBlows; k++) plan.push({ ...press, name: k === headBlows ? (part.headShape === 'hex' ? 'Finish Hex Heading' : 'Finish Heading') : (part.headShape === 'hex' && k === headBlows - 1 ? 'Button Preform (Hex)' : `Preform Cone ${k}`), mode: k === headBlows ? 'heading' : 'upset', kind: k === headBlows ? 'finish' : 'preform', reduction: reds[k - 1], cone: k < headBlows && coneEnd ? coneAt(highs[k]) : null });
+    const project = { name: `${part.name} (proposal)`, template: headBlows >= 2 ? 'twoBlow' : 'heading', d0: dWire, l0: lBlank, heldMm: lShank, matKey: part.matKey, tempC: part.tempC, tooling: [], stages: plan.map(({ cone, ...q }) => q) };
     const sum = FS.calcMultiStage(project), stages = [{ station: 1, name: 'Cutoff Blank', kind: 'cutoff', d: +dWire.toFixed(2), h: +lBlank.toFixed(2), segs: [{ d: dWire, l: lBlank }], forceKN: 0, pressureMPa: 0 }];
-    sum.stages.forEach((q, i) => stages.push({ station: i + 2, name: q.name, kind: plan[i].kind, d: +q.outD.toFixed(2), h: +q.outH.toFixed(2), segs: q.segs, reductionPct: +q.areaRedPct.toFixed(1), forceKN: +q.peakForceKN.toFixed(1), pressureMPa: +q.diePressureMPa.toFixed(1) }));
+    sum.stages.forEach((q, i) => stages.push({ station: i + 2, name: q.name, kind: plan[i].kind, cone: plan[i].cone || null, d: +q.outD.toFixed(2), h: +q.outH.toFixed(2), segs: q.segs, reductionPct: +q.areaRedPct.toFixed(1), forceKN: +q.peakForceKN.toFixed(1), pressureMPa: +q.diePressureMPa.toFixed(1), meanMPa: +q.avgPressureMPa.toFixed(1) }));
     const hexFill = part.headShape === 'hex' ? analyzeHexFill(part, dWire, sum.stages[sum.stages.length - 1].diePressureMPa, headBlows) : null;
-    const peakForceKN = Math.max(...sum.stages.map((q) => q.peakForceKN)) * (hexFill ? 1 : 1), peakPressureMPa = Math.max(...sum.stages.map((q) => q.diePressureMPa), hexFill ? hexFill.cornerFillPressureMPa : 0), strain = Math.max(...sum.stages.map((q) => q.maxStrain)), utilPct = (peakForceKN / part.maxPressKN) * 100;
+    const peakForceKN = Math.max(...sum.stages.map((q) => q.peakForceKN)) , peakPressureMPa = Math.max(...sum.stages.map((q) => q.diePressureMPa), hexFill ? hexFill.cornerFillPressureMPa : 0), strain = Math.max(...sum.stages.map((q) => q.maxStrain)), utilPct = (peakForceKN / part.maxPressKN) * 100;
 
     /* the die that is worked hardest: the container of the first extrusion, or the head cavity. The mean punch pressure is
      * taken as pressure on the wall, which is the upper limit */
@@ -184,17 +222,21 @@ const PartToForge = (() => {
     if (upsetRatio > 6.5) violations.push(`Upset ratio ${upsetRatio.toFixed(2)} > 6.5`);
     if (red > 0.85) violations.push(`Height reduction ${(red * 100).toFixed(0)}% in one blow > 85%`);
     if (hEnd > lHead) violations.push('The wire is thicker than the head');
+    if (headBlows > 1 && part.headD * 0.94 <= dWire) violations.push('The wire is too thick to go into the finish punch');
     if (shrink.status === 'RISK') violations.push(shrink.netBoreHoopMPa > 300 ? `Tension of ${shrink.netBoreHoopMPa.toFixed(0)} MPa in the carbide insert` : `Shrink ring: safety ${shrink.safetyRing} < 1.1`);
     const matCost = (massG / 1000) * (mat.costKg || 1.15), score = violations.length * 10000 + stations * 120 + (utilPct > 85 ? (utilPct - 85) * 25 + 119 : utilPct * 1.4) + peakPressureMPa * 0.08 + upsetRatio * 18 + (shrink.status === 'WARN' ? 120 : 0) + (totalExtRed > 0.65 ? 150 : 0) + matCost * 20;      // two extrusions in a row: often annealed in between, so a second blow comes first
     const status = violations.length ? 'RISK' : (utilPct > 85 || shrink.status === 'WARN' || part.symmetryScore < 0.75) ? 'WARN' : 'PASS';
     return {
       dWire, lBlank: +lBlank.toFixed(2), massG: +massG.toFixed(2), matCost: +matCost.toFixed(4), upsetRatio: +upsetRatio.toFixed(2), extPasses, totalExtRedPct: +(totalExtRed * 100).toFixed(1), headBlows, stations,
-      peakForceKN: +peakForceKN.toFixed(1), peakPressureMPa: +peakPressureMPa.toFixed(0), utilPct: +utilPct.toFixed(1), cumStrain: +strain.toFixed(3), stages, hexFill, finish: sum.stages[sum.stages.length - 1].params,
+      peakForceKN: +peakForceKN.toFixed(1), peakPressureMPa: +peakPressureMPa.toFixed(0), utilPct: +utilPct.toFixed(1), cumStrain: +strain.toFixed(3), stages, hexFill, headVol, finish: sum.stages[sum.stages.length - 1].params,
       project: { ...project, moldFit: { interferenceMm: shrink.interferenceMm, clearanceMm: punchClearanceMm, ejectorStrokeMm, cavityDepthMm: +(headH + 4).toFixed(1) } },
       tooling: { ...shrink, punchClearanceMm, ejectorPinD, ejectorStrokeMm, cavityDepthMm: +(headH + 4).toFixed(1) },
       violations, status, score: +score.toFixed(1),
     };
   }
+
+  /* the result with another wire of the list instead of the best score */
+  const withWire = (res, d) => { const c = d && res.candidates.find((q) => q.dWire === d); return c && c !== res.best ? { ...res, best: c, chosen: true } : res; };
 
   /* Main optimizer: sweeps standard wire diameters and puts the best score first */
   function optimizeForging(spec, opts = {}) {
@@ -225,6 +267,7 @@ const PartToForge = (() => {
     if (part.symmetryScore < 0.75) warnings.push('Part appears non-axisymmetric — manual 3D FEA & die engineer review required.');
     if (feasibleCount === 0) warnings.push('No candidate met all constraints — increase press capacity or switch to warm forging.');
     if (part.reviewNote) warnings.push(part.reviewNote);
+    const tb = threadBlank(part.thread); if (tb) warnings.push(`${tb.name}: the shank is taken as Ø${tb.blank}, the diameter to roll the thread from (pitch diameter ${tb.d2}, metric tolerance 6g, without plating). A plain shank above the thread is not in the plan.`); else if (part.thread) warnings.push(`The thread "${part.thread}" was not understood: write for example M8, M8x1 or 1/4-20 UNC.`);
     const note = getFS().matNote(part.matKey); if (note) warnings.push(note);
 
     return {
@@ -235,7 +278,7 @@ const PartToForge = (() => {
       candidates: candidates.slice(0, 8),
       feasibleCount,
       warnings,
-      disclaimer: 'A proposal by rules and formulas, not verified by a solver or a trial. Loads are for open flat dies: filling a closed cavity needs more. The ring of the die is taken with a yield strength of 1200 MPa. Check the critical stage with the solver and prove the tools with a trial.',
+      disclaimer: 'A proposal by rules and formulas, not verified by a solver or a trial. Loads are for open flat dies: filling a closed cavity needs more. Radii, angles and gaps of the tools are usual start values. The ring of the die is taken with a yield strength of 1200 MPa. Check the critical stage with the solver and prove the tools with a trial.',
     };
   }
 
@@ -263,28 +306,33 @@ const PartToForge = (() => {
     });
   }
 
+  const sizeOf = (s) => (s.cone ? `Ø${s.cone.big}/${s.cone.small} × ${s.cone.h} mm cone` : `Ø${s.d} × ${s.h} mm`);
   function reportCSV(res) {
     const cell = (v) => { const s = String(v == null ? '' : v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const lines = [
       ['Cadora PARTTOFORGE Report', res.disclaimer].map(cell).join(','),
       ['Part', res.part.name, 'Material', res.material.name, 'Gross Vol (mm3)', res.volumes.vGross.toFixed(1), 'Best Wire (mm)', res.best.dWire, 'Blank l0 (mm)', res.best.lBlank, 'Mass (g)', res.best.massG, 'Stations', res.best.stations, 'Status', res.best.status].map(cell).join(','),
       '',
-      ['Rank', 'Wire d (mm)', 'Blank l0 (mm)', 'Mass (g)', 'Stations', 'Ext Passes', 'Head Blows', 'Upset Ratio', 'Peak Load (kN)', 'Press %', 'Die SF', 'Status', 'Score', 'Violations'].map(cell).join(','),
+      ['Rank', 'Wire d (mm)', 'Blank l0 (mm)', 'Mass (g)', 'Stations', 'Ext Passes', 'Head Blows', 'Upset Ratio', 'Peak Load (kN)', 'Press %', 'Die SF', 'Interference on radius (mm)', 'Interference on diameter (mm)', 'Status', 'Score', 'Violations'].map(cell).join(','),
     ];
     res.candidates.forEach((c, i) => {
-      lines.push([i + 1, c.dWire, c.lBlank, c.massG, c.stations, c.extPasses, c.headBlows, c.upsetRatio, c.peakForceKN, c.utilPct, c.tooling.safetyRing, c.status, c.score, c.violations.join('; ')].map(cell).join(','));
+      lines.push([i + 1, c.dWire, c.lBlank, c.massG, c.stations, c.extPasses, c.headBlows, c.upsetRatio, c.peakForceKN, c.utilPct, c.tooling.safetyRing, c.tooling.interferenceMm, c.tooling.interferenceDiaMm, c.status, c.score, c.violations.join('; ')].map(cell).join(','));
     });
+    lines.push('', ['Station', 'Name', 'Head', 'Load (kN)', 'Mean pressure (MPa)'].map(cell).join(','), ...res.best.stages.map((s) => [s.station, s.name, sizeOf(s), s.forceKN, s.pressureMPa].map(cell).join(',')));
+    if (getFT()) lines.push('', 'Tools', ...getFT().tools(res).map((t) => cell(getFT().words(t))));
     return lines.join('\r\n');
   }
 
-  function reportHTML(res) {
+  function reportHTML(res, sim) {
+    const FT = getFT(), toolRows = FT ? FT.tools(res).map((t) => `<li>${esc(FT.words(t))}</li>`).join('') : '';
+    const simHtml = sim && FT && sim.key === FT.keyOf(res) ? `<h3>Head pressed step by step (CalculiX, ${esc(sim.mesh)} mesh)</h3><ul>${FT.told(sim, FT.headJob(res)).map((q) => `<li>${esc(q)}</li>`).join('')}</ul>` : '';
     const rows = res.candidates.map((c, i) => `
-      <tr${i === 0 ? ' style="background:#e0f2fe;font-weight:600;"' : ''}>
+      <tr${c === res.best ? ' style="background:#e0f2fe;font-weight:600;"' : ''}>
         <td>${i + 1}</td><td>Ø${c.dWire}</td><td>${c.lBlank} mm</td><td>${c.massG} g</td>
         <td>${c.stations}</td><td>${c.upsetRatio}</td><td>${c.peakForceKN} kN</td>
         <td>${c.utilPct}%</td><td>${c.tooling.safetyRing}</td><td>${esc(c.status)}</td><td>${c.score}</td>
       </tr>`).join('');
-    const stages = res.best.stages.map((s) => `<li><b>Station ${s.station} — ${esc(s.name)}:</b> Ø${s.d} × ${s.h} mm${s.forceKN ? ` (${s.forceKN} kN, ${s.pressureMPa} MPa)` : ''}</li>`).join('');
+    const stages = res.best.stages.map((s) => `<li><b>Station ${s.station} — ${esc(s.name)}:</b> ${sizeOf(s)}${s.forceKN ? ` (${s.forceKN} kN, ${s.pressureMPa} MPa)` : ''}</li>`).join('');
     const hexHtml = res.best.hexFill
       ? `<h3>Hex Corner-Filling Notes (AC Ø${res.best.hexFill.acrossCornersMm} mm · ${esc(res.best.hexFill.cornerFillStatus)})</h3><ul>${res.best.hexFill.solutions.map((q) => `<li>${esc(q)}</li>`).join('')}</ul>`
       : '';
@@ -293,9 +341,9 @@ const PartToForge = (() => {
 table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left;}th{background:#f1f5f9;}
 .note{background:#fffbeb;border:1px solid #f59e0b;padding:8px 10px;border-radius:4px;font-size:12px;margin:10px 0;}</style></head><body>
 <h1>${esc(res.part.name)} — Forging Plan (proposal)</h1>
-<p>Material: <b>${esc(res.material.name)}</b> · Wire with the best score: <b>Ø${res.best.dWire} × ${res.best.lBlank} mm</b> (${res.best.massG} g) · Stations: <b>${res.best.stations}</b> · Tooling: WC-Co ID Ø${res.best.tooling.insertID}/OD Ø${res.best.tooling.insertOD} + H13 Ring Ø${res.best.tooling.ringOD}, Interf. <b>${res.best.tooling.interferenceMm} mm</b></p>
+<p>Material: <b>${esc(res.material.name)}</b> · ${res.chosen ? 'Chosen wire' : 'Wire with the best score'}: <b>Ø${res.best.dWire} × ${res.best.lBlank} mm</b> (${res.best.massG} g) · Stations: <b>${res.best.stations}</b> · Tooling: WC-Co ID Ø${res.best.tooling.insertID}/OD Ø${res.best.tooling.insertOD} + H13 Ring Ø${res.best.tooling.ringOD}, Interference <b>${res.best.tooling.interferenceMm} mm on the radius (${res.best.tooling.interferenceDiaMm} mm on the diameter)</b></p>
 <div class="note"><b>Disclaimer:</b> ${esc(res.disclaimer)}</div>
-<h3>Stations</h3><ul>${stages}</ul>${hexHtml}
+<h3>Stations</h3><ul>${stages}</ul><h3>Tools</h3><ul>${toolRows}</ul>${simHtml}${hexHtml}
 <h3>Ranked Candidates</h3><table><thead><tr><th>#</th><th>Wire</th><th>Blank l₀</th><th>Mass</th><th>Stations</th><th>Upset</th><th>Peak Load</th><th>Press %</th><th>Ring SF</th><th>Status</th><th>Score</th></tr></thead><tbody>${rows}</tbody></table>
 <footer style="margin-top:20px;border-top:1px solid #cbd5e1;padding-top:8px;font-size:11px;color:#475569;">Copyright (C) 2026 Parandama, trading as Parandama Systems. Generated offline by Cadora.</footer></body></html>`;
   }
@@ -305,7 +353,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
   const V = () => (typeof window !== 'undefined' ? window.View3D : null);
   let modal = null;
   let part = sanitizePart(DEFAULT_PART);
-  let lastRes = null;
+  let lastRes = null, chosen = 0, sim = null, simNote = '', simMesh = 'coarse', run = null;
 
   function el(tag, attrs, children) {
     const node = document.createElement(tag);
@@ -339,11 +387,11 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       const cx = colW * (i + 0.5); let y = 22;
       ctx.fillStyle = s.kind === 'cutoff' ? '#38bdf8' : s.kind === 'extrude' ? '#f59e0b' : s.kind === 'preform' ? '#a855f7' : '#22c55e';
       ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1.2;
-      for (const g of s.segs) { const bw = Math.max(3, g.d * scale), bh = Math.max(2, g.l * scale); ctx.fillRect(cx - bw / 2, y, bw, bh); ctx.strokeRect(cx - bw / 2, y, bw, bh); y += bh; }
+      for (const [n, g] of s.segs.entries()) { if (s.cone && !n) { const a = (s.cone.small * scale) / 2, q = (s.cone.big * scale) / 2, t = s.cone.h * scale; ctx.beginPath(); ctx.moveTo(cx - a, y); ctx.lineTo(cx + a, y); ctx.lineTo(cx + q, y + t); ctx.lineTo(cx - q, y + t); ctx.closePath(); ctx.fill(); ctx.stroke(); y += t; continue; } const bw = Math.max(3, g.d * scale), bh = Math.max(2, g.l * scale); ctx.fillRect(cx - bw / 2, y, bw, bh); ctx.strokeRect(cx - bw / 2, y, bw, bh); y += bh; }
       ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 10px system-ui'; ctx.textAlign = 'center';
       ctx.fillText(`St.${s.station}`, cx, 14);
       ctx.font = '9.5px system-ui'; ctx.fillStyle = '#cbd5e1';
-      ctx.fillText(`Ø${s.d}×${s.h}`, cx, h - 14);
+      ctx.fillText(s.cone ? `Ø${s.cone.big}/${s.cone.small}×${s.cone.h}` : `Ø${s.d}×${s.h}`, cx, h - 14);
       ctx.fillStyle = '#94a3b8';
       ctx.fillText(s.forceKN ? `${s.forceKN}kN` : 'Cut', cx, h - 3);
     });
@@ -357,19 +405,55 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     let x = 0;
     for (const s of lastRes.best.stages) {
       let y = 0; const wide = Math.max(...s.segs.map((g) => g.d));
-      for (const g of s.segs) { const a = x - g.d / 2, b = x + g.d / 2; add.push({ type: 'polyline', layer, closed: true, pts: [{ x: a, y }, { x: b, y }, { x: b, y: y - g.l }, { x: a, y: y - g.l }] }); y -= g.l; }
-      add.push({ type: 'text', layer, x: x - wide / 2, y: 6, h: 2.5, rot: 0, text: `${s.station}: ${s.name}` }, { type: 'text', layer, x: x - wide / 2, y: 2, h: 2.5, rot: 0, text: s.segs.map((g) => `%%c${g.d.toFixed(1)}x${g.l.toFixed(1)}`).join(' + ') });
+      s.segs.forEach((g, n) => { const c = s.cone && !n ? s.cone : { big: g.d, small: g.d, h: g.l }; add.push({ type: 'pline', layer, closed: true, pts: [{ x: x - c.small / 2, y }, { x: x + c.small / 2, y }, { x: x + c.big / 2, y: y - c.h }, { x: x - c.big / 2, y: y - c.h }] }); y -= c.h; });
+      add.push({ type: 'text', layer, x: x - wide / 2, y: 6, h: 2.5, rot: 0, text: `${s.station}: ${s.name}` }, { type: 'text', layer, x: x - wide / 2, y: 2, h: 2.5, rot: 0, text: s.segs.map((g, n) => (s.cone && !n ? `%%c${s.cone.big}/${s.cone.small}x${s.cone.h}` : `%%c${g.d.toFixed(1)}x${g.l.toFixed(1)}`)).join(' + ') });
       x += Math.max(wide, 45) + 25;
     }
     w.recordChange(() => { for (const e of add) w.api.add(e); });      // one step for undo
     if (w.log) w.log(`Drew ${lastRes.best.stages.length} optimized forging stages in 2D.`);
   }
 
+  function drawTools() {
+    const w = W(), FT = getFT(); if (!w || !w.doc || !lastRes || !lastRes.best || !FT || typeof Ent === 'undefined') return;
+    let low = 0; for (const e of w.doc.entities) { const b = Ent.bbox(e); if (b && Number.isFinite(b.y1)) low = Math.min(low, b.y1); }
+    const list = FT.tools(lastRes), add = FT.draw(list, 0, low - 60);
+    w.recordChange(() => {
+      const doc = w.doc, need = (n, c, lt) => { if (!w.api.layerExists(n)) w.api.allLayers().push({ ...w.newLayer(n, c), ...(lt ? { lt } : {}) }); }; need('INSERT', 4); need('RING', 8); need('CENTER', 1, 'CENTER'); need('DIMS', 3);
+      if (!doc.dimStyles.FORGE) doc.dimStyles = { ...doc.dimStyles, FORGE: { ...(doc.dimStyles['ISO-25'] || doc.dimStyles.Standard), txt: 2.5, asz: 2.5, exo: 0.8, exe: 1.25, dec: 2, scale: 1, lfac: 1, zsup: 'trail', anno: false } };
+      for (const e of add) w.api.add(e);
+    });
+    if (w.log) w.log(`Drew ${list.length} tools with their sizes. They are start values by rules and formulas: check them before making a tool.`);
+  }
+
+  /* the head pressed with CalculiX on the user's own computer */
+  const bridge = () => { const D = typeof window !== 'undefined' ? window.WebCADDesktop : null; return D && D.feaRunCcx ? D : null; };
+  async function runHead() {
+    const D = bridge(), FT = getFT(), res = lastRes, job = FT.headJob(res); if (!D || run || job.why) return;
+    const me = run = { id: `ptf-${Date.now()}`, text: 'Starting CalculiX...', stop: false }; sim = null; render();
+    const solve = async (text) => { if (me.stop) throw new Error('cancelled'); const ask = (t, s) => D.feaRunCcx(me.id, t, s); return FT.answer(await (window.FeaSolve ? window.FeaSolve.ask(ask, text, 600) : ask(text, 600))); };
+    try {
+      sim = await FT.simulate(job, simMesh, solve, (q) => { me.text = `${q.blow}: ${(100 * q.way).toFixed(0)}% of the stroke${q.force ? `, ${q.force.toFixed(1)} kN` : ''}${q.failed ? ' (a step did not converge, trying a shorter one)' : ''}`; const n = modal && modal.querySelector('#ptfRun'); if (n) n.textContent = me.text; });
+      simNote = '';
+    } catch (e) { simNote = me.stop ? 'The calculation was cancelled.' : `The calculation failed: ${e && e.message ? e.message : e}`; } finally { run = null; render(); }
+  }
+  function headCard(b) {
+    const FT = getFT(), D = bridge(), job = FT.headJob(lastRes), shown = sim && sim.key === job.key, lines = [];
+    if (job.why) lines.push(el('div', { class: 'fs-card-d' }, `Not possible for this plan: ${job.why}.`));
+    else if (!D) lines.push(el('div', { class: 'fs-card-d' }, 'Needs the desktop app with CalculiX.'));
+    else lines.push(el('div', { class: 'fs-row' }, [
+      el('label', {}, ['Mesh ', el('select', { id: 'ptfMesh', disabled: Boolean(run), onchange: (e) => { simMesh = e.target.value; } }, [['coarse', 'Coarse'], ['medium', 'Medium (slower)']].map(([v, l]) => el('option', { value: v, selected: simMesh === v }, l)))]),
+      run ? el('button', { onclick: () => { run.stop = true; try { Promise.resolve(D.feaCancel(run.id)).catch(() => {}); } catch (e) { /* already over */ } } }, 'Cancel') : el('button', { class: 'fs-pri', onclick: runHead }, 'Press the head'), el('span', { id: 'ptfRun' }, run ? run.text : ''),
+    ]));
+    if (simNote && !run) lines.push(el('div', { class: 'fs-banner risk', style: 'padding:4px 8px;' }, simNote));
+    if (shown) { const cv = el('canvas', { id: 'ptfSim', width: 800, height: 300, class: 'fs-cv', style: 'margin:6px 0;max-width:100%;' }); lines.push(cv, el('div', { class: `fs-banner ${sim.done ? 'warn' : 'risk'}`, style: 'padding:4px 8px;' }, sim.done ? 'Calculated, not proven by a trial.' : 'NOT COMPLETE: do not use this load.'), el('ul', { class: 'fs-checks', style: 'margin:4px 0 0;' }, FT.told(sim, job).map((q) => el('li', {}, q)))); setTimeout(() => FT.paint(cv, sim, job), 0); }
+    return el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [el('div', { class: 'fs-card-t' }, `Head pressed step by step: cone preform, then ${lastRes.part.headShape === 'hex' ? 'hexagon' : 'round head'}${lastRes.part.flangeD > lastRes.part.headD ? ' with flange' : ''} (3D, CalculiX)`), el('div', { class: 'fs-card-d' }, 'One twelfth of the head in stiff tools, cold. Folds, bending to one side and metal going into the shank are not seen.'), ...lines]);
+  }
+
   function render() {
     if (!modal) return;
     const fm = getFM();
     const matKeys = fm.billetKeys();
-    lastRes = optimizeForging(part);
+    lastRes = withWire(optimizeForging(part), chosen); if (!lastRes.chosen) chosen = 0;
     const b = lastRes.best;
     const body = modal.querySelector('#ptfBody');
     body.innerHTML = '';
@@ -400,23 +484,28 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
 
     body.appendChild(el('div', { class: 'fs-row', style: 'margin-bottom:6px;' }, [
       numIn('Head Ø ', 'headD'), numIn('Head H ', 'headH'),
-      numIn('Flange Ø ', 'flangeD'), numIn('Flange H ', 'flangeH'),
-      numIn('Shank Ø ', 'shankD'), numIn('Shank L ', 'shankL'),
+      numIn('Flange Ø ', 'flangeD'), numIn('Flange H ', 'flangeH'), numIn('Flange cone ° ', 'flangeConeDeg', '5'),
+      el('label', { title: 'For example M8, M8x1 or 1/4-20 UNC. The shank then gets the diameter to roll the thread from.' }, ['Thread ', el('input', { id: 'ptfThread', value: part.thread || '', placeholder: 'none', style: 'width:84px;', onchange: (e) => { part.thread = e.target.value; render(); } })]),
+      threadBlank(part.thread) ? el('span', {}, `Shank Ø ${lastRes.part.shankD} (from the thread)`) : numIn('Shank Ø ', 'shankD'), numIn('Shank L ', 'shankL'),
       numIn('Press kN ', 'maxPressKN', '50'), numIn('Friction μ ', 'friction', '0.01'),
     ]));
 
     for (const wmsg of lastRes.warnings) body.appendChild(el('div', { class: 'fs-banner risk', style: 'padding:4px 8px;' }, wmsg));
 
     body.appendChild(el('div', { class: `fs-banner ${b.status.toLowerCase()}` },
-      `Best score of ${lastRes.candidates.length} (${b.status}): wire Ø${b.dWire} × ${b.lBlank} mm (${b.massG} g) · ${b.stations} station(s) (${b.extPasses} ext + ${b.headBlows} head) · Peak ${b.peakForceKN} kN (${b.utilPct}%) · Upset ${b.upsetRatio} · Ring SF ${b.tooling.safetyRing}`));
+      `${lastRes.chosen ? 'Chosen wire, not the best score' : `Best score of ${lastRes.candidates.length}`} (${b.status}): wire Ø${b.dWire} × ${b.lBlank} mm (${b.massG} g) · ${b.stations} station(s) (${b.extPasses} ext + ${b.headBlows} head) · Peak ${b.peakForceKN} kN (${b.utilPct}%) · Upset ${b.upsetRatio} · Ring SF ${b.tooling.safetyRing}`));
 
     const cv = el('canvas', { id: 'ptfCv', width: 640, height: 145, class: 'fs-cv', style: 'margin-bottom:8px;' });
     body.appendChild(cv);
 
     body.appendChild(el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [
       el('div', { class: 'fs-card-t' }, 'Start values for the die: carbide insert in a steel ring'),
-      el('div', { class: 'fs-card-d' }, `Insert ID Ø${b.tooling.insertID} mm / OD Ø${b.tooling.insertOD} mm · Shrink Ring OD Ø${b.tooling.ringOD} mm · Interference δ = ${b.tooling.interferenceMm} mm (P_fit ${b.tooling.pContactMPa} MPa, bore under ${b.tooling.borePressureMPa} MPa: hoop ${b.tooling.netBoreHoopMPa} MPa, ring safety ${b.tooling.safetyRing}) · Punch clearance ${b.tooling.punchClearanceMm} mm · Ejector Ø${b.tooling.ejectorPinD} × ${b.tooling.ejectorStrokeMm} mm stroke${b.headBlows > 1 ? ' · Preform cone: 8 to 12° is usual (not calculated)' : ''}`),
+      el('div', { class: 'fs-card-d' }, `Insert ID Ø${b.tooling.insertID} mm / OD Ø${b.tooling.insertOD} mm · Shrink Ring OD Ø${b.tooling.ringOD} mm · Interference ${b.tooling.interferenceMm} mm on the radius = ${b.tooling.interferenceDiaMm} mm on the diameter (P_fit ${b.tooling.pContactMPa} MPa, bore under ${b.tooling.borePressureMPa} MPa: hoop ${b.tooling.netBoreHoopMPa} MPa, ring safety ${b.tooling.safetyRing}) · Punch clearance ${b.tooling.punchClearanceMm} mm · Ejector Ø${b.tooling.ejectorPinD} × ${b.tooling.ejectorStrokeMm} mm stroke`),
     ]));
+    if (getFT()) {
+      body.appendChild(el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [el('div', { class: 'fs-card-t' }, 'Tools of every station (start values)'), el('ul', { class: 'fs-checks', style: 'margin:4px 0 0;' }, getFT().tools(lastRes).map((t) => el('li', {}, getFT().words(t))))]));
+      body.appendChild(headCard(b));
+    }
     if (b.hexFill) {
       body.appendChild(el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [
         el('div', { class: 'fs-card-t' }, `Hex Corner-Filling Solutions (AF ${b.hexFill.af} → AC Ø${b.hexFill.acrossCornersMm} mm · ${b.hexFill.cornerFillStatus})`),
@@ -425,7 +514,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       ]));
     }
 
-    const rows = lastRes.candidates.slice(0, 6).map((c, i) => el('tr', { class: i === 0 ? 'on' : '' }, [
+    const rows = lastRes.candidates.slice(0, 6).map((c, i) => el('tr', { class: c === b ? 'on' : '', title: 'Click to use this wire', style: 'cursor:pointer;', onclick: () => { chosen = c.dWire; render(); } }, [
       el('td', {}, i === 0 ? '★ 1' : String(i + 1)),
       el('td', {}, `Ø${c.dWire}`), el('td', {}, `${c.lBlank}`), el('td', {}, `${c.massG} g`),
       el('td', {}, `${c.stations}`), el('td', {}, `${c.upsetRatio}`),
@@ -439,6 +528,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
 
     body.appendChild(el('div', { class: 'fs-row' }, [
       el('button', { class: 'fs-pri', onclick: draw2DToDrawing }, 'Draw Stages in 2D'),
+      el('button', { class: 'fs-pri', onclick: drawTools }, 'Draw Tools in 2D'),
       el('button', { class: 'fs-pri', onclick: () => {
         if (typeof window !== 'undefined' && window.FormingStudio && window.FormingStudio.openModal && W() && W().doc) {
           W().doc.formingProject = window.FormingStudio.sanitizeProject(b.project);
@@ -447,13 +537,13 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       } }, 'Open in FORMINGSTUDIO'),
       el('button', { title: b.finish.reduction > getFD().MAX_AXISYM_REDUCTION ? 'The 2D solver model was checked up to 75% height reduction' : 'The finishing blow between flat dies', disabled: b.finish.reduction > getFD().MAX_AXISYM_REDUCTION, onclick: () => downloadFile('cadora-finish-heading.inp', getFD().buildAxisymDeck(b.finish), 'text/plain') }, 'Export finishing blow .inp'),
       el('button', { onclick: () => downloadFile('cadora-forge-opt.csv', reportCSV(lastRes), 'text/csv;charset=utf-8') }, 'Export CSV'),
-      el('button', { onclick: () => downloadFile('cadora-forge-opt.html', reportHTML(lastRes), 'text/html;charset=utf-8') }, 'Export HTML'),
+      el('button', { onclick: () => downloadFile('cadora-forge-opt.html', reportHTML(lastRes, sim), 'text/html;charset=utf-8') }, 'Export HTML'),
     ]));
 
     setTimeout(() => drawStageStrip(cv, lastRes), 0);
   }
 
-  function closeModal() { if (modal) { modal.remove(); modal = null; } }
+  function closeModal() { if (run) { run.stop = true; const D = bridge(); if (D) Promise.resolve(D.feaCancel(run.id)).catch(() => {}); } if (modal) { modal.remove(); modal = null; } }
   function openModal() {
     if (modal) { render(); return; }
     const hd = el('div', { class: 'fs-hd' }, [
@@ -477,7 +567,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     Object.assign(Commands.aliases, { AUTOFORGE: 'PARTTOFORGE', FORGEOPT: 'PARTTOFORGE', BLANKOPT: 'PARTTOFORGE' });
   }
 
-  return { DEFAULT_PART, STD_WIRES, sanitizePart, partVolumes, analyzeHexFill, optimizeShrinkFit, optimizeForging, analyzeSolidInfo, reportCSV, reportHTML, openModal, closeModal };
+  return { DEFAULT_PART, STD_WIRES, threadBlank, coneFor, withWire, sanitizePart, partVolumes, analyzeHexFill, optimizeShrinkFit, optimizeForging, analyzeSolidInfo, reportCSV, reportHTML, openModal, closeModal };
 })();
 
 if (typeof module !== 'undefined') module.exports = PartToForge;
