@@ -78,15 +78,17 @@ Solved with CalculiX 2.21 (cylinder) and 2.24 (hexagon), contact face to face, m
 | Case | Result | Compared with |
 |---|---|---|
 | Cylinder Ø10 × 15, 30 % between flat dies | 55.9 kN | 57.4 kN from the round 2D model: -3 % |
-| Hexagon 16 with flange, wire Ø14: cone preform, coarse and medium mesh | 69 and 69 kN | each other |
+| Hexagon 16 with flange, wire Ø14: cone preform, coarse and medium mesh | 69 and 70 kN | each other: 1 % |
 | the same, finish blow at 95 % of the stroke | 273 kN coarse, 268 kN medium | each other: 2 % |
-| the same, end of the stroke | 485 kN coarse, 443 kN medium | each other: 9 % |
-| the same, coarse, with a contact 2.5 times as stiff | 315 kN at 95 %, 570 kN at the end | 15 % and 18 % more |
-| the same, flange on the flats and at the edge | Ø22.7 and 21.6 coarse, Ø23.3 and 21.5 medium | each other: 0.6 mm |
+| the same, end of the stroke | 481 kN coarse, 448 kN medium | each other: 7 % |
+| the same, coarse, with a contact 2.5 times as stiff | 315 kN at 95 %, 563 kN at the end | 15 % and 17 % more |
+| the same, coarse, with a contact 17 times as stiff | 367 kN at 95 %, 603 kN at the end | 34 % and 25 % more |
+| the same, flange on the flats and at the edge | Ø22.7 and 21.7 coarse, Ø23.4 and 21.6 medium | each other: 0.7 mm |
 
-- These rows are of v1.2.187. **Before, every new mesh gave each plane through the axis the same amount of metal.** In a hexagon there is more towards an edge, so metal was taken from the edges and given to the flats: up to 16 % of an edge plane in one test shape. Edges and flange came out too empty at the edge and too wide over the flats. For a hexagon 10 with flange the flange is now Ø14.8 over the flats and 13.0 at the edge, before 15.8 and 12.8; the load at 95 % of the stroke 87 kN, before 92.
+- These rows are of v1.2.188. The load depends on the stiffness of the contact, which is a setting of the calculation and not a measured value: take it as a range, not as a number.
+- **Up to v1.2.186 every new mesh gave each plane through the axis the same amount of metal.** In a hexagon there is more towards an edge, so metal was taken from the edges and given to the flats: up to 16 % of an edge plane in one test shape. Edges and flange came out too empty at the edge and too wide over the flats. For a hexagon 10 with flange the flange is now Ø14.8 over the flats and 13.0 at the edge, before 15.8 and 12.8; the load at 95 % of the stroke 87 kN, before 92.
 - The metal keeps its volume within 0.3 % in the new meshes. The solver itself loses up to 0.8 % in the last step, where the metal is pressed a little into the walls or against them. Gaps in the last corners of that size cannot be told from a full cavity.
-- In the last step some elements were turned over or very skew in both meshes, so the end load is only a rough value.
+- Up to v1.2.187 new meshes could hold turned over elements at the inner corner between head and flange. Since v1.2.188 the smallest angle in the new meshes of 108 tried head shapes is 17 degrees. After the last step of the solver itself it was 19 to 29 degrees in the heads above, but only 6 with a flat flange, so the end load stays a rough value.
 - An older round model of our own gave 103 kN for a comparable round head. Its load broke down in the very small last steps, so it is not used as proof.
 - No case was compared with a press trial.
 

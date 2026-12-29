@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.188
+- ***Press the head*: new meshes no longer fold over at the inner corner between head and flange.** With a finer mesh a blow could stop there before its end. The elements now stay apart at such corners. Tried with 108 head shapes (flat and conical flanges, small and large roots): the old method had a turned over or nearly flat element in all of them, the new one in none. The loads of the heads solved again stay the same at 95 % of the stroke and differ by up to 4 % at its end. The solver can still bend elements strongly within the last step; the result says so when it happens.
+- **A blow now begins where the punch first touches the head, wherever that is.** Before, only the middle of the head was looked at. The cone preforms that `PARTTOFORGE` plans touch there first, so their results do not change; it matters for preforms that already have a collar.
+- **The note about the load is more careful:** a much stiffer contact gave up to a third more load, at 95 % of the stroke too. It said a quarter, for the end only.
+
 ## v1.2.187
 - **Forming Studio, 2D and 3D FEA and *Press the head* on older Windows builds of CalculiX: the results were read wrongly, by Cadora, not calculated wrongly.** Those builds write positive numbers side by side without a blank, and Cadora took the first digit of the next number for a part of the exponent. This stopped *Run 2D FEA* at 1 or 2 % of the stroke and gave heights after springback of thousands of kilometres. Repeated here with the same faulty numbers, corrected, and both stages concerned now go to the end. The reason given with v1.2.186 (a solver that does not recover from a repeated step) was wrong.
 - **A springback result with senseless numbers is no longer shown in green.**

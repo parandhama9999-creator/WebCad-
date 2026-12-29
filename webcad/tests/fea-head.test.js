@@ -20,6 +20,21 @@ let fails = 0, n = 0; const ok = (name, c, more = '') => { n++; if (!c) { fails+
   ok('hexagon with large edge radius keeps its flats', [0, 0.05, 0.1, 0.15].every((t) => near(H.hexR(16, 3.5, t), 8 / Math.cos(t), 1e-9)));
   const e = { ...b, planes: b.planes.map((q) => ({ p: q.p, e: q.p.map(([x, z]) => 0.1 * x + 0.02 * z) })) }, f = H.renew(e, 0.7, H.volume(e), lines); ok('the strain goes along to its place', f.planes[2].p.every(([x, z], i) => near(f.planes[2].e[i], 0.1 * x + 0.02 * z, 0.02)));
 
+  /* a collar with a sharp inner corner under a narrower body: the elements there must not fold over */
+  { const hat = { ...H.blank(10, 12, 12, 24, 5) }, line = (t) => { const w = H.hexR(12, 0.3, t); return [[0, 0], [9, 0], [9, 2.4], [w + 0.1, 3.4], [w, 3.6], [w, 9], [0, 9]]; };
+    const along = (l, n) => { const c = [0]; for (let i = 1; i < l.length; i++) c.push(c[i - 1] + Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1])); return Array.from({ length: n + 1 }, (_, k) => { const x = (c[c.length - 1] * k) / n; let i = 1; while (i < c.length - 1 && c[i] < x) i++; const t = (x - c[i - 1]) / (c[i] - c[i - 1]); return [0, 1].map((d) => l[i - 1][d] + t * (l[i][d] - l[i - 1][d])); }); };
+    hat.planes = hat.planes.map((q, j) => { const l = line((H.SECTOR * j) / 5), side = along(l.slice(1, 6), 24), p = q.p.map((x) => x.slice()); for (let k = 0; k <= 24; k++) for (let i = 0; i <= 12; i++) p[i + k * 13] = [(side[k][0] * i) / 12, side[k][1]]; return { p, e: q.e }; });
+    const again = H.renew(hat, 0.55, H.volume(hat), () => []); ok('no element folds over at an inner corner', H.skew(again) > 5, H.skew(again)); ok('and the volume stays', near(H.volume(again) / H.volume(hat), 1, 2e-3), H.volume(again) / H.volume(hat));
+    /* the same for flat and conical flanges, small and large roots */
+    const least = [[10, 0, 0.1, 1.5], [16, 0, 0.3, 1.5], [16, 10, 0.3, 1.5], [24, 0, 0.6, 1.3], [16, 25, 0.3, 1.4]].map(([size, cone, rootR, wide]) => {
+      const q = { hex: true, size, edgeR: 0.3, depth: size * 0.5, chamfer: size * 0.94, rim: 0, cone, rootR, flangeD: size * wide, outer: size * 0.9 }, shape = H.blank(size, size, 8, 120, 3);
+      shape.planes = shape.planes.map((pl, j) => { const o = H.headPunch(q)((H.SECTOR * j) / 3).map(([r, z]) => [r, z + size * 0.1]).slice(1), side = along([[(size * wide) / 2, 0], ...o.slice(0, -1)], 120), p = pl.p.map((x) => x.slice()); for (let k = 0; k <= 120; k++) for (let i = 0; i <= 8; i++) p[i + k * 9] = [(side[k][0] * i) / 8, side[k][1]]; return { p, e: pl.e }; });
+      return H.skew(H.renew(shape, H.MESH.coarse.h * Math.cbrt(H.volume(shape)), H.volume(shape), () => [])); });
+    ok('nor under flat and conical flanges', least.every((x) => x > 10), least.map((x) => x.toFixed(0)).join());
+    /* a punch whose flange meets the collar before its top meets the head */
+    const deep = (t) => { const w = H.hexR(12.6, 0.3, t); return [[9.5, 0], [w, 1.2], [w, 7.6], [0, 7.6]]; }, high = H.firstTouch(hat, deep); ok('the blow begins where the punch first touches, not at the axis', high > 9 - 7.6 + 0.2 && high <= 2.4 + 0.3, high);
+    ok('a flat punch touches at the top', near(H.firstTouch(H.blank(10, 15, 8, 18, 5), () => [[14, 0], [7, 0], [0, 0]]), 15, 1e-9)); }
+
   /* the text for the solver */
   const job = { friction: 0.1, outer: 12, mat: { K: 600, n: 0.2, E: 210000, nu: 0.3 } }, q = H.deck(b, () => [[12, 0], [6, 0], [0, 0]], 15, 0.5, job), at = new Map(); let sec = '';
   for (const l of q.text.split('\n')) { if (l[0] === '*') sec = l; else if (/^\*NODE, /.test(sec)) { const v = l.split(',').map(Number); at.set(v[0], v.slice(1)); } }

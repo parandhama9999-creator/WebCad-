@@ -13,7 +13,7 @@ const FeaHead = (() => {
   const load = (g, f) => { if (typeof window !== 'undefined' && window[g]) return window[g]; try { if (typeof require !== 'undefined') return require(f); } catch (e) { /* not there */ } return null; };
   const Mats = load('FeaMaterials', './fea-materials.js');
   const PACE = [[0.1, 0.1], [0.01, 0.05], [0.03, 0.2]];      // first and longest step of a job. Which pace gets through without repeated steps differs from job to job: so they take turns
-  const STIFF = [60000, 60000, 100000, 150000, 40000, 30000];      // of the contact, MPa per mm: the load hardly depends on it, but one of them often gets through a step where another does not
+  const STIFF = [60000, 60000, 100000, 150000, 40000, 30000];      // of the contact, MPa per mm. A much stiffer contact gave up to a third more load (docs/FEA-VALIDATION.md); one of them often gets through a step where another does not
   const SECTOR = Math.PI / 6, COPIES = 12, MESH = { coarse: { h: 0.075, layers: 5 }, medium: { h: 0.058, layers: 6 }, fine: { h: 0.045, layers: 8 } };
 
   /* ---------------- outlines of the punch: [r, z] from the outside to the axis, z from the face of the punch upwards ---------------- */
@@ -54,7 +54,32 @@ const FeaHead = (() => {
       const x = i / nr, y = k / nz, B = bottom[i], T = top[i], S = side[k], A = [0, lerp(z0, z1, y)], c = [bottom[0], bottom[nr], top[0], top[nr]];
       P[i + k * N] = [0, 1].map((d) => (1 - y) * B[d] + y * T[d] + (1 - x) * A[d] + x * S[d] - ((1 - x) * (1 - y) * c[0][d] + x * (1 - y) * c[1][d] + (1 - x) * y * c[2][d] + x * y * c[3][d]));
     }
-    for (let round = 0; round < 60; round++) for (let k = 1; k < nz; k++) { P[k * N] = [0, (P[(k - 1) * N][1] + P[(k + 1) * N][1] + P[1 + k * N][1]) / 3]; for (let i = 1; i < nr; i++) { const q = i + k * N, a = P[q - 1], b = P[q + 1], c = P[q - N], d = P[q + N]; P[q] = [(a[0] + b[0] + c[0] + d[0]) / 4, (a[1] + b[1] + c[1] + d[1]) / 4]; } }
+    /* elliptic: the lines keep apart at an inner corner too, where a plain mean of the neighbours folds the elements over */
+    for (let round = 0; round < 200; round++) for (let k = 1; k < nz; k++) {
+      P[k * N] = [0, (P[(k - 1) * N][1] + P[(k + 1) * N][1] + P[1 + k * N][1]) / 3];
+      for (let i = 1; i < nr; i++) {
+        const q = i + k * N, a = P[q - 1], b = P[q + 1], c = P[q - N], d = P[q + N], xr = (b[0] - a[0]) / 2, xz = (b[1] - a[1]) / 2, yr = (d[0] - c[0]) / 2, yz = (d[1] - c[1]) / 2, A = yr * yr + yz * yz, B = xr * yr + xz * yz, C = xr * xr + xz * xz, w = 2 * (A + C) || 1;
+        P[q] = [0, 1].map((m) => (A * (a[m] + b[m]) + C * (c[m] + d[m]) - (B / 2) * (P[q + N + 1][m] - P[q + N - 1][m] - P[q - N + 1][m] + P[q - N - 1][m])) / w);
+      }
+    }
+    /* if elements are still sharp or turned over: all inner nodes together towards square elements. The cost of a corner is (u2 + v2) / area, with a soft
+     * floor under the area, so that a turned over element is costly but finite and finds its way back */
+    const quad = (i, k) => { const a = i + k * N; return [P[a], P[a + 1], P[a + 1 + N], P[a + N]]; };
+    const corner = (c, q) => { const o = c[q], n = c[(q + 1) & 3], l = c[(q + 3) & 3], a = n[0] - o[0], b = n[1] - o[1], e = l[0] - o[0], g = l[1] - o[1]; return [a * a + b * b, e * e + g * g, a * g - b * e]; };
+    const worst = () => { let m = 1; for (let k = 0; k < nz; k++) for (let i = 0; i < nr; i++) { const c = quad(i, k); for (let q = 0; q < 4; q++) { const [u, v, d] = corner(c, q); m = Math.min(m, d / (Math.sqrt(u * v) || 1e-30)); } } return m; };
+    if (worst() < 0.35) {
+      let mean = 0; for (let k = 0; k < nz; k++) for (let i = 0; i < nr; i++) mean += corner(quad(i, k), 0)[2] / (nr * nz); mean = Math.abs(mean) || 1e-6;
+      let floor = 0.1 * mean, reach = 0.35 * Math.sqrt(mean);
+      const cost = (i, k) => { let m = 0; for (let y = k - 1; y <= k; y++) for (let x = i - 1; x <= i; x++) { const c = quad(x, y); for (let q = 0; q < 4; q++) { const [u, v, d] = corner(c, q), t = (u + v) / (d + Math.sqrt(d * d + 4 * floor * floor)); m += t * t; } } return m; };
+      for (let round = 0; round < 90; round++) {
+        for (let k = 1; k < nz; k++) for (let i = 1; i < nr; i++) {
+          const q = i + k * N; let at = P[q], best = cost(i, k);
+          for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) { const to = [at[0] + reach * x, at[1] + reach * z]; if (to[0] <= 1e-6) continue; P[q] = to; const c = cost(i, k); if (c < best) { best = c; at = to; } }
+          P[q] = at;
+        }
+        if (round % 15 === 14) { reach *= 0.5; floor *= 0.35; }
+      }
+    }
     return P;
   }
   const sideOf = (b, pl) => ({ bottom: pl.p.slice(0, b.nr + 1), side: Array.from({ length: b.nz + 1 }, (_, k) => pl.p[b.nr + k * (b.nr + 1)]), top: pl.p.slice(b.nz * (b.nr + 1)) });
@@ -162,10 +187,24 @@ const FeaHead = (() => {
     return { nr: b.nr, nz: b.nz, planes: th.map((t, j) => { const p = [], e = []; for (let q = 0; q < S; q++) { let o; if (q % (b.nr + 1) === 0) o = { ...P[0][q], r: 0 }; else if (j === 0 || j === layers) o = P[j][q]; else { let a = 0; while (a < layers - 1 && P[a + 1][q].t < t) a++; const A = P[a][q], B = P[a + 1][q], w = Math.abs(B.t - A.t) > 1e-9 ? Math.max(0, Math.min(1, (t - A.t) / (B.t - A.t))) : 0; o = { r: lerp(A.r, B.r, w), z: lerp(A.z, B.z, w), e: lerp(A.e, B.e, w) }; } p.push([o.r, o.z]); e.push(o.e); } return { p, e }; }) };
   }
 
+  /* height of the punch's rim at its first touch, looked for over the whole head and not only at the axis */
+  function firstTouch(body, punch) {
+    const n = body.planes.length - 1, slack = 0.018 * Math.max(...body.planes.flatMap((pl) => pl.p.map((q) => q[0]))); let m = 0;
+    body.planes.forEach((pl, j) => {
+      const o = punch((SECTOR * j) / n);
+      for (const [r0, h] of outline(body, pl)) {
+        const r = Math.max(0, r0 - slack); let z = -Infinity;
+        for (let i = 1; i < o.length; i++) { const [a, b] = [o[i - 1], o[i]], lo = Math.min(a[0], b[0]), hi = Math.max(a[0], b[0]); if (r < lo - 1e-9 || r > hi + 1e-9) continue; z = Math.max(z, hi - lo < 1e-6 ? Math.max(a[1], b[1]) : lerp(a[1], b[1], (r - a[0]) / (b[0] - a[0]))); }
+        if (z > -Infinity) m = Math.max(m, h - z);
+      }
+    });
+    return m;
+  }
+
   /* One blow. body: what is pressed; punch(t): outline; height: how high the head is when the punch has arrived (cavity depth + gap).
    * job: { matKey, friction, mesh, outer }. Answers { body, force: [[way, kN]…], reached (0…1), steps } */
   async function blow(body, punch, depth, gap, job, solve, say = () => {}) {
-    const row = Mats.get(job.matKey), base = Mats.flowRow(job.matKey), J = { ...job, mat: { K: base.K, n: base.n, E: row.E, nu: row.nu } }, G = MESH[job.mesh] || MESH.coarse, want = volume(body), top = Math.max(...body.planes[0].p.map((q) => q[1])), stroke = top - depth - gap, size = G.h * Math.cbrt(want) * 1.0, force = [], frames = [{ way: 0, body }];
+    const row = Mats.get(job.matKey), base = Mats.flowRow(job.matKey), J = { ...job, mat: { K: base.K, n: base.n, E: row.E, nu: row.nu } }, G = MESH[job.mesh] || MESH.coarse, want = volume(body), top = firstTouch(body, punch) + depth, stroke = top - depth - gap, size = G.h * Math.cbrt(want) * 1.0, force = [], frames = [{ way: 0, body }];
     const order = job.order || STIFF, used = []; let lead = 0, s = 0, b = body, step = 0.05, fails = 0, n = 0, worst = 90; if (!(stroke > 0)) throw new Error('The punch does not touch the metal before it arrives.');
     while (s < stroke - 1e-6 && n < 120 && fails < 6) {
       n++; const z0 = top - depth - s, lines = (t) => [punch(t).map(([r, z]) => [r, z + z0]), [[0, 0], [job.outer, 0]]];
@@ -192,7 +231,7 @@ const FeaHead = (() => {
     return { corners: 2 * wide(last[lay], lo + gap, hi + gap), flats: 2 * wide(last[0], lo + gap, hi + gap), cavity: 2 * (q.hex ? hexR(q.size, q.edgeR || 0, SECTOR) : q.size / 2), flange: last.map((pl) => 2 * wide(pl, ...all)), strain: Math.max(...last.flatMap((pl) => pl.e)) };
   }
 
-  return { SECTOR, COPIES, MESH, conePunch, headPunch, hexR, blank, renew, volume, outline, skew, deck, moved, blow, measure };
+  return { SECTOR, COPIES, MESH, conePunch, headPunch, hexR, blank, renew, volume, outline, skew, deck, moved, firstTouch, blow, measure };
 })();
 
 if (typeof module !== 'undefined') module.exports = FeaHead;
