@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.185
+- **`PARTTOFORGE`, hexagon notes corrected:** with a wire too thick for the hexagon they still said GOOD and named a preform wider than the hexagon, although the plan above was marked RISK. Now they say that it does not fit, how thin the wire must be, and to check the shank diameter. For all other parts the notes name the same preform as the station, and the estimated corner pressure follows from it.
+
 ## v1.2.184
 **PARTTOFORGE presses the head step by step, gives the tools of every station, and the solver no longer gives up at the start.**
 - **Press the head** (desktop app with CalculiX): cone preform and finish blow, hexagon or round head, with or without flange, solved in 3D on one twelfth of the head with new elements after every step. Shows the sections, the load, how far the edges and the flange are filled. About half a minute with the coarse mesh, some minutes with the medium one. **The load at the end of the stroke is a rough value:** between two contact settings it differed by about a fifth. Folds, bending, heat and metal going into the shank are not seen. A blow that does not reach the end is marked and gives no result.

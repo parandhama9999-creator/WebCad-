@@ -80,4 +80,16 @@ ok('nothing is called verified', !/best verified|verified design|optimal/i.test(
   ok('hex HTML report includes AC corner notes without forbidden claim words', hexHtml.includes('Hex Corner-Filling Notes') && !/best verified|verified design|optimal/i.test(hexHtml));
 }
 
+/* 10. A wire that does not go into the hexagon is called so in the hexagon notes as well, and no preform is wider than the hexagon */
+{
+  const thick = PTF.optimizeForging({ matKey: 'C1018', headShape: 'hex', headD: 16, headH: 8, flangeD: 22, flangeH: 2, shankD: 15.5, shankL: 30 }), q = thick.best;
+  ok('thick shank: RISK and no GOOD beside it', q.status === 'RISK' && q.hexFill.cornerFillStatus === 'WIRE_TOO_THICK' && thick.candidates.every((c) => c.hexFill.cornerFillStatus === 'WIRE_TOO_THICK'));
+  ok('it says what to change', /thinner than Ø14\.60/.test(q.hexFill.solutions[0]) && /check the shank diameter/.test(q.hexFill.solutions[1]) && /WIRE TOO THICK/.test(PTF.reportHTML(thick)) && !/GOOD/.test(PTF.reportHTML(thick)));
+  for (const s of [{ headD: 16, headH: 8, flangeD: 22, flangeH: 2, shankD: 9 }, { headD: 24, headH: 12, flangeD: 0, shankD: 14 }]) for (const c of PTF.optimizeForging({ matKey: 'C1018', headShape: 'hex', shankL: 30, ...s }).candidates) {
+    const cone = c.stages.filter((x) => x.cone).pop(); ok(`preform of the notes goes into the hexagon, wire ${c.dWire}`, c.hexFill.recommendedPreformD <= s.headD * (c.headBlows > 1 ? 0.94 : 0.99) + 0.006 && c.hexFill.radialTravelMm > 0);
+    if (cone) ok(`notes and station say the same preform, wire ${c.dWire}`, near(cone.cone.big, c.hexFill.recommendedPreformD, 0.002));
+    ok(`thick wire: notes and violations agree, wire ${c.dWire}`, c.hexFill.tooThick === c.violations.some((v) => /too thick/.test(v)));
+  }
+}
+
 console.log(`part-to-forge: ${passed} assertions passed`);

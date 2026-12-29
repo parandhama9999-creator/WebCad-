@@ -135,12 +135,14 @@ const PartToForge = (() => {
   }
 
   /* Hex-head corner-filling analysis & die remedies (rules only; closed-cavity pressure is higher than flat upsetting) */
-  function analyzeHexFill(part, dWire, flatPressureMPa, headBlows) {
+  function analyzeHexFill(part, dWire, flatPressureMPa, headBlows, preformD = 0) {
     const p = sanitizePart(part);
     const af = p.headD;
     const ac = +(af * 2 / Math.sqrt(3)).toFixed(2);
     const hHex = Math.max(0.5, p.headH);
-    const recommendedPreformD = +Math.max(dWire * 1.05, Math.min(ac * 0.92, af * 0.94)).toFixed(2);
+    /* the preform has to go into the hexagon: never wider than 94 % across flats. preformD: the cone of this plan.
+     * In one blow there is no preform, the wire itself has to go in */
+    const single = headBlows < 2, widest = single ? af * 0.99 : af * 0.94, thickest = single ? widest : widest / 1.03, tooThick = dWire >= thickest, recommendedPreformD = +(single && !tooThick ? dWire : Math.min(preformD || widest, widest)).toFixed(2);
     const radialTravelMm = Math.max(0, (ac - recommendedPreformD) * 0.5);
     const cornerFilletMinMm = +clamp(af * 0.04, 0.35, 2.5).toFixed(2);
     const ventHoleMm = +clamp(af * 0.08, 0.8, 2.0).toFixed(1);
@@ -150,21 +152,25 @@ const PartToForge = (() => {
     const extraVolVsCylPct = +(((Math.sqrt(3) / 2) / (Math.PI / 4) - 1) * 100).toFixed(1);
     const needsButtonPreform = headBlows < 2 && (ac / Math.max(1, dWire) > 1.38 || p.flangeD > 0);
     let cornerFillStatus = 'GOOD';
-    if (cornerFillPressureMPa > 2400) cornerFillStatus = 'HIGH_CORNER_PRESSURE';
+    if (tooThick) cornerFillStatus = 'WIRE_TOO_THICK';
+    else if (cornerFillPressureMPa > 2400) cornerFillStatus = 'HIGH_CORNER_PRESSURE';
     else if (needsButtonPreform || ac / Math.max(1, dWire) > 1.5) cornerFillStatus = 'PREFORM_NEEDED';
-    const solutions = [
+    const solutions = tooThick ? [
+      `The wire Ø${+dWire.toFixed(2)} does not go into the hexagon${single ? '' : `: a preform may be at most Ø${recommendedPreformD} mm wide`}. It must be thinner than Ø${thickest.toFixed(2)} mm.`,
+      p.shankD >= thickest ? `The shank Ø${p.shankD} is too thick for a head of ${af} mm across flats: check the shank diameter and the head size.` : 'Take a thinner wire from the list.',
+    ] : [
       `Size carbide insert bore for AC Ø${ac} mm (not AF Ø${af} mm) and add ${extraVolVsCylPct}% hex corner volume to blank.`,
-      `Form a cone preform, at most Ø${recommendedPreformD} mm wide so that it goes into the hexagon; corners then need ${radialTravelMm.toFixed(2)} mm radial flow.`,
+      single ? `One blow, no preform: the wire Ø${recommendedPreformD} goes straight into the hexagon; corners need ${radialTravelMm.toFixed(2)} mm radial flow.` : `Form a cone preform Ø${recommendedPreformD} mm wide at the die (at most Ø${widest.toFixed(2)} goes into the hexagon); corners then need ${radialTravelMm.toFixed(2)} mm radial flow.`,
       `Keep hex corner fillet radius ≥ R${cornerFilletMinMm} mm (sharp corners trap air and overload edges).`,
       `Drill ${ventHoleMm} mm vent hole(s) in upper hex punch to bleed trapped air/lube out of corners.`,
     ];
-    if (cornerFillPressureMPa > 2200) {
+    if (!tooThick && cornerFillPressureMPa > 2200) {
       solutions.push(`High corner pressure (${cornerFillPressureMPa} MPa): use double shrink ring, oxalate/MoS2 coating, or warm heading.`);
     }
     return {
       af, acrossCornersMm: ac, recommendedPreformD, radialTravelMm: +radialTravelMm.toFixed(2),
       cornerFilletMinMm, ventHoleMm, cornerFactor, cornerFillPressureMPa, extraVolVsCylPct,
-      needsButtonPreform, cornerFillStatus, solutions,
+      needsButtonPreform, tooThick, cornerFillStatus, solutions,
     };
   }
 
@@ -208,7 +214,7 @@ const PartToForge = (() => {
     const project = { name: `${part.name} (proposal)`, template: headBlows >= 2 ? 'twoBlow' : 'heading', d0: dWire, l0: lBlank, heldMm: lShank, matKey: part.matKey, tempC: part.tempC, tooling: [], stages: plan.map(({ cone, ...q }) => q) };
     const sum = FS.calcMultiStage(project), stages = [{ station: 1, name: 'Cutoff Blank', kind: 'cutoff', d: +dWire.toFixed(2), h: +lBlank.toFixed(2), segs: [{ d: dWire, l: lBlank }], forceKN: 0, pressureMPa: 0 }];
     sum.stages.forEach((q, i) => stages.push({ station: i + 2, name: q.name, kind: plan[i].kind, cone: plan[i].cone || null, d: +q.outD.toFixed(2), h: +q.outH.toFixed(2), segs: q.segs, reductionPct: +q.areaRedPct.toFixed(1), forceKN: +q.peakForceKN.toFixed(1), pressureMPa: +q.diePressureMPa.toFixed(1), meanMPa: +q.avgPressureMPa.toFixed(1) }));
-    const hexFill = part.headShape === 'hex' ? analyzeHexFill(part, dWire, sum.stages[sum.stages.length - 1].diePressureMPa, headBlows) : null;
+    const hexFill = part.headShape === 'hex' ? analyzeHexFill(part, dWire, sum.stages[sum.stages.length - 1].diePressureMPa, headBlows, coneEnd ? coneEnd.big : 0) : null;
     const peakForceKN = Math.max(...sum.stages.map((q) => q.peakForceKN)) , peakPressureMPa = Math.max(...sum.stages.map((q) => q.diePressureMPa), hexFill ? hexFill.cornerFillPressureMPa : 0), strain = Math.max(...sum.stages.map((q) => q.maxStrain)), utilPct = (peakForceKN / part.maxPressKN) * 100;
 
     /* the die that is worked hardest: the container of the first extrusion, or the head cavity. The mean punch pressure is
@@ -222,7 +228,7 @@ const PartToForge = (() => {
     if (upsetRatio > 6.5) violations.push(`Upset ratio ${upsetRatio.toFixed(2)} > 6.5`);
     if (red > 0.85) violations.push(`Height reduction ${(red * 100).toFixed(0)}% in one blow > 85%`);
     if (hEnd > lHead) violations.push('The wire is thicker than the head');
-    if (headBlows > 1 && part.headD * 0.94 <= dWire) violations.push('The wire is too thick to go into the finish punch');
+    if (hexFill ? hexFill.tooThick : headBlows > 1 && part.headD * 0.94 <= dWire) violations.push('The wire is too thick to go into the finish punch');
     if (shrink.status === 'RISK') violations.push(shrink.netBoreHoopMPa > 300 ? `Tension of ${shrink.netBoreHoopMPa.toFixed(0)} MPa in the carbide insert` : `Shrink ring: safety ${shrink.safetyRing} < 1.1`);
     const matCost = (massG / 1000) * (mat.costKg || 1.15), score = violations.length * 10000 + stations * 120 + (utilPct > 85 ? (utilPct - 85) * 25 + 119 : utilPct * 1.4) + peakPressureMPa * 0.08 + upsetRatio * 18 + (shrink.status === 'WARN' ? 120 : 0) + (totalExtRed > 0.65 ? 150 : 0) + matCost * 20;      // two extrusions in a row: often annealed in between, so a second blow comes first
     const status = violations.length ? 'RISK' : (utilPct > 85 || shrink.status === 'WARN' || part.symmetryScore < 0.75) ? 'WARN' : 'PASS';
@@ -334,7 +340,7 @@ const PartToForge = (() => {
       </tr>`).join('');
     const stages = res.best.stages.map((s) => `<li><b>Station ${s.station} — ${esc(s.name)}:</b> ${sizeOf(s)}${s.forceKN ? ` (${s.forceKN} kN, ${s.pressureMPa} MPa)` : ''}</li>`).join('');
     const hexHtml = res.best.hexFill
-      ? `<h3>Hex Corner-Filling Notes (AC Ø${res.best.hexFill.acrossCornersMm} mm · ${esc(res.best.hexFill.cornerFillStatus)})</h3><ul>${res.best.hexFill.solutions.map((q) => `<li>${esc(q)}</li>`).join('')}</ul>`
+      ? `<h3>Hex Corner-Filling Notes (AC Ø${res.best.hexFill.acrossCornersMm} mm · ${esc(res.best.hexFill.cornerFillStatus.replace(/_/g, ' '))})</h3><ul>${res.best.hexFill.solutions.map((q) => `<li>${esc(q)}</li>`).join('')}</ul>`
       : '';
     return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(res.part.name)} — Forging Plan (proposal)</title>
 <style>body{font-family:system-ui,Segoe UI,Arial,sans-serif;color:#111;background:#fff;margin:28px;line-height:1.4;}
@@ -508,8 +514,8 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     }
     if (b.hexFill) {
       body.appendChild(el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [
-        el('div', { class: 'fs-card-t' }, `Hex Corner-Filling Solutions (AF ${b.hexFill.af} → AC Ø${b.hexFill.acrossCornersMm} mm · ${b.hexFill.cornerFillStatus})`),
-        el('div', { class: 'fs-card-d' }, `Preform button Ø${b.hexFill.recommendedPreformD} mm · Corner flow ${b.hexFill.radialTravelMm} mm · Est. corner pressure ${b.hexFill.cornerFillPressureMPa} MPa (${b.hexFill.cornerFactor}× flat) · Min fillet R${b.hexFill.cornerFilletMinMm} mm · Vent hole Ø${b.hexFill.ventHoleMm} mm`),
+        el('div', { class: 'fs-card-t' }, `Hex Corner-Filling ${b.hexFill.tooThick ? 'not possible' : 'Solutions'} (AF ${b.hexFill.af} → AC Ø${b.hexFill.acrossCornersMm} mm · ${b.hexFill.cornerFillStatus.replace(/_/g, ' ')})`),
+        b.hexFill.tooThick ? null : el('div', { class: 'fs-card-d' }, `${b.headBlows > 1 ? 'Preform' : 'Wire'} Ø${b.hexFill.recommendedPreformD} mm · Corner flow ${b.hexFill.radialTravelMm} mm · Est. corner pressure ${b.hexFill.cornerFillPressureMPa} MPa (${b.hexFill.cornerFactor}× flat) · Min fillet R${b.hexFill.cornerFilletMinMm} mm · Vent hole Ø${b.hexFill.ventHoleMm} mm`),
         el('ul', { class: 'fs-checks', style: 'margin:4px 0 0;' }, b.hexFill.solutions.map((txt) => el('li', {}, txt))),
       ]));
     }
