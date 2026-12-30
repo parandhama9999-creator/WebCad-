@@ -20,30 +20,37 @@ const FeaMaterials = (() => {
     C1022:     { key: 'C1022',     group: 'Carbon',    name: 'Carbon Steel 1022 (CHQ)',   E: 205000, nu: 0.29, rho: 7.86, k: 51,   cp: 486, alpha: 1.2e-5, K: 580,  n: 0.24, A: 350, B: 520, jcn: 0.26, C: 0.020, m: 1.00, Tm: 1500, Ccrit: 0.68, hv: 145, costKg: 1.22, color: '#0284c7' },
     C1035:     { key: 'C1035',     group: 'Carbon',    name: 'Carbon Steel 1035',         E: 205000, nu: 0.29, rho: 7.85, k: 49,   cp: 486, alpha: 1.15e-5,K: 660,  n: 0.22, A: 420, B: 560, jcn: 0.25, C: 0.018, m: 1.00, Tm: 1495, Ccrit: 0.58, hv: 165, costKg: 1.32, color: '#0369a1' },
     C1045:     { key: 'C1045',     group: 'Carbon',    name: 'Carbon Steel 1045',         E: 206000, nu: 0.29, rho: 7.85, k: 49.8, cp: 486, alpha: 1.12e-5,K: 760,  n: 0.19, A: 553, B: 601, jcn: 0.23, C: 0.013, m: 1.00, Tm: 1490, Ccrit: 0.48, hv: 190, costKg: 1.40, color: '#1d4ed8' },
-    C1045HR:   { key: 'C1045HR',   group: 'Carbon',    name: 'Carbon Steel 1045 (hot rolled)', E: 206000, nu: 0.29, rho: 7.85, k: 49.8, cp: 486, alpha: 1.12e-5, K: 965, n: 0.14, yieldMPa: 310, uts: 565, published: true, costKg: 1.40, color: '#1e3a8a' },
+    C1045HR:   { key: 'C1045HR',   group: 'Carbon',    name: 'Carbon Steel 1045 (hot rolled)', E: 206000, nu: 0.29, rho: 7.85, k: 49.8, cp: 486, alpha: 1.12e-5, K: 965, n: 0.14, yieldMPa: 310, uts: 565, published: true, A: 620, B: 680, jcn: 0.19, C: 0.013, m: 1.00, Tm: 1490, Ccrit: 0.44, hv: 215, costKg: 1.40, color: '#1e3a8a' },
     /* ---- Alloy & Boron Fastener Steels ---- */
     '10B21':   { key: '10B21',     group: 'Alloy',     name: 'Boron Steel 10B21 (CHQ)',   E: 205000, nu: 0.29, rho: 7.85, k: 48,   cp: 480, alpha: 1.2e-5, K: 620,  n: 0.22, A: 390, B: 540, jcn: 0.25, C: 0.019, m: 1.00, Tm: 1500, Ccrit: 0.65, hv: 155, costKg: 1.45, color: '#818cf8' },
+    '10B33':   { key: '10B33',     group: 'Alloy',     name: 'Boron Steel 10B33 (CHQ)',   E: 205000, nu: 0.29, rho: 7.85, k: 47.0, cp: 480, alpha: 1.2e-5, K: 710,  n: 0.20, yieldMPa: 310, A: 410, B: 610, jcn: 0.23, C: 0.017, m: 1.00, Tm: 1495, Ccrit: 0.56, hv: 175, costKg: 1.55, color: '#6366f1' },
+    AISI4037:  { key: 'AISI4037',  group: 'Alloy',     name: 'Alloy Steel 4037 (Socket CHQ)', E: 206000, nu: 0.29, rho: 7.85, k: 45.0, cp: 475, alpha: 1.2e-5, K: 740, n: 0.19, yieldMPa: 325, A: 440, B: 620, jcn: 0.22, C: 0.016, m: 1.01, Tm: 1485, Ccrit: 0.55, hv: 185, costKg: 1.95, color: '#8b5cf6' },
     AISI4140:  { key: 'AISI4140',  group: 'Alloy',     name: 'Alloy Steel 4140 (Anneal)', E: 210000, nu: 0.29, rho: 7.85, k: 42.6, cp: 473, alpha: 1.22e-5,K: 820,  n: 0.18, A: 598, B: 768, jcn: 0.21, C: 0.014, m: 1.03, Tm: 1416, Ccrit: 0.50, hv: 200, costKg: 2.10, color: '#6366f1' },
-    AISI4135:  { key: 'AISI4135',  group: 'Alloy',     name: 'Alloy Steel 4135 (annealed)', E: 205000, nu: 0.29, rho: 7.85, k: 42.6, cp: 473, alpha: 1.22e-5, K: 1015, n: 0.17, yieldMPa: 340, uts: 550, published: true, costKg: 2.10, color: '#4338ca' },
+    AISI4135:  { key: 'AISI4135',  group: 'Alloy',     name: 'Alloy Steel 4135 (annealed)', E: 205000, nu: 0.29, rho: 7.85, k: 42.6, cp: 473, alpha: 1.22e-5, K: 1015, n: 0.17, yieldMPa: 340, uts: 550, published: true, A: 560, B: 780, jcn: 0.20, C: 0.014, m: 1.02, Tm: 1430, Ccrit: 0.50, hv: 205, costKg: 2.10, color: '#4338ca' },
     AISI4340:  { key: 'AISI4340',  group: 'Alloy',     name: 'Alloy Steel 4340 (Anneal)', E: 210000, nu: 0.29, rho: 7.85, k: 44.5, cp: 475, alpha: 1.23e-5,K: 910,  n: 0.17, A: 792, B: 510, jcn: 0.26, C: 0.014, m: 1.03, Tm: 1520, Ccrit: 0.45, hv: 225, costKg: 2.85, color: '#4f46e5' },
     AISI8620:  { key: 'AISI8620',  group: 'Alloy',     name: 'Case-Harden 8620',          E: 205000, nu: 0.29, rho: 7.85, k: 46.6, cp: 475, alpha: 1.15e-5,K: 690,  n: 0.21, A: 420, B: 580, jcn: 0.24, C: 0.016, m: 1.00, Tm: 1480, Ccrit: 0.58, hv: 170, costKg: 2.25, color: '#7c3aed' },
     SCM435:    { key: 'SCM435',    group: 'Alloy',     name: 'Cr-Mo Steel SCM435 (10.9)', E: 206000, nu: 0.29, rho: 7.85, k: 43,   cp: 470, alpha: 1.2e-5, K: 800,  n: 0.19, A: 540, B: 650, jcn: 0.22, C: 0.015, m: 1.02, Tm: 1450, Ccrit: 0.54, hv: 195, costKg: 2.30, color: '#9333ea' },
     /* ---- Stainless & Superalloys ---- */
+    SS302HQ:   { key: 'SS302HQ',   group: 'Stainless', name: 'Stainless 302HQ (Cu-CHQ)',  E: 193000, nu: 0.29, rho: 8.00, k: 16.0, cp: 500, alpha: 1.72e-5,K: 1120, n: 0.36, yieldMPa: 205, A: 260, B: 850, jcn: 0.52, C: 0.060, m: 1.00, Tm: 1420, Ccrit: 0.72, hv: 150, costKg: 3.80, color: '#fb7185' },
     SS304:     { key: 'SS304',     group: 'Stainless', name: 'Stainless 304 (annealed)',       E: 193000, nu: 0.29, rho: 8.00, k: 16.2, cp: 500, alpha: 1.72e-5,K: 1275, n: 0.45, yieldMPa: 215, uts: 515, published: true, A: 310, B: 1000,jcn: 0.65, C: 0.070, m: 1.00, Tm: 1400, Ccrit: 0.62, hv: 160, costKg: 3.40, color: '#f97316' },
+    SS316Cu:   { key: 'SS316Cu',   group: 'Stainless', name: 'Stainless 316Cu (CHQ)',     E: 193000, nu: 0.30, rho: 8.00, k: 16.2, cp: 500, alpha: 1.60e-5,K: 1090, n: 0.34, yieldMPa: 210, A: 265, B: 820, jcn: 0.48, C: 0.058, m: 1.00, Tm: 1390, Ccrit: 0.74, hv: 152, costKg: 4.50, color: '#f472b6' },
     SS316L:    { key: 'SS316L',    group: 'Stainless', name: 'Stainless Steel 316L',      E: 193000, nu: 0.30, rho: 8.00, k: 16.3, cp: 500, alpha: 1.60e-5,K: 1180, n: 0.42, A: 280, B: 920, jcn: 0.62, C: 0.068, m: 1.00, Tm: 1390, Ccrit: 0.66, hv: 155, costKg: 4.30, color: '#fb923c' },
     SS430:     { key: 'SS430',     group: 'Stainless', name: 'Ferritic Stainless 430',    E: 200000, nu: 0.28, rho: 7.75, k: 26.1, cp: 460, alpha: 1.04e-5,K: 760,  n: 0.23, A: 330, B: 560, jcn: 0.30, C: 0.030, m: 1.00, Tm: 1450, Ccrit: 0.60, hv: 165, costKg: 2.95, color: '#ea580c' },
     A286:      { key: 'A286',      group: 'Superalloy',name: 'Aerospace A286 (Anneal)',   E: 201000, nu: 0.30, rho: 7.94, k: 15.1, cp: 460, alpha: 1.65e-5,K: 1420, n: 0.38, A: 380, B: 1100,jcn: 0.50, C: 0.025, m: 1.05, Tm: 1390, Ccrit: 0.52, hv: 210, costKg: 18.5, color: '#c026d3' },
+    Monel400:  { key: 'Monel400',  group: 'Nickel',    name: 'Monel 400 (Ni-Cu Alloy)',   E: 179000, nu: 0.32, rho: 8.80, k: 21.8, cp: 427, alpha: 1.39e-5,K: 850,  n: 0.33, yieldMPa: 240, A: 240, B: 650, jcn: 0.36, C: 0.032, m: 1.05, Tm: 1350, Ccrit: 0.65, hv: 145, costKg: 26.0, color: '#d946ef' },
     /* ---- Non-Ferrous ---- */
     Al1100:    { key: 'Al1100',    group: 'Aluminium', name: 'Aluminium 1100-O',          E: 68900,  nu: 0.33, rho: 2.71, k: 222,  cp: 904, alpha: 2.36e-5,K: 180,  n: 0.20, yieldMPa: 34, uts: 90, published: true, A: 35,  B: 130, jcn: 0.30, C: 0.015, m: 1.34, Tm: 650,  Ccrit: 0.95, hv: 28,  costKg: 2.80, color: '#4ade80' },
+    Al5056O:   { key: 'Al5056O',   group: 'Aluminium', name: 'Aluminium 5056-O (Rivet)',  E: 71000,  nu: 0.33, rho: 2.64, k: 117,  cp: 904, alpha: 2.41e-5,K: 390,  n: 0.22, yieldMPa: 150, A: 150, B: 290, jcn: 0.32, C: 0.015, m: 1.30, Tm: 638,  Ccrit: 0.68, hv: 65,  costKg: 4.10, color: '#10b981' },
     Al6061:    { key: 'Al6061',    group: 'Aluminium', name: 'Aluminium 6061-O',          E: 68900,  nu: 0.33, rho: 2.70, k: 180,  cp: 896, alpha: 2.36e-5,K: 205,  n: 0.20, yieldMPa: 55, uts: 125, published: true, A: 55,  B: 180, jcn: 0.34, C: 0.012, m: 1.34, Tm: 652,  Ccrit: 0.80, hv: 35,  costKg: 3.10, color: '#22c55e' },
-    Al6061T6:  { key: 'Al6061T6',  group: 'Aluminium', name: 'Aluminium 6061-T6',         E: 68900,  nu: 0.33, rho: 2.70, k: 167,  cp: 896, alpha: 2.36e-5, K: 410, n: 0.05, yieldMPa: 276, uts: 310, published: true, costKg: 3.10, color: '#15803d' },
-    Al2024T4:  { key: 'Al2024T4',  group: 'Aluminium', name: 'Aluminium 2024-T4',         E: 73100,  nu: 0.33, rho: 2.78, k: 121,  cp: 875, alpha: 2.32e-5, K: 690, n: 0.16, yieldMPa: 324, uts: 469, published: true, costKg: 5.40, color: '#65a30d' },
+    Al6061T6:  { key: 'Al6061T6',  group: 'Aluminium', name: 'Aluminium 6061-T6',         E: 68900,  nu: 0.33, rho: 2.70, k: 167,  cp: 896, alpha: 2.36e-5, K: 410, n: 0.05, yieldMPa: 276, uts: 310, published: true, A: 280, B: 170, jcn: 0.28, C: 0.011, m: 1.34, Tm: 652, Ccrit: 0.42, hv: 105, costKg: 3.10, color: '#15803d' },
+    Al2024O:   { key: 'Al2024O',   group: 'Aluminium', name: 'Aluminium 2024-O (Rivet)',  E: 73100,  nu: 0.33, rho: 2.78, k: 193,  cp: 875, alpha: 2.32e-5,K: 350,  n: 0.21, yieldMPa: 75,  A: 95,  B: 280, jcn: 0.31, C: 0.014, m: 1.35, Tm: 638,  Ccrit: 0.65, hv: 48,  costKg: 5.30, color: '#84cc16' },
+    Al2024T4:  { key: 'Al2024T4',  group: 'Aluminium', name: 'Aluminium 2024-T4',         E: 73100,  nu: 0.33, rho: 2.78, k: 121,  cp: 875, alpha: 2.32e-5, K: 690, n: 0.16, yieldMPa: 324, uts: 469, published: true, A: 325, B: 410, jcn: 0.30, C: 0.014, m: 1.30, Tm: 638, Ccrit: 0.45, hv: 135, costKg: 5.40, color: '#65a30d' },
     Al7075:    { key: 'Al7075',    group: 'Aluminium', name: 'Aluminium 7075-O',          E: 71700,  nu: 0.33, rho: 2.81, k: 130,  cp: 960, alpha: 2.34e-5,K: 400,  n: 0.17, yieldMPa: 103, uts: 228, published: true, A: 105, B: 310, jcn: 0.29, C: 0.015, m: 1.40, Tm: 635,  Ccrit: 0.55, hv: 62,  costKg: 5.40, color: '#16a34a' },
     CPTi:      { key: 'CPTi',      group: 'Titanium',  name: 'Titanium CP Grade 2',       E: 105000, nu: 0.34, rho: 4.51, k: 16.4, cp: 523, alpha: 8.6e-6, K: 650,  n: 0.18, A: 345, B: 500, jcn: 0.28, C: 0.025, m: 0.90, Tm: 1665, Ccrit: 0.52, hv: 155, costKg: 21.0, color: '#c084fc' },
     Ti6Al4V:   { key: 'Ti6Al4V',   group: 'Titanium',  name: 'Titanium Ti-6Al-4V (annealed)',        E: 114000, nu: 0.34, rho: 4.43, k: 6.7,  cp: 526, alpha: 8.6e-6, K: 1160, n: 0.05, yieldMPa: 880, uts: 950, published: true, A: 862, B: 331, jcn: 0.34, C: 0.012, m: 0.80, Tm: 1650, Ccrit: 0.38, hv: 330, costKg: 28.0, color: '#a855f7' },
     BrassC260: { key: 'BrassC260', group: 'Copper',    name: 'Brass C260 (annealed)',      E: 110000, nu: 0.34, rho: 8.53, k: 120,  cp: 375, alpha: 1.99e-5,K: 900,  n: 0.49, yieldMPa: 110, uts: 325, published: true, A: 112, B: 505, jcn: 0.42, C: 0.009, m: 1.68, Tm: 915,  Ccrit: 0.78, hv: 75,  costKg: 6.20, color: '#eab308' },
     CopperC110:{ key: 'CopperC110',group: 'Copper',    name: 'Copper C110 (annealed)',        E: 115000, nu: 0.34, rho: 8.94, k: 391,  cp: 385, alpha: 1.65e-5,K: 400,  n: 0.30, yieldMPa: 70, uts: 210, published: true, A: 90,  B: 292, jcn: 0.31, C: 0.025, m: 1.09, Tm: 1083, Ccrit: 1.05, hv: 50,  costKg: 8.90, color: '#ef4444' },
-    BronzeC510:{ key: 'BronzeC510',group: 'Copper',    name: 'Phosphor Bronze C510 (annealed)', E: 110000, nu: 0.34, rho: 8.86, k: 69, cp: 380, alpha: 1.78e-5, K: 720, n: 0.46, uts: 340, published: true, costKg: 8.90, color: '#b45309' },
+    BronzeC510:{ key: 'BronzeC510',group: 'Copper',    name: 'Phosphor Bronze C510 (annealed)', E: 110000, nu: 0.34, rho: 8.86, k: 69, cp: 380, alpha: 1.78e-5, K: 720, n: 0.46, uts: 340, published: true, A: 150, B: 580, jcn: 0.44, C: 0.014, m: 1.25, Tm: 975, Ccrit: 0.72, hv: 85, costKg: 8.90, color: '#b45309' },
     /* ---- Die & Tooling Steels / Carbide ---- */
     H13:       { key: 'H13',       group: 'Tool',      name: 'Tool Steel H13 (48 HRC)',   E: 210000, nu: 0.30, rho: 7.80, k: 24.3, cp: 460, alpha: 1.04e-5,K: 1750, n: 0.08, A: 1450,B: 450, jcn: 0.25, C: 0.010, m: 1.10, Tm: 1427, Ccrit: 0.30, hv: 485, costKg: 7.50, color: '#94a3b8' },
     M2:        { key: 'M2',        group: 'Tool',      name: 'High-Speed Steel M2',       E: 210000, nu: 0.30, rho: 8.16, k: 24.0, cp: 420, alpha: 1.01e-5,K: 2200, n: 0.06, A: 1900,B: 400, jcn: 0.20, C: 0.008, m: 1.05, Tm: 1400, Ccrit: 0.22, hv: 760, costKg: 14.0, color: '#64748b' },
@@ -139,12 +146,36 @@ const FeaMaterials = (() => {
     return DB[key] || DB.C1018;
   }
 
+  /* Rate (Johnson-Cook logarithmic strain-rate) and homologous thermal softening factors */
+  function rateTempFactor(mat, edot = 1, tempC = 20, tref = 20) {
+    const m = mat || DB.C1018;
+    const C = Number.isFinite(m.C) ? m.C : 0.015;
+    const tmExp = Number.isFinite(m.m) ? m.m : 1.0;
+    const Tm = Number.isFinite(m.Tm) ? m.Tm : 1450;
+    const rate = edot > 1 ? 1 + C * Math.log(edot) : 1;
+    const hom = tempC > tref ? Math.min(0.95, Math.max(0, (tempC - tref) / Math.max(100, Tm - tref))) : 0;
+    const thermal = hom > 0 ? Math.max(0.12, 1 - Math.pow(hom, tmExp)) : 1;
+    return { rate, thermal, factor: rate * thermal };
+  }
+
+  /* Post-forming local Vickers hardness from work hardening + thermal softening/recovery */
+  function hardnessHV(mat, eps = 0, tempC = 20) {
+    const m = mat || DB.C1018;
+    const hv0 = Number.isFinite(m.hv) ? m.hv : Math.round((m.yieldMPa || 200) * 0.45);
+    const sig0 = Math.max(m.yieldMPa || 200, m.K * Math.pow(0.004, m.n));
+    const sigE = Math.max(sig0, m.K * Math.pow(Math.max(0.004, eps), m.n));
+    const Tm = Number.isFinite(m.Tm) ? m.Tm : 1450;
+    const rec = tempC > 0.45 * Tm ? Math.max(0.25, 1 - (tempC - 0.45 * Tm) / Math.max(150, 0.4 * Tm)) : 1;
+    return +(hv0 + (rec * Math.max(0, sigE - sig0)) / 3.1).toFixed(1);
+  }
+
   /* What the calculations need of a row. An unknown yield strength is the curve itself at 0.2 % strain. */
   function flowRow(key) {
     const m = DB[key];
     return {
       key, name: m.name, group: m.group, E: m.E, nu: m.nu, K: m.K, n: m.n, density: m.rho, cp: m.cp, k: m.k, alpha: m.alpha,
       yieldMPa: m.yieldMPa || Math.round(m.K * Math.pow(0.002, m.n)), yieldKnown: Boolean(m.yieldMPa), uts: m.uts || null,
+      A: m.A, B: m.B, jcn: m.jcn, C: m.C ?? 0.015, m: m.m ?? 1.0, Tm: m.Tm ?? 1450, Ccrit: m.Ccrit ?? 0.65, hv: m.hv ?? 140,
       published: Boolean(m.published), costKg: m.costKg, color: m.color,
     };
   }
@@ -152,7 +183,7 @@ const FeaMaterials = (() => {
   /* Everything a billet can be made of */
   const billetKeys = () => Object.keys(DB).filter((k) => DB[k].group !== 'Tool');
 
-  return { DB, KIND, get, flowRow, billetKeys, listByGroup, parseMaterialCSV, fromCertificate, fitCurve, setOwn, ownDef, ownNote };
+  return { DB, KIND, get, flowRow, billetKeys, listByGroup, rateTempFactor, hardnessHV, parseMaterialCSV, fromCertificate, fitCurve, setOwn, ownDef, ownNote };
 })();
 
 if (typeof module !== 'undefined') module.exports = FeaMaterials;

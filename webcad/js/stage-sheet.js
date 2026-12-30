@@ -71,7 +71,7 @@ const StageSheet = (() => {
   const loadText = (s) => (s.forceKN ? `LOAD BY RULE ABOUT ${s.forceKN} kN` : '');
   /* what the calculation of the blows says about a station */
   function calcText(s, sim) {
-    if (s.kind === 'cutoff' || s.kind === 'thread') return ''; if (s.kind === 'recess') return 'NOT CALCULATED STEP BY STEP'; const r = sim && sim.runs.find((q) => q.station === s.station); if (!r) return 'NOT YET CALCULATED STEP BY STEP';
+    if (s.kind === 'cutoff' || s.kind === 'thread') return ''; const r = sim && sim.runs.find((q) => q.station === s.station); if (s.kind === 'recess' && !r) return 'NOT CALCULATED STEP BY STEP'; if (!r) return 'NOT YET CALCULATED STEP BY STEP';
     const late = r.force.filter((q) => q[0] <= 0.955 * r.stroke).map((q) => q[1]); if (r.reached < 0.999) return `CALCULATION STOPPED AT ${Math.floor(100 * r.reached + 1e-6)} %${r.kind === 'finish' && r.reached >= 0.95 && late.length ? `, ${Math.round(Math.max(...late))} kN AT 95 %` : ''}`; const way = r.force.filter((q) => q[0] > 0.3 * r.stroke && q[0] < 0.95 * r.stroke).map((q) => q[1]);
     return r.kind === 'extrude' && way.length ? `CALCULATED ABOUT ${Math.round(sum(way, (v) => v) / way.length)} kN, MOST ${Math.round(r.peak)}` : r.kind === 'finish' && late.length ? `CALCULATED ${Math.round(Math.max(...late))} kN AT 95 %, END ${Math.round(r.peak)}` : `CALCULATED ${Math.round(r.peak)} kN`;
   }
@@ -125,10 +125,11 @@ const StageSheet = (() => {
       /* die: insert and ring, its bore goes on below the tip for the pin */
       const seat = die && die.seat ? die.seat.deep : 0; let foot = 0, tip = -q.seat - seat;
       if (die) {
-        const p = F.half(die), end = Math.min(...p.map((a) => a[1])), more = s.kind === 'extrude' ? 0 : Math.max(4 * k, part.steps.at(-1).d), o = more ? [...p, [p.at(-1)[0], end - more]] : p, I = die.insertOD / 2, Q = die.ringOD / 2; foot = end - more; if (s.kind === 'extrude') { const g = S[i - 1].segs.at(-1), w = s.segs.at(-1), h = shoulder({ d: g.d, l: 1e6 }, { d: w.d, l: 1e6 }); tip = -die.entry - (die.bore - die.exit) / 2 / tan(die.halfAngle) - (w.l - (h ? h.down : 0)); foot = Math.min(foot, tip - 4 * k); o[o.length - 1] = [o.at(-1)[0], foot]; }
-        both((e) => { const a = [[cx + e * I, y0], ...o.map(([r, y]) => [cx + e * r, y0 + y]), [cx + e * I, y0 + foot]], c = [[cx + e * I, y0], [cx + e * Q, y0], [cx + e * Q, y0 + foot], [cx + e * I, y0 + foot]]; P.poly(a, 'INSERT'); P.hatch([a], 0); P.poly(c, 'RING'); P.hatch([c], 90); });
-        marks.push([cx + (I + o.at(-1)[0]) / 2, y0 + foot * 0.6, item(s.kind === 'extrude' ? `EXTRUSION DIE ${s.station}` : `HEADING DIE${die.seat || !head.seat ? '' : ', FLAT FACE'}`, `Ø${die.insertOD}`, 'TUNGSTEN CARBIDE')], [cx + (I + Q) / 2, y0 + foot * 0.35, item('RING OF THE DIE', `Ø${die.ringOD}`, 'HOT WORK STEEL')]);
-        const w = Math.min(pin, 2 * o.at(-1)[0] - 0.1) / 2, b = foot - 10 * k; P.poly([[cx - w, y0 + tip], [cx + w, y0 + tip], [cx + w, y0 + b], [cx - w, y0 + b]], 'TOOLS'); marks.push([cx, y0 + (tip + b) / 2, item('EJECTOR PIN', `Ø${r2(2 * w)}`, 'HIGH SPEED STEEL')]); low = Math.min(low, b);
+        const o = part.steps && part.steps.length ? Math.max(4 * k, part.steps.at(-1).d) : Math.max(4 * k, part.shankD || 8);
+        const p = F.half(die), end = Math.min(...p.map((a) => a[1])), more = s.kind === 'extrude' ? 0 : o, next = more ? [...p, [p.at(-1)[0], end - more]] : p, I = die.insertOD / 2, Q = die.ringOD / 2; foot = end - more; if (s.kind === 'extrude') { const g = S[i - 1].segs.at(-1), w = s.segs.at(-1), h = shoulder({ d: g.d, l: 1e6 }, { d: w.d, l: 1e6 }); tip = -die.entry - (die.bore - die.exit) / 2 / tan(die.halfAngle) - (w.l - (h ? h.down : 0)); foot = Math.min(foot, tip - 4 * k); next[next.length - 1] = [next.at(-1)[0], foot]; }
+        both((e) => { const a = [[cx + e * I, y0], ...next.map(([r, y]) => [cx + e * r, y0 + y]), [cx + e * I, y0 + foot]], c = [[cx + e * I, y0], [cx + e * Q, y0], [cx + e * Q, y0 + foot], [cx + e * I, y0 + foot]]; P.poly(a, 'INSERT'); P.hatch([a], 0); P.poly(c, 'RING'); P.hatch([c], 90); });
+        marks.push([cx + (I + next.at(-1)[0]) / 2, y0 + foot * 0.6, item(s.kind === 'extrude' ? `EXTRUSION DIE ${s.station}` : `HEADING DIE${die.seat || !head.seat ? '' : ', FLAT FACE'}`, `Ø${die.insertOD}`, 'TUNGSTEN CARBIDE')], [cx + (I + Q) / 2, y0 + foot * 0.35, item('RING OF THE DIE', `Ø${die.ringOD}`, 'HOT WORK STEEL')]);
+        const w = Math.min(pin, 2 * next.at(-1)[0] - 0.1) / 2, b = foot - 10 * k; P.poly([[cx - w, y0 + tip], [cx + w, y0 + tip], [cx + w, y0 + b], [cx - w, y0 + b]], 'TOOLS'); marks.push([cx, y0 + (tip + b) / 2, item('EJECTOR PIN', `Ø${r2(2 * w)}`, 'HIGH SPEED STEEL')]); low = Math.min(low, b);
       }
       metal(P, s, part, cx, y0 + tip); const crown = tip + q.high;
       if (top && top.kind !== 'pin') {

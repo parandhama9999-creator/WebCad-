@@ -30,12 +30,22 @@ const FeaHead = (() => {
     const c = (af / 2 - edgeR) / Math.cos(SECTOR), flat = af / 2 / Math.cos(t), s = c * Math.sin(SECTOR - t), k = edgeR * edgeR - s * s; if (k < 0 || (af / 2) * Math.tan(t) <= c * Math.sin(SECTOR)) return flat;
     const round = c * Math.cos(SECTOR - t) + Math.sqrt(k); return Math.min(flat, round);
   }
-  /* head: { hex, size (across flats or diameter), edgeR, depth, chamfer (diameter of the flat top, 30 degrees), flangeD, rim, cone (degrees) } */
+  /* half width of a 12-point (bihex) or 6-point hexagon with rounded edges at angle t from middle of a flat */
+  function bihexR(af, edgeR, t) {
+    return Math.max(hexR(af, edgeR, t), hexR(af, edgeR, SECTOR - (Math.abs(t) % SECTOR)));
+  }
+  /* head: { hex, bihex, size (across flats or diameter), edgeR, depth, chamfer (diameter of flat top, 30 degrees), flangeD, rim, cone (degrees) } */
   const headPunch = (q) => (t) => {
-    const w = q.hex ? hexR(q.size, q.edgeR || 0, t) : q.size / 2, top = Math.min(q.chamfer ? q.chamfer / 2 : w, w - 1e-3), drop = q.chamfer ? (w - top) * Math.tan(Math.PI / 6) : 0, wall = [w, q.depth - drop], end = q.chamfer ? [[top, q.depth]] : [], rR = q.rootR == null ? 0.3 : q.rootR;
+    const w = q.bihex ? bihexR(q.size, q.edgeR || 0, t) : q.hex ? hexR(q.size, q.edgeR || 0, t) : q.size / 2, top = Math.min(q.chamfer ? q.chamfer / 2 : w, w - 1e-3), drop = q.chamfer ? (w - top) * Math.tan(Math.PI / 6) : 0, wall = [w, q.depth - drop], end = q.chamfer ? [[top, q.depth]] : [], rR = q.rootR == null ? 0.3 : q.rootR;
     if (!(q.flangeD > q.size)) return [[q.outer, 0], ...arc([q.outer, 0], [w, 0], wall, rR), wall, ...end, [0, q.depth]];
     const F = q.flangeD / 2, foot = [w, q.rim + (F - w) * Math.tan(((q.cone || 0) * Math.PI) / 180)];
     return [[q.outer, 0], [F, 0], [F, q.rim], ...arc([F, q.rim], foot, wall, rR), wall, ...end, [0, q.depth]];
+  };
+  /* recess punch: z = 0 is the pin tip, z = q.depth is the flat clamping guide face */
+  const recessPunch = (q) => (t) => {
+    const kind = q.recessKind || q.kind, round = kind === 'round', draft = Math.max(0, q.draftDeg || 1.5) * Math.PI / 180, w0 = round ? q.d / 2 : hexR(q.af || q.d, q.edgeR || 0.15, t);
+    const wTip = Math.max(0.25, w0 - Math.tan(draft) * q.depth), ch = Math.min(0.25, 0.15 * wTip), shoulder = q.rootR == null ? 0.2 : q.rootR;
+    return [[q.outer, q.depth], ...arc([q.outer, q.depth], [w0, q.depth], [wTip, ch], shoulder), [wTip, ch], [Math.max(0, wTip - ch), 0], [0, 0]];
   };
 
   /* ---------------- the head as planes through the axis ----------------
@@ -47,16 +57,16 @@ const FeaHead = (() => {
     const L = s[s.length - 1], out = []; let m = 0;
     for (let k = 0; k <= n; k++) { const g = grade ? grade(k / n) : k / n, x = L * g; while (m < s.length - 2 && s[m + 1] < x) m++; const t = s[m + 1] > s[m] ? Math.min(1, Math.max(0, (x - s[m]) / (s[m + 1] - s[m]))) : 0; out.push([lerp(line[m][0], line[m + 1][0], t), lerp(line[m][1], line[m + 1][1], t)]); } return out;
   }
-  /* fill the area between axis and outline: first from the four sides, then every node goes to the middle of its neighbours */
-  function fill(bottom, side, top, nr, nz) {
-    const N = nr + 1, P = new Array(N * (nz + 1)), z0 = bottom[0][1], z1 = top[0][1];
+  /* fill the area between axis (or inner bore wall) and outline: first from the four sides, then every node goes to the middle of its neighbours */
+  function fill(bottom, side, top, nr, nz, inner = null) {
+    const N = nr + 1, P = new Array(N * (nz + 1)), z0 = bottom[0][1], z1 = top[0][1], rFloor = inner ? 1e-4 : 0;
     for (let k = 0; k <= nz; k++) for (let i = 0; i <= nr; i++) {
-      const x = i / nr, y = k / nz, B = bottom[i], T = top[i], S = side[k], A = [0, lerp(z0, z1, y)], c = [bottom[0], bottom[nr], top[0], top[nr]];
+      const x = i / nr, y = k / nz, B = bottom[i], T = top[i], S = side[k], A = inner ? inner[k] : [0, lerp(z0, z1, y)], c = [bottom[0], bottom[nr], top[0], top[nr]];
       P[i + k * N] = [0, 1].map((d) => (1 - y) * B[d] + y * T[d] + (1 - x) * A[d] + x * S[d] - ((1 - x) * (1 - y) * c[0][d] + x * (1 - y) * c[1][d] + (1 - x) * y * c[2][d] + x * y * c[3][d]));
     }
     /* elliptic: the lines keep apart at an inner corner too, where a plain mean of the neighbours folds the elements over */
     for (let round = 0; round < 200; round++) for (let k = 1; k < nz; k++) {
-      P[k * N] = [0, (P[(k - 1) * N][1] + P[(k + 1) * N][1] + P[1 + k * N][1]) / 3];
+      P[k * N] = inner ? inner[k].slice() : [0, (P[(k - 1) * N][1] + P[(k + 1) * N][1] + P[1 + k * N][1]) / 3];
       for (let i = 1; i < nr; i++) {
         const q = i + k * N, a = P[q - 1], b = P[q + 1], c = P[q - N], d = P[q + N], xr = (b[0] - a[0]) / 2, xz = (b[1] - a[1]) / 2, yr = (d[0] - c[0]) / 2, yz = (d[1] - c[1]) / 2, A = yr * yr + yz * yz, B = xr * yr + xz * yz, C = xr * xr + xz * xz, w = 2 * (A + C) || 1;
         P[q] = [0, 1].map((m) => (A * (a[m] + b[m]) + C * (c[m] + d[m]) - (B / 2) * (P[q + N + 1][m] - P[q + N - 1][m] - P[q - N + 1][m] + P[q - N - 1][m])) / w);
@@ -74,7 +84,7 @@ const FeaHead = (() => {
       for (let round = 0; round < 90; round++) {
         for (let k = 1; k < nz; k++) for (let i = 1; i < nr; i++) {
           const q = i + k * N; let at = P[q], best = cost(i, k);
-          for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) { const to = [at[0] + reach * x, at[1] + reach * z]; if (to[0] <= 1e-6) continue; P[q] = to; const c = cost(i, k); if (c < best) { best = c; at = to; } }
+          for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) { const to = [at[0] + reach * x, at[1] + reach * z]; if (to[0] <= (inner ? inner[k][0] + rFloor : 1e-6)) continue; P[q] = to; const c = cost(i, k); if (c < best) { best = c; at = to; } }
           P[q] = at;
         }
         if (round % 15 === 14) { reach *= 0.5; floor *= 0.35; }
@@ -82,20 +92,24 @@ const FeaHead = (() => {
     }
     return P;
   }
-  const sideOf = (b, pl) => ({ bottom: pl.p.slice(0, b.nr + 1), side: Array.from({ length: b.nz + 1 }, (_, k) => pl.p[b.nr + k * (b.nr + 1)]), top: pl.p.slice(b.nz * (b.nr + 1)) });
-  const outline = (b, pl) => { const s = sideOf(b, pl); return [...s.bottom, ...s.side.slice(1), ...s.top.slice(0, -1).reverse()]; };
+  const sideOf = (b, pl) => ({ bottom: pl.p.slice(0, b.nr + 1), side: Array.from({ length: b.nz + 1 }, (_, k) => pl.p[b.nr + k * (b.nr + 1)]), top: pl.p.slice(b.nz * (b.nr + 1)), inner: Array.from({ length: b.nz + 1 }, (_, k) => pl.p[k * (b.nr + 1)]) });
+  const outline = (b, pl) => { const s = sideOf(b, pl); return b.rIn > 0 ? [...s.bottom, ...s.side.slice(1), ...s.top.slice(0, -1).reverse(), ...s.inner.slice(0, -1).reverse()] : [...s.bottom, ...s.side.slice(1), ...s.top.slice(0, -1).reverse()]; };
   const ringVol = (p) => { let v = 0; for (let i = 1; i < p.length; i++) v += ((p[i][0] ** 2 + p[i][0] * p[i - 1][0] + p[i - 1][0] ** 2) * (p[i][1] - p[i - 1][1])) / 3; return Math.abs(v) * Math.PI; };
   const volume = (b) => { const v = b.planes.map((q) => ringVol(outline(b, q))), n = v.length - 1; return v.reduce((s, x, j) => s + (j && j < n ? x : x / 2), 0) / n; };
 
-  /* strain of the old plane at a point: in the triangles of its elements, else the nearest node */
-  function strainAt(b, pl) {
+  /* interpolate any nodal field arrays across triangles of the old plane */
+  function fieldAt(b, pl) {
     const N = b.nr + 1, tri = []; for (let k = 0; k < b.nz; k++) for (let i = 0; i < b.nr; i++) { const a = i + k * N; tri.push([a, a + 1, a + 1 + N], [a, a + 1 + N, a + N]); }
     const boxes = tri.map((t) => { const x = t.map((q) => pl.p[q][0]), y = t.map((q) => pl.p[q][1]); return [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)]; });
     return ([r, z]) => {
-      for (let n = 0; n < tri.length; n++) { const bx = boxes[n]; if (r < bx[0] - 1e-9 || r > bx[1] + 1e-9 || z < bx[2] - 1e-9 || z > bx[3] + 1e-9) continue; const [A, B, C] = tri[n].map((q) => pl.p[q]), D = (B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]); if (Math.abs(D) < 1e-14) continue; const u = ((r - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (z - A[1])) / D, v = ((B[0] - A[0]) * (z - A[1]) - (r - A[0]) * (B[1] - A[1])) / D; if (u >= -1e-6 && v >= -1e-6 && u + v <= 1 + 1e-6) return pl.e[tri[n][0]] * (1 - u - v) + pl.e[tri[n][1]] * u + pl.e[tri[n][2]] * v; }
-      let best = 0, d = Infinity; pl.p.forEach((q, i) => { const w = (q[0] - r) ** 2 + (q[1] - z) ** 2; if (w < d) { d = w; best = i; } }); return pl.e[best];
+      let w0 = 1, w1 = 0, w2 = 0, t = null;
+      for (let n = 0; n < tri.length; n++) { const bx = boxes[n]; if (r < bx[0] - 1e-9 || r > bx[1] + 1e-9 || z < bx[2] - 1e-9 || z > bx[3] + 1e-9) continue; const [A, B, C] = tri[n].map((q) => pl.p[q]), D = (B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]); if (Math.abs(D) < 1e-14) continue; const u = ((r - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (z - A[1])) / D, v = ((B[0] - A[0]) * (z - A[1]) - (r - A[0]) * (B[1] - A[1])) / D; if (u >= -1e-6 && v >= -1e-6 && u + v <= 1 + 1e-6) { t = tri[n]; w0 = 1 - u - v; w1 = u; w2 = v; break; } }
+      if (!t) { let best = 0, d = Infinity; pl.p.forEach((q, i) => { const w = (q[0] - r) ** 2 + (q[1] - z) ** 2; if (w < d) { d = w; best = i; } }); return { e: pl.e[best], T: pl.T ? pl.T[best] : null, cl: pl.cl ? pl.cl[best] : 0, oy: pl.oy ? pl.oy[best] : 0 }; }
+      const lerp3 = (arr, fb) => (arr ? arr[t[0]] * w0 + arr[t[1]] * w1 + arr[t[2]] * w2 : fb);
+      return { e: lerp3(pl.e, 0), T: pl.T ? lerp3(pl.T, 20) : null, cl: lerp3(pl.cl, 0), oy: lerp3(pl.oy, 0) };
     };
   }
+  const strainAt = (b, pl) => { const at = fieldAt(b, pl); return (p) => at(p).e; };
   /* back to the face of a tool for points that lie a little inside it; the metal lies to the left of the line */
   function outOf(p, line) {
     let d = Infinity, at = p, side = 0;
@@ -103,37 +117,42 @@ const FeaHead = (() => {
     return side < 0 && d < 0.4 ? at : p;
   }
 
-  /* a plain cylinder or cone to start with */
-  function blank(d, h, nr, nz, layers, eps = 0) {
-    const R = d / 2, n = (nr + 1) * (nz + 1), P = fill(evenly([[0, 0], [R, 0]], nr), evenly([[R, 0], [R, h]], nz), evenly([[0, h], [R, h]], nr), nr, nz);
-    return { nr, nz, planes: angles(layers).map(() => ({ p: P.map((q) => q.slice()), e: new Array(n).fill(eps) })) };
+  /* a plain or hollow cylinder to start with, plus longitudinal fiber lines for true velocity-tracked grain flow */
+  function initFibers(rIn, R, h, count = 5) {
+    return Array.from({ length: count }, (_, fi) => {
+      const f = (fi + 0.5) / count, r = rIn + (R - rIn) * f;
+      return Array.from({ length: 17 }, (_, ki) => [r, (h * ki) / 16]);
+    });
   }
-  /* new even elements in every plane. want: volume to keep; lines(t): faces of the tools at the angle t. tail: below this height an extruded shank hangs free:
-   * the small corrections of the volume change its length there. Its diameter was given by the die; made thicker it would rub again */
+  function blank(d, h, nr, nz, layers, eps = 0, opts = {}) {
+    const R = d / 2, rIn = Math.max(0, Math.min(R * 0.9, opts.rIn || 0)), T0 = Number.isFinite(opts.tempC) ? opts.tempC : 20, n = (nr + 1) * (nz + 1);
+    const inner = rIn > 0 ? evenly([[rIn, 0], [rIn, h]], nz) : null;
+    const P = fill(evenly([[rIn, 0], [R, 0]], nr), evenly([[R, 0], [R, h]], nz), evenly([[rIn, h], [R, h]], nr), nr, nz, inner);
+    return { nr, nz, ...(rIn > 0 ? { rIn } : {}), fibers: initFibers(rIn, R, h), planes: angles(layers).map(() => ({ p: P.map((q) => q.slice()), e: new Array(n).fill(eps), T: new Array(n).fill(T0), cl: new Array(n).fill(0), oy: new Array(n).fill(0) })) };
+  }
+  /* new even elements in every plane. want: volume to keep; lines(t): faces of the tools at the angle t. tail: below this height an extruded shank hangs free */
   function renew(b, size, want, lines, steep = 1, tail) {
-    /* every plane keeps its own share of the metal: there is more of it towards an edge than towards a flat */
-    const layers = b.planes.length - 1, th = angles(layers), own = b.planes.map((pl) => ringVol(outline(b, pl))), part = (l) => l.reduce((q, x, j) => q + (j && j < layers ? x : x / 2), 0) / layers, all = want / part(own);
+    const layers = b.planes.length - 1, th = angles(layers), rIn = b.rIn || 0, own = b.planes.map((pl) => ringVol(outline(b, pl))), part = (l) => l.reduce((q, x, j) => q + (j && j < layers ? x : x / 2), 0) / layers, all = want / part(own);
     const shaped = b.planes.map((pl, j) => {
-      let o = outline(b, pl); const L = lines(th[j]), zt = o[o.length - 1][1];
+      if (rIn > 0) { const s = sideOf(b, pl); return { grow: (g) => ringVol(outline(b, pl)), line: () => ({ lo: s.bottom, si: s.side, up: s.top, inn: s.inner }), v: own[j] }; }
+      let o = outline(b, pl); const L = lines(th[j]);
       const fix = (q) => q.map((p, i) => { let r = p; for (const l of L) r = outOf(r, l); if (i === 0 || i === q.length - 1) r = [0, r[1]]; return [Math.max(0, r[0]), Math.max(0, r[1])]; }); o = fix(o);
-      /* what the soft contact let into the tool goes back to where the surface is free */
       const hang = tail === undefined ? 0 : (() => { const l = o.filter((q) => q[1] < tail), r = Math.max(0, ...l.map((q) => q[0])), deep = tail - Math.min(tail, ...l.map((q) => q[1])); return deep > 0.4 * r ? Math.PI * r * r * deep : 0; })();
       if (hang) { const longer = (goal) => { for (let n = 0; n < 12; n++) { const v = ringVol(o), l = o.filter((q) => q[1] < tail), now = Math.max(1e-9, ringVol([...o.filter((q) => q[1] < tail), [0, tail]])), k = 1 + (goal - v) / now; if (!l.length || Math.abs(goal / v - 1) < 1e-6) break; o = o.map(([r, z]) => [r, z < tail ? Math.max(0, tail - (tail - z) * Math.max(0.8, Math.min(1.25, k))) : z]); } return ringVol(o); }; return { grow: longer, line: () => o, v: longer(own[j] * all) }; }
-      if (tail !== undefined) return { grow: () => ringVol(o), line: () => o, v: ringVol(o) };      // nothing hangs yet: the hundredths wait for the shank. A wire made thicker would rub on all of the bore, which it does not in truth
+      if (tail !== undefined) return { grow: () => ringVol(o), line: () => o, v: ringVol(o) };
       const grow = (goal) => { for (let n = 0; n < 40; n++) { const v = ringVol(o), k = Math.sqrt(goal / v); if (Math.abs(k - 1) < 1e-5) break; const q = fix(o.map(([r, z]) => [r * k, z])); if ((ringVol(q) - v) * (goal - v) <= 1e-6 * v * Math.abs(goal - v)) break; o = q; } return ringVol(o); };
       return { grow, line: () => o, v: grow(own[j] * all) };
     });
-    /* what does not go into a full plane goes to those that still have room */
-    for (let n = 0; n < 12; n++) { const k = want / part(shaped.map((q) => q.v)); if (Math.abs(k - 1) < 1e-5) break; for (const q of shaped) { const f = Math.max(0.98, Math.min(1.02, 1 + (k - 1) * 1.5)); q.v = q.grow(q.v * (Math.abs(k - 1) < 1e-3 ? k : f)); } }
+    if (!(rIn > 0)) for (let n = 0; n < 12; n++) { const k = want / part(shaped.map((q) => q.v)); if (Math.abs(k - 1) < 1e-5) break; for (const q of shaped) { const f = Math.max(0.98, Math.min(1.02, 1 + (k - 1) * 1.5)); q.v = q.grow(q.v * (Math.abs(k - 1) < 1e-3 ? k : f)); } }
     const parts = shaped.map((q) => {
+      if (rIn > 0) { const s = q.line(); return [s.lo, s.si, s.up, s.inn]; }
       const o = q.line();
-      /* the corners: where the outline, coming from the axis along the end faces, has turned by 45 degrees; by 60 in a shaped die, so that a conical seat stays one face */
       const turn = (i, d) => Math.abs(o[i + d][1] - o[i][1]) > steep * Math.abs(o[i + d][0] - o[i][0]) || (o[i + d][0] - o[i][0]) < 0; let a = 1, c = o.length - 2; while (a < c - 3 && !turn(a, 1)) a++; while (c > a + 3 && !turn(c, -1)) c--;
-      return [o.slice(0, a + 1), o.slice(a, c + 1), o.slice(c).reverse()];
+      return [o.slice(0, a + 1), o.slice(a, c + 1), o.slice(c).reverse(), null];
     });
     const long = (l) => l.reduce((s, p, i) => (i ? s + Math.hypot(p[0] - l[i - 1][0], p[1] - l[i - 1][1]) : 0), 0), most = (k) => Math.max(...parts.map((q) => long(q[k])));
     const nr = Math.max(6, Math.round(Math.max(most(0), most(2)) / size)), nz = Math.max(8, Math.round(most(1) / size));
-    return { nr, nz, planes: parts.map(([lo, si, up], j) => { const p = fill(evenly(lo, nr), evenly(si, nz), evenly(up, nr), nr, nz), at = strainAt(b, b.planes[j]); return { p, e: p.map((q) => Math.max(0, at(q))) }; }) };
+    return { nr, nz, ...(rIn > 0 ? { rIn } : {}), ...(b.fibers ? { fibers: b.fibers.map((f) => f.map((pt) => pt.slice())) } : {}), planes: parts.map(([lo, si, up, inn], j) => { const p = fill(evenly(lo, nr), evenly(si, nz), evenly(up, nr), nr, nz, inn ? evenly(inn, nz) : null), at = fieldAt(b, b.planes[j]), F = p.map(at); return { p, e: F.map((x) => Math.max(0, x.e)), T: F.some((x) => x.T != null) ? F.map((x) => x.T ?? 20) : undefined, cl: F.map((x) => Math.max(0, x.cl)), oy: F.map((x) => Math.max(0, x.oy)) }; }) };
   }
   /* smallest corner angle of the elements in the planes, turned over ones count as 0 */
   function skew(b) {
@@ -182,16 +201,55 @@ const FeaHead = (() => {
     return { text: L.join('\n') + '\n', id, count, back };
   }
 
-  /* number of every node as in the text: the axis belongs to the first plane only */
-  function numbers(b) { const N = b.nr + 1, S = N * (b.nz + 1), id = []; let n = 0; for (let j = 0; j < b.planes.length; j++) for (let q = 0; q < S; q++) id.push(q % N === 0 && j ? id[q] : ++n); return id; }
+  /* number of every node as in the text: the axis belongs to the first plane only unless hollow */
+  function numbers(b) { const N = b.nr + 1, S = N * (b.nz + 1), id = [], hollow = b.rIn > 0; let n = 0; for (let j = 0; j < b.planes.length; j++) for (let q = 0; q < S; q++) id.push(!hollow && q % N === 0 && j ? id[q] : ++n); return id; }
+
+  /* advect material grain-flow fibers along plane 0 radial-axial displacement field */
+  function advectFibers(fibers, oldPl, newPl, nr, nz) {
+    if (!fibers || !fibers.length) return fibers;
+    const N = nr + 1, tri = []; for (let k = 0; k < nz; k++) for (let i = 0; i < nr; i++) { const a = i + k * N; tri.push([a, a + 1, a + 1 + N], [a, a + 1 + N, a + N]); }
+    return fibers.map((line) => line.map(([r, z]) => {
+      for (const t of tri) {
+        const [A, B, C] = t.map((q) => oldPl.p[q]), D = (B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]);
+        if (Math.abs(D) < 1e-14) continue;
+        const u = ((r - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (z - A[1])) / D, v = ((B[0] - A[0]) * (z - A[1]) - (r - A[0]) * (B[1] - A[1])) / D;
+        if (u >= -0.05 && v >= -0.05 && u + v <= 1.05) {
+          const w0 = 1 - u - v, n = t.map((q) => newPl.p[q]);
+          return [Math.max(0, w0 * n[0][0] + u * n[1][0] + v * n[2][0]), Math.max(0, w0 * n[0][1] + u * n[1][1] + v * n[2][1])];
+        }
+      }
+      let best = 0, d = Infinity; oldPl.p.forEach((q, i) => { const w = (q[0] - r) ** 2 + (q[1] - z) ** 2; if (w < d) { d = w; best = i; } });
+      return [Math.max(0, r + (newPl.p[best][0] - oldPl.p[best][0])), Math.max(0, z + (newPl.p[best][1] - oldPl.p[best][1]))];
+    }));
+  }
 
   /* the formed head after a step: every node moved, then the planes are cut again at their own angles */
-  /* a solver that broke down writes a last picture without numbers, or with absurd ones: that is no place to go on from */
   const sane = (U, h) => { for (const u of U.values()) for (let k = 0; k < 4; k++) if (!Number.isFinite(u[k]) || (k < 3 ? Math.abs(u[k]) > 3 * h : u[k] < -0.01 || u[k] > 20)) return false; return true; };
-  function moved(b, D, U) {
-    const layers = b.planes.length - 1, th = angles(layers), S = (b.nr + 1) * (b.nz + 1), P = [];
-    for (let j = 0; j <= layers; j++) P.push(b.planes[j].p.map(([r, z], q) => { const u = U.get(D.id[j * S + q]), x = r * Math.cos(th[j]) + u[0], y = r * Math.sin(th[j]) + u[1]; return { t: Math.atan2(y, x), r: Math.hypot(x, y), z: z + u[2], e: b.planes[j].e[q] + u[3] }; }));
-    return { nr: b.nr, nz: b.nz, planes: th.map((t, j) => { const p = [], e = []; for (let q = 0; q < S; q++) { let o; if (q % (b.nr + 1) === 0) o = { ...P[0][q], r: 0 }; else if (j === 0 || j === layers) o = P[j][q]; else { let a = 0; while (a < layers - 1 && P[a + 1][q].t < t) a++; const A = P[a][q], B = P[a + 1][q], w = Math.abs(B.t - A.t) > 1e-9 ? Math.max(0, Math.min(1, (t - A.t) / (B.t - A.t))) : 0; o = { r: lerp(A.r, B.r, w), z: lerp(A.z, B.z, w), e: lerp(A.e, B.e, w) }; } p.push([o.r, o.z]); e.push(o.e); } return { p, e }; }) };
+  function moved(b, D, U, extra = null) {
+    const layers = b.planes.length - 1, th = angles(layers), S = (b.nr + 1) * (b.nz + 1), P = [], hollow = b.rIn > 0;
+    const tMap = extra && extra.temp, clMap = extra && extra.damageCL, oyMap = extra && extra.damageOy;
+    for (let j = 0; j <= layers; j++) P.push(b.planes[j].p.map(([r, z], q) => {
+      const id = D.id[j * S + q], u = U.get(id), x = r * Math.cos(th[j]) + u[0], y = r * Math.sin(th[j]) + u[1];
+      return {
+        t: Math.atan2(y, x), r: Math.hypot(x, y), z: z + u[2], e: b.planes[j].e[q] + u[3],
+        T: tMap && tMap.has(id) ? tMap.get(id) : (b.planes[j].T ? b.planes[j].T[q] : null),
+        cl: (b.planes[j].cl ? b.planes[j].cl[q] : 0) + (clMap && clMap.has(id) ? clMap.get(id) : 0),
+        oy: (b.planes[j].oy ? b.planes[j].oy[q] : 0) + (oyMap && oyMap.has(id) ? oyMap.get(id) : 0),
+      };
+    }));
+    const planes = th.map((t, j) => {
+      const p = [], e = [], T = [], cl = [], oy = [];
+      for (let q = 0; q < S; q++) {
+        let o;
+        if (!hollow && q % (b.nr + 1) === 0) o = { ...P[0][q], r: 0 };
+        else if (j === 0 || j === layers) o = P[j][q];
+        else { let a = 0; while (a < layers - 1 && P[a + 1][q].t < t) a++; const A = P[a][q], B = P[a + 1][q], w = Math.abs(B.t - A.t) > 1e-9 ? Math.max(0, Math.min(1, (t - A.t) / (B.t - A.t))) : 0; o = { r: lerp(A.r, B.r, w), z: lerp(A.z, B.z, w), e: lerp(A.e, B.e, w), T: A.T != null && B.T != null ? lerp(A.T, B.T, w) : null, cl: lerp(A.cl, B.cl, w), oy: lerp(A.oy, B.oy, w) }; }
+        p.push([o.r, o.z]); e.push(o.e); if (o.T != null) T.push(o.T); cl.push(o.cl); oy.push(o.oy);
+      }
+      return { p, e, ...(T.length === S ? { T } : {}), cl, oy };
+    });
+    const fibers = b.fibers ? advectFibers(b.fibers, b.planes[0], planes[0], b.nr, b.nz) : undefined;
+    return { nr: b.nr, nz: b.nz, ...(hollow ? { rIn: b.rIn } : {}), ...(fibers ? { fibers } : {}), planes };
   }
 
   /* height of the punch's rim at its first touch, looked for over the whole head and not only at the axis */
@@ -208,17 +266,31 @@ const FeaHead = (() => {
     return m;
   }
 
+  /* 360-degree / lateral Shanley tangent-modulus column buckling stability check for slender free lengths */
+  function bucklingCheck(body, job, res = null) {
+    const p0 = body.planes[0].p, N = body.nr + 1, zMax = Math.max(...p0.map((q) => q[1])), zMin = Math.min(...p0.map((q) => q[1])), L = Math.max(0.5, zMax - zMin - (job.held || 0));
+    const rs = Array.from({ length: body.nz + 1 }, (_, k) => p0[k * N + body.nr][0]), rOut = rs.reduce((a, b) => a + b, 0) / rs.length, rIn = body.rIn || 0, ratio = L / (2 * rOut);
+    const m = job.mat || metal(job.matKey), eps = Math.max(0.01, body.planes[0].e.reduce((a, b) => a + b, 0) / body.planes[0].e.length);
+    const Et = Math.max(0.08 * (m.E || 205000) * 0.01, m.K * m.n * Math.pow(eps, m.n - 1)), rGyr = Math.sqrt((rOut * rOut + rIn * rIn) / 4), kFix = job.die && job.die.length > 2 ? 0.7 : 0.85;
+    const critMPa = (Math.PI * Math.PI * Et) / Math.pow((kFix * L) / Math.max(0.1, rGyr), 2);
+    const peakKN = res && res.force && res.force.length ? res.force[res.force.length - 1][1] : ((m.K * Math.pow(eps, m.n) * Math.PI * (rOut * rOut - rIn * rIn)) / 1000);
+    const sigAx = (peakKN * 1000) / Math.max(0.1, Math.PI * (rOut * rOut - rIn * rIn)), sf = critMPa / Math.max(1, sigAx), ecc = 0.03 * rOut, latMm = ecc / Math.max(0.05, 1 - Math.min(0.95, 1 / Math.max(0.05, sf)));
+    const status = ratio <= 2.25 || sf >= 1.5 ? 'PASS' : sf >= 1.05 && ratio <= 3.0 ? 'WARN' : 'RISK';
+    return { status, ratio: +ratio.toFixed(2), critMPa: Math.round(critMPa), stressMPa: Math.round(sigAx), sf: +sf.toFixed(2), latMm: +latMm.toFixed(2) };
+  }
+
   /* One blow. body: what is pressed; punch(t): outline; height: how high the head is when the punch has arrived (cavity depth + gap).
-   * job: { matKey, friction, mesh, outer, die: outline of the die [r, z] from the axis outwards when it is not flat, own: the step of flow-solver.js in place of CalculiX }. Answers { body, force: [[way, kN]…], reached (0…1), steps } */
-  const metal = (key) => { const row = Mats.get(key), base = Mats.flowRow(key); return { K: base.K, n: base.n, E: row.E, nu: row.nu }; };
+   * job: { matKey, friction, mesh, outer, die: outline of the die [r, z] from the axis outwards when it is not flat, own: the step of flow-solver.js in place of CalculiX }. */
+  const metal = (key) => { const row = Mats.get(key), base = Mats.flowRow(key); return { K: base.K, n: base.n, E: row.E, nu: row.nu, density: base.density, cp: base.cp, k: base.k, C: base.C, m: base.m, Tm: base.Tm, Ccrit: base.Ccrit, hv: base.hv }; };
   async function blow(body, punch, depth, gap, job, solve, say = () => {}) {
     const J = { ...job, mat: job.mat || metal(job.matKey) }, G = MESH[job.mesh] || MESH.coarse, want = volume(body), top = firstTouch(body, punch) + depth, stroke = top - depth - gap, size = job.size || G.h * Math.cbrt(want), force = [], frames = [{ way: 0, body }];
     const order = job.order || STIFF, used = []; let lead = 0, s = 0, b = body, step = job.own ? 0.03 : 0.05, fails = 0, n = 0, worst = 90; if (!(stroke > 0)) throw new Error('The punch does not touch the metal before it arrives.');
+    const spd = Math.max(1, job.ramSpeed || 100);
     while (s < stroke - 1e-6 && n < 120 && fails < 6) {
       n++; const z0 = top - depth - s, lines = (t) => [punch(t).map(([r, z]) => [r, z + z0]), job.die || [[0, 0], [job.outer, 0]]];
       const now = renew(b, size * (fails % 2 ? 0.93 : 1), want, lines, job.die ? 1.75 : 1, job.tail), high = Math.max(...now.planes[0].p.map((q) => q[1])), left = stroke - s, big = step * high, dz = left <= big * 1.3 ? left : left < 2 * big ? left / 2 : big;
       let D = null, res = null, done = 0, why = '';
-      if (job.own) { const r = await job.own(now, punch, z0, dz, J); if (r && r.time === 1 && r.nodes && sane(r.nodes, high)) { done = 1; res = r; D = { id: numbers(now) }; used.push(J.stiff || 0); } else why = (r && r.why) || 'no result'; } else
+      if (job.own) { const r = await job.own(now, punch, z0, dz, { ...J, dt: dz / spd }); if (r && r.time === 1 && r.nodes && sane(r.nodes, high)) { done = 1; res = r; D = { id: numbers(now) }; used.push(J.stiff || 0); } else why = (r && r.why) || 'no result'; } else
       for (const [i, stiff] of order.entries()) {
         const pace = (lead + i) % PACE.length, T = deck(now, punch, z0, dz, { ...J, stiff, pace: PACE[pace] }); let r = null; try { r = await solve(T.text, T); } catch (e) { if (/cancel|abort/i.test(String(e && e.message))) throw e; r = { why: String((e && e.message) || e) }; }
         const part = r && r.time > 0.02 && r.nodes && r.nodes.size >= T.count && sane(r.nodes, high) ? Math.min(1, r.time) : 0; if (r && r.why) why = r.why; if (part > done) { done = part; res = r; D = T; } if (done > 0.999) { used.push(stiff); lead = pace; break; }
@@ -226,12 +298,14 @@ const FeaHead = (() => {
       if (done < 0.3) done = 0;
       if (!done) { fails++; step *= 0.5; say({ way: s / stroke, failed: true, why }); continue; }
       if (done < 1 && left - done * dz < 0.35 * big && step > 0.008) { step *= 0.5; say({ way: s / stroke, again: true }); continue; }      // no tiny rest: its load would come out too low
-      const next = moved(now, D, res.nodes); if (job.own && skew(next) < 5 && dz > 0.0045 * high) { step = (0.5 * dz) / high; say({ way: s / stroke, again: true }); continue; }      // the elements were bent too much in one go
+      const next = moved(now, D, res.nodes, res); if (job.own && skew(next) < 5 && dz > 0.0045 * high) { step = (0.5 * dz) / high; say({ way: s / stroke, again: true }); continue; }
       b = next; for (const [t, kN] of res.force) if (t <= done + 1e-6) force.push([s + t * dz, kN * COPIES]); s += done * dz; frames.push({ way: s, body: b, ...(res.contact ? { touch: res.contact, rim: top - depth - s } : {}) }); worst = skew(b); fails = 0; step = done > 0.999 ? Math.min(job.own ? 0.035 : 0.06, step * 1.25) : Math.max(0.008, step * 0.6);
       say({ way: s / stroke, force: force.length ? force[force.length - 1][1] : 0, elements: now.nr * now.nz * (now.planes.length - 1), skew: worst, steps: n });
     }
     const last = renew(b, size, want, (t) => [punch(t).map(([r, z]) => [r, z + top - depth - s]), job.die || [[0, 0], [job.outer, 0]]], job.die ? 1.75 : 1, job.tail);
-    return { body: last, force, frames, reached: s / stroke, stroke, stiff: used, skew: worst, steps: n, volume: want, peak: force.reduce((m, q) => Math.max(m, q[1]), 0) };
+    const maxCL = Math.max(0, ...last.planes.flatMap((pl) => pl.cl || [0])), maxOy = Math.max(0, ...last.planes.flatMap((pl) => pl.oy || [0])), maxTemp = Math.max(20, ...last.planes.flatMap((pl) => pl.T || [job.tempC || 20]));
+    const buckling = bucklingCheck(body, J, { force });
+    return { body: last, force, frames, reached: s / stroke, stroke, stiff: used, skew: worst, steps: n, volume: want, peak: force.reduce((m, q) => Math.max(m, q[1]), 0), damage: { cl: maxCL, oyane: maxOy }, maxTempC: maxTemp, buckling };
   }
 
   /* room between the closed tools inside the radius R, in mm3 of the whole head */
@@ -244,10 +318,11 @@ const FeaHead = (() => {
   function measure(res, q) {
     const last = res.body.planes, lay = last.length - 1, wide = (pl, lo, hi) => { let m = 0; const o = outline(res.body, pl); for (let i = 1; i < o.length; i++) for (let k = 0; k <= 8; k++) { const z = lerp(o[i - 1][1], o[i][1], k / 8); if (z >= lo && z <= hi) m = Math.max(m, lerp(o[i - 1][0], o[i][0], k / 8)); } return m; }, all = [0, Infinity];
     const foot = q.flangeD > q.size ? q.rim + ((q.flangeD - q.size) / 2) * Math.tan(((q.cone || 0) * Math.PI) / 180) : 0, lo = foot + 0.15 * (q.depth - foot), hi = foot + 0.75 * (q.depth - foot), gap = res.gap || 0;
-    return { corners: 2 * wide(last[lay], lo + gap, hi + gap), flats: 2 * wide(last[0], lo + gap, hi + gap), cavity: 2 * (q.hex ? hexR(q.size, q.edgeR || 0, SECTOR) : q.size / 2), flange: last.map((pl) => 2 * wide(pl, ...all)), strain: Math.max(...last.flatMap((pl) => pl.e)) };
+    const hvMax = Mats && Mats.hardnessHV ? Mats.hardnessHV(metal(q.matKey || 'C1018'), Math.max(...last.flatMap((pl) => pl.e)), res.maxTempC || 20) : 180;
+    return { corners: 2 * wide(last[lay], lo + gap, hi + gap), flats: 2 * wide(last[0], lo + gap, hi + gap), cavity: 2 * (q.bihex ? bihexR(q.size, q.edgeR || 0, 0) : q.hex ? hexR(q.size, q.edgeR || 0, SECTOR) : q.size / 2), flange: last.map((pl) => 2 * wide(pl, ...all)), strain: Math.max(...last.flatMap((pl) => pl.e)), hvMax };
   }
 
-  return { SECTOR, COPIES, MESH, evenly, fill, conePunch, headPunch, hexR, blank, renew, volume, outline, skew, deck, moved, firstTouch, numbers, metal, room, blow, measure };
+  return { SECTOR, COPIES, MESH, evenly, fill, conePunch, headPunch, recessPunch, hexR, bihexR, blank, renew, volume, outline, skew, deck, moved, firstTouch, numbers, metal, room, blow, measure, bucklingCheck };
 })();
 
 if (typeof module !== 'undefined') module.exports = FeaHead;

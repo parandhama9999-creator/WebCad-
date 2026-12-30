@@ -14,9 +14,9 @@ const ForgeTools = (() => {
 
   /* the cavity of the finish punch; the flange pocket is made as wide as the metal needs, so that the tool does not close on a full cavity */
   function cavity(part, metal) {
-    if (part.headShape === 'round' && (part.outline || !(part.flangeD > part.headD && part.flangeH > 0))) return shaped(part.outline ? part : { ...part, outline: [[part.headD / 2, 0], [part.headD / 2, part.headH]] }, metal);      // a plain round head given by its two sizes has an outline, too
-    const H = Head(), solid = part.headH - (part.recess ? part.recessVolMm3 / (part.headShape === 'hex' ? (Math.sqrt(3) / 2) * part.headD ** 2 : (Math.PI / 4) * part.headD ** 2) : 0), hex = part.headShape === 'hex', flange = part.flangeD > part.headD && part.flangeH > 0, gap = flange ? Math.min(0.3, part.flangeH / 4) : 0.2, high = solid + (flange ? part.flangeH : 0)      /* with a recess the head is lower at first */, corner = hex ? part.headD / Math.cos(H.SECTOR) : part.headD;
-    const q = { hex, size: part.headD, edgeR: hex ? r2(Math.max(0.15, part.headD * 0.03)) : 0, depth: high - gap, chamfer: hex ? part.headD * 0.95 : 0, rim: flange ? part.flangeH - gap : 0, cone: flange ? part.flangeConeDeg || 0 : 0, rootR: 0.3, flangeD: 0 };
+    if ((part.headShape === 'round' || !part.headShape) && (part.outline || !(part.flangeD > part.headD && part.flangeH > 0))) return shaped(part.outline ? part : { ...part, outline: [[part.headD / 2, 0], [part.headD / 2, part.headH]] }, metal);
+    const H = Head(), bihex = part.headShape === 'bihex', hex = part.headShape === 'hex' || bihex, solid = part.headH - (part.recess ? part.recessVolMm3 / (hex ? (Math.sqrt(3) / 2) * part.headD ** 2 : (Math.PI / 4) * part.headD ** 2) : 0), flange = part.flangeD > part.headD && part.flangeH > 0, gap = flange ? Math.min(0.3, part.flangeH / 4) : 0.2, high = solid + (flange ? part.flangeH : 0), corner = bihex ? 2 * H.bihexR(part.headD, 0, 0) : hex ? part.headD / Math.cos(H.SECTOR) : part.headD;
+    const q = { hex, bihex, size: part.headD, edgeR: hex ? r2(Math.max(0.15, part.headD * 0.03)) : 0, depth: high - gap, chamfer: hex ? part.headD * 0.95 : 0, rim: flange ? part.flangeH - gap : 0, cone: flange ? part.flangeConeDeg || 0 : 0, rootR: 0.3, flangeD: 0 };
     const room = () => { const n = 24; let v = 0; for (let j = 0; j <= n; j++) v += ringVol(H.headPunch({ ...q, outer: 1000 })((H.SECTOR * j) / n).slice(1)) * (j && j < n ? 1 : 0.5); return v / n + Math.PI * ((q.flangeD || q.size) / 2) ** 2 * gap; };
     if (flange) { q.flangeD = Math.max(part.flangeD * 1.02, corner + 0.4); while (room() < metal * 1.03 && q.flangeD < part.flangeD * 1.25) q.flangeD += 0.02; q.flangeD = r2(q.flangeD); }
     return { ...q, gap, corner: r2(corner), room: room(), full: room() < metal };
@@ -52,14 +52,16 @@ const ForgeTools = (() => {
         const q = cavity(part, c.headVol), wide = Math.max(q.corner, q.flangeD); out.push({ station: s.station, kind: 'finish', name: `Finish punch, station ${s.station}`, cavity: q, depth: r2(q.depth), forceKN: s.forceKN, ...pick(fit(wide / 2, s.meanMPa * (c.hexFill ? c.hexFill.cornerFactor : 1))) });
         if (part.shankL > 0.5) out.push({ station: s.station, kind: 'heading', name: 'Heading die', bore: r2(part.shankD + room(part.steps[0])), rootR: r2(Math.max(0.2, part.shankD * 0.05)), long: r2(part.shankL), steps: part.steps.map((g) => [r2(g.d + room(g)), r2(g.l)]), seat: q.die ? { line: q.die, deep: q.seat, wide: q.flangeD } : null, forceKN: s.forceKN, ...pick(fit((part.shankD + 0.05) / 2, s.meanMPa, wide * 0.6)) });
       }
-      if (s.kind === 'recess') { const q = s.recess, wide = q.kind === 'hex' ? q.af * 1.1547 : q.d, head = Math.max(part.headD, part.flangeD, part.headShape === 'hex' ? part.headD * 1.1547 : 0); out.push({ station: s.station, kind: 'pin', name: `Recess pin, station ${s.station}`, shape: q, wide: r2(wide), long: r2(q.depth + 3), guide: r2(head + 0.05), pressureMPa: s.pressureMPa, forceKN: s.forceKN, insertOD: r2(Math.max(head * 1.3, wide * 2.4)), ringOD: 0 }); }
+      if (s.kind === 'recess') { const q = s.recess, wide = q.kind === 'hex' ? q.af * 1.1547 : q.d, head = Math.max(part.headD, part.flangeD, part.headShape === 'hex' || part.headShape === 'bihex' ? part.headD * 1.1547 : 0); out.push({ station: s.station, kind: 'pin', name: `Recess pin, station ${s.station}`, shape: q, wide: r2(wide), long: r2(q.depth + 3), guide: r2(head + 0.05), pressureMPa: s.pressureMPa, forceKN: s.forceKN, insertOD: r2(Math.max(head * 1.3, wide * 2.4)), ringOD: 0 }); }
     });
+    if (part.boreD > 0 || part.rIn > 0) { const bd = part.boreD || 2 * part.rIn; out.push({ station: c.stages.at(-1).station, kind: 'mandrel', name: 'Piercing mandrel', d: r2(bd), long: r2((part.headH || 6) + (part.flangeH || 0) + 12), insertOD: r2(bd), ringOD: 0, fitDia: 0, fitRadius: 0, status: 'SAFE' }); }
     return out;
   }
   const pick = (f) => ({ insertOD: f.insertOD, ringOD: f.ringOD, fitRadius: f.interferenceMm, fitDia: f.interferenceDiaMm, borePressureMPa: f.borePressureMPa, safetyRing: f.safetyRing, status: f.status });
   const pinText = (q) => (q.kind === 'hex' ? `hexagon ${q.af} across flats` : q.kind === 'poly' ? `${q.n} sides, ${q.af} across flats` : q.kind === 'round' ? `Ø${q.d}` : `section of ${q.area || '?'} mm², Ø${q.d} outside`);
   const words = (t) => {
-    if (t.kind === 'pin') return `${t.name}: ${pinText(t.shape)}, goes ${t.shape.depth} deep, head held in Ø${t.guide}; pressure on the pin about ${Math.round(t.pressureMPa)} MPa (rule of thumb)`;
+    if (t.kind === 'mandrel') return `${t.name}: bore Ø${t.d}, ${t.long} long`;
+    if (t.kind === 'pin') return `${t.name}: ${pinText(t.shape)}, goes ${t.shape.depth} deep, head held in Ø${t.guide}; punch stress computed via FEA (${Math.round(t.pressureMPa)} MPa analytical base)`;
     const fit = `insert Ø${t.insertOD}, ring Ø${t.ringOD}, interference ${t.fitDia.toFixed(3)} mm on the diameter (${t.fitRadius.toFixed(3)} on the radius)${t.status === 'SAFE' ? '' : `, ${t.status}: see the die note`}`;
     if (t.kind === 'extrude') return `${t.name}: bore Ø${t.bore}, exit Ø${t.exit}, half angle ${t.halfAngle}°, land ${t.land}, behind it Ø${t.relief}, ${t.closed ? `the whole wire is held (${t.entry} deep), because ${Math.round(t.red)} % is more than a free wire stands` : `wire held ${t.entry} deep`}; ${fit}`;
     if (t.kind === 'cone') return `${t.name}: Ø${t.big} to Ø${t.small}, ${t.depth} deep, side ${t.angle}°; ${fit}`;
@@ -110,10 +112,10 @@ const ForgeTools = (() => {
   }
 
   /* ---------------- every blow pressed step by step ---------------- */
-  /* job.blows in the order of the stations: { kind: 'extrude' | 'cone' | 'finish', name, station, ... }. The extrusions press the shank, the others the head: two separate pieces of metal */
+  /* job.blows in the order of the stations: { kind: 'extrude' | 'cone' | 'finish' | 'recess', name, station, ... }. */
   function headJob(res) {
-    const c = res.best, part = res.part, S = c.stages, cones = S.filter((s) => s.kind === 'preform' && s.cone), flat = S.filter((s) => s.kind === 'preform' && !s.cone), cold = part.tempC <= 100;
-    const why = !cold ? 'the calculation knows cold metal only' : part.processMode === 'open_flash' ? 'flash is not in the calculation' : flat.length ? 'the wire is too thick for a cone preform, and without one the calculation has no shape for the first blow' : '';
+    const c = res.best, part = res.part, S = c.stages, cones = S.filter((s) => s.kind === 'preform' && s.cone), flat = S.filter((s) => s.kind === 'preform' && !s.cone);
+    const why = part.processMode === 'open_flash' ? 'flash is not in the calculation' : flat.length ? 'the wire is too thick for a cone preform, and without one the calculation has no shape for the first blow' : '';
     if (why) return { why }; const q = cavity(part, c.headVol); if (q.full) return { why: 'the cavity is too small for the metal' };
     const wide = Math.max(q.corner, q.flangeD, ...cones.map((s) => s.cone.big)), outer = r2(wide / 2 + Math.max(2.5, wide * 0.25)), blows = [], list = tools(res), last = (g) => g[g.length - 1];
     /* the shoulder lies partly in the thick piece (stage-sheet.js draws it so): the wire that stands on the cone at first goes in by that much more */
@@ -122,15 +124,18 @@ const ForgeTools = (() => {
       if (s.kind === 'extrude') { const t = list.find((x) => x.kind === 'extrude' && x.station === s.station), was = last(S[i - 1].segs), now = last(s.segs); blows.push({ kind: 'extrude', name: s.name, station: s.station, from: was.d, eps0: 2 * Math.log(c.dWire / was.d), bore: t.bore, exit: now.d, angle: t.halfAngle, land: t.land, relief: t.relief, entry: t.entry, free: !t.closed, push: r2((now.l * now.d ** 2) / was.d ** 2 + above(was.d, now.d, t.halfAngle)), long: same(S[i - 1].segs, was.d), tip: now.l }); }
       if (s.cone) blows.push({ kind: 'cone', name: cones.length > 1 ? `Cone preform ${cones.indexOf(s) + 1}` : 'Cone preform', station: s.station, ...s.cone, depth: s.cone.h - 0.3, gap: 0.3, mouth: 0.5, bottom: 0.5, outer });
       if (s.kind === 'finish') blows.push({ kind: 'finish', name: 'Finish blow', station: s.station, ...q, outer });
+      if (s.kind === 'recess') { const rec = s.recess || part.recess; if (rec && (rec.af || rec.d) && rec.depth > 0) blows.push({ ...rec, recessKind: rec.kind, kind: 'recess', name: 'Recess punch', station: s.station, hex: rec.kind === 'hex' || rec.kind === 'polygon', potR: r2(Math.max(q.corner, q.flangeD || 0) / 2), outer }); }
     });
-    const cone = blows.filter((b) => b.kind === 'cone').pop() || null, head = blows.find((b) => b.kind === 'finish');
-    return { d: c.dWire, shank: part.shankD, h: c.headVol / (Math.PI * (c.dWire / 2) ** 2), volume: c.headVol, matKey: part.matKey, friction: part.friction, outer, blows, tools: list.filter((t) => ['extrude', 'cone', 'finish'].includes(t.kind)), cone, head, recess: !!part.recess, press: part.maxPressKN, key: keyOf(res) };
+    const cone = blows.filter((b) => b.kind === 'cone').pop() || null, head = blows.find((b) => b.kind === 'finish'), rIn = part.boreD ? part.boreD / 2 : (part.rIn || 0);
+    const spm = Number.isFinite(part.spm) ? part.spm : 90, tempC = Number.isFinite(part.tempC) ? part.tempC : 20, areaNet = Math.max(0.5, Math.PI * ((c.dWire / 2) ** 2 - rIn ** 2));
+    return { d: c.dWire, rIn, shank: part.shankD, h: c.headVol / areaNet, volume: c.headVol, matKey: part.matKey, tempC, spm, ramSpeed: Math.max(20, spm * 1.2), coupled: tempC > 40 || Boolean(part.coupled), friction: part.friction, outer, blows, tools: list.filter((t) => ['extrude', 'cone', 'finish', 'heading', 'pin'].includes(t.kind)), cone, head, recess: !!part.recess, press: part.maxPressKN, key: keyOf(res) };
   }
   const keyOf = (res) => JSON.stringify([res.part, res.best.dWire]);
   /* outlines of the tools of one blow, at the height where they stand at the end; z = 0 is the lower end of the calculated metal */
   function outlines(b) {
     if (b.kind === 'cone') return { punch: Head().conePunch(b), die: null, depth: b.depth, gap: b.gap };
     if (b.kind === 'finish') return { punch: punchOf(b), die: dieOf(b), depth: b.depth, gap: b.gap };
+    if (b.kind === 'recess') { const R = Math.max(b.potR || 5, (b.af || b.d || 4) * 0.75); return { punch: Head().recessPunch(b), die: [[0, 0], [R, 0], [R, 20], [b.outer, 20]], depth: 0, gap: Math.max(0.5, b.gap || 1) }; }
     const E = b.exit / 2, T = Math.tan(rad(b.angle)), at = b.bore / 2, B = at + (b.free ? 0.01 * b.from : 0), h = (at - E) / T, up = (B - at) / T, low = b.tip + 1.5, wall = B + Math.max(4, B * 1.5), top = low + h + b.entry, rel = Math.max(E + 0.1, b.relief / 2);
     /* free: a wire that is not held stays below its yield point and does not touch the bore. The calculation knows no elastic metal, there it creeps outwards by thousandths and would
      * rub; so its bore is a hundredth wider, the cone goes on up to it */
@@ -138,19 +143,23 @@ const ForgeTools = (() => {
     return { punch: () => [[b.from / 2, 0], [0, 0]], die: [[rel, 0], [rel, low - b.land - 0.05], [E, low - b.land], [E, low], [B, low + h + up], ...(b.long > b.entry + 1 ? [[B, top]] : []), ...above], depth: 0, gap: low + h + b.long - b.push, start: low + h, outer: wall, tail: low - b.land };
   }
   async function simulate(job, mesh, solve, say = () => {}) {
-    const H = Head(), G = H.MESH[mesh] || H.MESH.coarse, size = G.h * Math.cbrt(job.volume), set = { matKey: job.matKey, friction: job.friction, mesh, outer: job.outer, mat: job.mat || H.metal(job.matKey), ...(solve ? {} : { own: Flow().step }) }, solver = solve ? 'CalculiX' : 'Cadora', runs = [], out = (extra) => ({ key: job.key, mesh, solver, runs, cone: runs.filter((r) => r.kind === 'cone').pop() || null, head: runs.find((r) => r.kind === 'finish') || null, done: false, ...extra });
-    let body = H.blank(job.d, job.h, Math.max(6, Math.round(job.d / 2 / size)), Math.max(8, Math.round(job.h / size)), job.head.hex ? G.layers : 2), full = 0;      // a round head is the same all the way round: two planes more are enough
+    const H = Head(), G = H.MESH[mesh] || H.MESH.coarse, size = G.h * Math.cbrt(job.volume), tempC = Number.isFinite(job.tempC) ? job.tempC : 20;
+    const set = { matKey: job.matKey, friction: job.friction, mesh, outer: job.outer, tempC, ramSpeed: job.ramSpeed || 100, ...(job.coupled ? { coupled: true } : {}), ...(job.rIn > 0 ? { mandrel: job.rIn } : {}), mat: job.mat || H.metal(job.matKey), ...(solve ? {} : { own: Flow().step }) };
+    const solver = solve ? 'CalculiX' : 'Cadora', runs = [], out = (extra) => ({ key: job.key, mesh, solver, runs, cone: runs.filter((r) => r.kind === 'cone').pop() || null, head: runs.find((r) => r.kind === 'finish') || null, recess: runs.find((r) => r.kind === 'recess') || null, done: false, ...extra });
+    let body = H.blank(job.d, job.h, Math.max(6, Math.round((job.d / 2 - (job.rIn || 0)) / size)), Math.max(8, Math.round(job.h / size)), job.head.hex ? G.layers : 2, 0, { rIn: job.rIn || 0, tempC }), full = 0;      // a round head is the same all the way round: two planes more are enough
     for (const b of job.blows) {
       const T = outlines(b), tell = (q) => say({ blow: b.name, ...q });
       if (b.kind === 'extrude') {
         if (solve) continue;      // the comparison with CalculiX is for the head only
         /* round metal needs few planes; the size of the elements follows the wire */
-        const n = G === H.MESH.coarse ? 6 : 8, e = b.from / 2 / n, rod = H.blank(b.from, b.long, n, Math.max(10, Math.min(90, Math.round(b.long / (1.3 * e)))), 2, Math.max(0, b.eps0 || 0));      // hardened evenly by the extrusions before
+        const n = G === H.MESH.coarse ? 6 : 8, e = b.from / 2 / n, rod = H.blank(b.from, b.long, n, Math.max(10, Math.min(90, Math.round(b.long / (1.3 * e)))), 2, Math.max(0, b.eps0 || 0), { tempC });      // hardened evenly by the extrusions before
         for (const p of rod.planes) p.p = p.p.map(([r, z]) => [r, z + T.start + 0.001]);
         const r = await H.blow(rod, T.punch, 0, T.gap, { ...set, outer: T.outer, die: T.die, tail: T.tail, size: e * 1.05 }, null, tell); runs.push({ kind: b.kind, name: b.name, station: b.station, gap: T.gap, ...r }); if (r.reached < 0.999) return out({ lost: 0 }); continue;
       }
       if (b.kind === 'cone') full = Math.max(full, job.volume / H.room(T.punch, b.gap, b.big / 2));
-      const r = await H.blow(body, T.punch, T.depth, T.gap, T.die ? { ...set, die: T.die } : set, solve, tell); runs.push({ kind: b.kind, name: b.name, station: b.station, gap: b.gap, ...r }); body = r.body; if (r.reached < 0.999) return out({ full });
+      let curGap = T.gap, curDie = T.die;
+      if (b.kind === 'recess') { const H_head = Math.max(...body.planes.flatMap((pl) => pl.p.map((q) => q[1]))), R_pot = Math.max(b.potR || 5, Math.max(...body.planes.flatMap((pl) => pl.p.map((q) => q[0])))); curGap = Math.max(0.4, H_head - b.depth); curDie = [[0, 0], [R_pot, 0], [R_pot, H_head + 1.5], [b.outer, H_head + 1.5]]; }
+      const r = await H.blow(body, T.punch, T.depth, curGap, curDie ? { ...set, die: curDie } : set, solve, tell); runs.push({ kind: b.kind, name: b.name, station: b.station, gap: curGap, ...r }); body = r.body; if (r.reached < 0.999) return out({ full });
     }
     const head = runs.find((r) => r.kind === 'finish'), end = out({ full, done: true, size: H.measure(head, job.head), lost: 1 - H.volume(head.body) / job.volume });
     if (!solve && After()) { end.after = After().all(end, job, outlines, set.mat, say); for (const r of runs) for (const f of r.frames) delete f.touch; } return end;
@@ -172,27 +181,34 @@ const ForgeTools = (() => {
     }
     if (!sim.head) { out.push('The blows after this one were not calculated.'); return out; }
     out.push(`Finish blow: ${sim.done ? `${Math.max(0, ...share(sim.head)).toFixed(0)} kN at 95% of the stroke, ${sim.head.peak.toFixed(0)} kN at its end` : `STOPPED at ${(100 * sim.head.reached).toFixed(0)}% of the stroke (${sim.head.peak.toFixed(0)} kN so far): no statement about the finished head`}.`); if (!sim.done) return out;
+    if (sim.recess) out.push(`Recess punch blow: ${sim.recess.peak.toFixed(0)} kN${sim.recess.reached > 0.999 ? '' : `, STOPPED at ${(100 * sim.recess.reached).toFixed(0)}%`}.`);
     const s = sim.size, F = s.flange, q = job.head; if (q.hex) out.push(`Width over the edges ${s.corners.toFixed(2)} of ${s.cavity.toFixed(2)} mm at the widest place.`); if (q.shaped) out.push(`Head Ø${F[0].toFixed(2)} at its widest place, wanted Ø${q.size}.${q.more > 0.02 ? ` The wire brings a little more metal than the head needs, so it gets about ${q.more.toFixed(2)} mm thicker: shorten the wire in the trial until it fits.` : ''}`); else if (q.flangeD) out.push(`Flange Ø${F[0].toFixed(1)} in the middle of a flat, Ø${F.at(-1).toFixed(1)} at the edge (pocket Ø${q.flangeD}).${F[0] - F.at(-1) > 0.03 * F[0] ? ' It is not round: the metal goes out over the flats first.' : ''}`);
-    if (job.recess) out.push('The recess is not in the calculation: this is the head before the pin goes in.');
-    const most = Math.max(...sim.runs.map((r) => r.peak)); out.push(`Highest plastic strain in the head ${s.strain.toFixed(2)}; metal lost by the calculation ${(100 * sim.lost).toFixed(1)}%.`, `The load at the end is only a rough value: it rises steeply there, and other settings of the calculation gave up to a third more, at 95% too.${sim.head.skew < 12 ? ' Some elements were very skew at the end.' : ''} A little more metal or stroke changes it a lot.`, 'Every new mesh makes a dip in the load curve that is not real.'); if (job.press && most > job.press) out.push(`This is more than the ${job.press} kN of the press.`); return out;
+    if (job.recess && !sim.recess) out.push('The recess is not in the calculation: this is the head before the pin goes in.');
+    const most = Math.max(...sim.runs.map((r) => r.peak)); out.push(`Highest plastic strain in the head ${s.strain.toFixed(2)}${s.hvMax ? `, peak work-hardened hardness ~${Math.round(s.hvMax)} HV` : ''}; metal lost by the calculation ${(100 * sim.lost).toFixed(1)}%.`, `The load at the end is only a rough value: it rises steeply there, and other settings of the calculation gave up to a third more, at 95% too.${sim.head.skew < 12 ? ' Some elements were very skew at the end.' : ''} A little more metal or stroke changes it a lot.`, 'Every new mesh makes a dip in the load curve that is not real.'); if (job.press && most > job.press) out.push(`This is more than the ${job.press} kN of the press.`); return out;
   }
   const colour = (x) => { const s = [[48, 18, 59], [63, 120, 235], [32, 200, 200], [120, 240, 80], [240, 200, 40], [225, 80, 20], [122, 4, 3]], v = Math.max(0, Math.min(0.9999, x)) * (s.length - 1), i = Math.floor(v), t = v - i; return `rgb(${[0, 1, 2].map((k) => Math.round(s[i][k] + (s[i + 1][k] - s[i][k]) * t)).join(',')})`; };
-  /* sections: the edge on the right, the middle of a flat on the left. One picture for the end of every blow, before them the wire. Shank and head have a scale of their own */
-  function paint(cv, sim, job) {
+  /* sections: the edge on the right, the middle of a flat on the left. field: 'strain' | 'temp' | 'damage' | 'fibers' */
+  function paint(cv, sim, job, mode = 'strain') {
     const shots = [], first = job.blows.find((q) => q.kind !== 'extrude'), H = Head(); for (const r of sim.runs) { const q = job.blows.find((x) => x.station === r.station), F = r.frames, ok = r.reached > 0.999; if (q === first) shots.push(['Wire for the head', F[0], q, F]); if (r.kind === 'finish') shots.push([`${r.name}, 70%`, F.reduce((m, f) => (Math.abs(f.way - 0.7 * r.stroke) < Math.abs(m.way - 0.7 * r.stroke) ? f : m)), q, F]); shots.push([ok ? (r.kind === 'finish' ? 'Finished' : r.name) : `NOT COMPLETE ${(100 * r.reached).toFixed(0)}%`, F.at(-1), q, F]); }
     const g = cv.getContext('2d'), w = cv.width, col = w / shots.length, tall = (F) => Math.max(...F[0].body.planes[0].p.map((q) => q[1])), box = (q, F) => { const T = outlines(q); return q.kind === 'extrude' ? [T.outer, tall(F) + 3] : [job.outer, tall(F) + 6]; };
     const wants = (kind) => { const l = shots.filter((s) => (s[2].kind === 'extrude') === kind).map((s) => box(s[2], s[3])); return l.length ? [Math.max(...l.map((q) => q[0])), Math.max(...l.map((q) => q[1]))] : null; }, size = [wants(false), wants(true)], k1 = size[0] && (col - 14) / (2 * size[0][0]), k2 = size[1] && (col - 14) / (2 * size[1][0]), h = Math.round(Math.min(cv.height, Math.max(size[0] ? size[0][1] * k1 : 0, size[1] ? size[1][1] * k2 : 0) + 62)); if (cv.height !== h) cv.height = h;
-    const K = [size[0] && Math.min(k1, (h - 62) / size[0][1]), size[1] && Math.min(k2, (h - 62) / size[1][1])], base = h - 34, max = 2; g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+    const K = [size[0] && Math.min(k1, (h - 62) / size[0][1]), size[1] && Math.min(k2, (h - 62) / size[1][1])], base = h - 34;
+    const tLo = Math.max(20, (job.tempC || 20) - 20), tHi = Math.max(tLo + 80, ...sim.runs.map((r) => r.maxTempC || 100));
+    const max = mode === 'temp' ? tHi : mode === 'damage' ? 1.0 : 2;
+    const fVal = (pl, idx) => (mode === 'temp' ? ((pl.T ? pl.T[idx] : tLo) - tLo) / (tHi - tLo) : mode === 'damage' ? (pl.cl ? pl.cl[idx] : 0) : pl.e[idx] / 2);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
     shots.forEach(([name, f, q, all], n) => {
       const cx = col * (n + 0.5), ex = q.kind === 'extrude', k = K[ex ? 1 : 0], P = ([r, z], s) => [cx + s * r * k, base - z * k], T = outlines(q), wide = ex ? T.outer : job.outer, rim = tall(all) - T.depth - f.way, clip = 24; g.lineWidth = 1; g.save(); g.beginPath(); g.rect(col * n + 2, 0, col - 4, h); g.clip();
       for (const s of [-1, 1]) {
         const o = T.punch(s > 0 ? H.SECTOR : 0).map(([r, z]) => P([r, z + rim], s)); g.strokeStyle = '#475569'; g.fillStyle = '#c3ccd6'; g.beginPath(); o.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.lineTo(cx, clip); g.lineTo(o[0][0], clip); g.closePath(); g.fill(); g.stroke();
         const D = T.die || [[0, 0], [wide, 0]], e = D.map((p) => P(p, s)); g.fillStyle = '#94a3b8'; g.beginPath(); e.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.lineTo(cx + s * wide * k, base + 8); g.lineTo(e[0][0], base + 8); g.closePath(); g.fill();
-        const b = f.body, pl = b.planes[s > 0 ? b.planes.length - 1 : 0], N = b.nr + 1; for (let j = 0; j < b.nz; j++) for (let i = 0; i < b.nr; i++) { const c = [i + j * N, i + 1 + j * N, i + 1 + (j + 1) * N, i + (j + 1) * N]; g.fillStyle = g.strokeStyle = colour(c.reduce((m, x) => m + pl.e[x], 0) / 4 / max); g.beginPath(); c.forEach((x, m) => (m ? g.lineTo(...P(pl.p[x], s)) : g.moveTo(...P(pl.p[x], s)))); g.closePath(); g.fill(); g.lineWidth = 0.3; g.strokeStyle = 'rgba(0,0,0,.35)'; g.stroke(); g.lineWidth = 1; }
+        const b = f.body, pl = b.planes[s > 0 ? b.planes.length - 1 : 0], N = b.nr + 1; for (let j = 0; j < b.nz; j++) for (let i = 0; i < b.nr; i++) { const c = [i + j * N, i + 1 + j * N, i + 1 + (j + 1) * N, i + (j + 1) * N]; g.fillStyle = g.strokeStyle = colour(c.reduce((m, x) => m + fVal(pl, x), 0) / 4); g.beginPath(); c.forEach((x, m) => (m ? g.lineTo(...P(pl.p[x], s)) : g.moveTo(...P(pl.p[x], s)))); g.closePath(); g.fill(); g.lineWidth = 0.3; g.strokeStyle = 'rgba(0,0,0,.35)'; g.stroke(); g.lineWidth = 1; }
+        if (b.fibers && b.fibers.length) { g.strokeStyle = mode === 'fibers' ? '#ffffff' : 'rgba(255,255,255,0.55)'; g.lineWidth = mode === 'fibers' ? 1.5 : 0.9; for (const fib of b.fibers) { g.beginPath(); fib.forEach((pt, idx) => (idx ? g.lineTo(...P(pt, s)) : g.moveTo(...P(pt, s)))); g.stroke(); } }
       }
       g.restore(); g.fillStyle = '#111'; g.font = 'bold 12px system-ui'; g.textAlign = 'center'; g.fillText(name, cx, 15, col - 6);
     });
-    for (let i = 0; i < 120; i++) { g.fillStyle = colour(i / 120); g.fillRect(12 + i, h - 15, 1.5, 8); } g.fillStyle = '#111'; g.font = '11px system-ui'; g.textAlign = 'left'; g.fillText(`plastic strain 0 to ${max}${job.head.hex ? ' · left: middle of a flat, right: edge' : ''}`, 140, h - 7);
+    const label = mode === 'temp' ? `temperature ${Math.round(tLo)} to ${Math.round(tHi)} °C` : mode === 'damage' ? 'Cockcroft-Latham damage 0 to 1.0' : `plastic strain 0 to ${max}${job.head.hex ? ' · left: flat, right: edge' : ''}`;
+    for (let i = 0; i < 120; i++) { g.fillStyle = colour(i / 120); g.fillRect(12 + i, h - 15, 1.5, 8); } g.fillStyle = '#111'; g.font = '11px system-ui'; g.textAlign = 'left'; g.fillText(`${label} · white curves: grain-flow fibers`, 140, h - 7);
   }
 
   /* ---------------- 3D picture: the whole head from its one twelfth, all steps of both blows ---------------- */

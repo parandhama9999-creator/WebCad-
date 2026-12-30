@@ -29,7 +29,7 @@ const AutoStage = (() => {
   }
 
   /* ---------------- the material ---------------- */
-  const NAMES = [['10B21', /\b10\s?B\s?21\b/], ['SCM435', /\bSCM\s?435\b|\b34\s?CR\s?MO\s?4\b/], ['SS316L', /\b(SS|AISI|SAE|SUS|ST\.?\s?STL\.?|STAINLESS( STEEL)?)\s?-?\s?316\s?L?\b|\b316\s?L\b|\b1\.4404\b/], ['SS304', /\b(SS|AISI|SAE|SUS|ST\.?\s?STL\.?|STAINLESS( STEEL)?)\s?-?\s?304\b|\b1\.4301\b/], ['SS430', /\b(SS|AISI|SUS|STAINLESS( STEEL)?)\s?-?\s?430\b/], ['A286', /\bA\s?-?286\b/], ['Ti6Al4V', /\bTI\s?-?\s?6\s?AL\s?-?\s?4\s?V\b/], ['Al2024T4', /\b2024\s?-?\s?T4\b/], ['Al6061T6', /\b6061\s?-?\s?T6\b/], ['Al1100', /\b1100\s?-?\s?(O|H14)\b/]];
+  const NAMES = [['10B21', /\b10\s?B\s?21\b/], ['10B33', /\b10\s?B\s?33\b/], ['AISI4037', /\b(AISI|SAE)?\s?-?\s?4037\b/], ['SCM435', /\bSCM\s?435\b|\b34\s?CR\s?MO\s?4\b/], ['SS302HQ', /\b(SS|AISI|SAE|SUS|STAINLESS( STEEL)?)?\s?-?\s?302\s?HQ\b/], ['SS316Cu', /\b(SS|AISI|SAE|SUS|STAINLESS( STEEL)?)?\s?-?\s?316\s?CU\b/], ['SS316L', /\b(SS|AISI|SAE|SUS|ST\.?\s?STL\.?|STAINLESS( STEEL)?)\s?-?\s?316(\s?L)?\b|\b316\s?L\b|\b1\.4404\b/], ['SS304', /\b(SS|AISI|SAE|SUS|ST\.?\s?STL\.?|STAINLESS( STEEL)?)\s?-?\s?304\b|\b1\.4301\b/], ['SS430', /\b(SS|AISI|SUS|STAINLESS( STEEL)?)\s?-?\s?430\b/], ['A286', /\bA\s?-?286\b/], ['Monel400', /\bMONEL\s?-?\s?400\b/], ['Ti6Al4V', /\bTI\s?-?\s?6\s?AL\s?-?\s?4\s?V\b/], ['Al2024T4', /\b2024\s?-?\s?T4\b/], ['Al2024O', /\b2024\s?-?\s?O\b/], ['Al5056O', /\b5056\s?-?\s?O\b/], ['Al6061T6', /\b6061\s?-?\s?T6\b/], ['Al1100', /\b1100\s?-?\s?(O|H14)\b/]];
   for (const [k, n] of [['C1006', '1006'], ['C1010', '1010'], ['C1018', '1018'], ['C1022', '1022'], ['C1035', '1035'], ['C1045', '1045'], ['AISI4140', '4140'], ['AISI4135', '4135'], ['AISI4340', '4340'], ['AISI8620', '8620']]) NAMES.push([k, new RegExp(`\\b(AISI|SAE|C|CQ|GR(ADE)?\\.?|ALLOY( STEEL)?)\\s?-?\\s?${n}\\b|MAT[A-Z.]*\\s?[:=-]?\\s?([A-Z]+\\s)*${n}\\b`)]);
   function materialIn(texts) { const hit = new Set(); for (const t of texts) { const s = clean(t).toUpperCase(); for (const [k, r] of NAMES) if (r.test(s)) hit.add(k); } return hit.size === 1 ? [...hit][0] : ''; }
 
@@ -37,16 +37,23 @@ const AutoStage = (() => {
   /* list: [{ mesh in mm, name }]; answers { ok, h, name, thread, material, notes } or { ok: false, why } */
   function pick(list, texts = []) {
     const R = Reader(), tried = []; for (const q of list) { try { const form = R.read(q.mesh); tried.push({ ...q, h: form && form.ok === false ? form : R.headed(form), big: Math.abs(form.volume || 0) }); } catch (e) { tried.push({ ...q, h: { ok: false, why: `The solid could not be read (${e.message || e}).` }, big: 0 }); } }
-    if (!tried.length) return { ok: false, why: 'There is no solid to read.' }; tried.sort((a, b) => b.big - a.big); const good = tried.filter((q) => q.h.ok), one = good[0] || tried[0]; if (!one.h.ok) return { ok: false, why: one.h.why, name: one.name };
+    if (!tried.length) return { ok: false, why: 'There is no solid to read.' };
+    tried.sort((a, b) => ((b.h.ok && b.h.part && b.h.part.partKind === 'headed') ? 1 : 0) - ((a.h.ok && a.h.part && a.h.part.partKind === 'headed') ? 1 : 0) || b.big - a.big);
+    const good = tried.filter((q) => q.h.ok), one = good[0] || tried[0]; if (!one.h.ok) return { ok: false, why: one.h.why, name: one.name };
     const thread = threadOf(one.h, texts), material = materialIn(texts), notes = []; if (tried.length > 1) notes.push(`${tried.length} solids were found: the largest headed one was taken.`);
     if (thread.name) notes.push(thread.from === 'solid' ? `The modelled thread is ${thread.name}${thread.left ? ', left-hand' : ''}.` : `Thread ${thread.name}: from a text of the drawing.`); if (thread.odd) notes.push('The modelled thread fits no size of the tables: the blank diameter is taken from its volume.'); if (material) notes.push('The material was taken from a text of the drawing: check it.');
     return { ok: true, h: one.h, name: one.name, thread, material, notes };
   }
   /* sizes in plain words */
   function words(h) {
-    const p = h.part, f = (v) => +(+v).toFixed(2), o = [p.headShape === 'hex' ? `Head: hexagon ${f(p.headD)} across flats, ${f(p.headH)} high` : `Head: round Ø${f(p.headD)}, ${f(p.headH)} high`];
-    if (p.flangeD > 0) o.push(`Flange: Ø${f(p.flangeD)}, ${f(p.flangeH)} at the edge${p.flangeConeDeg ? `, top ${f(p.flangeConeDeg)}°` : ''}`); if (p.recess) o.push(`Recess: ${p.recess.kind === 'hex' ? `hexagon ${f(p.recess.af)}` : `Ø${f(p.recess.d)}`}, ${f(p.recess.depth)} deep`);
-    o.push(`Shank: ${h.steps.map((q) => (q.d ? `Ø${f(q.d)} × ${f(q.l)}` : `Ø${f(q.from)} to Ø${f(q.to)} over ${f(q.l)}`)).join(', then ')}`, `Length ${f(h.length)} mm, volume ${f(h.volume)} mm³`); return o;
+    const p = h.part, f = (v) => +(+v).toFixed(2);
+    const shapeWord = p.headShape === 'bihex' ? `12-point ${f(p.headD)} AF` : p.headShape === 'hex' ? `hexagon ${f(p.headD)} across flats` : `round Ø${f(p.headD)}`;
+    const o = [p.partKind && p.partKind !== 'headed' ? `${p.partKind[0].toUpperCase() + p.partKind.slice(1)}: ${shapeWord}, ${f(p.headH)} high` : `Head: ${shapeWord}, ${f(p.headH)} high`];
+    if (p.boreD > 0) o.push(`Through bore: Ø${f(p.boreD)}`);
+    if (p.flangeD > 0) o.push(`Flange: Ø${f(p.flangeD)}, ${f(p.flangeH)} at the edge${p.flangeConeDeg ? `, top ${f(p.flangeConeDeg)}°` : ''}`);
+    if (p.recess) o.push(`Recess: ${p.recess.kind === 'hex' ? `hexagon ${f(p.recess.af)}` : `Ø${f(p.recess.d)}`}, ${f(p.recess.depth)} deep`);
+    if (h.steps.length) o.push(`Shank: ${h.steps.map((q) => (q.d ? `Ø${f(q.d)} × ${f(q.l)}` : `Ø${f(q.from)} to Ø${f(q.to)} over ${f(q.l)}`)).join(', then ')}`);
+    o.push(`Length ${f(h.length)} mm, volume ${f(h.volume)} mm³`); return o;
   }
 
   /* ---------------- in the app ---------------- */

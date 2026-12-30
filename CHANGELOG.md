@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.194
+**Cadora Forming Studio & PARTTOFORGE Phase 1 + Phase 2 Physics & Fastener Parity Upgrade.**
+
+- **Augmented-Lagrangian pocket contact & 360° buckling:** Rockafellar outer multiplier contact updates keep closed-pocket forming within `< 3%` force scatter across 10× stiffness changes; slender free lengths (`L/D > 2.25`) report Shanley tangent-modulus column stability and lateral sensitivity.
+- **Heading die & recess pin stress (`forge-after.js`, `forge-tools.js`):** Shrink-fit carbide + steel sleeve FEA now includes the held-shank heading die radial clamping pressure alongside punches and extrusion dies; recess punching runs real 3D solver penetration (`hex`, `round`, `poly`) and checks pin compression and buckling SF.
+- **Hollow mandrels, nuts, sleeves, washers, plain pins & 12-point (`bihex`) heads:** `part-reader.js`, `fea-head.js`, `part-to-forge.js`, and `stage-sheet.js` plan and solve 30°-sector 12-point heads and hollow parts with internal piercing mandrels.
+- **Coupled thermal + strain-rate physics, ductile damage, grain-flow fibers & Vickers hardness:** Removed the cold-only lock so warm/hot forming (`20–1150 °C`) and press `SPM` apply Johnson–Cook rate sensitivity, thermal softening, Taylor–Quinney adiabatic heating (`β = 0.9`), and tool-interface chill; recovers Cockcroft–Latham / Oyane ductile damage, Lagrangian grain-flow fiber polylines (`Strain + Fibers`, `Temperature °C`, `Ductile Damage`, `Grain Flow Emphasis` section views), and work-hardened `HV`.
+- **Expanded fastener alloy library:** Added `10B33`, `AISI4037`, `SS302HQ`, `SS316Cu`, `Monel400`, `Al2024O`, and `Al5056O` (`34` billet alloys total) with AutoStage drawing-text recognition.
+- **Honesty & validation:** Verified against pure-JS solver/formula checks in `webcad/tests/phase1-phase2.test.js` and existing regression suites (not yet compared with shop-floor press trials; see `docs/FEA-VALIDATION.md` and `docs/FORMING-STUDIO.md`).
+
 ## v1.2.193
 **After the blows are pressed, Cadora's own solver now gives the stress in the tools, the spring back of the head and folds in the surface.**
 

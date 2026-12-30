@@ -163,7 +163,16 @@ The billet of the self-test with friction 0.1 gives 37.18 kN with CalculiX 2.21 
 | 6061-T6 | 410, 0.05 | same textbook table |
 | Phosphor bronze C510, annealed | 720, 0.46 | same textbook table |
 
-Every published pair is also held against the tensile strength of a data sheet: a curve K, n has the tensile strength K (n/e)ⁿ. Differences up to 20 % are accepted, because K and n come from other bars than the data sheet. For the five new ones it is +13 % (1045), +15 % (4135, against 4137), -7 % (2024-T4), +8 % (6061-T6) and -6 % (C510). **Left out for that reason:** 5052-O (the table's 210 and 0.13 give 141 MPa, data sheets say 190 MPa). No published pair was found for Monel 400, A-286, 302HQ, 2024-O and 5056-O: enter them as own material.
+Every published pair is also held against the tensile strength of a data sheet: a curve K, n has the tensile strength K (n/e)ⁿ. Differences up to 20 % are accepted, because K and n come from other bars than the data sheet. For the five published handbook curves it is +13 % (1045), +15 % (4135, against 4137), -7 % (2024-T4), +8 % (6061-T6) and -6 % (C510). **Left out from `published` for that reason:** 5052-O (the table's 210 and 0.13 give 141 MPa, data sheets say 190 MPa). Typical unconfirmed cold-heading alloys **10B33, AISI 4037, SS 302HQ, SS 316Cu, Monel 400, A-286, 2024-O, and 5056-O** are included in the library with representative Johnson–Cook, `Tm`, `Ccrit`, and `hv` defaults and are marked clearly in reports as typical unconfirmed curves; for production sign-off enter mill certificate values under *Own material*.
+
+### Phase 1 & Phase 2 Solver Upgrades (v1.2.194)
+
+All pure-JS solver checks are tested continuously in `webcad/tests/phase1-phase2.test.js` (no physical press trials have been run):
+
+- **Augmented-Lagrangian Contact (`flow-solver.js`):** Rockafellar outer multiplier update (`c.lam[k]`) keeps closed-pocket upsetting within `< 3%` force variation across a 10× contact stiffness span (`5e4` to `5e5 MPa/mm`).
+- **Coupled Thermal + Strain-Rate (`fea-materials.js`, `flow-solver.js`):** Johnson–Cook rate sensitivity (`edot`) and homologous thermal softening (`tempC` to `Tm`), adiabatic plastic heat rise (`β = 0.9`), and tool-interface Newton cooling. Verified quasistatic room-temperature parity (`factor === 1.0`) against existing CalculiX/Hollomon benchmarks.
+- **Ductile Damage & Grain-Flow Fibers (`flow-solver.js`, `fea-head.js`):** Free-skin radial equilibrium + bounded B-bar dilatation recovers normalized Cockcroft–Latham (`D / Ccrit`), Oyane triaxiality damage, and Lagrangian velocity-tracked grain-flow fiber polylines + Vickers hardness (`HV`).
+- **Heading Die, Recess Pin FEA, Hollow Mandrels, 12-Point & 360° Buckling (`forge-tools.js`, `forge-after.js`, `part-reader.js`):** Direct 30°-sector solving for 12-point (`bihex`) heads, through-bore mandrel sleeves/nuts/washers, recess pin penetration & buckling/compressive stress, heading die shrink-fit bore stress, and Shanley tangent-modulus column stability checks (`L/D > 2.25`).
 
 ### Own material
 

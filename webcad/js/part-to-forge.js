@@ -96,31 +96,38 @@ const PartToForge = (() => {
   function sanitizePart(raw) {
     const r = raw || {};
     const processMode = ['closed', 'warm', 'open_flash'].includes(r.processMode) ? r.processMode : 'closed';
-    const headShape = r.headShape === 'hex' ? 'hex' : 'round';
-    const thread = String(r.thread || '').trim().slice(0, 24), tb = threadBlank(thread);
-    const { steps, undercut, threadOn } = shankSteps(r, clamp(tb ? tb.blank : num(r.shankD, 12), 1, 250), clamp(num(r.shankL, 35), 0, 800), tb), shankD = steps[0].d;      // a thread says from which diameter it is rolled
+    const partKind = ['headed', 'nut', 'sleeve', 'washer', 'pin'].includes(r.partKind) ? r.partKind : 'headed';
+    const headShape = ['hex', 'bihex', 'round'].includes(r.headShape) ? r.headShape : 'round';
+    const thread = partKind === 'headed' ? String(r.thread || '').trim().slice(0, 24) : '', tb = threadBlank(thread);
+    const defaultShankL = partKind === 'headed' ? 35 : 0;
+    const { steps, undercut, threadOn } = shankSteps(r, clamp(tb ? tb.blank : num(r.shankD, 12), 1, 250), clamp(num(r.shankL, defaultShankL), 0, 800), tb), shankD = steps[0].d;
     const headD = clamp(num(r.headD, Math.max(shankD * 1.4, 14)), shankD * 0.5, 400);
     const flangeD = clamp(num(r.flangeD, 0), 0, 500);
     const flangeH = flangeD > 0 ? clamp(num(r.flangeH, 0), 0, 120) : 0;
+    const boreD = clamp(num(r.boreD, 0), 0, Math.max(headD, flangeD) * 0.85);
     return {
       name: String(r.name || 'Forged Part').slice(0, 72),
       matKey: getFM().billetKeys().includes(r.matKey) ? r.matKey : 'C1018',
+      partKind,
       headShape,
       headD,
       headH: clamp(num(r.headH, 7.5), 0.5, 250),
       flangeD,
       flangeH,
       flangeConeDeg: flangeD > headD ? clamp(num(r.flangeConeDeg, 0), 0, 45) : 0,
+      boreD,
+      rIn: +(boreD / 2).toFixed(3),
       thread,
       shankD,
       shankL: +steps.reduce((m, q) => m + q.l, 0).toFixed(3),
       steps, undercut, threadOn, threadL: tb ? clamp(num(r.threadL, 0), 0, 800) : 0,
-      headVolMm3: clamp(num(r.headVolMm3, 0), 0, 5e7),      // what was measured in the 3D solid; 0: from the sizes
+      headVolMm3: clamp(num(r.headVolMm3, 0), 0, 5e7),
       outline: headShape === 'round' ? headLine(r.outline) : null,
       recessVolMm3: clamp(num(r.recessVolMm3, 0), 0, 5e6),
       recess: r.recess && num(r.recessVolMm3, 0) > 0 ? { kind: ['hex', 'round', 'poly', 'wavy', 'bihex'].includes(r.recess.kind) ? r.recess.kind : 'other', n: clamp(Math.round(num(r.recess.n, 0)), 0, 60), af: clamp(num(r.recess.af, 0), 0, 250), d: clamp(num(r.recess.d, 1), 0.2, 250), depth: clamp(num(r.recess.depth, 1), 0.1, 400) } : null,
       processMode,
-      tempC: processMode === 'warm' ? clamp(num(r.tempC, 650), 250, 1150) : clamp(num(r.tempC, 20), -40, 250),
+      tempC: processMode === 'warm' ? clamp(num(r.tempC, 650), 250, 1150) : clamp(num(r.tempC, 20), -40, 1150),
+      spm: clamp(num(r.spm, 90), 5, 400),
       maxPressKN: clamp(num(r.maxPressKN, 1200), 20, 50000),
       friction: clamp(num(r.friction, 0.10), 0.01, 0.45),
       symmetryScore: r.symmetryScore != null ? clamp(num(r.symmetryScore, 1), 0, 1) : 1,
@@ -131,30 +138,33 @@ const PartToForge = (() => {
   /* the cone on top of the flange, only what lies outside the head: for every height the circle less the hexagon or round head */
   function coneOutside(p) {
     const F = p.flangeD / 2, h = p.headD / 2, n = 200; if (!(p.flangeConeDeg > 0) || F <= h) return 0;
-    const area = (q) => { if (q <= h) return 0; if (p.headShape !== 'hex') return Math.PI * (q * q - h * h); return q >= (2 * h) / Math.sqrt(3) ? Math.PI * q * q - 2 * Math.sqrt(3) * h * h : 6 * (q * q * Math.acos(h / q) - h * Math.sqrt(q * q - h * h)); };
+    const area = (q) => { if (q <= h) return 0; if (!['hex', 'bihex'].includes(p.headShape)) return Math.PI * (q * q - h * h); return q >= (2 * h) / Math.sqrt(3) ? Math.PI * q * q - 2 * Math.sqrt(3) * h * h : 6 * (q * q * Math.acos(h / q) - h * Math.sqrt(q * q - h * h)); };
     const t = Math.tan((p.flangeConeDeg * Math.PI) / 180), low = Math.max(h, F - p.headH / t); let v = 0; for (let i = 0; i < n; i++) v += area(low + ((F - low) * (i + 0.5)) / n); return (v * t * (F - low)) / n;
   }
   /* A cone that the finish punch can take: small end just over the wire, free length at most 1.75 diameters, wide end that still goes
    * into the head cavity. null when the wire is already too thick for it */
   function coneFor(part, dWire, lHead, vol) {
     const small = dWire * 1.03, limit = part.headD * 0.94, high = (D) => (12 * vol) / (Math.PI * (D * D + D * small + small * small)); if (limit <= small) return null;
-    let D = small; while (D < limit && high(D) / ((D + small) / 2) > 1.75) D += 0.01; while (D < limit && high(D) > lHead * 0.92) D += 0.01;      // at least a small blow
+    let D = small; while (D < limit && high(D) / ((D + small) / 2) > 1.75) D += 0.01; while (D < limit && high(D) > lHead * 0.92) D += 0.01;
     D = Math.min(D, limit); return high(D) < lHead * 0.98 ? { big: D, small, h: high(D) } : null;
   }
 
   function partVolumes(spec) {
     const p = sanitizePart(spec);
     const hexArea = (Math.sqrt(3) / 2) * p.headD * p.headD;
+    const bihexArea = (4 * Math.sqrt(3) - 6) * p.headD * p.headD;
     const cylArea = Math.PI * (p.headD * 0.5) ** 2;
+    const headSec = p.headShape === 'bihex' ? bihexArea : p.headShape === 'hex' ? hexArea : cylArea;
     const vFlange = (p.flangeD > 0 ? Math.PI * (p.flangeD * 0.5) ** 2 * p.flangeH : 0) + coneOutside(p);
-    const vHead = p.headVolMm3 > 0 ? Math.max(1, p.headVolMm3 + p.recessVolMm3 - vFlange) : (p.headShape === 'hex' ? hexArea : cylArea) * p.headH;
+    const vBore = p.boreD > 0 ? Math.PI * (p.boreD * 0.5) ** 2 * (p.headH + p.flangeH + p.shankL) : 0;
+    const vHead = p.headVolMm3 > 0 ? Math.max(1, p.headVolMm3 + p.recessVolMm3 - vFlange) : headSec * p.headH;
     const vShank = p.steps.reduce((m, q) => m + Math.PI * (q.d / 2) ** 2 * q.l, 0);
-    const vNet = Math.max(10, vHead + vFlange + vShank - p.recessVolMm3);
+    const vNet = Math.max(10, vHead + vFlange + vShank - p.recessVolMm3 - (p.headVolMm3 > 0 ? 0 : vBore));
     const flashPct = p.processMode === 'open_flash' ? 0.10 : p.processMode === 'warm' ? 0.04 : 0.02;
-    const vHeadTotal = Math.max(1, vHead + vFlange - p.recessVolMm3), vGross = vNet + flashPct * (p.processMode === 'closed' ? vHeadTotal : vNet);      // in closed dies the surplus is for the head alone: 2 % of a long shank would be far too much for a small head
-    const acrossCorners = p.headShape === 'hex' ? +(p.headD * 2 / Math.sqrt(3)).toFixed(2) : p.headD;
-    const equivHeadD = p.headShape === 'hex' ? +Math.sqrt((4 * hexArea) / Math.PI).toFixed(2) : p.headD;
-    return { vHead, vFlange, vShank, vNet, vHeadTotal, flashPct, vGross, acrossCorners, equivHeadD };
+    const vHeadTotal = Math.max(1, vHead + vFlange - p.recessVolMm3 - (p.headVolMm3 > 0 ? 0 : vBore)), vGross = vNet + flashPct * (p.processMode === 'closed' ? vHeadTotal : vNet);
+    const acrossCorners = ['hex', 'bihex'].includes(p.headShape) ? +(p.headD * 2 / Math.sqrt(3)).toFixed(2) : p.headD;
+    const equivHeadD = ['hex', 'bihex'].includes(p.headShape) ? +Math.sqrt((4 * headSec) / Math.PI).toFixed(2) : p.headD;
+    return { vHead, vFlange, vShank, vBore, vNet, vHeadTotal, flashPct, vGross, acrossCorners, equivHeadD };
   }
 
   /* Hex-head corner-filling analysis & die remedies (rules only; closed-cavity pressure is higher than flat upsetting) */
@@ -224,14 +234,14 @@ const PartToForge = (() => {
     const FS = getFS(), aWire = Math.PI * (dWire * 0.5) ** 2, lBlank = vols.vGross / aWire, massG = (vols.vGross / 1000) * mat.density;
     const lShank = vols.vShank / aWire, lHead = Math.max(0.5, lBlank - lShank), upsetRatio = lHead / dWire;
     /* the head as a disc of its largest diameter with the same volume: the punch presses on all of it */
-    const effHeadD = part.headShape === 'hex' ? vols.equivHeadD : part.headD;
+    const effHeadD = ['hex', 'bihex'].includes(part.headShape) ? vols.equivHeadD : part.headD;
     const headMaxD = Math.max(effHeadD, part.flangeD || 0), dieHeadBoreD = Math.max(vols.acrossCorners || headMaxD, part.flangeD || 0);
     const hEnd = (vols.vGross - vols.vShank) / (Math.PI * (headMaxD / 2) ** 2), headH = part.headH + part.flangeH;
     /* every diameter of the shank that is thinner than the metal that arrives is pushed through a die, from the head end to the tip; more than 65 % in two dies */
     const tipD = part.steps[part.steps.length - 1].d, passes = [], share = (i) => part.steps.slice(i).reduce((m, q) => m + q.d * q.d * q.l, 0); if (part.shankL > 0.5) { let cur = dWire, held = 0; part.steps.forEach((q, i) => { if (!(cur > q.d + (q.rolled ? 0.015 : 0.05))) return; const n = 1 - (q.d / cur) ** 2 <= 0.65 ? 1 : 2, from = cur; for (let k = 1; k <= n; k++) { passes.push({ to: from * Math.pow(q.d / from, k / n), red: 1 - Math.pow(q.d / from, 2 / n), push: share(i) / share(held) }); held = i; } cur = q.d; }); }
     const totalExtRed = passes.length ? 1 - (tipD / dWire) ** 2 : 0, extPasses = passes.length, recess = part.recess ? 1 : 0;
-    const minBlowsForHex = (part.headShape === 'hex' && (dieHeadBoreD / dWire > 1.38 || part.flangeD > 0)) ? 2 : 1;
-    const headBlows = Math.max(minBlowsForHex, upsetRatio <= 2.3 ? 1 : upsetRatio <= 4.5 ? 2 : 3), stations = 1 + extPasses + headBlows + recess, press = { friction: part.friction, pressType: 'mechanical', capacityKN: part.maxPressKN, strokeMm: 75, spm: 95 };
+    const minBlowsForHex = (['hex', 'bihex'].includes(part.headShape) && (dieHeadBoreD / dWire > 1.38 || part.flangeD > 0)) ? 2 : 1;
+    const headBlows = Math.max(minBlowsForHex, upsetRatio <= 2.3 ? 1 : upsetRatio <= 4.5 ? 2 : 3), stations = 1 + extPasses + headBlows + recess, press = { friction: part.friction, pressType: 'mechanical', capacityKN: part.maxPressKN, strokeMm: 75, spm: part.spm || 95 };
     /* heights after every blow: the last preform is a cone that goes into the finish punch; without room for one the strain is shared evenly */
     const headVol = vols.vGross - vols.vShank, coneEnd = headBlows > 1 ? coneFor(part, dWire, lHead, headVol) : null, highs = [lHead];
     for (let k = 1; k < headBlows; k++) highs.push(coneEnd ? lHead * Math.pow(coneEnd.h / lHead, k / (headBlows - 1)) : lHead * Math.pow(Math.min(1, hEnd / lHead), k / headBlows)); highs.push(Math.min(hEnd, highs[highs.length - 1]));
@@ -240,13 +250,13 @@ const PartToForge = (() => {
     /* length of the wire that rubs in the die: all of it at first, afterwards the piece that the die before has made */
     let tip = lShank, from = dWire; for (const [k, q] of passes.entries()) { q.from = from; q.long = k ? tip : lBlank; tip *= q.push * (from / q.to) ** 2; from = q.to; }
     passes.forEach((q, k) => plan.push({ ...press, name: `Forward Extrude ${k + 1}`, mode: 'extrude', kind: 'extrude', dExit: q.to, pushFrac: q.push, wire: q.red > FREE ? q.long : 0 }));      // the shank alone is pushed, the head end goes on filling the bore of a held wire
-    for (let k = 1; k <= headBlows; k++) plan.push({ ...press, name: k === headBlows ? (part.headShape === 'hex' ? 'Finish Hex Heading' : 'Finish Heading') : (part.headShape === 'hex' && k === headBlows - 1 ? 'Button Preform (Hex)' : `Preform Cone ${k}`), mode: k === headBlows ? 'heading' : 'upset', kind: k === headBlows ? 'finish' : 'preform', reduction: reds[k - 1], cone: k < headBlows && coneEnd ? coneAt(highs[k]) : null });
+    for (let k = 1; k <= headBlows; k++) plan.push({ ...press, name: k === headBlows ? (part.headShape === 'bihex' ? 'Finish 12-Point Heading' : part.headShape === 'hex' ? 'Finish Hex Heading' : 'Finish Heading') : (['hex', 'bihex'].includes(part.headShape) && k === headBlows - 1 ? 'Button Preform (Hex)' : `Preform Cone ${k}`), mode: k === headBlows ? 'heading' : 'upset', kind: k === headBlows ? 'finish' : 'preform', reduction: reds[k - 1], cone: k < headBlows && coneEnd ? coneAt(highs[k]) : null });
     const project = { name: `${part.name} (proposal)`, template: headBlows >= 2 ? 'twoBlow' : 'heading', d0: dWire, l0: lBlank, heldMm: lShank, matKey: part.matKey, tempC: part.tempC, tooling: [], stages: plan.map(({ cone, ...q }) => q) };
     const sum = FS.calcMultiStage(project), stages = [{ station: 1, name: 'Cutoff Blank', kind: 'cutoff', d: +dWire.toFixed(2), h: +lBlank.toFixed(2), segs: [{ d: dWire, l: lBlank }], forceKN: 0, pressureMPa: 0 }];
     sum.stages.forEach((q, i) => stages.push({ station: i + 2, name: q.name, kind: plan[i].kind, cone: plan[i].cone || null, d: +q.outD.toFixed(2), h: +q.outH.toFixed(2), segs: q.segs, reductionPct: +q.areaRedPct.toFixed(1), forceKN: +q.peakForceKN.toFixed(1), pressureMPa: +q.diePressureMPa.toFixed(1), meanMPa: +(plan[i].kind === 'extrude' ? q.diePressureMPa : q.avgPressureMPa).toFixed(1) }));
-    /* a recess gets a station of its own after the head: a pin goes in, the metal goes up round it. Pressure on the pin: three times the flow stress at a strain of 1, a rule of thumb */
+    /* a recess gets a station of its own after the head: a pin goes in, the metal goes up round it */
     if (recess) { const q = part.recess, a = Math.max(0.05, part.recessVolMm3 / q.depth), pr = 3 * mat.K, solid = hEnd * Math.PI * (headMaxD / 2) ** 2, last = stages[stages.length - 1]; stages.push({ station: stages.length + 1, name: 'Form Recess', kind: 'recess', recess: { ...q, area: +a.toFixed(2) }, cone: null, d: last.d, h: +((solid + part.recessVolMm3) / (Math.PI * (headMaxD / 2) ** 2)).toFixed(2), segs: last.segs, reductionPct: 0, forceKN: +((a * pr) / 1000).toFixed(1), pressureMPa: +pr.toFixed(1), meanMPa: +pr.toFixed(1) }); }
-    const hexFill = part.headShape === 'hex' ? analyzeHexFill(part, dWire, sum.stages[sum.stages.length - 1].diePressureMPa, headBlows, coneEnd ? coneEnd.big : 0) : null;
+    const hexFill = ['hex', 'bihex'].includes(part.headShape) ? analyzeHexFill(part, dWire, sum.stages[sum.stages.length - 1].diePressureMPa, headBlows, coneEnd ? coneEnd.big : 0) : null;
     const peakForceKN = Math.max(...stages.map((q) => q.forceKN)), peakPressureMPa = Math.max(...sum.stages.map((q) => q.diePressureMPa), hexFill ? hexFill.cornerFillPressureMPa : 0), strain = Math.max(...sum.stages.map((q) => q.maxStrain)), utilPct = (peakForceKN / part.maxPressKN) * 100;
 
     /* the die that is worked hardest: the container of the first extrusion, or the head cavity. The mean punch pressure is
@@ -483,8 +493,8 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       run ? el('button', { onclick: () => { run.stop = true; if (run.end) { run.end(); return; } try { Promise.resolve(D.feaCancel(run.id)).catch(() => {}); } catch (e) { /* already over */ } } }, 'Cancel') : el('button', { class: 'fs-pri', onclick: runHead }, 'Press the head'), el('span', { id: 'ptfRun' }, run ? run.text : ''),
     ]));
     if (simNote && !run) lines.push(el('div', { class: 'fs-banner risk', style: 'padding:4px 8px;' }, simNote));
-    if (shown) { const cv = el('canvas', { id: 'ptfSim', width: 800, height: 300, class: 'fs-cv', style: 'margin:6px 0;max-width:100%;' }); lines.push(cv, ...pictures(FT, job), el('div', { class: `fs-banner ${sim.done ? 'warn' : 'risk'}`, style: 'padding:4px 8px;' }, sim.done ? 'Calculated, not proven by a trial.' : 'NOT COMPLETE: do not use this load.'), el('ul', { class: 'fs-checks', style: 'margin:4px 0 0;' }, FT.told(sim, job).map((q) => el('li', {}, q))), ...afterwards(job)); setTimeout(() => FT.paint(cv, sim, job), 0); }
-    return el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [el('div', { class: 'fs-card-t' }, `Head pressed step by step: cone preform, then ${lastRes.part.headShape === 'hex' ? 'hexagon' : 'round head'}${lastRes.part.flangeD > lastRes.part.headD ? ' with flange' : ''} (3D)`), el('div', { class: 'fs-card-d' }, 'One twelfth of the head in stiff tools, cold. Nothing else has to be installed. Then the stress in punches and extrusion dies, the spring back of the head and folds of the surface follow. Bending to one side and metal going into the shank are not seen.'), ...lines]);
+    if (shown) { const cv = el('canvas', { id: 'ptfSim', width: 800, height: 300, class: 'fs-cv', style: 'margin:6px 0;max-width:100%;' }); const modeSel = el('select', { style: 'margin-left:6px;', onchange: (e) => { look.field = e.target.value; FT.paint(cv, sim, job, look.field); } }, [['strain', 'Strain + Fibers'], ['temp', 'Temperature °C'], ['damage', 'Ductile Damage'], ['fibers', 'Grain Flow Emphasis']].map(([v, l]) => el('option', { value: v, selected: (look.field || 'strain') === v }, l))); lines.push(el('div', { class: 'fs-row', style: 'margin-top:4px;' }, [el('label', {}, ['Section Field ', modeSel])]), cv, ...pictures(FT, job), el('div', { class: `fs-banner ${sim.done ? 'warn' : 'risk'}`, style: 'padding:4px 8px;' }, sim.done ? 'Calculated, not proven by a trial.' : 'NOT COMPLETE: do not use this load.'), el('ul', { class: 'fs-checks', style: 'margin:4px 0 0;' }, FT.told(sim, job).map((q) => el('li', {}, q))), ...afterwards(job)); setTimeout(() => FT.paint(cv, sim, job, look.field || 'strain'), 0); }
+    return el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [el('div', { class: 'fs-card-t' }, `Pressed step by step: ${lastRes.part.partKind !== 'headed' ? lastRes.part.partKind : lastRes.part.headShape === 'bihex' ? '12-point head' : lastRes.part.headShape === 'hex' ? 'hexagon' : 'round head'}${lastRes.part.flangeD > lastRes.part.headD ? ' with flange' : ''} (${lastRes.part.tempC > 40 ? `${lastRes.part.tempC}°C` : 'cold'}, 3D)`), el('div', { class: 'fs-card-d' }, 'Includes coupled thermal/rate plasticity, Augmented-Lagrangian pocket contact, heading die + recess pin stress, ductile damage & buckling safety.'), ...lines]);
   }
 
   const getAS = () => (typeof window !== 'undefined' ? window.AutoStage : null);
@@ -539,17 +549,21 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       el('label', { title: 'As soon as a part was read: all sheets are drawn and every blow is calculated' }, [el('input', { id: 'ptfAuto', type: 'checkbox', checked: auto, onchange: (e) => { auto = e.target.checked; } }), ' draw and press by itself']),
       el('label', {}, ['Material ', el('select', { onchange: (e) => { part.matKey = e.target.value; if (origin) origin.material = part.matKey; render(); } },
         matKeys.map((k) => el('option', { value: k, selected: part.matKey === k }, fm.DB[k].name)))]),
+      el('label', {}, ['Part ', el('select', { onchange: (e) => { setSize('partKind', e.target.value); if (e.target.value !== 'headed') setSize('shankL', 0); render(); } },
+        [['headed', 'Bolt / Screw'], ['nut', 'Nut (Hollow)'], ['sleeve', 'Sleeve / Bushing'], ['washer', 'Washer'], ['pin', 'Plain Pin']].map(([v, l]) => el('option', { value: v, selected: (part.partKind || 'headed') === v }, l)))]),
       el('label', {}, ['Head ', el('select', { onchange: (e) => { setSize('headShape', e.target.value); render(); } },
-        [['round', 'Round / Cylinder'], ['hex', 'Hexagon (AF)']].map(([v, l]) => el('option', { value: v, selected: part.headShape === v }, l)))]),
-      el('label', {}, ['Mode ', el('select', { onchange: (e) => { part.processMode = e.target.value; render(); } },
-        [['closed', 'Closed-Die Fastener'], ['warm', 'Warm Forging'], ['open_flash', 'Open Flash']].map(([v, l]) => el('option', { value: v, selected: part.processMode === v }, l)))]),
+        [['round', 'Round / Cylinder'], ['hex', 'Hexagon (AF)'], ['bihex', '12-Point (Bihex)']].map(([v, l]) => el('option', { value: v, selected: part.headShape === v }, l)))]),
+      el('label', {}, ['Mode ', el('select', { onchange: (e) => { part.processMode = e.target.value; if (e.target.value === 'warm' && part.tempC < 250) part.tempC = 650; render(); } },
+        [['closed', 'Closed-Die Cold'], ['warm', 'Warm / Hot Forging'], ['open_flash', 'Open Flash']].map(([v, l]) => el('option', { value: v, selected: part.processMode === v }, l)))]),
     ]));
 
     body.appendChild(el('div', { class: 'fs-row', style: 'margin-bottom:6px;' }, [
       numIn('Head Ø ', 'headD'), numIn('Head H ', 'headH'),
       numIn('Flange Ø ', 'flangeD'), numIn('Flange H ', 'flangeH'), numIn('Flange cone ° ', 'flangeConeDeg', '5'),
+      numIn('Bore Ø ', 'boreD', '0.5'),
       el('label', { title: 'For example M8, M8x1 or 1/4-20 UNC. The shank then gets the diameter to roll the thread from.' }, ['Thread ', el('input', { id: 'ptfThread', type: 'text', value: part.thread || '', placeholder: 'none', style: 'width:84px;', onchange: (e) => { part.thread = e.target.value; render(); } })]),
       threadBlank(part.thread) ? el('span', {}, `Shank Ø ${lastRes.part.shankD} (from the thread)`) : numIn('Shank Ø ', 'shankD'), numIn('Shank L ', 'shankL'), threadBlank(part.thread) ? numIn('Thread L ', 'threadL') : '',
+      numIn('Temp °C ', 'tempC', '10'), numIn('Press SPM ', 'spm', '5'),
       numIn('Press kN ', 'maxPressKN', '50'), numIn('Friction μ ', 'friction', '0.01'),
     ]));
 
