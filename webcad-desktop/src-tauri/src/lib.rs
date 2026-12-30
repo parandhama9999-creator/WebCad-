@@ -7,6 +7,7 @@ mod ai;
 mod csg;
 mod dwg;
 mod fea;
+mod forming_solver;
 mod licence;
 mod safe_write;
 
@@ -401,6 +402,11 @@ async fn fea_choose_tool(app: AppHandle, state: State<'_, AppState>, tool: Strin
         save_settings(&app, &s);
     }
     Ok(fea_detect_tools(state))
+}
+
+#[tauri::command]
+fn forming_solve_native(req: forming_solver::NativeSolveRequest) -> Result<forming_solver::NativeSolveResult, String> {
+    forming_solver::solve_parallel_3d(&req)
 }
 
 #[tauri::command]
@@ -803,7 +809,7 @@ pub fn run() {
             open_drawing, read_dropped, save_text, save_dwg, save_binary, quit_app, converter_status, choose_converter, recent_files, startup_file,
             set_dirty, ask_user, occ_resource_path, t2d_execute, ai_set_key, ai_key_status, ai_allow_host, ai_call, ai_request, mesh_boolean, backup_write, backup_delete, recover_list, recover_read, recover_discard,
             licence_status, licence_machine_id, licence_verify_key, licence_activate, licence_remove_key,
-            fea_detect_tools, fea_choose_tool, fea_run_ccx, fea_mesh_3d, fea_cancel_job
+            fea_detect_tools, fea_choose_tool, fea_run_ccx, fea_mesh_3d, fea_cancel_job, forming_solve_native
         ])
         .build(tauri::generate_context!())
         .expect("error while building Cadora");

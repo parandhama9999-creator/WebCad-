@@ -713,6 +713,19 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       ]));
     }
 
+    const FS = typeof window !== 'undefined' ? window.FractureShear : null;
+    const RS = typeof window !== 'undefined' ? window.RollingSolver : null;
+    const shearInfo = FS && FS.simulateCutoffShear ? FS.simulateCutoffShear({ wireD: b.dWire, blankL: b.lBlank, matKey: lastRes.part.matKey, tempC: lastRes.part.tempC }) : null;
+    const tb = threadBlank(lastRes.part.thread);
+    const rollInfo = tb && RS && RS.simulateThreadRoll ? RS.simulateThreadRoll({ matKey: lastRes.part.matKey, majorD: tb.major, pitch: tb.pitch, blankD: lastRes.part.shankD, threadL: lastRes.part.threadL || Math.min(25, b.lBlank * 0.6), friction: lastRes.part.friction, tempC: lastRes.part.tempC }) : null;
+    if (shearInfo || rollInfo) {
+      body.appendChild(el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [
+        el('div', { class: 'fs-card-t' }, 'Cutoff Shear & Helical Thread-Roll Proposal'),
+        shearInfo ? el('div', { class: 'fs-card-d' }, `Moving-Knife Cutoff (8% clr): peak ${shearInfo.peakShearKN} kN · rollover ${shearInfo.rolloverMm} / burnish ${shearInfo.burnishMm} / burr ${shearInfo.burrMm} mm · cut angle ${shearInfo.squarenessDeg}° (${shearInfo.status})`) : null,
+        rollInfo ? el('div', { class: 'fs-card-d', style: 'margin-top:3px;' }, `Helical Thread Roll (${lastRes.part.thread}, blank Ø${rollInfo.blankD} mm): radial ${rollInfo.peakForceKN} kN · torque ${rollInfo.peakTorqueNm} N·m · crest fill ${rollInfo.crestFillPct}% · root comp. ${rollInfo.rootCompressiveResidualMPa} MPa (${rollInfo.lapRisk})`) : null,
+      ]));
+    }
+
     const rows = lastRes.candidates.slice(0, 6).map((c, i) => el('tr', { class: c === b ? 'on' : '', title: 'Click to use this wire', style: 'cursor:pointer;', onclick: () => { chosen = c.dWire; render(); } }, [
       el('td', {}, i === 0 ? '★ 1' : String(i + 1)),
       el('td', {}, `Ø${c.dWire}`), el('td', {}, `${c.lBlank}`), el('td', {}, `${c.massG} g`),

@@ -531,8 +531,9 @@ const FormingStudio = (() => {
   let feaLine = [];         // the two ends of the path
   let feaTool = 'probe';
   let stroke3D = null;      // way of the punch in the 3D job, null: that of the stage
-  let feaRemesh = true;     // 2D job: new mesh when the elements have become too skew
+  let feaRemesh = true;     // 2D job: new grid when elements become skew
   let spring3D = false;     // 3D job: take the tools away at the end
+  let advTab = 'free3d', advShape = 'conrod', advRes = null;
   let deck3D = '';          // the last solver file made from the solids
   let probe3D = null;       // takes the probe off the 3D view again
   let feaField = 'mises';
@@ -1646,6 +1647,66 @@ const FormingStudio = (() => {
         el('div', { class: 'fs-lbl', style: 'margin-top:8px;' }, `Defects & Tool Life (Stage ${stageSum.index})`),
         checkList(stageSum),
       ]) : null,
+      (() => {
+        const F3D = typeof window !== 'undefined' ? window.Free3DSolver : null;
+        const RS = typeof window !== 'undefined' ? window.RollingSolver : null;
+        const MET = typeof window !== 'undefined' ? window.Metallurgy : null;
+        const FSH = typeof window !== 'undefined' ? window.FractureShear : null;
+        const CTF = typeof window !== 'undefined' ? window.CoupledToolFea : null;
+        if (!F3D && !RS && !MET && !FSH) return null;
+        const runAdv = () => {
+          const spNow = stageSum.params;
+          if (advTab === 'free3d' && F3D) {
+            const out = F3D.forge3D({ shape: advShape, lx: spNow.d0 * 1.15, ly: spNow.d0 * 0.78, lz: spNow.l0, reduction: spNow.reduction, friction: spNow.friction, matKey: spNow.matKey, tempC: spNow.tempC, cavityX: spNow.d0 * 1.45, cavityY: spNow.d0 * 1.1, flashGapMm: 0.8 });
+            advRes = { tab: 'free3d', out, surface: out.toView3DSurface(out.frames.length - 1, 'peeq') };
+          } else if (advTab === 'rolling' && RS) {
+            const thr = RS.simulateThreadRoll({ matKey: spNow.matKey, majorD: spNow.d0, pitch: 1.5, blankD: spNow.d0 - 0.6495 * 1.5, friction: spNow.friction, tempC: spNow.tempC });
+            const ring = RS.simulateRingRoll({ matKey: spNow.matKey, od0: spNow.d0 * 4, id0: spNow.d0 * 2, h0: spNow.l0, od1: spNow.d0 * 6, tempC: Math.max(750, spNow.tempC) });
+            const orb = RS.simulateRotary({ matKey: spNow.matKey, blankD: spNow.d0, flangeD: spNow.d0 * 1.9, h0: spNow.l0, tempC: spNow.tempC });
+            advRes = { tab: 'rolling', thr, ring, orb };
+          } else if (advTab === 'met' && MET) {
+            const drx = MET.recrystallizeStep({ matKey: spNow.matKey, eps: Math.max(0.4, stageSum.maxStrain), edot: 12, tempC: spNow.tempC, dwellSec: 0.6 });
+            const qch = MET.quenchTransform({ matKey: spNow.matKey, diamMm: spNow.d0, medium: 'oil' });
+            const tbl = MET.buildFlowTable(spNow.matKey);
+            const sigTbl = MET.evalFlowTable(tbl, Math.max(0.1, stageSum.maxStrain), 10, spNow.tempC);
+            const stack = CTF ? CTF.solveCoupledStack({ pressKN: st.capacityKN, punchD: spNow.d0, rIn: spNow.d0 * 0.5, peakForceKN: stageSum.peakForceKN, borePressureMPa: stageSum.diePressureMPa, strokeMm: spNow.l0 * spNow.reduction }) : null;
+            advRes = { tab: 'met', drx, qch, sigTbl, stack };
+          } else if (advTab === 'shear' && FSH) {
+            const cut = FSH.simulateCutoffShear({ matKey: spNow.matKey, wireD: spNow.d0, blankL: spNow.l0, clearancePct: 8, tempC: spNow.tempC });
+            advRes = { tab: 'shear', cut };
+          }
+          renderPage();
+        };
+        const tabs = [['free3d', 'Free 3D Asymmetric'], ['rolling', 'Thread / Ring / Orbital'], ['met', 'Metallurgy & Stack'], ['shear', 'Cutoff Shear']];
+        return el('div', { class: 'fs-card', style: 'margin-top:8px;cursor:default;' }, [
+          el('div', { class: 'fs-card-t' }, 'Advanced Forming Suite (Free 3D · Rolling · DRX & Quench · Billet Shear)'),
+          el('div', { class: 'fs-row', style: 'margin-top:6px;flex-wrap:wrap;gap:6px;' }, [
+            ...tabs.map(([k, lbl]) => el('button', { class: advTab === k ? 'fs-tab on' : '', onclick: () => { advTab = k; advRes = null; renderPage(); } }, lbl)),
+            advTab === 'free3d' ? el('select', { onchange: (e) => { advShape = e.target.value; } }, [['conrod', 'Conrod Preform'], ['l_bracket', 'L-Bracket'], ['ellipse', 'Elliptic Bar'], ['rect', 'Rect Block']].map(([k, lbl]) => el('option', { value: k, selected: advShape === k }, lbl))) : null,
+            el('button', { id: 'fsRunAdv', class: 'fs-pri', onclick: runAdv }, 'Run Preview'),
+            advRes && advRes.surface ? el('button', { onclick: () => {
+              if (V() && V().setFeaMesh) {
+                V().setFeaMesh(advRes.surface, { values: advRes.surface.values, lo: 0, hi: 2.0, yieldMPa: advRes.surface.yieldMPa, clipAxis: feaClipAxis, clipFrac: feaClipFrac });
+                if (V().zoomFeaMesh) V().zoomFeaMesh();
+              }
+            } }, 'Show Free-3D in 3D') : null,
+          ]),
+          advRes && advRes.tab === 'free3d' ? el('div', { class: 'fs-card-d', style: 'margin-top:6px;' },
+            `3D ${advRes.out.shape} (${advRes.out.elements} bricks, adaptive refines ${advRes.out.remeshed}): peak ${advRes.out.peakForceKN} kN · X×Y ${advRes.out.xSpanMm}×${advRes.out.ySpanMm} mm (asym ${advRes.out.asymmetryRatio}×) · flash ${(advRes.out.flashFraction * 100).toFixed(1)}% · vol drift ${advRes.out.volumeErrPct}% · cracked ${advRes.out.killedCount}`) : null,
+          advRes && advRes.tab === 'rolling' ? el('div', { class: 'fs-card-d', style: 'margin-top:6px;' }, [
+            el('div', {}, `Thread Roll (${advRes.thr.blankD} mm blank): ${advRes.thr.peakForceKN} kN · ${advRes.thr.peakTorqueNm} N·m · crest fill ${advRes.thr.crestFillPct}% · root residual ${advRes.thr.rootCompressiveResidualMPa} MPa (${advRes.thr.lapRisk})`),
+            el('div', {}, `Ring Roll OD ${advRes.ring.od0}->${advRes.ring.od1} mm: radial ${advRes.ring.peakRadialKN} kN · axial ${advRes.ring.peakAxialKN} kN · wall red ${advRes.ring.wallReductionPct}% (${advRes.ring.fishTailStatus})`),
+            el('div', {}, `Orbital Peen: ${advRes.orb.orbitalForceKN} kN vs closed ${advRes.orb.closedHeadingKN} kN (-${advRes.orb.forceReductionPct}% force)`),
+          ]) : null,
+          advRes && advRes.tab === 'met' ? el('div', { class: 'fs-card-d', style: 'margin-top:6px;' }, [
+            el('div', {}, `Grain / DRX (${advRes.drx.regime}): Xtotal ${(advRes.drx.Xtotal * 100).toFixed(0)}% · grain ${advRes.drx.grainSizeUm} um (ASTM G ${advRes.drx.astmG}) · Tabular flow stress ${advRes.sigTbl} MPa`),
+            el('div', {}, advRes.qch.hardened ? `Oil Quench: surface ${advRes.qch.surface.hrc} HRC / core ${advRes.qch.core.hrc} HRC · martensite ${(advRes.qch.surface.martensite * 100).toFixed(0)}% · warp ${advRes.qch.warpageMm} mm (${advRes.qch.crackRisk})` : advRes.qch.note),
+            advRes.stack ? el('div', {}, `2-Way Tool Stack: coupled ${advRes.stack.coupledForceKN} kN · axial stretch ${advRes.stack.totalAxDeflectMm} mm · insert S-N ~${advRes.stack.cyclesInsert.toLocaleString('en-US')} cycles`) : null,
+          ]) : null,
+          advRes && advRes.tab === 'shear' ? el('div', { class: 'fs-card-d', style: 'margin-top:6px;' },
+            `Moving-Knife Billet Cutoff (Ø${advRes.cut.wireD} mm): peak ${advRes.cut.peakShearKN} kN · rollover ${advRes.cut.rolloverMm} / burnish ${advRes.cut.burnishMm} / frac ${advRes.cut.fractureMm} / burr ${advRes.cut.burrMm} mm · squareness ${advRes.cut.squarenessDeg}° (${advRes.cut.status})`) : null,
+        ]);
+      })(),
       !outside() ? null : el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [
         el('div', { class: 'fs-card-t' }, 'Tier 2 External FEA Setup (Gmsh + CalculiX ccx — User-Installed, Licence-Safe)'),
         el('div', { class: 'fs-card-d' }, hasBridge
@@ -1827,7 +1888,15 @@ disabled: feaBusy || !(feaTools && feaTools.ready_3d),
             cal.count > 0 ? el('button', { onclick: () => { project.kFactor = cal.kFactor; if (cal.recommendedMu != null && project.stages.length) project.stages[project.stages.length - 1].friction = cal.recommendedMu; renderPage(); } }, `Apply kFactor ${cal.kFactor}×`) : null,
             project.kFactor !== 1.0 ? el('button', { onclick: () => { project.kFactor = 1.0; renderPage(); } }, 'Reset 1.0×') : null,
             trials.length ? el('button', { onclick: () => downloadFile('cadora-shop-trials.csv', sc.toCSV(trials), 'text/csv;charset=utf-8') }, 'Trials CSV') : null,
+            (typeof BenchPack !== 'undefined' || (typeof window !== 'undefined' && window.BenchPack)) ? el('button', { id: 'fsLoadBench', onclick: () => {
+              const BP = typeof BenchPack !== 'undefined' ? BenchPack : window.BenchPack;
+              const existing = trials.filter((t) => !String(t.label || '').startsWith('[Ref] '));
+              project.shopTrials = [...existing, ...BP.toShopTrials()].slice(-40);
+              renderPage();
+            } }, 'Load 24 Reference Benchmarks') : null,
           ]),
+          trials.some((t) => String(t.label || '').startsWith('[Ref] ')) ? el('div', { class: 'fs-banner warn', style: 'margin-top:6px;margin-bottom:0;' },
+            'Contains [Ref] entries from BenchPack: Published Literature Benchmark (not a shop trial). Replace or append real shop press lot measurements for production calibration.') : null,
           trials.length ? el('table', { class: 'fs-tbl', style: 'margin-top:8px;' }, [
             el('thead', {}, el('tr', {}, ['Trial', 'Meas. kN', 'Pred. kN', 'Delta', 'kFactor', 'μ rec', 'Outcome', 'Fit'].map((h) => el('th', {}, h)))),
             el('tbody', {}, trials.map((tr) => {

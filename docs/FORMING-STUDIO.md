@@ -64,6 +64,11 @@ Use this for every alloy that is not in the list, and for every decision: open *
 - **Extrusions:** load rises as the wire fills the cone/land, then falls as held container wall friction shortens. Work hardening (`eps0`) carries forward to subsequent stations unless annealed.
 - **Ductile Fracture & Buckling:** Normalized Cockcroft–Latham (`Ccrit`) with element-kill crack softening (`cl/Ccrit >= 1.0`) and Oyane triaxiality damage track barrel/rim/chevron risk; slender free-length columns (`L/D > 2.25`) report Shanley tangent-modulus stability SF and lateral sensitivity.
 - **View3D Post-Processing:** Interactive time-step scrubber + Play/Pause, `View3D` WebGL multi-field heatmaps (`PEEQ`, `Temp °C`, `Damage`, `HV`), `Probe in 3D` tooltips, `X/Y/Z` slice planes, isosurface cutoff, and radial/axial section path plots.
+- **Advanced 99%-Parity Suite (`free3d-solver.js`, `rolling-solver.js`, `coupled-tool-fea.js`, `metallurgy.js`, `fracture-shear.js`, `bench-pack.js`):**
+  - *Free 3D Asymmetric & Adaptive Refinement:* Non-symmetric blocks, con-rods, L-brackets, and triangle solids (`fromMesh`) with adaptive 3D IDW transfer and open-die flash.
+  - *Rotary & Helical Processes:* Thread rolling (`flat`, `cylindrical`, `planetary`), radial-axial ring rolling, and orbital/rotary swaging.
+  - *2-Way Coupled Tool Stack & S-N Fatigue:* Combined punch, WC-Co insert, H13 ring, bolster, and press frame compliance with Coffin–Manson / Basquin cycle estimation.
+  - *Metallurgy & Cutoff Shear:* DRX/SRX grain size (`ASTM G`), TTT/CCT quench phase/HRC/warpage, multi-temperature/rate tabular flow curves, and moving-knife wire cutoff shearing with separated slug/stock profiles.
 
 ### Stress in the tools, spring back, folds
 

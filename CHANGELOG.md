@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.196
+**Simufact 99%-Parity Forming Expansion: Free-Form 3D, Helical Rolling, 2-Way Tool Fatigue, Metallurgy, Fracture Cutoff & Multi-Threaded Rust Solver.**
+
+- **Full 360° Non-Symmetric Free-Form 3D Solver (`free3d-solver.js`):** Supports arbitrary 3D geometries (`rect`, `ellipse`, `l_bracket`, `conrod`, triangle STEP solids via `fromMesh`), volume-conserving incompressible flow, Laplacian + IDW adaptive 3D element refinement, parting-line flash overflow, and WebGL `View3D` surface export.
+- **3D Helical Thread Rolling, Radial-Axial Ring Rolling & Orbital Swaging (`rolling-solver.js`):** Flat/cylindrical/planetary helical thread roll force, torque, crest fill %, root compressive residual stress, and blank oversize seam checks; radial-axial ring rolling OD growth & fishtail status; orbital/rotary swaging incremental force reduction. Integrated thread-roll readout in `PARTTOFORGE` and `FORMINGSTUDIO`.
+- **2-Way Coupled Tool Stack & Coffin–Manson Fatigue (`coupled-tool-fea.js`, `forge-after.js`):** Solves elastic stiffness equilibrium across punch, WC-Co insert, H13 shrink ring, bolster, and press frame (`coupledForceKN`, `totalAxDeflectMm`, `dieBoreOpenMm`) plus Goodman-corrected Coffin–Manson / Basquin S-N cycle life (`cyclesInsert`, `cyclesPunch`).
+- **Metallurgy, DRX/SRX, Quench Phases & Tabular Flow (`metallurgy.js`):** Sellars Zener–Hollomon dynamic/static recrystallization grain evolution (`ASTM G`), TTT/CCT quench phase transformation (`martensite`, `bainite`, `pearlite`, `ferrite`), surface/core HRC, warpage & quench-crack risk, plus 3D multi-temperature/rate tabular flow evaluation (`buildFlowTable` / `evalFlowTable`).
+- **Fracture Element Splitting, Moving-Knife Cutoff & Fold Separation (`fracture-shear.js`):** Simulates billet wire cutoff (rollover, burnish, fracture split, burr, squareness angle, separated slug & bar stock profiles), crack node opening (`splitFracturedBody`), and free-surface self-contact lap separation (`resolveFoldContact`).
+- **Native Multi-Threaded Rust Solver & 24 Literature Benchmarks (`forming_solver.rs`, `bench-pack.js`):** Added `std::thread::scope` parallel 3D forming solver command `forming_solve_native` in `webcad-desktop` plus a 24-case `BenchPack` regression suite (explicitly tagged *Published Literature Benchmark (not a shop trial)* — not a replacement for shop press trials).
+
 ## v1.2.195
 **Cadora Forming Studio Simufact-Style 3-Pane Workbench, Phase 3 Physics & Shop Calibration.**
 

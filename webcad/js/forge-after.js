@@ -8,7 +8,7 @@
 
 const ForgeAfter = (() => {
   const load = (g, f) => { if (typeof window !== 'undefined' && window[g]) return window[g]; try { if (typeof require !== 'undefined') return require(f); } catch (e) { /* not there */ } return null; };
-  const Head = () => load('FeaHead', './fea-head.js'), Elastic = () => load('ElasticSolver', './elastic-solver.js');
+  const Head = () => load('FeaHead', './fea-head.js'), Elastic = () => load('ElasticSolver', './elastic-solver.js'), Coupled = () => load('CoupledToolFea', './coupled-tool-fea.js');
   const CARBIDE = { E: 540000, nu: 0.22 }, STEEL = { E: 210000, nu: 0.3 }, SECTOR = Math.PI / 6, THIN = Math.PI / 90, lerp = (a, b, t) => a + (b - a) * t;
 
   /* ---------------- pressure of the metal on a tool ----------------
@@ -201,7 +201,29 @@ const ForgeAfter = (() => {
     const Ccrit = (mat && mat.Ccrit) || 0.65, damRatio = +(maxCL / Math.max(0.1, Ccrit)).toFixed(3);
     const maxTempC = Math.max(20, ...sim.runs.map((r) => r.maxTempC || 20)), startC = Number.isFinite(job.tempC) ? job.tempC : 20;
     const buck = sim.runs.map((r) => r.buckling).filter(Boolean).sort((a, b) => (a.status === 'RISK' ? -1 : b.status === 'RISK' ? 1 : a.sf - b.sf))[0] || null;
-    return { tools, folds: fold, spring, damage: { cl: +maxCL.toFixed(3), oyane: +maxOy.toFixed(3), ccrit: Ccrit, ratio: damRatio, killedCount, status: killedCount > 0 || damRatio >= 1.0 ? 'RISK' : damRatio >= 0.72 ? 'WARN' : 'PASS' }, thermal: { startC, maxTempC: +maxTempC.toFixed(1), riseC: +(maxTempC - startC).toFixed(1) }, dieDeflectMm: +maxDieDeflectMm.toFixed(4), flashWidthMm: sim.flashWidthMm || 0, flashVolMm3: sim.flashVolMm3 || 0, buckling: buck };
+    const CT = Coupled();
+    let stack = null;
+    if (CT && typeof CT.solveCoupledStack === 'function') {
+      const topTool = tools.filter((t) => !t.why && t.kind !== 'pin').sort((a, b) => (b.kN || 0) - (a.kN || 0))[0];
+      const lastForce = last && last.force && last.force.length ? last.force[last.force.length - 1][1] : 120;
+      const peakForceKN = Math.max(10, (topTool && topTool.kN) || lastForce || 120);
+      const insTen = topTool && topTool.full && topTool.full.insert ? topTool.full.insert.tension : 450;
+      const boreP = (topTool && topTool.pressure) || Math.max(200, insTen * 1.15);
+      const meanHoop = topTool && topTool.rest && topTool.rest.insert ? -Math.abs(topTool.rest.insert.tension || 180) : -180;
+      const punchD = Math.max(6, (job.head && job.head.d0) || (last && last.d0) || 12);
+      const strokeMm = Math.max(2, (last && last.stroke) || 10);
+      stack = CT.solveCoupledStack({
+        pressKN: Math.max(400, (job.maxPressKN || 1000)),
+        punchD,
+        rIn: Math.max(2, punchD * 0.5),
+        peakForceKN,
+        borePressureMPa: boreP,
+        insertTensionMPa: insTen,
+        meanStressMPa: meanHoop,
+        strokeMm,
+      });
+    }
+    return { tools, folds: fold, spring, stack, damage: { cl: +maxCL.toFixed(3), oyane: +maxOy.toFixed(3), ccrit: Ccrit, ratio: damRatio, killedCount, status: killedCount > 0 || damRatio >= 1.0 ? 'RISK' : damRatio >= 0.72 ? 'WARN' : 'PASS' }, thermal: { startC, maxTempC: +maxTempC.toFixed(1), riseC: +(maxTempC - startC).toFixed(1) }, dieDeflectMm: +maxDieDeflectMm.toFixed(4), flashWidthMm: sim.flashWidthMm || 0, flashVolMm3: sim.flashVolMm3 || 0, buckling: buck };
   }
   /* the plane through the edge, for the picture: positions, highest tension, element columns of the insert */
   function section(model, r) {
@@ -224,6 +246,10 @@ const ForgeAfter = (() => {
     if (a.dieDeflectMm > 0.0005) out.push(['', `Coupled elastic die expansion during flow: ${a.dieDeflectMm.toFixed(3)} mm radial deflection.`]);
     if (a.flashWidthMm > 0) out.push(['', `Open flash trim: ${a.flashWidthMm.toFixed(2)} mm wide (~${a.flashVolMm3.toFixed(1)} mm³).`]);
     if (a.buckling && a.buckling.ratio > 2.0) out.push([a.buckling.status, `360° column stability: free L/D ${a.buckling.ratio}, Shanley SF ${a.buckling.sf}, lateral sensitivity ${a.buckling.latMm} mm.`]);
+    if (a.stack) {
+      const k = a.stack;
+      out.push([k.status, `2-Way coupled tool stack (bolster + frame + die): load ${k.coupledForceKN} kN (axial stretch ${k.totalAxDeflectMm.toFixed(3)} mm, die bore +${k.dieBoreOpenMm.toFixed(3)} mm), WC-Co S-N fatigue ~${k.cyclesInsert.toLocaleString('en-US')} cycles, M2 punch ~${k.cyclesPunch.toLocaleString('en-US')} cycles.`]);
+    }
     for (const f of a.folds) if (f.status !== 'PASS') out.push([f.status, f.gap ? `${f.name}: the surface closes on itself at Ø${(2 * f.gap.r).toFixed(1)}, ${f.gap.z.toFixed(1)} high, after ${((100 * f.gap.way) / f.stroke).toFixed(0)}% of the stroke: a fold.` : `${f.name}: a notch of ${f.deg.toFixed(0)}° forms in the free surface at Ø${(2 * f.notch.r).toFixed(1)}, ${f.notch.z.toFixed(1)} high, after ${((100 * f.notch.way) / f.stroke).toFixed(0)}% of the stroke: it can become a fold.`]);
     if (a.folds.length && a.folds.every((f) => f.status === 'PASS')) out.push(['PASS', `Folds: none seen. Folds smaller than an element (${Math.max(...a.folds.map((f) => f.size)).toFixed(1)} mm) are not seen.`]);
     const t = a.tools.find((q) => q.kind === 'finish' && !q.why); if (a.spring) { const h = job.head && job.head.hex, o = t ? 2 * t.open : 0; out.push(['', `Spring back of the head: ${near(a.spring.high)} mm higher${h ? `, ${near(a.spring.flats)} mm wider across the flats` : ''} than in the closed tools.${h && t ? ` The hexagon of the punch opens by ${near(o)} mm under the load. Together the part comes out about ${near(o + a.spring.flats)} mm larger across the flats than the cavity.` : ''}`]); }
