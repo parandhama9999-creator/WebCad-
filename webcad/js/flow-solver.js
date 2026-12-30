@@ -166,24 +166,27 @@ const FlowSolver = (() => {
       return maxPen;
     }
     /* The bricks stand still at the middle of the step while the Newton steps run, then updated with AL multipliers. */
-    let rounds = 0, change = Infinity, moved = Infinity, why = ''; const most = opt.rounds || 90, tol = opt.tol || Math.min(1e-3 * dz, (0.02 * m.K) / hard), tryU = new Float64Array(n), levels = [hard / 25, hard / 5, hard]; let kn = levels[0];
-    const place = () => { let d = 0; for (let a = 0; a < P * S; a++) for (let k = 0; k < 3; k++) { const x = at(u, a, k) / 2; d = Math.max(d, Math.abs(x - Ug[3 * a + k])); Ug[3 * a + k] = x; } return d; };
-    place(); let past = []; for (let level = 0, tries = 0, turns = 0; rounds < most; rounds++) {
+    let rounds = 0, change = Infinity, moved = Infinity, why = ''; const most = opt.rounds || 160, tol = opt.tol || Math.min(1e-3 * dz, (0.02 * m.K) / hard), tryU = new Float64Array(n), levels = [hard / 25, hard / 5, hard]; let kn = levels[0];
+    let ease = 1; const place = () => { let d = 0; for (let a = 0; a < P * S; a++) for (let k = 0; k < 3; k++) { const x = at(u, a, k) / 2; d = Math.max(d, Math.abs(x - Ug[3 * a + k])); Ug[3 * a + k] += ease * (x - Ug[3 * a + k]); } return d; };      // ease below 1 when the places of the bricks swing to and fro
+    const far = () => { let m = 0; for (let i = 0; i < n; i++) m = Math.max(m, Math.abs(u[i])); return Math.max(dz, 0.25 * m); };      // in a thin flash the metal goes many times as far as the punch
+    place(); let past = []; for (let level = 0, tries = 0, turns = 0, last1 = 0; rounds < most; rounds++) {
       freeze = false; const W0 = sum(u, true); if (!Number.isFinite(W0)) { why = 'a brick is turned over'; break; }
       for (let i = 0; i < n; i++) { A[i * (w + 1) + w] *= 1 + 1e-10; R[i] = -R[i]; } if (!cholesky(A, n, w, first)) { why = 'the equations have no solution'; break; } solveBand(A, n, w, first, R);
-      freeze = true; let big = 0; for (let i = 0; i < n; i++) big = Math.max(big, Math.abs(R[i])); let s = Math.min(1, (0.7 * dz) / big), W = Infinity, g = 0; for (; g < 10; g++) { for (let i = 0; i < n; i++) tryU[i] = u[i] + s * R[i]; W = sum(tryU, false); if (W <= W0 + 1e-10 * Math.abs(W0)) break; s *= 0.5; }
+      freeze = true; let big = 0; for (let i = 0; i < n; i++) big = Math.max(big, Math.abs(R[i])); let s = Math.min(1, (0.7 * far()) / big), W = Infinity, g = 0; for (; g < 10; g++) { for (let i = 0; i < n; i++) tryU[i] = u[i] + s * R[i]; W = sum(tryU, false); if (W <= W0 + 1e-10 * Math.abs(W0)) break; s *= 0.5; }
       if (g < 10) u.set(tryU); change = s * big; const was = exact; exact = exact ? (s > 0.4 && big < 0.05 * dz ? 1 : 0) : (s === 1 && big < 0.02 * dz ? 1 : 0); tries++; const last = level === 2, want = last ? tol : 20 * tol; past.push(Math.min(W0, W)); const k = past.length, flat = k > 3 && past[k - 4] - past[k - 1] < (last ? 4e-5 : 2e-3) * Math.abs(W0);
+      /* the places are final: the balance is found once more in them, because the pressure in the metal answers to the smallest change of place */
+      if (last1) { if ((g === 10 && !was) || (s === 1 && change < 0.05 * tol) || ++last1 > 16) { rounds++; change = Math.min(change, tol); break; } continue; }
       if ((g === 10 && !was) || (s === 1 && change < want) || flat || (!last && tries > 9)) {
         moved = place(); tries = 0; past = [];
         if (level < 2) { kn = levels[++level]; }
         else {
-          const willExit = turns >= 1 && (moved < 0.02 * dz || turns >= 4);
+          const lastTurn = moved > 0.1 * far() ? 10 : 4, willExit = turns >= 1 && (moved < 0.02 * far() || turns >= lastTurn); if (turns >= 3) ease = 0.5;
           if (turns < 3 && opt.al !== false && !willExit) updateAL(turns === 0);
-          if (++turns > 1 && (moved < 0.02 * dz || turns > 4)) { rounds++; change = 0; break; }
+          if (++turns > 1 && (moved < 0.02 * far() || turns > lastTurn)) { last1 = 1; exact = 0; continue; }
         }
       }
     }
-    if (!why && (change > 25 * tol || moved > 0.1 * dz)) why = 'no balance after ' + rounds + ' rounds'; freeze = false; if (!why) { keep = true; sum(u, false); keep = false; const [p, q] = force.map(Math.abs); if (Math.abs(p - q) > 0.05 * Math.max(p, q)) why = 'the forces on the two tools differ by more than 5 %'; }
+    if (!why && (change > 25 * tol || moved > 0.1 * far())) why = 'no balance after ' + rounds + ' rounds'; freeze = false; if (!why) { keep = true; sum(u, false); keep = false; if (Math.abs(force[0] + force[1] + force[2]) > 0.05 * Math.max(Math.abs(force[0]), Math.abs(force[1]))) why = 'the forces on the two tools differ by more than 5 %'; }
     /* strain, Cauchy stress, damage (Cockcroft-Latham & Oyane), adiabatic heat of the step */
     const add = new Float64Array(P * S), addCL = new Float64Array(P * S), addOy = new Float64Array(P * S), addDT = new Float64Array(P * S), addS1 = new Float64Array(P * S), addSm = new Float64Array(P * S), cnt = new Float64Array(P * S);
     const rhoCp = (m.density || m.rho || 7.85) * 1e-3 * (m.cp || 480);
@@ -192,31 +195,15 @@ const FlowSolver = (() => {
       let vol = 0, div = 0; mean.fill(0);
       const gx = [], gd = [], jW = [];
       for (let g = 0; g < 8; g++) {
-        const J = [0, 0, 0, 0, 0, 0, 0, 0, 0], D = [0, 0, 0, 0, 0, 0, 0, 0, 0]; for (let k = 0; k < 8; k++) { const s = SHAPE[g][k], o = 3 * e[k]; for (let i = 0; i < 3; i++) for (let d = 0; d < 3; d++) { J[3 * i + d] += s[i + 1] * (X[o + d] + Un[o + d] / 2); D[3 * i + d] += s[i + 1] * Un[o + d]; } }
+        const J = [0, 0, 0, 0, 0, 0, 0, 0, 0], D = [0, 0, 0, 0, 0, 0, 0, 0, 0]; for (let k = 0; k < 8; k++) { const s = SHAPE[g][k], o = 3 * e[k]; for (let i = 0; i < 3; i++) for (let d = 0; d < 3; d++) { J[3 * i + d] += s[i + 1] * (X[o + d] + Ug[o + d]); D[3 * i + d] += s[i + 1] * Un[o + d]; } }
         const [a, b, c, d, f, h, p, q, r] = J, A1 = f * r - h * q, B1 = h * p - d * r, C1 = d * q - f * p, det = a * A1 + b * B1 + c * C1;
         const I = [A1, c * q - b * r, b * h - c * f, B1, a * r - c * p, c * d - a * h, C1, b * p - a * q, a * f - b * d].map((x) => x / det), H = (x, y) => I[3 * x] * D[y] + I[3 * x + 1] * D[3 + y] + I[3 * x + 2] * D[6 + y];
-        for (let k = 0; k < 8; k++) { const s = SHAPE[g][k], dx = s[1] * I[0] + s[2] * I[3] + s[3] * I[6], dy = s[1] * I[1] + s[2] * I[4] + s[3] * I[7], dzg = s[1] * I[2] + s[2] * I[5] + s[3] * I[8]; mean[3 * k] += dx * det; mean[3 * k + 1] += dy * det; mean[3 * k + 2] += dzg * det; }
+        for (let k = 0; k < 8; k++) { const s = SHAPE[g][k], dx = s[1] * I[0] + s[2] * I[1] + s[3] * I[2], dy = s[1] * I[3] + s[2] * I[4] + s[3] * I[5], dzg = s[1] * I[6] + s[2] * I[7] + s[3] * I[8]; mean[3 * k] += dx * det; mean[3 * k + 1] += dy * det; mean[3 * k + 2] += dzg * det; }
         vol += det; jW.push(det); gx.push([H(0, 0), H(1, 1), H(2, 2), (H(0, 1) + H(1, 0)) / 2, (H(1, 2) + H(2, 1)) / 2, (H(2, 0) + H(0, 2)) / 2]);
         let e0 = 0; for (let k = 0; k < 8; k++) e0 += SHAPE[g][k][0] * E0[e[k]]; gd.push(e0);
       }
       for (let k = 0; k < 8; k++) for (let d = 0; d < 3; d++) div += (mean[3 * k + d] / vol) * Un[3 * e[k] + d];
-      /* recover physically bounded mean stress: free-skin elements satisfy radial traction equilibrium, interior uses bounded penalty dilatation */
-      let sgAvg = 0; for (let g = 0; g < 8; g++) { const [xx, yy, zz, xy, yz, zx] = gx[g], t = (xx + yy + zz) / 3, v = Math.sqrt((2 / 3) * ((xx - t) ** 2 + (yy - t) ** 2 + (zz - t) ** 2 + 2 * (xy * xy + yz * yz + zx * zx))); sgAvg += fRate * sig0(gd[g] + v) / 8; }
-      const pBound = Math.max(-2.5 * sgAvg, Math.min(0.6 * sgAvg, bulk * div));
-      let srrFree = 0, touchRad = 0, onOuter = false;
-      for (const a of e) {
-        if ((a % S) % N === body.nr) {
-          onOuter = true;
-          const tc = touch.find((c) => c.a === a);
-          if (tc) { const fr = tc.f[0] ? Math.hypot(tc.f[0][0], tc.f[0][1]) : 0, fd = tc.f[1] ? Math.hypot(tc.f[1][0], tc.f[1][1]) : 0; touchRad = Math.max(touchRad, (fr + fd) / Math.max(1e-6, tc.ar)); }
-        }
-      }
-      if (onOuter) {
-        let xr = 0, rrCnt = 0;
-        for (let g = 0; g < 8; g++) { const [xx, yy, zz, xy] = gx[g], t = (xx + yy + zz) / 3, v = Math.sqrt((2 / 3) * ((xx - t) ** 2 + (yy - t) ** 2 + (zz - t) ** 2 + 2 * (xy * xy + gx[g][4] ** 2 + gx[g][5] ** 2))); const sc = v > 1e-9 ? (2 / 3) * (fRate * sig0(gd[g] + v)) / Math.sqrt(v * v + eps * eps) : 0; const q = e[g], jPl = Math.floor(q / S), c2 = cs[jPl] * cs[jPl], s2 = sn[jPl] * sn[jPl], cs2 = 2 * cs[jPl] * sn[jPl]; xr += sc * ((xx - t) * c2 + (yy - t) * s2 + xy * cs2); rrCnt++; }
-        srrFree = -(xr / rrCnt) - touchRad;
-      }
-      const sm = onOuter && touchRad < 0.05 * sgAvg ? srrFree : (onOuter ? Math.min(pBound, srrFree) : pBound);
+      const sm = bulk * div;      // mean stress of the brick: the volume penalty is what keeps it in balance, so it is taken in the very places the balance was found in
       for (let g = 0; g < 8; g++) {
         const [xx, yy, zz, xy, yz, zx] = gx[g], t = (xx + yy + zz) / 3, v = Math.sqrt((2 / 3) * ((xx - t) ** 2 + (yy - t) ** 2 + (zz - t) ** 2 + 2 * (xy * xy + yz * yz + zx * zx))), sg = fRate * sig0(gd[g] + v);
         const sc = v > 1e-9 ? (2 / 3) * sg / Math.sqrt(v * v + eps * eps) : 0, s1 = maxPrincipal(sc * (xx - t) + sm, sc * (yy - t) + sm, sc * (zz - t) + sm, sc * xy, sc * yz, sc * zx);
@@ -253,39 +240,28 @@ const FlowSolver = (() => {
     return { time: why ? 0 : 1, nodes: why ? null : nodes, temp: why ? null : temp, damageCL: why ? null : damageCL, damageOy: why ? null : damageOy, sig1: why ? null : sig1, sigM: why ? null : sigM, hv: why ? null : hvMap, cracked: why ? null : cracked, summary: { maxTemp, maxCL, maxOy, maxS1, killedCount, maxDieDeflectMm }, force: why ? [] : [[1, Math.abs(force[0]) / 1000]], die: Math.abs(force[1]) / 1000, why, rounds, unknowns: n, band: w, contact: touch.map((c) => ({ a: c.a, p: c.p.slice(), f: c.f, area: c.ar })) };
   }
 
-  /* Inter-station air/radiative dwell cooling + Fourier internal conduction (+ optional induction reheat) */
+  /* Heat of the piece on its way to the next station: conduction in every plane as a body of revolution (triangles, heat kept in the nodes),
+   * loss to the air by convection (25 W/m2K) and radiation (0.78) over the whole surface; implicit steps. Not in it: grippers and die contact.
+   * reheatC: heated through to this temperature before the next blow */
   function coolDwell(body, opt = {}) {
-    const dtTot = Math.max(0, Number(opt.dwellSec) || 0), reheat = Number(opt.reheatC) || 0;
-    if (!body || (!dtTot && !reheat)) return body;
-    const m = opt.mat || { density: 7.85, cp: 480, k: 42 }, rhoCp = (m.density || 7.85) * 1e-3 * (m.cp || 480);
-    const N = body.nr + 1, M = body.nz + 1, S = N * M, amb = Number.isFinite(opt.ambientC) ? opt.ambientC : 20;
-    const rs = body.planes[0].p.map((q) => q[0]), zs = body.planes[0].p.map((q) => q[1]);
-    const hChar = Math.max(0.25, (Math.max(...zs) - Math.min(...zs)) / Math.max(2, body.nz), Math.max(...rs) / Math.max(2, body.nr));
-    const sub = Math.max(1, Math.min(24, Math.ceil(dtTot * 6))), dt = dtTot / sub;
+    const time = Math.max(0, Number(opt.dwellSec) || 0), reheat = Number(opt.reheatC) || 0; if (!body || (!time && !reheat)) return body;
+    const m = opt.mat || { density: 7.85, cp: 480, k: 42 }, rc = (m.density || 7.85) * 1e-6 * (m.cp || 480), k = (m.k || 42) * 1e-3, air = Number.isFinite(opt.ambientC) ? opt.ambientC : 20;      // J/mm3K, W/mmK
+    const N = body.nr + 1, M = body.nz + 1, S = N * M, w = N + 1, hollow = body.rIn > 1e-5;
     const planes = body.planes.map((pl) => {
-      const T = new Float64Array(pl.T ? pl.T : Array(S).fill(amb));
-      if (dtTot > 0) {
-        const Tn = T.slice();
-        for (let s = 0; s < sub; s++) {
-          for (let k = 0; k < M; k++) for (let i = 0; i < N; i++) {
-            const q = i + k * N, skin = i === N - 1 || k === 0 || k === M - 1;
-            let val = T[q], sum = 0, nc = 0;
-            if (i > 0) { sum += T[q - 1]; nc++; } if (i < N - 1) { sum += T[q + 1]; nc++; }
-            if (k > 0) { sum += T[q - N]; nc++; } if (k < M - 1) { sum += T[q + N]; nc++; }
-            const cond = Math.min(0.2, ((m.k || 42) * dt) / (rhoCp * 1e6 * hChar * hChar * 1e-6));
-            if (nc) val += cond * (sum / nc - T[q]);
-            if (skin) {
-              const Tk = val + 273.15, Ta = amb + 273.15, hRad = 0.78 * 5.67e-8 * (Tk * Tk + Ta * Ta) * (Tk + Ta), hEff = 25 + hRad;
-              const alpha = Math.min(0.45, (hEff * dt) / (rhoCp * 1e6 * hChar * 1e-3));
-              val += alpha * (amb - val);
-            }
-            Tn[q] = val;
-          }
-          T.set(Tn);
+      const T = Float64Array.from({ length: S }, (_, q) => (pl.T && pl.T[q] != null ? pl.T[q] : Number.isFinite(opt.tempC) ? opt.tempC : air));
+      if (time > 0) {
+        const C = new Float64Array(S), K = new Float64Array(S * (w + 1)), A = new Float64Array(S), p = pl.p, put = (a, b, x) => { const [i, j] = a > b ? [a, b] : [b, a]; K[i * (w + 1) + w - i + j] += x; };
+        const tri = (n) => { const [a, b, c] = n.map((q) => p[q]), D = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]); if (!(D > 1e-12)) return; const r = (a[0] + b[0] + c[0]) / 3, B = [b[1] - c[1], c[1] - a[1], a[1] - b[1]], E = [c[0] - b[0], a[0] - c[0], b[0] - a[0]]; for (let x = 0; x < 3; x++) { C[n[x]] += (rc * Math.PI * D * (2 * r + n.reduce((s, q) => s + p[q][0], 0) / 3 + p[n[x]][0])) / 12; for (let y = 0; y <= x; y++) put(n[x], n[y], (k * Math.PI * r * (B[x] * B[y] + E[x] * E[y])) / D); } };
+        for (let j = 0; j < M - 1; j++) for (let i = 0; i < N - 1; i++) { const a = i + j * N, c = [a, a + 1, a + 1 + N, a + N]; tri([c[0], c[1], c[2]]); tri([c[0], c[2], c[3]]); }
+        const edge = (a, b) => { const l = Math.hypot(p[a][0] - p[b][0], p[a][1] - p[b][1]) * Math.PI; A[a] += (l * (2 * p[a][0] + p[b][0])) / 3; A[b] += (l * (p[a][0] + 2 * p[b][0])) / 3; };
+        for (let i = 0; i < N - 1; i++) { edge(i, i + 1); edge(i + (M - 1) * N, i + 1 + (M - 1) * N); } for (let j = 0; j < M - 1; j++) { edge(N - 1 + j * N, N - 1 + (j + 1) * N); if (hollow) edge(j * N, (j + 1) * N); }
+        const first = Int32Array.from({ length: S }, (_, i) => Math.max(0, i - w)), n = Math.max(12, Math.min(200, Math.ceil(time / 0.1))), dt = time / n;
+        for (let s = 0; s < n; s++) {
+          const L = K.slice(), b = new Float64Array(S); for (let i = 0; i < S; i++) { const t = T[i] + 273.15, t0 = air + 273.15, h = (25 + 0.78 * 5.67e-8 * (t * t + t0 * t0) * (t + t0)) * 1e-6 * A[i], c = C[i] / dt; L[i * (w + 1) + w] += c + h; b[i] = c * T[i] + h * air; }
+          if (!cholesky(L, S, w, first)) break; solveBand(L, S, w, first, b); T.set(b);
         }
       }
-      if (reheat > amb) for (let q = 0; q < S; q++) T[q] = T[q] + 0.85 * (reheat - T[q]);
-      return { ...pl, T: Array.from(T) };
+      if (reheat > air) T.fill(reheat); return { ...pl, T: Array.from(T) };
     });
     return { ...body, planes };
   }

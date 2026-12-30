@@ -1,9 +1,31 @@
 # Changelog
 
-## v1.2.196
-**Simufact 99%-Parity Forming Expansion: Free-Form 3D, Helical Rolling, 2-Way Tool Fatigue, Metallurgy, Fracture Cutoff & Multi-Threaded Rust Solver.**
+## v1.2.197
+**Pressed heads: faults since v1.2.194 repaired.**
 
-- **Full 360° Non-Symmetric Free-Form 3D Solver (`free3d-solver.js`):** Supports arbitrary 3D geometries (`rect`, `ellipse`, `l_bracket`, `conrod`, triangle STEP solids via `fromMesh`), volume-conserving incompressible flow, Laplacian + IDW adaptive 3D element refinement, parting-line flash overflow, and WebGL `View3D` surface export.
+- **More parts are pressed to the end:** hexagon and 12-point heads without a flange, nuts, sleeves, plain pins, heads with a recess, and heads with open flash. Before, the calculation refused them or stopped on the way.
+  - Heads without a flange: the plan leaves a little more height, because chamfer and rounded edges leave less room than the wire brings.
+  - Warm heads in closed tools: the added metal is taken from the head only, not from the shank too, which had made the cavity too small.
+  - Nuts and sleeves: the bore is now taken off the room in the die, and the metal is kept on the mandrel and in the die.
+  - Pins: the wire is a little thinner than the pin and is pressed in one blow in a die of the size of the pin.
+  - Recess: the mesh follows the tip of the pin, and the punch stops where the metal it drives away has room.
+- **Damage was wrong:** a transposed matrix made the mean stress inside the metal wrong, and fixed limits hid it. Cracks in the middle of extrusions were reported that the calculation does not give. Damage values of v1.2.194 and v1.2.195 should be calculated again.
+- **Balance found more exactly:** a new mesh no longer starts inside the corners of the punch, holds the wanted metal, and the pressure in the metal is read exactly where the balance was found.
+- **Invented pictures removed:** the section view showed colours and flow lines that no calculation had given. It now shows the real pressed section, or a plain outline when nothing has been pressed yet. The 3D cutaway and the exploded view are marked as sketches.
+- **Flash volume** is measured on the pressed metal (before: a formula that was about 40 % too high).
+- **Cooling between stations** is a real heat calculation now and agrees with the exact value within 4 °C in the tests; before, about half of the heat loss was missing.
+- **Bending aside:** the check uses the usual limit for the free length (2.3 diameters in one blow, 4.5 under a cone punch), and what the die holds does not count. False warnings on extrusions and pins are gone.
+- **Factor from press trials:** only the strength factor is applied (before, friction was changed as well, which counted the same difference twice); later trials do not count it again; Auto Stages has its own field for it and uses it in the calculation. The trials file keeps all columns.
+- **Clearer words:** pin stress is named as a formula, the stress of the heading die as a rough value with an assumed pressure, and damage limits as typical values that your wire has to confirm. The bore of a nut is there from the start: punching it out is not calculated.
+- **Load at the end:** the steps are shorter in the last quarter of the way, where the load rises steeply.
+- **Estimates of v1.2.196 are named as estimates:** free-form 3D, rolling, metallurgy, cutting and tool life are worked out by formula, not by an element calculation, and have not been compared with a press. The tool life now uses the size of the real head (before, always Ø12).
+- **List of 24 reference cases taken out of the page:** its loads, "measured" and "predicted", were typed in and not calculated, and they could change the factor from your own trials. If you loaded it, delete the rows that begin with [Ref].
+- Not yet compared with a real press.
+
+## v1.2.196
+**Forming estimates: Free-Form 3D, Helical Rolling, 2-Way Tool Fatigue, Metallurgy, Fracture Cutoff & Multi-Threaded Rust Solver.**
+
+- **Non-Symmetric Free-Form 3D Solver (`free3d-solver.js`):** Supports arbitrary 3D geometries (`rect`, `ellipse`, `l_bracket`, `conrod`, triangle STEP solids via `fromMesh`), volume-conserving incompressible flow, Laplacian + IDW adaptive 3D element refinement, parting-line flash overflow, and WebGL `View3D` surface export.
 - **3D Helical Thread Rolling, Radial-Axial Ring Rolling & Orbital Swaging (`rolling-solver.js`):** Flat/cylindrical/planetary helical thread roll force, torque, crest fill %, root compressive residual stress, and blank oversize seam checks; radial-axial ring rolling OD growth & fishtail status; orbital/rotary swaging incremental force reduction. Integrated thread-roll readout in `PARTTOFORGE` and `FORMINGSTUDIO`.
 - **2-Way Coupled Tool Stack & Coffin–Manson Fatigue (`coupled-tool-fea.js`, `forge-after.js`):** Solves elastic stiffness equilibrium across punch, WC-Co insert, H13 shrink ring, bolster, and press frame (`coupledForceKN`, `totalAxDeflectMm`, `dieBoreOpenMm`) plus Goodman-corrected Coffin–Manson / Basquin S-N cycle life (`cyclesInsert`, `cyclesPunch`).
 - **Metallurgy, DRX/SRX, Quench Phases & Tabular Flow (`metallurgy.js`):** Sellars Zener–Hollomon dynamic/static recrystallization grain evolution (`ASTM G`), TTT/CCT quench phase transformation (`martensite`, `bainite`, `pearlite`, `ferrite`), surface/core HRC, warpage & quench-crack risk, plus 3D multi-temperature/rate tabular flow evaluation (`buildFlowTable` / `evalFlowTable`).
@@ -11,9 +33,9 @@
 - **Native Multi-Threaded Rust Solver & 24 Literature Benchmarks (`forming_solver.rs`, `bench-pack.js`):** Added `std::thread::scope` parallel 3D forming solver command `forming_solve_native` in `webcad-desktop` plus a 24-case `BenchPack` regression suite (explicitly tagged *Published Literature Benchmark (not a shop trial)* — not a replacement for shop press trials).
 
 ## v1.2.195
-**Cadora Forming Studio Simufact-Style 3-Pane Workbench, Phase 3 Physics & Shop Calibration.**
+**Cadora Forming Studio 3-Pane Workbench, Phase 3 Physics & Shop Calibration.**
 
-- **Simufact-Style 3-Pane Forming Workbench (`FORMINGSTUDIO`, `style.css`):** Upgraded Forming Studio into a 3-pane docked workbench with a left **Process Tree** (model/tooling/station nodes), center dark **3D/2D Studio Viewport** (`3D Cutaway`, `Exploded Mold`, `2D Flow + Fibers`, `Force vs Stroke` with mouse orbit/zoom & live callouts), and right **Property & Engineering Inspector** with maximize (`⤢`) toggle and top quick-launch bar.
+- **3-Pane Forming Workbench (`FORMINGSTUDIO`, `style.css`):** Upgraded Forming Studio into a 3-pane docked workbench with a left **Process Tree** (model/tooling/station nodes), center dark **3D/2D Studio Viewport** (`3D Cutaway`, `Exploded Mold`, `2D Flow + Fibers`, `Force vs Stroke` with mouse orbit/zoom & live callouts), and right **Property & Engineering Inspector** with maximize (`⤢`) toggle and top quick-launch bar.
 - **View3D Post-Processing UI (`part-to-forge.js`, `forming-studio.js`, `view3d.js`, `forge-tools.js`):** Added `toView3DSurface()`, `sampleSection()`, and `sectionPath()` so Cadora's built-in solver streams multi-field 3D WebGL meshes (`PEEQ`, `Temperature °C`, `Damage`, `Hardness HV`, `Radial Spread`) to `View3D` with live time-step scrubbing + Play/Pause, clip-plane slicing (`X/Y/Z`), isosurface cutoffs, interactive radial/axial path plots, and click-to-probe `View3D.probeFeaAt` floating tooltips.
 - **Phase 3 Solver Upgrades (`flow-solver.js`, `fea-head.js`, `forge-tools.js`, `forge-after.js`):**
   - *Coupled elastic die deflection:* Shrink-fit radial compliance (`dieCompliance`) expands cavity/die walls dynamically during flow and reports `maxDieDeflectMm`.

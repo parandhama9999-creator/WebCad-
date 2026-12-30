@@ -73,7 +73,9 @@ function ok(name, cond, more = '') {
     ok('coupled cold vs warm upsetting both converge', cold.time === 1 && warm.time === 1, `${cold.why} / ${warm.why}`);
     ok('warm SS304 force drops sharply due to thermal softening', warm.force[0][1] < 0.72 * cold.force[0][1], `${warm.force[0][1].toFixed(2)} vs ${cold.force[0][1].toFixed(2)}`);
     ok('adiabatic plastic work raises peak billet temperature above 20C', cold.summary.maxTemp > 35, `maxTemp=${cold.summary.maxTemp}`);
-    ok('high-friction bulging produces positive Cockcroft-Latham, Oyane & hoop tension', cold.summary.maxCL > 0.003 && cold.summary.maxOy > 0.005 && cold.summary.maxS1 > 10, JSON.stringify(cold.summary));
+    /* one blow of 9 %: the skin only begins to bulge. Before v1.2.197 a transposed matrix made the mean stress, and with it these values, too high */
+    ok('high-friction bulging begins to produce Cockcroft-Latham damage & hoop tension', cold.summary.maxCL > 0.001 && cold.summary.maxS1 > 10, JSON.stringify(cold.summary));
+    { let b = coldBody, h = 16, cl = 0, oy = 0; for (let k = 0; k < 5; k++) { const q = Flow.step(b, flat, h, 0.09 * h, { mat, friction: 0.25, outer: 20, tempC: 20, edot: 40, coupled: true }); cl = q.summary.maxCL + cl; oy += q.summary.maxOy; b = H.moved(b, { id: H.numbers(b) }, q.nodes, q); h *= 0.91; } ok('damage goes on growing while the barrel grows', cl > 0.02 && oy > 0.005, `${cl} ${oy}`); }
     /* Fiber advection */
     const next = H.moved(coldBody, { id: H.numbers(coldBody) }, cold.nodes, cold);
     ok('Lagrangian grain-flow fibers advect outward with metal flow', next.fibers.length === 5 && next.fibers[4][8][0] > coldBody.fibers[4][8][0] + 0.05);

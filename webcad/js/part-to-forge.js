@@ -100,7 +100,8 @@ const PartToForge = (() => {
     const headShape = ['hex', 'bihex', 'round'].includes(r.headShape) ? r.headShape : 'round';
     const thread = partKind === 'headed' ? String(r.thread || '').trim().slice(0, 24) : '', tb = threadBlank(thread);
     const defaultShankL = partKind === 'headed' ? 35 : 0;
-    const { steps, undercut, threadOn } = shankSteps(r, clamp(tb ? tb.blank : num(r.shankD, 12), 1, 250), clamp(num(r.shankL, defaultShankL), 0, 800), tb), shankD = steps[0].d;
+    const body = partKind !== 'headed' && !(num(r.shankL, 0) > 0) && !(num(r.shankD, 0) > 0) ? num(r.headD, 12) : 12;      // without a shank the part itself says how thick the wire may be
+    const { steps, undercut, threadOn } = shankSteps(r, clamp(tb ? tb.blank : num(r.shankD, body), 1, 250), clamp(num(r.shankL, defaultShankL), 0, 800), tb), shankD = steps[0].d;
     const headD = clamp(num(r.headD, Math.max(shankD * 1.4, 14)), shankD * 0.5, 400);
     const flangeD = clamp(num(r.flangeD, 0), 0, 500);
     const flangeH = flangeD > 0 ? clamp(num(r.flangeH, 0), 0, 120) : 0;
@@ -166,7 +167,7 @@ const PartToForge = (() => {
     const vShank = p.steps.reduce((m, q) => m + Math.PI * (q.d / 2) ** 2 * q.l, 0);
     const vNet = Math.max(10, vHead + vFlange + vShank - p.recessVolMm3 - (p.headVolMm3 > 0 ? 0 : vBore));
     const flashPct = p.processMode === 'open_flash' ? 0.10 : p.processMode === 'warm' ? 0.04 : 0.02;
-    const vHeadTotal = Math.max(1, vHead + vFlange - p.recessVolMm3 - (p.headVolMm3 > 0 ? 0 : vBore)), vGross = vNet + flashPct * (p.processMode === 'closed' ? vHeadTotal : vNet);
+    const vHeadTotal = Math.max(1, vHead + vFlange - p.recessVolMm3 - (p.headVolMm3 > 0 ? 0 : vBore)), vGross = vNet + flashPct * (p.processMode === 'open_flash' ? vNet : vHeadTotal);      // in closed tools the shank has its size already: what is added there would all go into the head
     const acrossCorners = ['hex', 'bihex'].includes(p.headShape) ? +(p.headD * 2 / Math.sqrt(3)).toFixed(2) : p.headD;
     const equivHeadD = ['hex', 'bihex'].includes(p.headShape) ? +Math.sqrt((4 * headSec) / Math.PI).toFixed(2) : p.headD;
     return { vHead, vFlange, vShank, vBore, vNet, vHeadTotal, flashPct, vGross, acrossCorners, equivHeadD };
@@ -246,7 +247,8 @@ const PartToForge = (() => {
     const tipD = part.steps[part.steps.length - 1].d, passes = [], share = (i) => part.steps.slice(i).reduce((m, q) => m + q.d * q.d * q.l, 0); if (part.shankL > 0.5) { let cur = dWire, held = 0; part.steps.forEach((q, i) => { if (!(cur > q.d + (q.rolled ? 0.015 : 0.05))) return; const n = 1 - (q.d / cur) ** 2 <= 0.65 ? 1 : 2, from = cur; for (let k = 1; k <= n; k++) { passes.push({ to: from * Math.pow(q.d / from, k / n), red: 1 - Math.pow(q.d / from, 2 / n), push: share(i) / share(held) }); held = i; } cur = q.d; }); }
     const totalExtRed = passes.length ? 1 - (tipD / dWire) ** 2 : 0, extPasses = passes.length, recess = part.recess ? 1 : 0;
     const minBlowsForHex = (['hex', 'bihex'].includes(part.headShape) && (dieHeadBoreD / dWire > 1.38 || part.flangeD > 0)) ? 2 : 1;
-    const headBlows = Math.max(minBlowsForHex, upsetRatio <= 2.3 ? 1 : upsetRatio <= 4.5 ? 2 : 3), stations = 1 + extPasses + headBlows + recess, press = { friction: part.friction, pressType: 'mechanical', capacityKN: part.maxPressKN, strokeMm: 75, spm: part.spm || 95 };
+    const guided = part.partKind !== 'headed' && !(part.shankL > 0.5) && !(part.flangeD > part.headD) && dWire >= 0.79 * part.headD;      // the die wall stands close round the whole wire: it cannot bend, one blow is enough
+    const headBlows = guided ? 1 : Math.max(minBlowsForHex, upsetRatio <= 2.3 ? 1 : upsetRatio <= 4.5 ? 2 : 3), stations = 1 + extPasses + headBlows + recess, press = { friction: part.friction, pressType: 'mechanical', capacityKN: part.maxPressKN, strokeMm: 75, spm: part.spm || 95 };
     /* heights after every blow: the last preform is a cone that goes into the finish punch; without room for one the strain is shared evenly */
     const headVol = vols.vGross - vols.vShank, coneEnd = headBlows > 1 ? coneFor(part, dWire, lHead, headVol) : null, highs = [lHead];
     for (let k = 1; k < headBlows; k++) highs.push(coneEnd ? lHead * Math.pow(coneEnd.h / lHead, k / (headBlows - 1)) : lHead * Math.pow(Math.min(1, hEnd / lHead), k / headBlows)); highs.push(Math.min(hEnd, highs[highs.length - 1]));
@@ -299,17 +301,18 @@ const PartToForge = (() => {
     const vols = partVolumes(part);
     const mat = matProps(part.matKey);
     const headMaxD = Math.max(part.headD, part.flangeD || 0);
-    const minW = Math.max(2, part.shankD * 0.98);
-    const maxW = Math.max(minW + 2, Math.min(headMaxD * 0.92, part.shankD * 1.95));
+    /* a part without a head goes into a die of its own size: the wire is a little thinner, and as thick as possible so that it does not bend */
+    const loose = part.partKind !== 'headed' && !(part.shankL > 0.5) && !(part.flangeD > part.headD), minW = loose ? Math.max(1, part.headD * 0.8) : Math.max(2, part.shankD * 0.98);
+    const maxW = loose ? part.headD * 0.985 : Math.max(minW + 2, Math.min(headMaxD * 0.92, part.shankD * 1.95));
 
     const wireSet = new Set();
     if (Array.isArray(opts.wires) && opts.wires.length) {
       for (const w of opts.wires) if (w >= 1) wireSet.add(+Number(w).toFixed(2));
     } else {
-      wireSet.add(+part.shankD.toFixed(2));
+      if (!loose) wireSet.add(+part.shankD.toFixed(2));
       for (const w of STD_WIRES) if (w >= minW && w <= maxW) wireSet.add(w);
       if (wireSet.size < 3) {
-        for (let k = 0; k < 5; k++) wireSet.add(+(part.shankD + k * Math.max(1, part.shankD * 0.12)).toFixed(1));
+        if (loose) for (const k of [0.85, 0.9, 0.94, 0.97]) wireSet.add(+(part.headD * k).toFixed(2)); else for (let k = 0; k < 5; k++) wireSet.add(+(part.shankD + k * Math.max(1, part.shankD * 0.12)).toFixed(1));
       }
     }
 
@@ -321,7 +324,8 @@ const PartToForge = (() => {
     const warnings = [];
     if (part.symmetryScore < 0.75) warnings.push('Part appears non-axisymmetric — review by a die engineer required.');
     if (part.undercut.length) warnings.push(`The shank grows thicker again below ${part.undercut.join(' and ')}: this undercut is not in the blows, it has to be cut afterwards.`);
-    if (part.recess) warnings.push('The recess is planned as a station of its own after the head. Its load is a rule of thumb, and the calculation of the blows does not know it.');
+    if (part.boreD > 0) warnings.push('The bore is not in the blows: the calculation starts with a ring that has its bore already. How the bore is made (indenting and piercing, or tube) has to be planned separately.');
+    if (part.recess) warnings.push('The recess is planned as a station of its own after the head. Its load in the plan is a rule of thumb.');
     if (feasibleCount === 0) warnings.push('No candidate met all constraints — increase press capacity or switch to warm forging.');
     if (part.reviewNote) warnings.push(part.reviewNote);
     const tb = threadBlank(part.thread); if (tb) warnings.push(`${tb.name}: ${part.threadOn ? `it goes on the piece Ø${part.threadOn.d} × ${part.threadOn.l}${part.threadOn.core ? ', which is drawn at its core' : ''} (with another length, write it under Thread L). This piece` : part.steps.length > 1 ? 'the threaded end' : 'the shank'} is taken as Ø${tb.blank}, the diameter to roll the thread from (pitch diameter ${tb.d2}, metric tolerance 6g, without plating).${part.steps.length > 1 ? '' : ' If a part of the shank has no thread, give the length of the thread.'}`); else if (part.thread) warnings.push(`The thread "${part.thread}" was not understood: write for example M8, M8x1 or 1/4-20 UNC.`);
@@ -683,9 +687,9 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       el('label', { title: 'For example M8, M8x1 or 1/4-20 UNC. The shank then gets the diameter to roll the thread from.' }, ['Thread ', el('input', { id: 'ptfThread', type: 'text', value: part.thread || '', placeholder: 'none', style: 'width:84px;', onchange: (e) => { part.thread = e.target.value; render(); } })]),
       threadBlank(part.thread) ? el('span', {}, `Shank Ø ${lastRes.part.shankD} (from the thread)`) : numIn('Shank Ø ', 'shankD'), numIn('Shank L ', 'shankL'), threadBlank(part.thread) ? numIn('Thread L ', 'threadL') : '',
       numIn('Temp °C ', 'tempC', '10'), numIn('Dwell s ', 'dwellSec', '0.1'), numIn('Reheat °C ', 'reheatC', '25'), numIn('Press SPM ', 'spm', '5'),
-      numIn('Press kN ', 'maxPressKN', '50'), numIn('Friction μ ', 'friction', '0.01'),
+      numIn('Press kN ', 'maxPressKN', '50'), numIn('Friction μ ', 'friction', '0.01'), numIn('Strength factor ', 'kFactor', '0.01'),
       el('label', { title: 'Coupled elastic radial ring expansion during cavity filling' }, [el('input', { type: 'checkbox', checked: part.coupledDie !== false, onchange: (e) => { part.coupledDie = e.target.checked; render(); } }), ' coupled die']),
-      el('label', { title: 'Soften/kill fractured elements when Cockcroft-Latham damage >= Ccrit' }, [el('input', { type: 'checkbox', checked: part.elementKill !== false, onchange: (e) => { part.elementKill = e.target.checked; render(); } }), ' crack kill']),
+      el('label', { title: 'Elements whose damage passes the limit lose their strength, like cracked metal' }, [el('input', { type: 'checkbox', checked: part.elementKill !== false, onchange: (e) => { part.elementKill = e.target.checked; render(); } }), ' cracked elements give way']),
     ]));
 
     if (origin) body.appendChild(readCard());
@@ -720,7 +724,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     const rollInfo = tb && RS && RS.simulateThreadRoll ? RS.simulateThreadRoll({ matKey: lastRes.part.matKey, majorD: tb.major, pitch: tb.pitch, blankD: lastRes.part.shankD, threadL: lastRes.part.threadL || Math.min(25, b.lBlank * 0.6), friction: lastRes.part.friction, tempC: lastRes.part.tempC }) : null;
     if (shearInfo || rollInfo) {
       body.appendChild(el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [
-        el('div', { class: 'fs-card-t' }, 'Cutoff Shear & Helical Thread-Roll Proposal'),
+        el('div', { class: 'fs-card-t' }, 'Wire cutting and thread rolling, estimated by formula'),
         shearInfo ? el('div', { class: 'fs-card-d' }, `Moving-Knife Cutoff (8% clr): peak ${shearInfo.peakShearKN} kN · rollover ${shearInfo.rolloverMm} / burnish ${shearInfo.burnishMm} / burr ${shearInfo.burrMm} mm · cut angle ${shearInfo.squarenessDeg}° (${shearInfo.status})`) : null,
         rollInfo ? el('div', { class: 'fs-card-d', style: 'margin-top:3px;' }, `Helical Thread Roll (${lastRes.part.thread}, blank Ø${rollInfo.blankD} mm): radial ${rollInfo.peakForceKN} kN · torque ${rollInfo.peakTorqueNm} N·m · crest fill ${rollInfo.crestFillPct}% · root comp. ${rollInfo.rootCompressiveResidualMPa} MPa (${rollInfo.lapRisk})`) : null,
       ]));

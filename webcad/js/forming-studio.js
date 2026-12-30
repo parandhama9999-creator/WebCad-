@@ -833,15 +833,11 @@ const FormingStudio = (() => {
       const shape = 1 + bulge * Math.sin(vNorm * Math.PI);
       const rSlice = halfR * shape;
       const fieldRatio = simField === 'strain'
-        ? clamp((step.eps / Math.max(0.2, st.maxStrain * 1.1)) * (0.65 + 0.45 * Math.sin(vNorm * Math.PI)), 0, 1)
+        ? clamp(step.eps / Math.max(0.2, st.maxStrain * 1.1), 0, 1)
         : simField === 'stress'
-          ? clamp((step.sig / Math.max(100, st.maxStressMPa * 1.1)) * (0.7 + 0.35 * (1 - Math.abs(vNorm - 0.5) * 1.4)), 0, 1)
-          : clamp(simFrac * (0.4 + 0.6 * (1 - vNorm)), 0, 1);
-      const grad = ctx.createLinearGradient(cx - rSlice, y0, cx + rSlice, y0);
-      grad.addColorStop(0, jetRGB(fieldRatio * 0.92));
-      grad.addColorStop(0.5, jetRGB(clamp(fieldRatio * 0.68, 0, 1)));
-      grad.addColorStop(1, jetRGB(fieldRatio * 0.92));
-      ctx.fillStyle = grad;
+          ? clamp(step.sig / Math.max(100, st.maxStressMPa * 1.1), 0, 1)      // one mean value of the formula: no colours inside the piece that nobody has calculated
+          : clamp(simFrac, 0, 1);
+      ctx.fillStyle = jetRGB(fieldRatio);
       ctx.fillRect(cx - rSlice, y0, rSlice * 2, y1 - y0 + 0.8);
     }
 
@@ -904,6 +900,7 @@ const FormingStudio = (() => {
     ctx.fillStyle = '#e2e8f0'; ctx.font = '10px system-ui';
     ctx.fillText(simField === 'strain' ? 'ε max' : simField === 'stress' ? 'σ max' : 'Flow', lx - 14, ly - 6);
     ctx.fillText('0', lx - 10, ly + lh);
+    ctx.fillText('Sketch. Colour: mean value of the stage by formula, not a calculation inside the piece', 10, h - 26);
 
     /* Stage label & metrics update */
     ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 11px system-ui';
@@ -1679,7 +1676,7 @@ const FormingStudio = (() => {
         };
         const tabs = [['free3d', 'Free 3D Asymmetric'], ['rolling', 'Thread / Ring / Orbital'], ['met', 'Metallurgy & Stack'], ['shear', 'Cutoff Shear']];
         return el('div', { class: 'fs-card', style: 'margin-top:8px;cursor:default;' }, [
-          el('div', { class: 'fs-card-t' }, 'Advanced Forming Suite (Free 3D · Rolling · DRX & Quench · Billet Shear)'),
+          el('div', { class: 'fs-card-t' }, 'Estimates by formula: free 3D, rolling, grain and quench, wire cutting. No element calculation, not compared with a press'),
           el('div', { class: 'fs-row', style: 'margin-top:6px;flex-wrap:wrap;gap:6px;' }, [
             ...tabs.map(([k, lbl]) => el('button', { class: advTab === k ? 'fs-tab on' : '', onclick: () => { advTab = k; advRes = null; renderPage(); } }, lbl)),
             advTab === 'free3d' ? el('select', { onchange: (e) => { advShape = e.target.value; } }, [['conrod', 'Conrod Preform'], ['l_bracket', 'L-Bracket'], ['ellipse', 'Elliptic Bar'], ['rect', 'Rect Block']].map(([k, lbl]) => el('option', { value: k, selected: advShape === k }, lbl))) : null,
@@ -1872,31 +1869,25 @@ disabled: feaBusy || !(feaTools && feaTools.ready_3d),
         const inpOut = el('select', { id: 'fsCalOut' }, sc.OUTCOMES.map((o) => el('option', { value: o }, o)));
         return el('div', { class: 'fs-card', style: 'margin-top:10px;cursor:default;' }, [
           el('div', { class: 'fs-card-t' }, `Shop Trial Calibration & Press Benchmarks (kFactor ${project.kFactor || 1.0}×)`),
-          el('div', { class: 'fs-card-d' }, cal.summary),
+          el('div', { class: 'fs-card-d' }, `${cal.summary} The predicted load is stored without kFactor, so later trials do not count it again.`),
           el('div', { class: 'fs-row', style: 'margin-top:6px;flex-wrap:wrap;gap:6px;' }, [
             inpLbl, inpLoad, inpFlg, inpOut,
             el('button', { class: 'fs-pri', onclick: () => {
               const t = sc.sanitizeTrial({
                 label: inpLbl.value || `Trial ${trials.length + 1}`,
                 partName: project.name, matKey: project.matKey, wireD: project.d0, blankL: project.l0,
-                measuredLoadKN: num(inpLoad.value, 0), predictedLoadKN: +(st0.peakForceKN || 0).toFixed(1),
+                measuredLoadKN: num(inpLoad.value, 0), predictedLoadKN: +((st0.peakForceKN || 0) / (project.kFactor || 1)).toFixed(1),
                 measuredFlangeD: num(inpFlg.value, 0), friction: st0.params ? st0.params.friction : 0.1,
                 outcome: inpOut.value,
               });
               project.shopTrials = [...trials, t].slice(-40); renderPage();
             } }, 'Record Trial'),
-            cal.count > 0 ? el('button', { onclick: () => { project.kFactor = cal.kFactor; if (cal.recommendedMu != null && project.stages.length) project.stages[project.stages.length - 1].friction = cal.recommendedMu; renderPage(); } }, `Apply kFactor ${cal.kFactor}×`) : null,
+            cal.count > 0 ? el('button', { onclick: () => { project.kFactor = cal.kFactor; renderPage(); } }, `Apply kFactor ${cal.kFactor}×`) : null,
             project.kFactor !== 1.0 ? el('button', { onclick: () => { project.kFactor = 1.0; renderPage(); } }, 'Reset 1.0×') : null,
             trials.length ? el('button', { onclick: () => downloadFile('cadora-shop-trials.csv', sc.toCSV(trials), 'text/csv;charset=utf-8') }, 'Trials CSV') : null,
-            (typeof BenchPack !== 'undefined' || (typeof window !== 'undefined' && window.BenchPack)) ? el('button', { id: 'fsLoadBench', onclick: () => {
-              const BP = typeof BenchPack !== 'undefined' ? BenchPack : window.BenchPack;
-              const existing = trials.filter((t) => !String(t.label || '').startsWith('[Ref] '));
-              project.shopTrials = [...existing, ...BP.toShopTrials()].slice(-40);
-              renderPage();
-            } }, 'Load 24 Reference Benchmarks') : null,
           ]),
           trials.some((t) => String(t.label || '').startsWith('[Ref] ')) ? el('div', { class: 'fs-banner warn', style: 'margin-top:6px;margin-bottom:0;' },
-            'Contains [Ref] entries from BenchPack: Published Literature Benchmark (not a shop trial). Replace or append real shop press lot measurements for production calibration.') : null,
+            'The rows that begin with [Ref] hold typed numbers, neither measured nor calculated. Delete them before you use the factor.') : null,
           trials.length ? el('table', { class: 'fs-tbl', style: 'margin-top:8px;' }, [
             el('thead', {}, el('tr', {}, ['Trial', 'Meas. kN', 'Pred. kN', 'Delta', 'kFactor', 'μ rec', 'Outcome', 'Fit'].map((h) => el('th', {}, h)))),
             el('tbody', {}, trials.map((tr) => {
@@ -2045,36 +2036,17 @@ disabled: feaBusy || !(feaTools && feaTools.ready_3d),
       ctx.fillText(`St.${st.index} ${st.peakForceKN.toFixed(0)} kN`, cx, stripH - 8);
     });
     ctx.textAlign = 'left';
-    /* Main axisymmetric cross-section with Jet gradient, hatched carbide punch/die & white grain-flow fibers */
-    const st = sum.stages[clamp(activeStageIdx, 0, sum.stages.length - 1)];
-    const rOut = Math.max(4, st.outD / 2), hPart = Math.max(4, st.outH), cy0 = h - 42, sc = Math.min((w * 0.45) / rOut, (h - stripH - 85) / hPart);
-    const pw = rOut * sc, ph = hPart * sc, ax = w * 0.24;
-    const gr = ctx.createLinearGradient(ax, cy0, ax + pw, cy0 - ph);
-    gr.addColorStop(0, '#1d4ed8'); gr.addColorStop(0.35, '#06b6d4'); gr.addColorStop(0.7, '#eab308'); gr.addColorStop(1, '#ef4444');
-    ctx.fillStyle = gr; ctx.fillRect(ax, cy0 - ph, pw, ph);
-    /* White grain-flow fibers curving outward into upset zone */
-    ctx.strokeStyle = 'rgba(255,255,255,0.78)'; ctx.lineWidth = 1.2;
-    for (let f = 1; f <= 6; f++) {
-      const fr = f / 7;
-      ctx.beginPath(); ctx.moveTo(ax + pw * fr * 0.65, cy0);
-      ctx.bezierCurveTo(ax + pw * fr * 0.68, cy0 - ph * 0.45, ax + pw * fr * 0.95, cy0 - ph * 0.72, ax + pw * fr, cy0 - ph);
-      ctx.stroke();
+    /* the real calculation when there is one, otherwise only the outline of the stage: no colours that nobody has calculated */
+    const PTF = typeof window !== 'undefined' && window.PartToForge, FT = typeof window !== 'undefined' && window.ForgeTools, last = PTF && PTF.getLastSim && FT && PTF.getLastSim();
+    ctx.font = '11px system-ui';
+    if (last) {
+      const cv = document.createElement('canvas'); cv.width = 900; cv.height = 420; let good = true; try { FT.paint(cv, last.sim, last.job, 'strain'); } catch (e) { good = false; }
+      if (good) { const top = stripH + 24, k = Math.min((w - 16) / cv.width, (h - top - 8) / cv.height); ctx.drawImage(cv, (w - cv.width * k) / 2, top, cv.width * k, cv.height * k); ctx.fillStyle = '#e2e8f0'; ctx.fillText(`Calculated: ${last.res.part.name}, pressed in Auto Stages. The strip above is this project.`, 10, stripH + 16); return; }
     }
-    /* Hatched Punch (top) & Die (bottom) */
-    ctx.fillStyle = '#475569'; ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1;
-    ctx.fillRect(ax - 10, cy0 - ph - 28, pw + 34, 28); ctx.strokeRect(ax - 10, cy0 - ph - 28, pw + 34, 28);
-    ctx.fillRect(ax - 10, cy0, pw + 44, 24); ctx.strokeRect(ax - 10, cy0, pw + 44, 24);
-    /* Vertical Jet Colorbar */
-    const lx = ax + pw + 56, ly = stripH + 28, lh = Math.max(90, h - stripH - 76);
-    const cg = ctx.createLinearGradient(0, ly + lh, 0, ly);
-    cg.addColorStop(0, '#1d4ed8'); cg.addColorStop(0.35, '#06b6d4'); cg.addColorStop(0.7, '#eab308'); cg.addColorStop(1, '#ef4444');
-    ctx.fillStyle = cg; ctx.fillRect(lx, ly, 12, lh);
-    ctx.fillStyle = '#cbd5e1'; ctx.font = '10px system-ui'; ctx.fillText('Strain', lx - 6, ly - 10);
-    const mStr = Math.max(0.4, st.maxStrain);
-    [0, 0.5, 1].forEach((f) => ctx.fillText((mStr * f).toFixed(2), lx + 16, ly + lh - f * lh + 3));
-    /* Centerline */
-    ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = '#38bdf8'; ctx.beginPath(); ctx.moveTo(ax, stripH + 14); ctx.lineTo(ax, cy0 + 28); ctx.stroke(); ctx.restore();
-    ctx.fillStyle = '#94a3b8'; ctx.font = '10px system-ui'; ctx.fillText(`2D Axisym Section · Max ε ${st.maxStrain.toFixed(2)}`, 10, h - 8);
+    const st = sum.stages[clamp(activeStageIdx, 0, sum.stages.length - 1)], r = Math.max(1, st.outD / 2), hp = Math.max(1, st.outH), sc = Math.min((w * 0.35) / r, (h - stripH - 90) / hp), cx = w / 2, y1 = h - 34, y0 = y1 - hp * sc;
+    ctx.fillStyle = '#334155'; ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1.5; ctx.fillRect(cx - r * sc, y0, 2 * r * sc, hp * sc); ctx.strokeRect(cx - r * sc, y0, 2 * r * sc, hp * sc);
+    ctx.save(); ctx.setLineDash([9, 4, 2, 4]); ctx.lineWidth = 1; ctx.strokeStyle = '#38bdf8'; ctx.beginPath(); ctx.moveTo(cx, y0 - 10); ctx.lineTo(cx, y1 + 10); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = '#e2e8f0'; ctx.fillText('Outline of the stage only. The flow of the metal has not been calculated yet:', 10, stripH + 16); ctx.fillText('open Auto Stages and choose Press the head.', 10, stripH + 31); ctx.fillText(`Ø${st.outD.toFixed(2)} × ${st.outH.toFixed(2)} mm`, 10, h - 10);
   }
   function drawStudioViewport(sum) {
     const vp = modal && modal.querySelector('#fsViewport'); if (!vp) return;
@@ -2088,6 +2060,7 @@ disabled: feaBusy || !(feaTools && feaTools.ready_3d),
     else if (mode === 'flow2d') drawFlow2DStudio(ctx, cv.width, cv.height, sum);
     else if (mode === 'chart') { drawForceChart(cv, st, simFrac); }
     else drawIsoAssembly(ctx, cv.width, cv.height, sum, false);
+    if (mode === 'exploded' || mode === 'cutaway') { ctx.fillStyle = '#cbd5e1'; ctx.font = '11px system-ui'; ctx.textAlign = 'left'; ctx.fillText('Sketch from the sizes of the stages, not calculated tools or metal flow', 10, cv.height - 8); }
     const kpis = vp.querySelectorAll('.fs-vp-kpi b');
     if (kpis.length >= 4) {
       kpis[0].textContent = `${st.peakForceKN.toFixed(1)} kN`;
@@ -2175,7 +2148,7 @@ disabled: feaBusy || !(feaTools && feaTools.ready_3d),
     const vpBtn = (id, label) => el('button', { class: 'fs-vp-btn', 'data-vp': id, onclick: () => { vpMode = id; drawStudioViewport(calcMultiStage(project)); } }, label);
     const vp = el('div', { id: 'fsViewport', class: 'fs-vp' }, [
       el('div', { class: 'fs-vp-bar' }, [
-        el('div', { class: 'fs-row', style: 'gap:4px;' }, [vpBtn('cutaway', '3D Cutaway'), vpBtn('exploded', 'Exploded Mold'), vpBtn('flow2d', '2D Flow + Fibers'), vpBtn('chart', 'Force vs Stroke')]),
+        el('div', { class: 'fs-row', style: 'gap:4px;' }, [vpBtn('cutaway', '3D Cutaway'), vpBtn('exploded', 'Exploded Mold'), vpBtn('flow2d', '2D Section'), vpBtn('chart', 'Force vs Stroke')]),
         el('button', { class: 'fs-vp-btn', onclick: () => { vpTurn = 0.62; vpTilt = 0.42; vpZoom = 1.0; vpMode = 'auto'; drawStudioViewport(calcMultiStage(project)); } }, 'Reset'),
       ]),
       studioCv,

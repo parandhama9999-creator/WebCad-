@@ -105,7 +105,7 @@ const Metallurgy = (() => {
     return { hardened: true, medium, diamMm: diam, rateSurfCs: +rateSurf.toFixed(1), rateCoreCs: +rateCore.toFixed(1), surface: surf, core, warpageMm: warpMm, crackRisk };
   }
 
-  /* Simufact-style Multi-Temp × Multi-Strain-Rate Tabular Flow Stress Surface */
+  /* Multi-Temp × Multi-Strain-Rate Tabular Flow Stress Surface */
   function buildFlowTable(matKey = 'C1018', temps = [20, 250, 500, 750, 1000], rates = [0.1, 1, 10, 100], strains = [0.02, 0.1, 0.25, 0.5, 1.0, 2.0]) {
     const Mats = load('FeaMaterials', './fea-materials.js');
     const m = Mats ? Mats.flowRow(matKey) : { K: 620, n: 0.25, C: 0.02, m: 1.0, Tm: 1510 };

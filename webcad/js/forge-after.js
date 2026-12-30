@@ -200,7 +200,7 @@ const ForgeAfter = (() => {
     const killedCount = sim.runs.reduce((s, r) => s + ((r.damage && r.damage.killedCount) || 0), 0), maxDieDeflectMm = Math.max(0, ...sim.runs.map((r) => r.maxDieDeflectMm || 0));
     const Ccrit = (mat && mat.Ccrit) || 0.65, damRatio = +(maxCL / Math.max(0.1, Ccrit)).toFixed(3);
     const maxTempC = Math.max(20, ...sim.runs.map((r) => r.maxTempC || 20)), startC = Number.isFinite(job.tempC) ? job.tempC : 20;
-    const buck = sim.runs.map((r) => r.buckling).filter(Boolean).sort((a, b) => (a.status === 'RISK' ? -1 : b.status === 'RISK' ? 1 : a.sf - b.sf))[0] || null;
+    const buck = sim.runs.map((r) => r.buckling).filter(Boolean).sort((a, b) => (b.ratio / b.limit - a.ratio / a.limit))[0] || null;
     const CT = Coupled();
     let stack = null;
     if (CT && typeof CT.solveCoupledStack === 'function') {
@@ -210,10 +210,10 @@ const ForgeAfter = (() => {
       const insTen = topTool && topTool.full && topTool.full.insert ? topTool.full.insert.tension : 450;
       const boreP = (topTool && topTool.pressure) || Math.max(200, insTen * 1.15);
       const meanHoop = topTool && topTool.rest && topTool.rest.insert ? -Math.abs(topTool.rest.insert.tension || 180) : -180;
-      const punchD = Math.max(6, (job.head && job.head.d0) || (last && last.d0) || 12);
+      const punchD = Math.max(6, (job.head && Math.max(job.head.size || 0, job.head.flangeD || 0)) || job.d || 12);
       const strokeMm = Math.max(2, (last && last.stroke) || 10);
       stack = CT.solveCoupledStack({
-        pressKN: Math.max(400, (job.maxPressKN || 1000)),
+        pressKN: Math.max(400, (job.press || 1000)),
         punchD,
         rIn: Math.max(2, punchD * 0.5),
         peakForceKN,
@@ -229,26 +229,26 @@ const ForgeAfter = (() => {
   function section(model, r) {
     const N = model.nr + 1, S = N * (model.nz + 1), j = model.th.length - 1, E = Elastic(), v = (m) => Array.from({ length: S }, (_, q) => (r.used[m][j * S + q] ? +E.main(r.s[m], 6 * (j * S + q)).top.toFixed(1) : 0)); return { nr: model.nr, nz: model.nz, joint: model.joint, p: model.planes[j].map((q) => [+q[0].toFixed(4), +q[1].toFixed(4)]), insert: v(0), ring: v(1) };
   }
-  const state = (t) => (t.why ? 'OPEN' : t.kind === 'pin' ? (t.compMPa > ASSUMED.pinComp || (t.sfBuckle && t.sfBuckle < 1.2) ? 'RISK' : t.compMPa > 1800 ? 'WARN' : 'PASS') : (t.full.insert.tension > ASSUMED.tension || t.full.ring.mises > ASSUMED.ringYield ? 'RISK' : t.full.insert.tension > 300 || t.full.ring.mises > ASSUMED.ringYield / 1.1 ? 'WARN' : 'PASS'));
+  const state = (t) => (t.why ? 'OPEN' : t.kind === 'heading' ? (t.full.insert.tension > ASSUMED.tension || t.full.ring.mises > ASSUMED.ringYield ? 'WARN' : '') : t.kind === 'pin' ? (t.compMPa > ASSUMED.pinComp || (t.sfBuckle && t.sfBuckle < 1.2) ? 'RISK' : t.compMPa > 1800 ? 'WARN' : 'PASS') : (t.full.insert.tension > ASSUMED.tension || t.full.ring.mises > ASSUMED.ringYield ? 'RISK' : t.full.insert.tension > 300 || t.full.ring.mises > ASSUMED.ringYield / 1.1 ? 'WARN' : 'PASS'));
   /* sentences for the page and the report: [status, text] */
   function told(a, job) {
     const out = [], R = (v) => (Math.round(v / 10) * 10).toFixed(0), near = (v) => (Math.abs(v) < 0.0005 ? '0.000' : v.toFixed(3));
     for (const t of a.tools) {
       if (t.why) { out.push(['OPEN', `${t.name}: stress not worked out (${t.why}).`]); continue; }
       const s = state(t), f = t.full.insert;
-      if (t.kind === 'pin') { out.push([s, `${t.name}: peak compressive stress ${R(t.compMPa)} MPa (limit ${ASSUMED.pinComp} MPa), buckling SF ${t.sfBuckle}.`]); continue; }
+      if (t.kind === 'pin') { out.push([s, `${t.name}: compression about ${R(t.compMPa)} MPa of ${ASSUMED.pinComp} taken as the limit, ${t.sfBuckle} times safe against bending; by formula from the calculated load, not from an element calculation.`]); continue; }
       const where = ['extrude', 'heading'].includes(t.kind) ? `at Ø${(2 * f.at[0]).toFixed(1)}` : `at Ø${(2 * f.at[0]).toFixed(1)}, ${Math.max(0, f.at[1]).toFixed(1)} deep`;
-      out.push([s, `${t.name}: highest tension in the carbide ${R(f.tension)} MPa ${where}${t.kNearly < 0.97 * t.kN ? `, ${R(t.soon.insert.tension)} at 95% of the stroke` : ''}; ring ${R(t.full.ring.mises)} of ${ASSUMED.ringYield} MPa.${f.tension > ASSUMED.tension ? ` That is above the ${ASSUMED.tension} MPa taken as the limit: the insert is likely to crack early. Less load, a larger radius in the cavity or an insert split at that place helps.` : ''}`]);
+      out.push([s, `${t.name}: highest tension in the carbide ${R(f.tension)} MPa ${where}${t.kNearly < 0.97 * t.kN ? `, ${R(t.soon.insert.tension)} at 95% of the stroke` : ''}; ring ${R(t.full.ring.mises)} of ${ASSUMED.ringYield} MPa.${f.tension > ASSUMED.tension ? ` That is above the ${ASSUMED.tension} MPa taken as the limit: the insert is likely to crack early. Less load, a larger radius in the cavity or an insert split at that place helps.` : ''}${t.kind === 'heading' ? ' Rough: the pressure of the shank on the bore is assumed, not calculated.' : ''}`]);
     }
     if (a.tools.some((t) => t.corner)) out.push(['', `Inner corners of the cavities are taken with R${Math.max(...a.tools.map((t) => t.corner || 0)).toFixed(2)}: a sharper corner has more tension.`]);
-    if (a.damage) { const d = a.damage; out.push([d.status, `Ductile fracture risk (Cockcroft-Latham): ${d.cl} of Ccrit ${d.ccrit} (${Math.round(100 * d.ratio)}%), Oyane ${d.oyane}${d.killedCount > 0 ? ` · ${d.killedCount} fractured brick(s) killed` : ''}${d.status === 'RISK' ? ' — high surface/chevron burst risk!' : d.status === 'WARN' ? ' — inspect outer rim / center axis.' : '.'}`]); }
+    if (a.damage) { const d = a.damage; out.push([d.status, `Cracks (Cockcroft-Latham damage): ${d.cl} of ${d.ccrit}, a typical limit that your wire has to confirm (${Math.round(100 * d.ratio)}%), Oyane ${d.oyane}${d.killedCount > 0 ? ` · ${d.killedCount} elements past the limit, taken as cracked` : ''}${d.status === 'RISK' ? ' — a crack at the surface or in the middle is likely.' : d.status === 'WARN' ? ' — inspect outer rim / center axis.' : '.'}`]); }
     if (a.thermal && a.thermal.riseC > 1) out.push(['', `Peak temperature ${a.thermal.maxTempC} °C (adiabatic + friction rise +${a.thermal.riseC} °C from ${a.thermal.startC} °C).`]);
     if (a.dieDeflectMm > 0.0005) out.push(['', `Coupled elastic die expansion during flow: ${a.dieDeflectMm.toFixed(3)} mm radial deflection.`]);
     if (a.flashWidthMm > 0) out.push(['', `Open flash trim: ${a.flashWidthMm.toFixed(2)} mm wide (~${a.flashVolMm3.toFixed(1)} mm³).`]);
-    if (a.buckling && a.buckling.ratio > 2.0) out.push([a.buckling.status, `360° column stability: free L/D ${a.buckling.ratio}, Shanley SF ${a.buckling.sf}, lateral sensitivity ${a.buckling.latMm} mm.`]);
+    if (a.buckling && a.buckling.ratio > 2.0) out.push([a.buckling.status, `Bending aside: ${a.buckling.ratio} diameters of the piece stand free; the usual limit is ${a.buckling.limit}${a.buckling.limit > 3 ? ' under a cone punch' : ' in one blow'}. Rule of thumb, not part of the calculation, which keeps the piece straight.`]);
     if (a.stack) {
       const k = a.stack;
-      out.push([k.status, `2-Way coupled tool stack (bolster + frame + die): load ${k.coupledForceKN} kN (axial stretch ${k.totalAxDeflectMm.toFixed(3)} mm, die bore +${k.dieBoreOpenMm.toFixed(3)} mm), WC-Co S-N fatigue ~${k.cyclesInsert.toLocaleString('en-US')} cycles, M2 punch ~${k.cyclesPunch.toLocaleString('en-US')} cycles.`]);
+      out.push(['', `By formula with typical constants, not an element calculation and not checked against real tools: press frame, bolster and die together, load ${k.coupledForceKN} kN (axial stretch ${k.totalAxDeflectMm.toFixed(3)} mm, die bore +${k.dieBoreOpenMm.toFixed(3)} mm), life of the carbide about ${k.cyclesInsert.toLocaleString('en-US')} blows, of a high speed steel punch about ${k.cyclesPunch.toLocaleString('en-US')} blows.`]);
     }
     for (const f of a.folds) if (f.status !== 'PASS') out.push([f.status, f.gap ? `${f.name}: the surface closes on itself at Ø${(2 * f.gap.r).toFixed(1)}, ${f.gap.z.toFixed(1)} high, after ${((100 * f.gap.way) / f.stroke).toFixed(0)}% of the stroke: a fold.` : `${f.name}: a notch of ${f.deg.toFixed(0)}° forms in the free surface at Ø${(2 * f.notch.r).toFixed(1)}, ${f.notch.z.toFixed(1)} high, after ${((100 * f.notch.way) / f.stroke).toFixed(0)}% of the stroke: it can become a fold.`]);
     if (a.folds.length && a.folds.every((f) => f.status === 'PASS')) out.push(['PASS', `Folds: none seen. Folds smaller than an element (${Math.max(...a.folds.map((f) => f.size)).toFixed(1)} mm) are not seen.`]);

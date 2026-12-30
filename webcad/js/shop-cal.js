@@ -82,45 +82,26 @@ const ShopCal = (() => {
       recommendedMu: avgMu,
       avgLoadErrPct: avgErr,
       maxAbsErrPct: maxAbs,
-      summary: `${clean.length} trial(s)${matKey ? ` for ${matKey}` : ''}: avg load delta ${avgErr > 0 ? '+' : ''}${avgErr}%, suggested flow multiplier kFactor ${avgK}×, friction μ ${avgMu}.`,
+      summary: `${clean.length} trial(s)${matKey ? ` for ${matKey}` : ''}: avg load delta ${avgErr > 0 ? '+' : ''}${avgErr}%, strength factor kFactor ${avgK}×. Or, instead of it, friction μ ${avgMu}: not both, the same difference would be counted twice.`,
     };
   }
 
+  /* columns of the file: heading, field. The heading line decides what a column is, so files of older versions open too */
+  const COLS = [['label', 'label'], ['matKey', 'matKey'], ['wireD_mm', 'wireD'], ['blankL_mm', 'blankL'], ['measuredLoad_kN', 'measuredLoadKN'], ['predictedLoad_kN', 'predictedLoadKN'], ['loadErr_pct', null], ['kFactor', null], ['measuredFlangeD_mm', 'measuredFlangeD'], ['predictedFlangeD_mm', 'predictedFlangeD'], ['friction', 'friction'], ['outcome', 'outcome'], ['notes', 'notes'],
+    ['date', 'date'], ['part', 'partName'], ['measuredAF_mm', 'measuredAF'], ['predictedAF_mm', 'predictedAF'], ['measuredSpringback_mm', 'measuredSpringbackMm'], ['predictedSpringback_mm', 'predictedSpringbackMm'], ['press_ton', 'pressTon'], ['dieTemp_C', 'dieTempC']];
+  const SHORT = ['label', 'matKey', 'wireD', 'measuredLoadKN', 'predictedLoadKN', 'measuredFlangeD', 'predictedFlangeD', 'friction', 'outcome', 'notes'];      // files without a heading line and with few columns
+  function cells(line) { const sep = /^(?:"(?:[^"]|"")*"|[^",;\t])*;/.test(line) ? ';' : line.includes('\t') && !line.includes(',') ? '\t' : ',', out = []; let s = '', q = false; for (let i = 0; i < line.length; i++) { const c = line[i]; if (q) { if (c === '"' && line[i + 1] === '"') { s += '"'; i++; } else if (c === '"') q = false; else s += c; } else if (c === '"') q = true; else if (c === sep) { out.push(s.trim()); s = ''; } else s += c; } out.push(s.trim()); return out; }
   function parseCSV(text) {
-    const lines = String(text || '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
-    const unq = (s) => String(s || '').trim().replace(/^"|"$/g, '').replace(/""/g, '"');
-    const out = [];
-    for (const line of lines) {
-      const cols = line.split(/[,;\t]/).map(unq);
-      if (cols.length < 4 || /^label$/i.test(cols[0])) continue;
-      if (cols.length >= 11) {
-        out.push(sanitizeTrial({
-          label: cols[0], matKey: cols[1] || 'C1018', wireD: num(cols[2], 0), blankL: num(cols[3], 0),
-          measuredLoadKN: num(cols[4], 0), predictedLoadKN: num(cols[5], 0),
-          measuredFlangeD: num(cols[8], 0), predictedFlangeD: num(cols[9], 0),
-          friction: num(cols[10], 0.1), outcome: OUTCOMES.includes((cols[11] || '').toUpperCase()) ? cols[11].toUpperCase() : 'PASS',
-          notes: cols[12] || '',
-        }));
-      } else {
-        out.push(sanitizeTrial({
-          label: cols[0], matKey: cols[1] || 'C1018', wireD: num(cols[2], 0), measuredLoadKN: num(cols[3], 0),
-          predictedLoadKN: num(cols[4], 0), measuredFlangeD: num(cols[5], 0), predictedFlangeD: num(cols[6], 0),
-          friction: num(cols[7], 0.1), outcome: OUTCOMES.includes((cols[8] || '').toUpperCase()) ? cols[8].toUpperCase() : 'PASS',
-          notes: cols[9] || '',
-        }));
-      }
+    let head = null; const out = [];
+    for (const line of String(text || '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))) {
+      const c = cells(line); if (/^label$/i.test(c[0])) { head = c.map((h) => { const k = COLS.find((q) => q[0].toLowerCase() === h.toLowerCase()); return k ? k[1] : null; }); continue; } if (c.length < 4) continue;
+      const keys = head || (c.length >= 11 ? COLS.map((q) => q[1]) : SHORT), t = {}; keys.forEach((k, i) => { if (k && c[i] !== undefined && c[i] !== '') t[k] = /^[=+\-@]/.test(c[i].slice(1)) && c[i][0] === "'" ? c[i].slice(1) : c[i]; }); if (t.outcome) t.outcome = t.outcome.toUpperCase(); out.push(sanitizeTrial(t));
     }
     return out;
   }
-
   function toCSV(trials) {
-    const hdr = 'label,matKey,wireD_mm,blankL_mm,measuredLoad_kN,predictedLoad_kN,loadErr_pct,kFactor,measuredFlangeD_mm,predictedFlangeD_mm,friction,outcome,notes';
-    const rows = (Array.isArray(trials) ? trials : []).map((raw) => {
-      const t = sanitizeTrial(raw), c = compare(t);
-      const q = (s) => `"${String(s || '').replace(/"/g, '""')}"`;
-      return [q(t.label), t.matKey, t.wireD, t.blankL, t.measuredLoadKN, t.predictedLoadKN, c.loadErrPct ?? '', c.kFactor, t.measuredFlangeD, t.predictedFlangeD, t.friction, t.outcome, q(t.notes)].join(',');
-    });
-    return [hdr, ...rows].join('\n') + '\n';
+    const q = (v) => (typeof v === 'number' ? String(v) : `"${String(v ?? '').replace(/^[=+\-@]/, "'$&").replace(/\s+/g, ' ').replace(/"/g, '""')}"`);      // a text that begins like a formula must not run in a spreadsheet
+    return [COLS.map((c) => c[0]).join(','), ...(Array.isArray(trials) ? trials : []).map((raw) => { const t = sanitizeTrial(raw), c = compare(t); return COLS.map(([h, k]) => (k ? q(t[k]) : h === 'kFactor' ? c.kFactor : c.loadErrPct ?? '')).join(','); })].join('\n') + '\n';
   }
 
   return { OUTCOMES, sanitizeTrial, compare, calibrate, parseCSV, toCSV };

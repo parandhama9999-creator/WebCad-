@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* 3D Helical Thread Rolling, Radial-Axial Ring Rolling & Orbital / Rotary Swaging Solvers
- * Pure JS engineering simulation (webcad/tests/phase4-simufact99.test.js). */
+ * Pure JS engineering simulation (webcad/tests/phase4-forming.test.js). */
 'use strict';
 
 const RollingSolver = (() => {

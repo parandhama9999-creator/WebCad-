@@ -114,8 +114,8 @@ const FeaHead = (() => {
   const strainAt = (b, pl) => { const at = fieldAt(b, pl); return (p) => at(p).e; };
   /* back to the face of a tool for points that lie a little inside it; the metal lies to the left of the line */
   function outOf(p, line) {
-    let d = Infinity, at = p, side = 0;
-    for (let i = 1; i < line.length; i++) { const a = line[i - 1], u = [line[i][0] - a[0], line[i][1] - a[1]], l = u[0] * u[0] + u[1] * u[1]; if (l < 1e-18) continue; const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1]) / l)), q = [a[0] + t * u[0], a[1] + t * u[1]], w = Math.hypot(p[0] - q[0], p[1] - q[1]), s = -u[1] * (p[0] - q[0]) + u[0] * (p[1] - q[1]); if (w < d - 1e-9) { d = w; at = q; side = s; } else if (w < d + 1e-9 && s > side) side = s; }
+    let d = Infinity, at = p, side = 0, v = null;      // v: the piece before; at a corner where the metal stands out both pieces count, at one where the tool stands out one is enough
+    for (let i = 1; i < line.length; i++) { const a = line[i - 1], u = [line[i][0] - a[0], line[i][1] - a[1]], l = u[0] * u[0] + u[1] * u[1]; if (l < 1e-18) continue; const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1]) / l)), q = [a[0] + t * u[0], a[1] + t * u[1]], w = Math.hypot(p[0] - q[0], p[1] - q[1]), s = -u[1] * (p[0] - q[0]) + u[0] * (p[1] - q[1]); if (w < d - 1e-9) { d = w; at = q; side = s; } else if (w < d + 1e-9) side = v && v[0] * u[1] - v[1] * u[0] > 0 ? Math.min(side, s) : Math.max(side, s); v = u; }
     return side < 0 && d < 0.4 ? at : p;
   }
 
@@ -133,28 +133,50 @@ const FeaHead = (() => {
     return { nr, nz, ...(rIn > 0 ? { rIn } : {}), fibers: initFibers(rIn, R, h), planes: angles(layers).map(() => ({ p: P.map((q) => q.slice()), e: new Array(n).fill(eps), T: new Array(n).fill(T0), cl: new Array(n).fill(0), oy: new Array(n).fill(0), cracked: new Array(n).fill(0) })) };
   }
   /* new even elements in every plane. want: volume to keep; lines(t): faces of the tools at the angle t. tail: below this height an extruded shank hangs free */
-  function renew(b, size, want, lines, steep = 1, tail) {
+  const apartFrom = (p, a, b) => { const u = [b[0] - a[0], b[1] - a[1]], l = u[0] * u[0] + u[1] * u[1], t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1]) / l)) : 0; return Math.hypot(p[0] - a[0] - t * u[0], p[1] - a[1] - t * u[1]); };
+  const within = (o, p) => { let c = false; for (let i = 0, k = o.length - 1; i < o.length; k = i++) if ((o[i][1] > p[1]) !== (o[k][1] > p[1]) && p[0] < ((o[k][0] - o[i][0]) * (p[1] - o[i][1])) / (o[k][1] - o[i][1]) + o[i][0]) c = !c; return c; };
+  /* corners of a punch that stand out into the metal; a small chamfer or radius counts as one corner, in its middle */
+  function convex(l, size) {
+    const out = []; let run = [], sum = 0; const end = () => { if (sum > 60) { const a = run[0], b = run[run.length - 1]; out.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]); } run = []; sum = 0; };
+    for (let i = 1; i < l.length - 1; i++) { const u = [l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]], v = [l[i + 1][0] - l[i][0], l[i + 1][1] - l[i][1]], turn = (-Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]) * 180) / Math.PI; if (run.length && Math.hypot(l[i][0] - run[0][0], l[i][1] - run[0][1]) > size) end(); if (turn > 5) { run.push(l[i]); sum += turn; } else end(); } end(); return out;
+  }
+  const lengthTo = (l, hit) => { let s = 0; for (let i = 1; i < l.length; i++) { s += Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]); if (hit(l[i])) return s; } return s; };
+  /* n even pieces of a line, but node k at the length s0 */
+  const through = (l, n, k, s0) => { const L = lengthTo(l, () => false), f = s0 / L; return evenly(l, n, (x) => { const i = x * n; return i <= k ? (f * i) / k : f + ((1 - f) * (i - k)) / (n - k); }); };
+  /* The mesh has flat pieces between its nodes, so its volume is not quite that of the outline it was laid on: the outline is made larger or smaller until the mesh holds the wanted metal */
+  function renew(b, size, want, lines, steep = 1, tail, corners = false) {
+    let best = lay(b, size, want, lines, steep, tail, corners); if (tail !== undefined) return best;
+    let off = volume(best) / want - 1, aim = want; for (let n = 0; n < 3 && Math.abs(off) > 3e-4; n++) { aim = Math.max(0.98 * want, Math.min(1.02 * want, aim / (1 + off))); const q = lay(b, size, aim, lines, steep, tail, corners), o = volume(q) / want - 1; if (!(Math.abs(o) < Math.abs(off)) || skew(q) < Math.min(8, skew(best))) break; best = q; off = o; } return best;
+  }
+  function lay(b, size, want, lines, steep, tail, corners) {
     const layers = b.planes.length - 1, th = angles(layers), rIn = b.rIn || 0, own = b.planes.map((pl) => ringVol(outline(b, pl))), part = (l) => l.reduce((q, x, j) => q + (j && j < layers ? x : x / 2), 0) / layers, all = want / part(own);
     const shaped = b.planes.map((pl, j) => {
-      if (rIn > 0) { const s = sideOf(b, pl); return { grow: (g) => ringVol(outline(b, pl)), line: () => ({ lo: s.bottom, si: s.side, up: s.top, inn: s.inner }), v: own[j] }; }
-      let o = outline(b, pl); const L = lines(th[j]);
-      const fix = (q) => q.map((p, i) => { let r = p; for (const l of L) r = outOf(r, l); if (i === 0 || i === q.length - 1) r = [0, r[1]]; return [Math.max(0, r[0]), Math.max(0, r[1])]; }); o = fix(o);
+      const L = lines(th[j]);
+      /* a ring: its bore stays on or outside the mandrel; what is too much or too little is given at the outside */
+      const ends = rIn > 0 ? sideOf(b, pl) : null, inn = ends && ends.inner.map(([r, z]) => [Math.max(rIn, r), Math.max(0, z)]), low = rIn > 0 ? rIn : 0;
+      let o = ends ? [...ends.bottom, ...ends.side.slice(1), ...ends.top.slice(0, -1).reverse()] : outline(b, pl), pins = null; const vol = (q) => (ends ? ringVol([...q, ...inn.slice(1, -1).reverse(), q[0]]) : ringVol(q));
+      const fix = (q) => q.map((p, i) => { if (pins && pins.has(i)) return pins.get(i); let r = p; for (const l of L) r = outOf(r, l); if (!ends && (i === 0 || i === q.length - 1)) r = [0, r[1]]; return [Math.max(low, r[0]), Math.max(0, r[1])]; }); o = fix(o);
+      /* sharp corners of a pin that stand in the metal become points of the outline, so that no element cuts them off */
+      if (corners) { pins = new Map(); for (const c of convex(L[0], size).slice(-1)) { if (!within([...o, [0, 0]], c)) continue; let at = 1, d = Infinity; for (let i = 1; i < o.length; i++) { const w = apartFrom(c, o[i - 1], o[i]); if (w < d) { d = w; at = i; } } if (d > 1.5 * size) continue; o = [...o.slice(0, at).filter((q, i) => !i || Math.hypot(q[0] - c[0], q[1] - c[1]) > 0.2 * size), c, ...o.slice(at).filter((q, i, l) => i === l.length - 1 || Math.hypot(q[0] - c[0], q[1] - c[1]) > 0.2 * size)]; pins.set(o.indexOf(c), c); } }
       const hang = tail === undefined ? 0 : (() => { const l = o.filter((q) => q[1] < tail), r = Math.max(0, ...l.map((q) => q[0])), deep = tail - Math.min(tail, ...l.map((q) => q[1])); return deep > 0.4 * r ? Math.PI * r * r * deep : 0; })();
       if (hang) { const longer = (goal) => { for (let n = 0; n < 12; n++) { const v = ringVol(o), l = o.filter((q) => q[1] < tail), now = Math.max(1e-9, ringVol([...o.filter((q) => q[1] < tail), [0, tail]])), k = 1 + (goal - v) / now; if (!l.length || Math.abs(goal / v - 1) < 1e-6) break; o = o.map(([r, z]) => [r, z < tail ? Math.max(0, tail - (tail - z) * Math.max(0.8, Math.min(1.25, k))) : z]); } return ringVol(o); }; return { grow: longer, line: () => o, v: longer(own[j] * all) }; }
       if (tail !== undefined) return { grow: () => ringVol(o), line: () => o, v: ringVol(o) };
-      const grow = (goal) => { for (let n = 0; n < 40; n++) { const v = ringVol(o), k = Math.sqrt(goal / v); if (Math.abs(k - 1) < 1e-5) break; const q = fix(o.map(([r, z]) => [r * k, z])); if ((ringVol(q) - v) * (goal - v) <= 1e-6 * v * Math.abs(goal - v)) break; o = q; } return ringVol(o); };
-      return { grow, line: () => o, v: grow(own[j] * all) };
+      const grow = (goal) => { for (let n = 0; n < 40; n++) { const v = vol(o), k = goal / v; if (Math.abs(k - 1) < 2e-5) break; const q = fix(o.map(([r, z]) => [Math.sqrt(Math.max(0, low * low + (r * r - low * low) * k)), z])); if ((vol(q) - v) * (goal - v) <= 1e-6 * v * Math.abs(goal - v)) break; o = q; } return vol(o); };
+      return { grow, line: () => o, inn, pins, v: grow(own[j] * all) };
     });
-    if (!(rIn > 0)) for (let n = 0; n < 12; n++) { const k = want / part(shaped.map((q) => q.v)); if (Math.abs(k - 1) < 1e-5) break; for (const q of shaped) { const f = Math.max(0.98, Math.min(1.02, 1 + (k - 1) * 1.5)); q.v = q.grow(q.v * (Math.abs(k - 1) < 1e-3 ? k : f)); } }
+    for (let n = 0; n < 12; n++) { const k = want / part(shaped.map((q) => q.v)); if (Math.abs(k - 1) < 1e-5) break; for (const q of shaped) { const f = Math.max(0.98, Math.min(1.02, 1 + (k - 1) * 1.5)); q.v = q.grow(q.v * (Math.abs(k - 1) < 1e-3 ? k : f)); } }
     const parts = shaped.map((q) => {
-      if (rIn > 0) { const s = q.line(); return [s.lo, s.si, s.up, s.inn]; }
-      const o = q.line();
+      const o = q.line(), inn = q.inn ? [o[0], ...q.inn.slice(1, -1), o[o.length - 1]] : null;
       const turn = (i, d) => Math.abs(o[i + d][1] - o[i][1]) > steep * Math.abs(o[i + d][0] - o[i][0]) || (o[i + d][0] - o[i][0]) < 0; let a = 1, c = o.length - 2; while (a < c - 3 && !turn(a, 1)) a++; while (c > a + 3 && !turn(c, -1)) c--;
-      return [o.slice(0, a + 1), o.slice(a, c + 1), o.slice(c).reverse(), null];
+      if (q.pins && q.pins.size && corners !== 'side') { const R = Math.max(...o.map((p) => p[0])), Z = Math.max(...o.map((p) => p[1])), first = Math.min(...q.pins.keys()); c = a + 3; for (let i = c; i < first; i++) if (o[i][0] / R + o[i][1] / Z > o[c][0] / R + o[c][1] / Z) c = i; }      // round a pin the top goes down its side to its tip
+      return [o.slice(0, a + 1), o.slice(a, c + 1), o.slice(c).reverse(), inn];
     });
     const long = (l) => l.reduce((s, p, i) => (i ? s + Math.hypot(p[0] - l[i - 1][0], p[1] - l[i - 1][1]) : 0), 0), most = (k) => Math.max(...parts.map((q) => long(q[k])));
     const nr = Math.max(6, Math.round(Math.max(most(0), most(2)) / size)), nz = Math.max(8, Math.round(most(1) / size));
-    return { nr, nz, ...(rIn > 0 ? { rIn } : {}), ...(b.fibers ? { fibers: b.fibers.map((f) => f.map((pt) => pt.slice())) } : {}), planes: parts.map(([lo, si, up, inn], j) => { const p = fill(evenly(lo, nr), evenly(si, nz), evenly(up, nr), nr, nz, inn ? evenly(inn, nz) : null), at = fieldAt(b, b.planes[j]), F = p.map(at); return { p, e: F.map((x) => Math.max(0, x.e)), T: F.some((x) => x.T != null) ? F.map((x) => x.T ?? 20) : undefined, cl: F.map((x) => Math.max(0, x.cl)), oy: F.map((x) => Math.max(0, x.oy)), cracked: F.map((x) => x.cr || 0) }; }) };
+    /* the tip of a pin: the same node in every plane stands on its corner, and one under it on the floor */
+    const tips = shaped.map((q) => (q.pins && q.pins.size ? [...q.pins.values()][0] : null)), all0 = tips.every(Boolean) && corners !== 'side', s0 = corners === 'side' && tips.every((c, j) => c && parts[j][1].includes(c)), ks = s0 ? Math.max(2, Math.min(nz - 3, Math.round((nz * parts.reduce((s, q, j) => s + lengthTo(q[1], (p) => p === tips[j]) / long(q[1]), 0)) / parts.length))) : 0, k0 = all0 ? Math.max(2, Math.min(nr - 3, Math.round((nr * parts.reduce((s, q, j) => s + lengthTo(q[2], (p) => p === tips[j]) / long(q[2]), 0)) / parts.length))) : 0, pinAt = (j) => (all0 ? { c: tips[j], k: k0 } : null);
+    /* clear: a piece of the outline between two points can cut off a corner of the tool, and a node on it would start inside the tool */
+    return { nr, nz, ...(rIn > 0 ? { rIn } : {}), ...(b.fibers ? { fibers: b.fibers.map((f) => f.map((pt) => pt.slice())) } : {}), planes: parts.map(([lo, si, up, inn], j) => { const at0 = pinAt(j), L = lines(th[j]), low = rIn > 0 ? rIn : 0, clear = (l) => l.map((q) => { if (q === tips[j]) return q; let r = q; for (const t of L) r = outOf(r, t); return [!low && q[0] < 1e-9 ? 0 : Math.max(low, r[0]), Math.max(0, r[1])]; }), p = fill(clear(at0 ? through(lo, nr, at0.k, lengthTo(lo, (q) => q[0] >= at0.c[0])) : evenly(lo, nr)), clear(s0 ? through(si, nz, ks, lengthTo(si, (q) => q === tips[j])) : evenly(si, nz)), clear(at0 ? through(up, nr, at0.k, lengthTo(up, (q) => q === at0.c)) : evenly(up, nr)), nr, nz, inn ? evenly(inn, nz) : null), at = fieldAt(b, b.planes[j]), F = p.map(at); return { p, e: F.map((x) => Math.max(0, x.e)), T: F.some((x) => x.T != null) ? F.map((x) => x.T ?? 20) : undefined, cl: F.map((x) => Math.max(0, x.cl)), oy: F.map((x) => Math.max(0, x.oy)), cracked: F.map((x) => x.cr || 0) }; }) };
   }
   /* smallest corner angle of the elements in the planes, turned over ones count as 0 */
   function skew(b) {
@@ -270,29 +292,29 @@ const FeaHead = (() => {
     return m;
   }
 
-  /* 360-degree / lateral Shanley tangent-modulus column buckling stability check for slender free lengths */
-  function bucklingCheck(body, job, res = null) {
-    const p0 = body.planes[0].p, N = body.nr + 1, zMax = Math.max(...p0.map((q) => q[1])), zMin = Math.min(...p0.map((q) => q[1])), L = Math.max(0.5, zMax - zMin - (job.held || 0));
-    const rs = Array.from({ length: body.nz + 1 }, (_, k) => p0[k * N + body.nr][0]), rOut = rs.reduce((a, b) => a + b, 0) / rs.length, rIn = body.rIn || 0, ratio = L / (2 * rOut);
-    const m = job.mat || metal(job.matKey), eps = Math.max(0.01, body.planes[0].e.reduce((a, b) => a + b, 0) / body.planes[0].e.length);
-    const Et = Math.max(0.08 * (m.E || 205000) * 0.01, m.K * m.n * Math.pow(eps, m.n - 1)), rGyr = Math.sqrt((rOut * rOut + rIn * rIn) / 4), kFix = job.die && job.die.length > 2 ? 0.7 : 0.85;
-    const critMPa = (Math.PI * Math.PI * Et) / Math.pow((kFix * L) / Math.max(0.1, rGyr), 2);
-    const peakKN = res && res.force && res.force.length ? res.force[res.force.length - 1][1] : ((m.K * Math.pow(eps, m.n) * Math.PI * (rOut * rOut - rIn * rIn)) / 1000);
-    const sigAx = (peakKN * 1000) / Math.max(0.1, Math.PI * (rOut * rOut - rIn * rIn)), sf = critMPa / Math.max(1, sigAx), ecc = 0.03 * rOut, latMm = ecc / Math.max(0.05, 1 - Math.min(0.95, 1 / Math.max(0.05, sf)));
-    const status = ratio <= 2.25 || sf >= 1.5 ? 'PASS' : sf >= 1.05 && ratio <= 3.0 ? 'WARN' : 'RISK';
-    return { status, ratio: +ratio.toFixed(2), critMPa: Math.round(critMPa), stressMPa: Math.round(sigAx), sf: +sf.toFixed(2), latMm: +latMm.toFixed(2) };
+  /* Does the piece bend aside? The usual rule of cold heading: the length that no wall holds may be 2.3 diameters in one flat blow and 4.5 under a
+   * cone punch. Held is what stands close to the wall of the die (one tenth of the diameter). sf: load at which a straight column bends (tangent
+   * modulus) over the load at which it begins to flow; for information, the rule decides */
+  function bucklingCheck(body, job) {
+    const p0 = body.planes[0].p, N = body.nr + 1, side = Array.from({ length: body.nz + 1 }, (_, k) => p0[k * N + body.nr]), zs = p0.map((q) => q[1]), zMin = Math.min(...zs), all = Math.max(...zs) - zMin;
+    const rOut = side.reduce((a, q) => a + q[0], 0) / side.length, rIn = body.rIn || 0, wall = (z) => { let r = Infinity; const l = job.die || []; for (let i = 1; i < l.length; i++) { const [a, b] = [l[i - 1], l[i]]; if (Math.abs(b[1] - a[1]) > 1e-6 && z >= Math.min(a[1], b[1]) && z <= Math.max(a[1], b[1])) r = Math.min(r, lerp(a[0], b[0], (z - a[1]) / (b[1] - a[1]))); } return r; };
+    let free = 0; for (let i = 0; i < 60; i++) if (!(wall(zMin + (all * (i + 0.5)) / 60) - rOut < 0.2 * rOut)) free += all / 60;
+    const L = Math.max(0, free - (job.held || 0)), ratio = L / (2 * rOut), limit = job.cone ? 4.5 : 2.3, m = job.mat || metal(job.matKey), eps = Math.max(0.01, body.planes[0].e.reduce((a, b) => a + b, 0) / body.planes[0].e.length);
+    const Et = m.K * m.n * Math.pow(eps, m.n - 1), rGyr = Math.sqrt((rOut * rOut + rIn * rIn) / 4), sig = m.K * Math.pow(eps, m.n), sf = L > 0 ? Math.min(99, (Math.PI * Math.PI * Et) / Math.pow((0.85 * L) / rGyr, 2) / sig) : 99;
+    return { status: ratio <= limit ? 'PASS' : ratio <= 1.15 * limit ? 'WARN' : 'RISK', ratio: +ratio.toFixed(2), limit, sf: +sf.toFixed(2) };
   }
 
   /* One blow. body: what is pressed; punch(t): outline; height: how high the head is when the punch has arrived (cavity depth + gap).
    * job: { matKey, friction, mesh, outer, die: outline of the die [r, z] from the axis outwards when it is not flat, own: the step of flow-solver.js in place of CalculiX }. */
   const metal = (key) => { const row = Mats.get(key), base = Mats.flowRow(key); return { K: base.K, n: base.n, E: row.E, nu: row.nu, density: base.density, cp: base.cp, k: base.k, C: base.C, m: base.m, Tm: base.Tm, Ccrit: base.Ccrit, hv: base.hv }; };
+  /* short steps in the last quarter of the way: the load rises steeply there, and long ones gave it up to a tenth too low */
   async function blow(body, punch, depth, gap, job, solve, say = () => {}) {
     const J = { ...job, mat: job.mat || metal(job.matKey) }, G = MESH[job.mesh] || MESH.coarse, want = volume(body), top = firstTouch(body, punch) + depth, stroke = top - depth - gap, size = job.size || G.h * Math.cbrt(want), force = [], frames = [{ way: 0, body }];
     const order = job.order || STIFF, used = []; let lead = 0, s = 0, b = body, step = job.own ? 0.03 : 0.05, fails = 0, n = 0, worst = 90, killedCount = 0, maxDeflectMm = 0; if (!(stroke > 0)) throw new Error('The punch does not touch the metal before it arrives.');
     const spd = Math.max(1, job.ramSpeed || 100);
     while (s < stroke - 1e-6 && n < 120 && fails < 6) {
       n++; const z0 = top - depth - s, lines = (t) => [punch(t).map(([r, z]) => [r, z + z0]), job.die || [[0, 0], [job.outer, 0]]];
-      const now = renew(b, size * (fails % 2 ? 0.93 : 1), want, lines, job.die ? 1.75 : 1, job.tail), high = Math.max(...now.planes[0].p.map((q) => q[1])), left = stroke - s, big = step * high, dz = left <= big * 1.3 ? left : left < 2 * big ? left / 2 : big;
+      const now = renew(b, size * (fails % 2 ? 0.93 : 1), want, lines, job.die ? 1.75 : 1, job.tail, job.corners), high = Math.max(...now.planes[0].p.map((q) => q[1])), left = stroke - s, big = (job.own && left < 0.25 * stroke ? Math.min(step, 0.016) : step) * high, dz = left <= big * 1.3 ? left : left < 2 * big ? left / 2 : big;
       let D = null, res = null, done = 0, why = '';
       if (job.own) { const r = await job.own(now, punch, z0, dz, { ...J, dt: dz / spd }); if (r && r.time === 1 && r.nodes && sane(r.nodes, high)) { done = 1; res = r; D = { id: numbers(now) }; used.push(J.stiff || 0); if (r.summary) { killedCount = Math.max(killedCount, r.summary.killedCount || 0); maxDeflectMm = Math.max(maxDeflectMm, r.summary.maxDieDeflectMm || 0); } } else why = (r && r.why) || 'no result'; } else
       for (const [i, stiff] of order.entries()) {
@@ -306,9 +328,9 @@ const FeaHead = (() => {
       b = next; for (const [t, kN] of res.force) if (t <= done + 1e-6) force.push([s + t * dz, kN * COPIES]); s += done * dz; frames.push({ way: s, body: b, ...(res.contact ? { touch: res.contact, rim: top - depth - s } : {}) }); worst = skew(b); fails = 0; step = done > 0.999 ? Math.min(job.own ? 0.035 : 0.06, step * 1.25) : Math.max(0.008, step * 0.6);
       say({ way: s / stroke, force: force.length ? force[force.length - 1][1] : 0, elements: now.nr * now.nz * (now.planes.length - 1), skew: worst, steps: n });
     }
-    const last = renew(b, size, want, (t) => [punch(t).map(([r, z]) => [r, z + top - depth - s]), job.die || [[0, 0], [job.outer, 0]]], job.die ? 1.75 : 1, job.tail);
+    const last = renew(b, size, want, (t) => [punch(t).map(([r, z]) => [r, z + top - depth - s]), job.die || [[0, 0], [job.outer, 0]]], job.die ? 1.75 : 1, job.tail, job.corners);
     const maxCL = Math.max(0, ...last.planes.flatMap((pl) => pl.cl || [0])), maxOy = Math.max(0, ...last.planes.flatMap((pl) => pl.oy || [0])), maxTemp = Math.max(20, ...last.planes.flatMap((pl) => pl.T || [job.tempC || 20]));
-    const buckling = bucklingCheck(body, J, { force });
+    const buckling = bucklingCheck(body, J);
     return { body: last, force, frames, reached: s / stroke, stroke, stiff: used, skew: worst, steps: n, volume: want, peak: force.reduce((m, q) => Math.max(m, q[1]), 0), damage: { cl: maxCL, oyane: maxOy, killedCount }, maxTempC: maxTemp, maxDieDeflectMm: +maxDeflectMm.toFixed(4), buckling };
   }
 

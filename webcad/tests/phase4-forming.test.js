@@ -1,12 +1,12 @@
 // Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
-/* Phase 4 Simufact 99%-Parity Suite Verification Tests:
+/* Phase 4 Suite Verification Tests:
  *   Item 1: Non-Symmetric Full 3D Free-Form Forging + Adaptive Refinement + Open-Die Flash + View3D Bridge
  *   Item 2: 3D Helical Thread Rolling, Radial-Axial Ring Rolling & Orbital / Rotary Swaging
  *   Item 3: 2-Way Coupled Multi-Body Tool Stack (Punch + Carbide + Ring + Bolster + Frame) & S-N Fatigue + ForgeAfter wiring
  *   Item 4: Metallurgy (DRX/SRX grain evolution, TTT/CCT quench phase/HRC/warpage & tabular flow evaluation)
  *   Item 5: Moving-Knife Wire Cutoff Shearing, Physical Crack Splitting & Self-Contact Lap-Fold Resolution
  *   Item 6B: 24-Case Published Literature & Standard Cold-Heading Benchmark Pack + ShopCal bridge
- * Run with: node webcad/tests/phase4-simufact99.test.js */
+ * Run with: node webcad/tests/phase4-forming.test.js */
 'use strict';
 
 const fs = require('fs');
@@ -139,6 +139,6 @@ function ok(name, cond, detail = '') {
     cal.count === 24 && Math.abs(cal.avgLoadErrPct) < 5,
     JSON.stringify({ sumPack, calCount: cal.count, avgErr: cal.avgLoadErrPct }));
 
-  console.log(fails ? `${fails} FAILED` : 'phase4-simufact99: All passed');
+  console.log(fails ? `${fails} FAILED` : 'phase4-forming: All passed');
   process.exit(fails ? 1 : 0);
 })();
