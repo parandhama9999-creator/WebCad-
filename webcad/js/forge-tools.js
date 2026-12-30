@@ -8,7 +8,7 @@
 
 const ForgeTools = (() => {
   const load = (g, f) => { if (typeof window !== 'undefined' && window[g]) return window[g]; try { if (typeof require !== 'undefined') return require(f); } catch (e) { /* not there */ } return null; };
-  const Head = () => load('FeaHead', './fea-head.js'), PTF = () => load('PartToForge', './part-to-forge.js'), Flow = () => load('FlowSolver', './flow-solver.js');
+  const Head = () => load('FeaHead', './fea-head.js'), PTF = () => load('PartToForge', './part-to-forge.js'), Flow = () => load('FlowSolver', './flow-solver.js'), After = () => load('ForgeAfter', './forge-after.js');
   const r2 = (v) => +v.toFixed(2), rad = (a) => (a * Math.PI) / 180;
   const ringVol = (p) => { let v = 0; for (let i = 1; i < p.length; i++) v += ((p[i][0] ** 2 + p[i][0] * p[i - 1][0] + p[i - 1][0] ** 2) * (p[i][1] - p[i - 1][1])) / 3; return Math.abs(v) * Math.PI; };
 
@@ -124,7 +124,7 @@ const ForgeTools = (() => {
       if (s.kind === 'finish') blows.push({ kind: 'finish', name: 'Finish blow', station: s.station, ...q, outer });
     });
     const cone = blows.filter((b) => b.kind === 'cone').pop() || null, head = blows.find((b) => b.kind === 'finish');
-    return { d: c.dWire, shank: part.shankD, h: c.headVol / (Math.PI * (c.dWire / 2) ** 2), volume: c.headVol, matKey: part.matKey, friction: part.friction, outer, blows, cone, head, recess: !!part.recess, press: part.maxPressKN, key: keyOf(res) };
+    return { d: c.dWire, shank: part.shankD, h: c.headVol / (Math.PI * (c.dWire / 2) ** 2), volume: c.headVol, matKey: part.matKey, friction: part.friction, outer, blows, tools: list.filter((t) => ['extrude', 'cone', 'finish'].includes(t.kind)), cone, head, recess: !!part.recess, press: part.maxPressKN, key: keyOf(res) };
   }
   const keyOf = (res) => JSON.stringify([res.part, res.best.dWire]);
   /* outlines of the tools of one blow, at the height where they stand at the end; z = 0 is the lower end of the calculated metal */
@@ -152,7 +152,8 @@ const ForgeTools = (() => {
       if (b.kind === 'cone') full = Math.max(full, job.volume / H.room(T.punch, b.gap, b.big / 2));
       const r = await H.blow(body, T.punch, T.depth, T.gap, T.die ? { ...set, die: T.die } : set, solve, tell); runs.push({ kind: b.kind, name: b.name, station: b.station, gap: b.gap, ...r }); body = r.body; if (r.reached < 0.999) return out({ full });
     }
-    const head = runs.find((r) => r.kind === 'finish'); return out({ full, done: true, size: H.measure(head, job.head), lost: 1 - H.volume(head.body) / job.volume });
+    const head = runs.find((r) => r.kind === 'finish'), end = out({ full, done: true, size: H.measure(head, job.head), lost: 1 - H.volume(head.body) / job.volume });
+    if (!solve && After()) { end.after = After().all(end, job, outlines, set.mat, say); for (const r of runs) for (const f of r.frames) delete f.touch; } return end;
   }
   /* the same beside the window with Cadora's own solver. Answers { result, stop } */
   function apart(job, mesh, say) {
@@ -251,7 +252,7 @@ const ForgeTools = (() => {
 
   const loadCSV = (sim) => ['blow,way mm,load kN', ...sim.runs.flatMap((r) => r.force.map((p) => `${r.name},${p[0].toFixed(4)},${p[1].toFixed(2)}`))].join('\n') + '\n';
 
-  return { cavity, punchOf, outlines, tools, words, half, draw, headJob, keyOf, simulate, apart, answer, told, paint, steps, faces, paint3D, paintLoad, loadCSV };
+  return { cavity, punchOf, outlines, tools, words, half, draw, headJob, keyOf, simulate, apart, answer, told, colour, paint, steps, faces, paint3D, paintLoad, loadCSV };
 })();
 
 if (typeof module !== 'undefined') module.exports = ForgeTools;

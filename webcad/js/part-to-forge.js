@@ -39,6 +39,7 @@ const PartToForge = (() => {
     try { if (typeof require !== 'undefined') return require('./threads.js').ThreadStd; } catch (e) { /* ignore */ }
     return null;
   }
+  const getFA = () => { if (typeof window !== 'undefined' && window.ForgeAfter) return window.ForgeAfter; try { if (typeof require !== 'undefined') return require('./forge-after.js'); } catch (e) { /* ignore */ } return null; };
   const getFT = () => { if (typeof window !== 'undefined' && window.ForgeTools) return window.ForgeTools; try { if (typeof require !== 'undefined') return require('./forge-tools.js'); } catch (e) { /* ignore */ } return null; };
 
   /* Diameter to roll a thread from: near the largest pitch diameter that is allowed (metric position g, grade 6), a quarter of the
@@ -342,7 +343,7 @@ const PartToForge = (() => {
 
   function reportHTML(res, sim) {
     const FT = getFT(), toolRows = FT ? FT.tools(res).map((t) => `<li>${esc(FT.words(t))}</li>`).join('') : '';
-    const simHtml = sim && FT && sim.key === FT.keyOf(res) ? `<h3>Head pressed step by step (calculated by ${esc(sim.solver)})</h3><ul>${FT.told(sim, FT.headJob(res)).map((q) => `<li>${esc(q)}</li>`).join('')}</ul>` : '';
+    const simHtml = sim && FT && sim.key === FT.keyOf(res) ? `<h3>Head pressed step by step (calculated by ${esc(sim.solver)})</h3><ul>${FT.told(sim, FT.headJob(res)).map((q) => `<li>${esc(q)}</li>`).join('')}</ul>${sim.after && getFA() ? `<h3>Stress in the tools, spring back, folds</h3><ul>${getFA().told(sim.after, FT.headJob(res)).map(([s, t]) => `<li>${s ? `<b>${s}</b> ` : ''}${esc(t)}</li>`).join('')}</ul>` : ''}` : '';
     const rows = res.candidates.map((c, i) => `
       <tr${c === res.best ? ' style="background:#e0f2fe;font-weight:600;"' : ''}>
         <td>${i + 1}</td><td>Ø${c.dWire}</td><td>${c.lBlank} mm</td><td>${c.massG} g</td>
@@ -451,7 +452,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     const me = run = { id: `ptf-${Date.now()}`, text: 'Starting...', stop: false, end: null }; sim = null; render();
     const solve = async (text) => { if (me.stop) throw new Error('cancelled'); const ask = (t, s) => D.feaRunCcx(me.id, t, s); return FT.answer(await (window.FeaSolve ? window.FeaSolve.ask(ask, text, 600) : ask(text, 600))); };
     try {
-      const say = (q) => { me.text = `${q.blow}: ${(100 * q.way).toFixed(0)}% of the stroke${q.force ? `, ${q.force.toFixed(1)} kN` : ''}${q.failed ? ' (a step did not converge, trying a shorter one)' : ''}`; const n = modal && modal.querySelector('#ptfRun'); if (n) n.textContent = me.text; };
+      const say = (q) => { me.text = q.after ? `${q.blow}…` : `${q.blow}: ${(100 * q.way).toFixed(0)}% of the stroke${q.force ? `, ${q.force.toFixed(1)} kN` : ''}${q.failed ? ' (a step did not converge, trying a shorter one)' : ''}`; const n = modal && modal.querySelector('#ptfRun'); if (n) n.textContent = me.text; };
       if (own) { const a = FT.apart(job, 'coarse', say); me.end = a.stop; const s = await a.result; if (run !== me) return; sim = s; } else { const s = await FT.simulate(job, 'coarse', solve, say); if (run !== me) return; sim = s; }
       simNote = '';
     } catch (e) { if (run === me) simNote = me.stop ? 'The calculation was cancelled.' : `The calculation failed: ${e && e.message ? e.message : e}`; } finally { if (run === me) { run = null; render(); if (sim) writeLoads(); } }
@@ -468,6 +469,12 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     const save = (cv, name) => cv.toBlob((b) => { if (b) downloadFile(name, b, 'image/png'); }); show();
     return [el('div', { class: 'fs-row', style: 'align-items:flex-start;gap:10px;' }, [solid, load]), el('div', { class: 'fs-row', style: 'margin:4px 0;' }, [el('label', {}, ['Step ', slide]), el('label', {}, [el('input', { id: 'ptfOpen', type: 'checkbox', checked: look.open, onchange: (e) => { look.open = e.target.checked; show(); } }), ' cut open']), el('button', { onclick: () => save(solid, 'cadora-head-3d.png') }, 'Save 3D picture'), el('button', { onclick: () => { mouse = null; FT.paintLoad(load, s, {}); save(load, 'cadora-head-load.png'); show(); } }, 'Save load graph'), el('button', { onclick: () => downloadFile('cadora-head-load.csv', FT.loadCSV(s), 'text/csv;charset=utf-8') }, 'Load as CSV')])];
   }
+  /* stress in the tools, spring back and folds (forge-after.js) */
+  function afterwards(job) {
+    const FA = getFA(), a = sim && sim.after; if (!FA || !a) return []; const out = [el('div', { class: 'fs-lbl', style: 'margin-top:8px;' }, 'Stress in the tools, spring back, folds')];
+    if (a.tools.some((t) => t.view)) { const cv = el('canvas', { id: 'ptfTools', width: 800, height: 280, class: 'fs-cv', style: 'margin:6px 0;max-width:100%;' }); out.push(cv); setTimeout(() => FA.paint(cv, a, getFT().colour), 0); }
+    out.push(el('div', { id: 'ptfAfter', class: 'fs-checklist' }, FA.told(a, job).map(([s, t]) => el('div', { style: 'display:flex;gap:8px;align-items:baseline;margin:3px 0;font-size:11.5px;' }, [el('span', { class: s ? `fs-badge ${s.toLowerCase()}` : '', style: 'flex:0 0 58px;box-sizing:border-box;text-align:center;' }, s), el('span', {}, t)])))); return out;
+  }
   function headCard(b) {
     const FT = getFT(), D = bridge(), job = FT.headJob(lastRes), shown = sim && sim.key === job.key, lines = [];
     if (job.why) lines.push(el('div', { class: 'fs-card-d' }, `Not possible for this plan: ${job.why}.`));
@@ -476,8 +483,8 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       run ? el('button', { onclick: () => { run.stop = true; if (run.end) { run.end(); return; } try { Promise.resolve(D.feaCancel(run.id)).catch(() => {}); } catch (e) { /* already over */ } } }, 'Cancel') : el('button', { class: 'fs-pri', onclick: runHead }, 'Press the head'), el('span', { id: 'ptfRun' }, run ? run.text : ''),
     ]));
     if (simNote && !run) lines.push(el('div', { class: 'fs-banner risk', style: 'padding:4px 8px;' }, simNote));
-    if (shown) { const cv = el('canvas', { id: 'ptfSim', width: 800, height: 300, class: 'fs-cv', style: 'margin:6px 0;max-width:100%;' }); lines.push(cv, ...pictures(FT, job), el('div', { class: `fs-banner ${sim.done ? 'warn' : 'risk'}`, style: 'padding:4px 8px;' }, sim.done ? 'Calculated, not proven by a trial.' : 'NOT COMPLETE: do not use this load.'), el('ul', { class: 'fs-checks', style: 'margin:4px 0 0;' }, FT.told(sim, job).map((q) => el('li', {}, q)))); setTimeout(() => FT.paint(cv, sim, job), 0); }
-    return el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [el('div', { class: 'fs-card-t' }, `Head pressed step by step: cone preform, then ${lastRes.part.headShape === 'hex' ? 'hexagon' : 'round head'}${lastRes.part.flangeD > lastRes.part.headD ? ' with flange' : ''} (3D)`), el('div', { class: 'fs-card-d' }, 'One twelfth of the head in stiff tools, cold. Nothing else has to be installed. The metal is taken as flowing without spring, so there is no springback. Folds, bending to one side and metal going into the shank are not seen.'), ...lines]);
+    if (shown) { const cv = el('canvas', { id: 'ptfSim', width: 800, height: 300, class: 'fs-cv', style: 'margin:6px 0;max-width:100%;' }); lines.push(cv, ...pictures(FT, job), el('div', { class: `fs-banner ${sim.done ? 'warn' : 'risk'}`, style: 'padding:4px 8px;' }, sim.done ? 'Calculated, not proven by a trial.' : 'NOT COMPLETE: do not use this load.'), el('ul', { class: 'fs-checks', style: 'margin:4px 0 0;' }, FT.told(sim, job).map((q) => el('li', {}, q))), ...afterwards(job)); setTimeout(() => FT.paint(cv, sim, job), 0); }
+    return el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [el('div', { class: 'fs-card-t' }, `Head pressed step by step: cone preform, then ${lastRes.part.headShape === 'hex' ? 'hexagon' : 'round head'}${lastRes.part.flangeD > lastRes.part.headD ? ' with flange' : ''} (3D)`), el('div', { class: 'fs-card-d' }, 'One twelfth of the head in stiff tools, cold. Nothing else has to be installed. Then the stress in punches and extrusion dies, the spring back of the head and folds of the surface follow. Bending to one side and metal going into the shank are not seen.'), ...lines]);
   }
 
   const getAS = () => (typeof window !== 'undefined' ? window.AutoStage : null);

@@ -112,7 +112,28 @@ Rigid-plastic flow in bricks with eight nodes and one mean volume change each. T
 - At the end of the cone preform the room in the punch (2265 mm3) is as large as the metal: the tool is closed and full, the load has no upper limit, and the figures depend on hundredths of a millimetre and on the stiffness of the contact (88 kN with 60000, 135 kN with 200000 N/mm3, twelve steps).
 - Up to 90 % of the cone's stroke, 12 or 24 steps and coarse or medium elements changed the load by less than 4 %.
 - The load of a step belongs to the shape in its middle; it is written at its end.
-- Not in it: elasticity, springback, heat, speed, bending of the tools, folds. Finish blows in a completely closed pocket stopped at 88 to 93 % of the stroke in two trials, and after a hexagon preform with collar, in a pocket with 1 to 2 % free room, at 68 to 94 % in three trials. CalculiX reached the end in those three.
+- Not in it: elasticity, heat, speed, bending of the tools while the metal flows. Finish blows in a completely closed pocket stopped at 88 to 93 % of the stroke in two trials, and after a hexagon preform with collar, in a pocket with 1 to 2 % free room, at 68 to 94 % in three trials. CalculiX reached the end in those three.
+
+## Stress in the tools, spring back and folds
+
+Cadora's own elastic solver (`elastic-solver.js`, `forge-after.js`). The exact cases are run by `webcad/tests/elastic-solver.test.js` and `forge-after.test.js`.
+
+| Case | Own solver | Compared with |
+|---|---|---|
+| Thick tube, 1000 MPa inside: hoop stress at the bore / in the middle | 1272 / 499.6 MPa | 1250 / 500.0 MPa, exact |
+| The same: the bore opens by | 0.0364 mm | 0.0364 mm, exact |
+| Shrunk ring: pressure in the joint with 12 / 24 / 48 elements | 13.1 / 6.6 / 3.3 % too low | exact; the error halves with half the size |
+| Shrunk ring: hoop stress in the ring | 349 MPa | 346 MPa, exact |
+| Bar pressed evenly without friction, spring back of the height | 0.0204 mm | 0.0201 mm, stress / E x height |
+| Punch with hexagon and flange (invented part), highest tension / von Mises | 1779 / 2094 MPa | CalculiX, same mesh and element: 1779 / 2094; its better bending element: 1691 / 2373 MPa |
+| Spring back of the head of that part, largest movement 0.044 mm | | CalculiX, same element: differs by at most 0.0005 mm; better bending element: 0.0023 mm |
+| Billet with a groove 2 wide, 2 deep, upset by half | fold | closes |
+| Billet with a groove 5 wide, 0.6 deep; plain billet | no fold | opens out |
+
+- **The highest tension depends on the mesh and on the corner radius.** With three meshes the same punch gave 1626, 1779 and 1847 MPa. Read it to about 15 %, without the uncertainty of the load.
+- CalculiX was given the same forces. The comparison proves the elastic solver, not the pressure of the metal on the tool.
+- The forces on the tool come from the skin of the metal and are scaled to the load of the blow. That scale was 0.90 to 0.99 in the parts tried; outside 0.5 to 2 no stress is given.
+- **Nothing here was compared with a broken tool, a measured spring back or a cut part with a fold.**
 
 ## Self-test with friction
 

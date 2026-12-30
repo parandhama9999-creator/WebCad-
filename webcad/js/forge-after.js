@@ -1,0 +1,196 @@
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
+/* What follows from a blow that was pressed (forge-tools.js), with Cadora's own solvers only:
+ *   - toolStress: the pressures on punch and extrusion die are put on an elastic insert in its ring (elastic-solver.js)
+ *   - springBack: the forces of the tools are taken off the finished metal, which moves back elastically
+ *   - folds: places where the free surface closes on itself on the way
+ * One way only: the bent tool does not change the flow of the metal. Pure (webcad/tests/forge-after.test.js). Millimetres, newton, MPa. */
+'use strict';
+
+const ForgeAfter = (() => {
+  const load = (g, f) => { if (typeof window !== 'undefined' && window[g]) return window[g]; try { if (typeof require !== 'undefined') return require(f); } catch (e) { /* not there */ } return null; };
+  const Head = () => load('FeaHead', './fea-head.js'), Elastic = () => load('ElasticSolver', './elastic-solver.js');
+  const CARBIDE = { E: 540000, nu: 0.22 }, STEEL = { E: 210000, nu: 0.3 }, SECTOR = Math.PI / 6, THIN = Math.PI / 90, lerp = (a, b, t) => a + (b - a) * t;
+
+  /* ---------------- pressure of the metal on a tool ----------------
+   * skin of the metal as quads with pressure and rubbing per area; side 0: punch, 1: die. Answers (x, y, z) → [pressure, rubbing x, y, z] of the nearest place, or null */
+  function pressures(frame, side) {
+    const b = frame.body, N = b.nr + 1, S = N * (b.nz + 1), P = b.planes.length, th = b.planes.map((_, j) => (SECTOR * j) / (P - 1)), at = (a) => { const j = Math.floor(a / S), [r, z] = b.planes[j].p[a % S]; return [r * Math.cos(th[j]), r * Math.sin(th[j]), z]; };
+    const v = new Map(); for (const c of frame.touch) { const f = c.f[side] || [0, 0, 0], p = c.p[side] / c.area; v.set(c.a, { x: at(c.a), p, f: f.map((q) => q / c.area) }); }
+    const quads = [], add = (l) => { const q = l.map((a) => v.get(a)); if (q.some((n) => n && n.p > 0)) { const x = q.map((n) => n.x), m = [0, 1, 2].map((d) => (x[0][d] + x[1][d] + x[2][d] + x[3][d]) / 4); quads.push({ q, m, R: Math.max(...x.map((n) => Math.hypot(n[0] - m[0], n[1] - m[1], n[2] - m[2]))) }); } };
+    for (let j = 0; j + 1 < P; j++) { for (let i = 0; i < b.nr; i++) for (const k of [0, b.nz]) add([[j, i], [j, i + 1], [j + 1, i + 1], [j + 1, i]].map(([a, c]) => a * S + c + k * N)); for (let k = 0; k < b.nz; k++) add([[j, k], [j, k + 1], [j + 1, k + 1], [j + 1, k]].map(([a, c]) => a * S + b.nr + c * N)); }
+    const near = (X, x, y, z, far) => {      // nearest point in two triangles of every quad
+      let best = far * far, out = null; for (const { q, m, R } of quads) { const dm = Math.hypot(m[0] - x, m[1] - y, m[2] - z) - R; if (dm > 0 && dm * dm > best) continue; for (const t of [[0, 1, 2], [0, 2, 3]]) { const [A, B, C] = t.map((i) => q[i]), w = inTri([x, y, z], A.x, B.x, C.x), d = [0, 1, 2].reduce((s, i) => s + (w[0] * A.x[i] + w[1] * B.x[i] + w[2] * C.x[i] - X[i]) ** 2, 0); if (d < best) { best = d; out = [w[0] * A.p + w[1] * B.p + w[2] * C.p, ...[0, 1, 2].map((i) => w[0] * A.f[i] + w[1] * B.f[i] + w[2] * C.f[i])]; } } } return out;
+    };
+    return { near: (x, y, z, far) => near([x, y, z], x, y, z, far), total: [...v.values()].length ? frame.touch.reduce((s, c) => { const f = c.f[side] || [0, 0, 0]; return s + f[2]; }, 0) : 0 };
+  }
+  /* weights of the nearest point in a triangle */
+  function inTri(p, a, b, c) {
+    const s = (u, v) => [u[0] - v[0], u[1] - v[1], u[2] - v[2]], d = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2], ab = s(b, a), ac = s(c, a), ap = s(p, a), d1 = d(ab, ap), d2 = d(ac, ap); if (d1 <= 0 && d2 <= 0) return [1, 0, 0];
+    const bp = s(p, b), d3 = d(ab, bp), d4 = d(ac, bp); if (d3 >= 0 && d4 <= d3) return [0, 1, 0]; const vc = d1 * d4 - d3 * d2; if (vc <= 0 && d1 >= 0 && d3 <= 0) { const v = d1 / (d1 - d3 || 1); return [1 - v, v, 0]; }
+    const cp = s(p, c), d5 = d(ab, cp), d6 = d(ac, cp); if (d6 >= 0 && d5 <= d6) return [0, 0, 1]; const vb = d5 * d2 - d1 * d6; if (vb <= 0 && d2 >= 0 && d6 <= 0) { const w = d2 / (d2 - d6 || 1); return [1 - w, 0, w]; }
+    const va = d3 * d6 - d5 * d4; if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { const w = (d4 - d3) / (d4 - d3 + d5 - d6 || 1); return [0, 1 - w, w]; } const k = 1 / (va + vb + vc || 1); return [1 - (vb + vc) * k, vb * k, vc * k];
+  }
+
+  /* ---------------- meshes ---------------- */
+  /* points along a line, close together at its corners; every corner of the line gets a point of its own. marks: corners (index) */
+  function along(line, size, fine) {
+    const out = [line[0]]; for (let i = 1; i < line.length; i++) { const a = line[i - 1], b = line[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 1e-9) continue; const ends = (i > 1 ? 1 : 0) + (i < line.length - 1 ? 1 : 0), s = [0]; let x = 0; while (x < l - 1e-9) { const near = Math.min(i > 1 ? x : Infinity, i < line.length - 1 ? l - x : Infinity); x += ends ? Math.min(size, Math.max(fine, 0.35 * near)) : size; s.push(Math.min(x, l)); } const k = l / x; for (let q = 1; q < s.length; q++) { const t = Math.min(1, (q === s.length - 1 ? l : s[q] * k) / l); out.push([lerp(a[0], b[0], t), lerp(a[1], b[1], t)]); } } return out;
+  }
+  const steps = (n, first) => { let lo = 1, hi = 3; const sum = (q) => (Math.abs(q - 1) < 1e-9 ? n : (q ** n - 1) / (q - 1)); for (let i = 0; i < 60; i++) { const q = (lo + hi) / 2; if (first * sum(q) < 1) lo = q; else hi = q; } const q = first * n >= 1 ? 1 : lo, o = [0]; let s = 0; for (let i = 0; i < n; i++) { s += q ** i; o.push(s); } return o.map((v) => v / s); };
+
+  /* inner corners of the cavity with a radius: in a sharp one the stress has no upper limit. The same number of points in every plane; like: the corners are chosen in the first plane */
+  function rounded(o, R, like = o, n = 6) {
+    const out = [o[0]]; for (let i = 1; i < o.length - 1; i++) {
+      const U = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l, l]; }, u0 = U(like[i - 1], like[i]), v0 = U(like[i], like[i + 1]), turn = u0[0] * v0[1] - u0[1] * v0[0], u = U(o[i], o[i - 1]), v = U(o[i], o[i + 1]); if (!(turn < -0.2)) { out.push(o[i]); continue; }
+      const half = Math.acos(Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1]))) / 2, t = Math.min(R / Math.tan(half), 0.45 * u[2], 0.45 * v[2]), rr = t * Math.tan(half), m = [u[0] + v[0], u[1] + v[1]], l = Math.hypot(...m) || 1, C = [o[i][0] + (m[0] / l) * (rr / Math.sin(half)), o[i][1] + (m[1] / l) * (rr / Math.sin(half))], a = Math.atan2(o[i][1] + u[1] * t - C[1], o[i][0] + u[0] * t - C[0]); let d = Math.atan2(o[i][1] + v[1] * t - C[1], o[i][0] + v[0] * t - C[0]) - a; d = ((((d + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI; for (let k = 0; k <= n; k++) out.push([C[0] + rr * Math.cos(a + (d * k) / n), C[1] + rr * Math.sin(a + (d * k) / n)]);
+    } out.push(o.at(-1)); return out;
+  }
+  /* a punch with a cavity: lines(t) outline [r, z] from the outside to the axis, z upwards from its face. Rows go from the cavity to the back, columns from the axis to the outside of the ring */
+  function punchMesh(lines, th, t, thick, detail, R0) {
+    const I = t.insertOD / 2, R = t.ringOD / 2, raw = (a) => { const o = lines(a).slice(1).filter((q, i, l) => !i || Math.hypot(q[0] - l[i - 1][0], q[1] - l[i - 1][1]) > 1e-6); return [[I, 0], ...o].reverse(); }, face = (a) => rounded(raw(a), R0, raw(th[0])), deep = Math.max(...face(0).map((q) => q[1])), H = deep + thick, size = I / detail, base = face(th[0]);
+    /* the same shares of every piece of the outline in every plane, so that the lines meet the corners everywhere */
+    const mark = along(base, size, Math.min(size / 5, R0 / 3)), seg = []; { let s = 0; for (const p of mark) { while (s < base.length - 2) { const a = base[s], b = base[s + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (Math.hypot(p[0] - a[0], p[1] - a[1]) > l + 1e-7 || Math.hypot(p[0] - b[0], p[1] - b[1]) < 1e-7) s++; else break; } const a = base[s], b = base[s + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; seg.push([s, Math.min(1, Math.hypot(p[0] - a[0], p[1] - a[1]) / l)]); } }
+    const ni = mark.length - 1, nk = Math.max(8, Math.round(H / size)), up = steps(nk, Math.min(0.2 / detail, (0.35 * R0) / H)), ring = Math.max(5, Math.round(detail / 2)), back = mark.map((_, i) => i / ni);
+    const planes = th.map((a) => { const f = face(a), lo = seg.map(([s, q]) => [lerp(f[s][0], f[s + 1][0], q), lerp(f[s][1], f[s + 1][1], q)]), side = up.map((q) => [I, q * H]), top = back.map((q) => [q * I, H]), even = up.map((_, k) => [I, (k / nk) * H]), f0 = Head().fill(lo, even, top, ni, nk), o = [], p = [];
+      /* smooth lines from the cavity to the back first, then the points on them close together at the cavity */
+      for (let i = 0; i <= ni; i++) Head().evenly(Array.from({ length: nk + 1 }, (_, k) => f0[i + k * (ni + 1)]), nk, (x) => up[Math.round(x * nk)]).forEach((q, k) => { p[i + k * (ni + 1)] = q; }); for (let k = 0; k <= nk; k++) { for (let i = 0; i <= ni; i++) o.push(p[i + k * (ni + 1)]); for (let i = 1; i <= ring; i++) o.push([lerp(I, R, i / ring), side[k][1]]); } return o; });
+    const nr = ni + ring; return { nr, nz: nk, th, planes, part: (i) => (i < ni ? 0 : 1), hold: (i, k) => k === nk, face: Array.from({ length: ni }, (_, i) => [i, i + 1]), first: (i) => i, joint: ni };
+  }
+  /* a die with a bore: line [r, z] from below upwards. Columns go from the bore to the outside of the ring */
+  function dieMesh(line, th, t, detail) {
+    const I = t.insertOD / 2, R = t.ringOD / 2, size = I / detail, b = along(line, size * 1.4, size / 6), nk = b.length - 1, ni = Math.round(detail * 0.9), out = steps(ni, 0.3 / detail), ring = Math.max(5, Math.round(detail / 2)), p = [];
+    for (let k = 0; k <= nk; k++) { for (let i = 0; i <= ni; i++) p.push([lerp(b[k][0], I, out[i]), b[k][1]]); for (let i = 1; i <= ring; i++) p.push([lerp(I, R, i / ring), b[k][1]]); }
+    return { nr: ni + ring, nz: nk, th, planes: th.map(() => p), part: (i) => (i < ni ? 0 : 1), hold: (i, k) => k === 0, bore: true, joint: ni };
+  }
+
+  /* forces on the nodes of the tool, from the pressure of the metal. The sum along the axis is set to the load of the blow */
+  function put(model, frame, side, lift, want) {
+    const { nr, nz, th, planes } = model, N = nr + 1, S = N * (nz + 1), P = pressures(frame, side), forces = new Map(), rows = model.bore ? Array.from({ length: nz }, (_, k) => [k * N, (k + 1) * N]) : model.face, full = Math.abs(th.at(-1) - SECTOR) < 1e-9, L = th.length - 1, sz = Math.max(...frame.body.planes[0].p.map((q) => q[0])), layers = frame.body.planes.length - 1; let sum = 0, top = 0, all = 0;
+    const X = (j, q) => { const [r, z] = planes[j][q]; return [r * Math.cos(th[j]), r * Math.sin(th[j]), z]; }, gauss = [-1, 1].map((q) => q / Math.sqrt(3)), looks = full ? [null] : Array.from({ length: layers }, (_, j) => (SECTOR * (j + 0.5)) / layers);      // round: the mean all the way round
+    for (let j = 0; j < L; j++) for (const [a, b] of rows) {
+      const c = [[j, a], [j, b], [j + 1, b], [j + 1, a]], x = c.map(([p, q]) => X(p, q)), ids = c.map(([p, q]) => p * S + q);
+      for (const u of gauss) for (const v of gauss) {
+        const s = [(1 - u) * (1 - v), (1 + u) * (1 - v), (1 + u) * (1 + v), (1 - u) * (1 + v)].map((q) => q / 4), du = [-(1 - v), 1 - v, 1 + v, -(1 + v)].map((q) => q / 4), dv = [-(1 - u), -(1 + u), 1 + u, 1 - u].map((q) => q / 4), m = (w) => [0, 1, 2].map((d) => x.reduce((t, q, i) => t + w[i] * q[d], 0)), at = m(s), g = m(du), h = m(dv); let n = [g[1] * h[2] - g[2] * h[1], g[2] * h[0] - g[0] * h[2], g[0] * h[1] - g[1] * h[0]]; const ar = Math.hypot(...n); if (ar < 1e-14) continue; n = n.map((q) => q / ar);
+        /* into the tool: a punch lies above its face, a die outside its bore */
+        const r = Math.hypot(at[0], at[1]) || 1e-9, t = Math.atan2(at[1], at[0]), f = [0, 0, 0];
+        for (const w of looks) {
+          const y = w == null ? at : [r * Math.cos(w), r * Math.sin(w), at[2]], hit = P.near(y[0], y[1], y[2] + lift, 0.12 * sz); if (!hit || !(hit[0] > 0)) continue; const back = w == null ? 0 : t - w, q = [-hit[1], -hit[2], -hit[3]], F = [q[0] * Math.cos(back) - q[1] * Math.sin(back), q[0] * Math.sin(back) + q[1] * Math.cos(back), q[2]], out = Math.sign(F[0] * n[0] + F[1] * n[1] + F[2] * n[2]) || 1, press = F[0] * n[0] * out + F[1] * n[1] * out + F[2] * n[2] * out;
+          /* pressure square to the face of the tool, rubbing along it */
+          const p = hit[0]; top = Math.max(top, p); for (let d = 0; d < 3; d++) f[d] += (p * n[d] * out + (F[d] - press * n[d] * out)) / looks.length;
+        }
+        sum += f[2] * ar; all += Math.hypot(...f) * ar; ids.forEach((q, i) => { const o = forces.get(q) || [0, 0, 0]; for (let d = 0; d < 3; d++) o[d] += f[d] * ar * s[i]; forces.set(q, o); });
+      }
+    }
+    const angle = th.at(-1) - th[0], goal = (want * angle) / (2 * Math.PI), k = Math.abs(sum) > 1e-9 ? goal / Math.abs(sum) : 0; return { forces, k, top };
+  }
+
+  /* one tool: rest (fit only) and the loads. Answers the highest numbers and where they are */
+  function numbers(model, answers) {
+    const E = Elastic(), N = model.nr + 1, S = N * (model.nz + 1), P = model.th.length;
+    return answers.map((r) => {
+      const best = (m) => { const o = { tension: -Infinity, mises: 0, low: 0 }; for (let a = 0; a < P * S; a++) { if (!r.used[m][a]) continue; const v = E.main(r.s[m], 6 * a), [x, z] = model.planes[Math.floor(a / S)][a % S]; if (v.top > o.tension) { o.tension = v.top; o.at = [x, z, model.th[Math.floor(a / S)]]; } if (v.mises > o.mises) { o.mises = v.mises; o.atMises = [x, z]; } o.low = Math.min(o.low, v.low); } return o; };
+      return { insert: best(0), ring: best(1) };
+    });
+  }
+  function toolStress(t, blow, T, run, opt = {}) {
+    const R0 = opt.R0 || Math.max(0.3, 0.03 * (blow.size || 0)), punch = t.kind !== 'extrude', hex = punch && blow.hex, detail = opt.detail || (hex ? 11 : 20), edge = opt.layers || 9, th = hex ? Array.from({ length: edge + 1 }, (_, j) => SECTOR * (1 - (1 - j / edge) ** 1.8)) : [0, THIN], frames = run.frames.filter((f) => f.touch); if (!frames.length) return null;
+    const kN = (f) => run.force.reduce((m, q) => (Math.abs(q[0] - f.way) < Math.abs(m[0] - f.way) ? q : m))[1], hard = frames.reduce((m, f) => (kN(f) > kN(m) ? f : m)), early = frames.filter((f) => f.way <= 0.955 * run.stroke).reduce((m, f) => (!m || kN(f) > kN(m) ? f : m), null) || hard;
+    const thick = Math.max(6, t.insertOD * 0.3), mesh = punch ? punchMesh((a) => { const l = T.punch(a); return l; }, th, t, thick, detail, R0) : dieMesh([...T.die.slice(0, -1)], th, t, detail), joint = t.insertOD / 2;
+    const model = { ...mesh, mats: [CARBIDE, { ...STEEL, small: t.fitRadius / joint }] }, put2 = [hard, early].map((f) => { const q = put(mesh, f, punch ? 0 : 1, punch ? f.rim : 0, kN(f) * 1000); return { ...q, kN: kN(f), way: f.way }; });
+    const scaled = put2.map((q) => { const k = q.k > 0.5 && q.k < 2 ? q.k : 0; return k ? [...q.forces].map(([a, f]) => [a, f.map((v) => v * k)]) : null; }); if (scaled.some((q) => !q)) return { why: 'the pressure on the tool and the load do not agree', share: put2.map((q) => q.k) };
+    const ans = Elastic().solve(model, [[], ...scaled]), [rest, full, soon] = numbers(model, ans);
+    /* how far the cavity opens where the metal leaves it: movement outwards of the wall from rest to load */
+    let open = 0; if (punch) { const w = hex ? blow.size / 2 : null, z0 = blow.depth * 0.5; let near = Infinity; mesh.face.forEach(([i]) => { const [r, z] = mesh.planes[0][i]; if ((!w || Math.abs(r - w) < 0.02) && Math.abs(z - z0) < near && z > 0.02) { near = Math.abs(z - z0); open = ans[1].u[3 * i] - ans[0].u[3 * i]; } }); }
+    return { station: t.station, kind: t.kind, name: t.name, kN: put2[0].kN, kNearly: put2[1].kN, share: put2.map((q) => q.k), pressure: put2[0].top * put2[0].k, rest, full, soon, open, corner: punch ? R0 : 0, ...(opt.keep ? { model, ans } : {}) };
+  }
+
+  /* ---------------- spring back ---------------- */
+  function springBack(run, mat) {
+    const f = run.frames.filter((q) => q.touch).at(-1); if (!f) return null; const b = f.body, P = b.planes.length, N = b.nr + 1, S = N * (b.nz + 1), th = b.planes.map((_, j) => (SECTOR * j) / (P - 1)), model = { nr: b.nr, nz: b.nz, th, planes: b.planes.map((q) => q.p), part: () => 0, mats: [{ E: mat.E, nu: mat.nu }], hold: (i, k) => i === 0 && k === 0 };
+    const off = new Map(); let sum = 0, both = 0; for (const c of f.touch) { const v = [0, 1, 2].map((d) => -((c.f[0] ? c.f[0][d] : 0) + (c.f[1] ? c.f[1][d] : 0))); off.set(c.a, v); sum += v[2]; both += Math.abs(v[2]); }
+    /* the rest that the balance of the blow left over is spread over all forces, so that nothing pulls at the held point */
+    for (const v of off.values()) v[2] -= (Math.abs(v[2]) * sum) / (both || 1);
+    const [{ u }] = Elastic().solve(model, [off]), move = (j, q) => { const a = 3 * (j * S + q); return [u[a] * Math.cos(th[j]) + u[a + 1] * Math.sin(th[j]), u[a + 2]]; };
+    const planes = b.planes.map((pl, j) => ({ e: pl.e, p: pl.p.map(([r, z], q) => { const m = move(j, q); return [Math.max(0, r + m[0]), z + m[1]]; }) })), wide = (pl) => Math.max(...pl.p.map((q) => q[0])), high = (l) => Math.max(...l.flatMap((q) => q.p.map((p) => p[1]))) - Math.min(...l.flatMap((q) => q.p.map((p) => p[1])));
+    /* upper half of the head, on the outside: there the wrench goes */
+    const upper = (n, o) => { const H = Math.max(...o.p.map((q) => q[1])), l = o.p.map((q, a) => [q[1], n.p[a][0] - q[0], a]).filter((q) => q[2] % N === b.nr && q[0] > 0.45 * H && q[0] < 0.8 * H); return l.length ? l.reduce((m, q) => m + q[1], 0) / l.length : 0; };
+    return { body: { ...b, planes }, high: high(planes) - high(b.planes), wide: [2 * (wide(planes[0]) - wide(b.planes[0])), 2 * (wide(planes.at(-1)) - wide(b.planes.at(-1)))], left: Math.abs(sum) / (both || 1), flats: 2 * upper(planes[0], b.planes[0]) };
+  }
+
+  /* ---------------- folds ----------------
+   * The free surface (no tool touches it) is followed in every plane of every step. A fold begins where it bends inwards to a sharp notch, or where two of its parts that look at each other close their gap */
+  function folds(run) {
+    let worst = null; const size = (o) => { let l = 0; for (let i = 1; i < o.length; i++) l += Math.hypot(o[i].r - o[i - 1].r, o[i].z - o[i - 1].z); return l / (o.length - 1); };
+    for (const f of run.frames) {
+      if (!f.touch) continue; const b = f.body, N = b.nr + 1, S = N * (b.nz + 1), held = new Set(f.touch.filter((c) => c.p[0] > 0 || c.p[1] > 0).map((c) => c.a));
+      b.planes.forEach((pl, j) => {
+        const q = []; for (let i = 0; i <= b.nr; i++) q.push(i); for (let k = 1; k <= b.nz; k++) q.push(b.nr + k * N); for (let i = b.nr - 1; i >= 0; i--) q.push(i + b.nz * N);
+        const o = q.map((a) => ({ r: pl.p[a][0], z: pl.p[a][1], held: held.has(j * S + a) })), el = size(o);
+        /* two parts have already gone through each other in this step */
+        for (let i = 0; i + 1 < o.length; i++) for (let m = i + 2; m + 1 < o.length; m++) { const c = cross(o[i], o[i + 1], o[m], o[m + 1]); if (c && (!worst || !worst.gap || worst.gap.d > 0)) worst = { turn: 0, notch: null, ...worst, gap: { d: 0, way: f.way, r: c.r, z: c.z, plane: j } }; }
+        for (let i = 2; i < o.length - 2; i++) {
+          if (o[i].held) continue; const way = (d) => { let x = i, l = 0; while (x + d > 0 && x + d < o.length - 1 && l < 1.5 * el) { l += Math.hypot(o[x + d].r - o[x].r, o[x + d].z - o[x].z); x += d; } return o[x]; }, A = way(-1), B = way(1), u = [o[i].r - A.r, o[i].z - A.z], v = [B.r - o[i].r, B.z - o[i].z], turn = (Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]) * 180) / Math.PI;      // the outline runs counterclockwise: less than nothing is a notch
+          if (!worst || turn < worst.turn) worst = { ...worst, turn, notch: { way: f.way, r: o[i].r, z: o[i].z, plane: j } };
+          for (let m = i + 3; m < o.length - 1; m++) {
+            if (o[m].held) continue; const d = Math.hypot(o[m].r - o[i].r, o[m].z - o[i].z); if (d > 0.6 * el) continue; let l = 0; for (let x = i; x < m; x++) l += Math.hypot(o[x + 1].r - o[x].r, o[x + 1].z - o[x].z); if (l < 3 * d + 2 * el) continue;
+            const mid = { r: (o[i].r + o[m].r) / 2, z: (o[i].z + o[m].z) / 2 }; if (inside(o, mid)) continue;      // metal between them: a thin rim, not a gap
+            if (!worst.gap || d < worst.gap.d) worst.gap = { d, way: f.way, r: mid.r, z: mid.z, plane: j };
+          }
+        }
+      });
+      worst = worst && { ...worst, size: Math.max(worst.size || 0, size(b.planes[0].p.filter((_, a) => a % N === b.nr).map((p) => ({ r: p[0], z: p[1] })))) };
+    }
+    if (!worst) return null; const deg = Math.max(0, -worst.turn); return { deg, notch: worst.notch, gap: worst.gap || null, size: worst.size, status: worst.gap || deg > 100 ? 'RISK' : deg > 60 ? 'WARN' : 'PASS', stroke: run.stroke };
+  }
+  const cross = (a, b, c, d) => { const u = [b.r - a.r, b.z - a.z], v = [d.r - c.r, d.z - c.z], k = u[0] * v[1] - u[1] * v[0]; if (Math.abs(k) < 1e-12) return null; const w = [c.r - a.r, c.z - a.z], s = (w[0] * v[1] - w[1] * v[0]) / k, t = (w[0] * u[1] - w[1] * u[0]) / k; return s > 1e-6 && s < 1 - 1e-6 && t > 1e-6 && t < 1 - 1e-6 ? { r: a.r + s * u[0], z: a.z + s * u[1] } : null; };
+  const inside = (o, p) => { let c = false; for (let i = 0, k = o.length - 1; i < o.length; k = i++) if ((o[i].z > p.z) !== (o[k].z > p.z) && p.r < ((o[k].r - o[i].r) * (p.z - o[i].z)) / (o[k].z - o[i].z) + o[i].r) c = !c; return c; };
+
+  /* ---------------- all of it for a finished calculation of forge-tools.js ----------------
+   * list: the tools of the plan; outlines: of forge-tools.js. A part that cannot be worked out says why and spoils nothing else */
+  const ASSUMED = { tension: 1000, ringYield: 1200 };      // MPa. Carbide with much cobalt bears about 3000 in bending once; under blow after blow a third is taken
+  function all(sim, job, outlines, mat, say = () => {}) {
+    const tools = [], fold = [], last = sim.runs.at(-1);
+    for (const run of sim.runs) {
+      const b = job.blows.find((q) => q.station === run.station), t = (job.tools || []).find((q) => q.station === run.station && q.kind === b.kind), f = folds(run); if (f) fold.push({ name: run.name, ...f }); if (!t || !(run.reached > 0.999)) continue; say({ blow: `Stress in the tools, ${run.name.toLowerCase()}`, way: 1, after: true });
+      try { const s = toolStress(t, b, outlines(b), run, { keep: true }); if (!s || s.why) { tools.push({ name: t.name, why: s ? s.why : 'no pressures' }); continue; } const { model, ans, ...rest } = s; tools.push({ ...rest, view: section(model, ans[1]) }); } catch (e) { tools.push({ name: t.name, why: String((e && e.message) || e) }); }
+    }
+    let spring = null; if (last && last.reached > 0.999) try { const q = springBack(last, mat); if (q) spring = { high: q.high, wide: q.wide, flats: q.flats }; } catch (e) { spring = null; }
+    return { tools, folds: fold, spring };
+  }
+  /* the plane through the edge, for the picture: positions, highest tension, element columns of the insert */
+  function section(model, r) {
+    const N = model.nr + 1, S = N * (model.nz + 1), j = model.th.length - 1, E = Elastic(), v = (m) => Array.from({ length: S }, (_, q) => (r.used[m][j * S + q] ? +E.main(r.s[m], 6 * (j * S + q)).top.toFixed(1) : 0)); return { nr: model.nr, nz: model.nz, joint: model.joint, p: model.planes[j].map((q) => [+q[0].toFixed(4), +q[1].toFixed(4)]), insert: v(0), ring: v(1) };
+  }
+  const state = (t) => (t.why ? 'OPEN' : t.full.insert.tension > ASSUMED.tension || t.full.ring.mises > ASSUMED.ringYield ? 'RISK' : t.full.insert.tension > 300 || t.full.ring.mises > ASSUMED.ringYield / 1.1 ? 'WARN' : 'PASS');
+  /* sentences for the page and the report: [status, text] */
+  function told(a, job) {
+    const out = [], R = (v) => (Math.round(v / 10) * 10).toFixed(0), near = (v) => (Math.abs(v) < 0.0005 ? '0.000' : v.toFixed(3));
+    for (const t of a.tools) {
+      if (t.why) { out.push(['OPEN', `${t.name}: stress not worked out (${t.why}).`]); continue; } const s = state(t), f = t.full.insert, where = t.kind === 'extrude' ? `at Ø${(2 * f.at[0]).toFixed(1)}` : `at Ø${(2 * f.at[0]).toFixed(1)}, ${Math.max(0, f.at[1]).toFixed(1)} deep`;
+      out.push([s, `${t.name}: highest tension in the carbide ${R(f.tension)} MPa ${where}${t.kNearly < 0.97 * t.kN ? `, ${R(t.soon.insert.tension)} at 95% of the stroke` : ''}; ring ${R(t.full.ring.mises)} of ${ASSUMED.ringYield} MPa.${f.tension > ASSUMED.tension ? ` That is above the ${ASSUMED.tension} MPa taken as the limit: the insert is likely to crack early. Less load, a larger radius in the cavity or an insert split at that place helps.` : ''}`]);
+    }
+    if (a.tools.some((t) => t.corner)) out.push(['', `Inner corners of the cavities are taken with R${Math.max(...a.tools.map((t) => t.corner || 0)).toFixed(2)}: a sharper corner has more tension.`]);
+    for (const f of a.folds) if (f.status !== 'PASS') out.push([f.status, f.gap ? `${f.name}: the surface closes on itself at Ø${(2 * f.gap.r).toFixed(1)}, ${f.gap.z.toFixed(1)} high, after ${((100 * f.gap.way) / f.stroke).toFixed(0)}% of the stroke: a fold.` : `${f.name}: a notch of ${f.deg.toFixed(0)}° forms in the free surface at Ø${(2 * f.notch.r).toFixed(1)}, ${f.notch.z.toFixed(1)} high, after ${((100 * f.notch.way) / f.stroke).toFixed(0)}% of the stroke: it can become a fold.`]);
+    if (a.folds.length && a.folds.every((f) => f.status === 'PASS')) out.push(['PASS', `Folds: none seen. Folds smaller than an element (${Math.max(...a.folds.map((f) => f.size)).toFixed(1)} mm), and those of a wire that bends to one side, are not seen.`]);
+    const t = a.tools.find((q) => q.kind === 'finish' && !q.why); if (a.spring) { const h = job.head && job.head.hex, o = t ? 2 * t.open : 0; out.push(['', `Spring back of the head: ${near(a.spring.high)} mm higher${h ? `, ${near(a.spring.flats)} mm wider across the flats` : ''} than in the closed tools.${h && t ? ` The hexagon of the punch opens by ${near(o)} mm under the load. Together the part comes out about ${near(o + a.spring.flats)} mm larger across the flats than the cavity.` : ''}`]); }
+    out.push(['', 'Stress, spring back and folds follow from the calculated load at the end, which is only a rough value. The heading die, wear, and stress left in the part are not in it.']); return out;
+  }
+  /* the tools cut through the edge of the hexagon, coloured by the highest tension */
+  function paint(cv, a, colour) {
+    const l = a.tools.filter((t) => t.view), g = cv.getContext('2d'), w = cv.width, top = 20, foot = 26, col = w / Math.max(1, l.length), max = ASSUMED.tension, size = l.map(({ view: v }) => [Math.max(...v.p.map((q) => q[0])), Math.min(...v.p.map((q) => q[1])), Math.max(...v.p.map((q) => q[1]))]), k = Math.min(...size.map((s) => Math.min((col - 16) / (2 * s[0]), 240 / (s[2] - s[1])))), h = Math.round(Math.max(...size.map((s) => (s[2] - s[1]) * k)) + top + foot); if (cv.height !== h) cv.height = h; g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+    l.forEach((t, n) => {
+      const v = t.view, N = v.nr + 1, cx = col * (n + 0.5), z1 = size[n][2], P = (q, s) => [cx + s * v.p[q][0] * k, top + (z1 - v.p[q][1]) * k];
+      for (const s of [-1, 1]) { for (let j = 0; j < v.nz; j++) for (let i = 0; i < v.nr; i++) { const c = [i + j * N, i + 1 + j * N, i + 1 + (j + 1) * N, i + (j + 1) * N], val = i < v.joint ? v.insert : v.ring; g.fillStyle = g.strokeStyle = colour(Math.max(0, c.reduce((m, q) => m + val[q], 0) / 4) / max); g.lineWidth = 1; g.beginPath(); c.forEach((q, m) => (m ? g.lineTo(...P(q, s)) : g.moveTo(...P(q, s)))); g.closePath(); g.fill(); g.stroke(); }
+        g.strokeStyle = '#111'; g.lineWidth = 1; g.beginPath(); for (let j = 0; j <= v.nz; j++) (j ? g.lineTo(...P(v.joint + j * N, s)) : g.moveTo(...P(v.joint + j * N, s))); g.stroke(); }
+      /* the highest place is small: a mark and its value */
+      { const [r, z] = t.full.insert.at, x = cx + r * k, y = top + (z1 - z) * k; g.strokeStyle = '#e11d48'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 6, 0, 2 * Math.PI); g.stroke(); g.beginPath(); g.moveTo(x + 4, y - 4); g.lineTo(x + 16, y - 16); g.stroke(); const s = `${(Math.round(t.full.insert.tension / 10) * 10).toFixed(0)} MPa`; g.font = 'bold 11px system-ui'; g.textAlign = 'left'; const wd = g.measureText(s).width; g.fillStyle = '#fff'; g.fillRect(x + 14, y - 28, wd + 8, 15); g.fillStyle = '#111'; g.fillText(s, x + 18, y - 17); }
+      g.fillStyle = '#111'; g.font = 'bold 12px system-ui'; g.textAlign = 'center'; g.fillText(t.name, cx, 14, col - 6);
+    });
+    for (let i = 0; i < 120; i++) { g.fillStyle = colour(i / 120); g.fillRect(12 + i, h - 15, 1.5, 8); } g.fillStyle = '#111'; g.font = '11px system-ui'; g.textAlign = 'left'; g.fillText(`tension 0 to ${max} MPa at the highest load · black line: joint of insert and ring · circle: highest tension in the insert`, 140, h - 7);
+  }
+
+  return { ASSUMED, all, state, told, paint, rounded, toolStress, springBack, folds, pressures, punchMesh, dieMesh, put, numbers, inTri };
+})();
+
+if (typeof module !== 'undefined') module.exports = ForgeAfter;
+if (typeof window !== 'undefined') window.ForgeAfter = ForgeAfter;

@@ -2,7 +2,7 @@
 /* Cadora's own solver for one step of a pressed head (fea-head.js): no other program is needed.
  * Rigid-plastic flow: the displacements of the step make the plastic work, the volume penalty, the contact penalty and the friction together
  * smallest. Bricks with eight nodes, one mean volume change per brick, geometry taken in the middle of the step, Newton steps with a line
- * search, banded Cholesky for the equations. Not in it: elasticity (no springback), heat, speed. Stiff tools. Pure (webcad/tests/flow-solver.test.js). */
+ * search, banded Cholesky for the equations. Not in it: elasticity (spring back follows afterwards, forge-after.js), heat, speed. Stiff tools. Pure (webcad/tests/flow-solver.test.js). */
 'use strict';
 
 const FlowSolver = (() => {
@@ -59,9 +59,9 @@ const FlowSolver = (() => {
     for (let j = 0; j < L; j++) { for (let i = 0; i < body.nr; i++) for (const k of [0, body.nz]) quad([j * S + i + k * N, j * S + i + 1 + k * N, (j + 1) * S + i + 1 + k * N, (j + 1) * S + i + k * N]); for (let k = 0; k < body.nz; k++) quad([j * S + body.nr + k * N, j * S + body.nr + (k + 1) * N, (j + 1) * S + body.nr + (k + 1) * N, (j + 1) * S + body.nr + k * N]); }
     const m = job.mat, sig = (x) => m.K * Math.pow(Math.max(x, 0.004), m.n), slope = (x) => (x > 0.004 ? m.K * m.n * Math.pow(x, m.n - 1) : 0), work = (a, b) => { const F = (x) => (x > 0.004 ? (m.K * Math.pow(x, m.n + 1)) / (m.n + 1) - (m.K * Math.pow(0.004, m.n + 1)) / (m.n + 1) + 0.004 * sig(0) : x * sig(0)); return F(b) - F(a); };
     const bulk = opt.bulk || 1e6, hard = job.stiff || 2e5, eps = 4e-4, zEnd = z0 - dz, wide = (l) => { const o = l.slice(), end = o[0][0] > o[o.length - 1][0] ? 0 : o.length - 1, q = [o[end][0] + 100, o[end][1]]; if (end) o.push(q); else o.unshift(q); return o; },      // the tool goes on outwards, so metal behind the wall of a pocket is inside the tool
-      pLine = (t) => wide(punch(t).map(([r, z]) => [r, z + zEnd])), flat = wide(job.die || [[0, 0], [job.outer, 0]]), dLine = () => flat, touch = [...skin].map(([a, ar]) => ({ a, ar, j: Math.floor(a / S), p: [0, 0] }));
+      pLine = (t) => wide(punch(t).map(([r, z]) => [r, z + zEnd])), flat = wide(job.die || [[0, 0], [job.outer, 0]]), dLine = () => flat, touch = [...skin].map(([a, ar]) => ({ a, ar, j: Math.floor(a / S), p: [0, 0], f: [null, null] }));
     const at = (v, a, d) => { const j = Math.floor(a / S), r = eq[3 * a] < 0 ? 0 : v[eq[3 * a]], t = eq[3 * a + 1] < 0 ? 0 : v[eq[3 * a + 1]]; return d === 2 ? v[eq[3 * a + 2]] : d === 0 ? r * cs[j] - t * sn[j] : r * sn[j] + t * cs[j]; };
-    const Ug = new Float64Array(P * S * 3), Un = new Float64Array(P * S * 3), ke = new Float64Array(576), re = new Float64Array(24), dN = new Float64Array(24), all = new Float64Array(192), wt = new Float64Array(8), mean = new Float64Array(24), hv = new Float64Array(24); let force = [0, 0], freeze = false, exact = 0;      // exact 0: stiffness of the chord, every step goes down; 1: true tangent, fast near the end
+    const Ug = new Float64Array(P * S * 3), Un = new Float64Array(P * S * 3), ke = new Float64Array(576), re = new Float64Array(24), dN = new Float64Array(24), all = new Float64Array(192), wt = new Float64Array(8), mean = new Float64Array(24), hv = new Float64Array(24); let force = [0, 0], freeze = false, keep = false, exact = 0;      // exact 0: stiffness of the chord, every step goes down; 1: true tangent, fast near the end
     /* v: displacements; build: also the equations. Answers the sum that is to become smallest, or Infinity for a turned over brick */
     function sum(v, build) {
       let W = 0; for (let a = 0; a < P * S; a++) { Un[3 * a] = at(v, a, 0); Un[3 * a + 1] = at(v, a, 1); Un[3 * a + 2] = at(v, a, 2); } if (build) { A.fill(0); R.fill(0); }
@@ -89,7 +89,7 @@ const FlowSolver = (() => {
         for (const k of [0, 1]) {
           const [g, a, b, d] = gap(k ? dLine : pLine, r, t, z, !k), pen = Math.max(0, -g), P0 = freeze ? c.p[k] : (c.p[k] = kn * pen * c.ar); W += 0.5 * kn * pen * pen * c.ar;
           const nx = a * ca - b * sa, ny = a * sa + b * ca, vz = Un[o + 2] + (k ? 0 : dz), dot = nx * Un[o] + ny * Un[o + 1] + d * vz, sx = Un[o] - dot * nx, sy = Un[o + 1] - dot * ny, sz = vz - dot * d, F = job.friction * P0, slip = Math.max(1e-5, F / ((job.stick || 6000) * c.ar)), l = Math.sqrt(sx * sx + sy * sy + sz * sz + slip * slip); W += F * l;
-          force[k] += kn * pen * c.ar * d + (F * -sz) / l; if (!build || (!pen && !F)) continue;
+          force[k] += kn * pen * c.ar * d + (F * -sz) / l; if (keep) c.f[k] = [kn * pen * c.ar * nx - (F * sx) / l, kn * pen * c.ar * ny - (F * sy) / l, kn * pen * c.ar * d - (F * sz) / l]; if (!build || (!pen && !F)) continue;
           const nn = [nx, ny, d], ss = [sx, sy, sz], q = pen > 0 ? kn * c.ar : 0, f3 = nn.map((v, i) => -q * pen * v + (F * ss[i]) / l), K3 = [0, 1, 2].map((i) => [0, 1, 2].map((h) => q * nn[i] * nn[h] + (F / l) * ((i === h ? 1 : 0) - nn[i] * nn[h] - (exact * ss[i] * ss[h]) / (l * l)))), C = [[cs[c.j], sn[c.j], 0], [-sn[c.j], cs[c.j], 0], [0, 0, 1]];
           for (let i = 0; i < 3; i++) { const I = eq[o + i]; if (I < 0) continue; R[I] += C[i][0] * f3[0] + C[i][1] * f3[1] + C[i][2] * f3[2]; for (let h = 0; h < 3; h++) { const H = eq[o + h]; if (H < 0 || H > I) continue; let s = 0; for (let p = 0; p < 3; p++) for (let e = 0; e < 3; e++) s += C[i][p] * K3[p][e] * C[h][e]; A[I * (w + 1) + w - I + H] += s; } }
         }
@@ -114,7 +114,7 @@ const FlowSolver = (() => {
       if (g < 10) u.set(tryU); change = s * big; const was = exact; exact = exact ? (s > 0.4 && big < 0.05 * dz ? 1 : 0) : (s === 1 && big < 0.02 * dz ? 1 : 0); tries++; const last = level === 2, want = last ? tol : 20 * tol; past.push(Math.min(W0, W)); const k = past.length, flat = k > 3 && past[k - 4] - past[k - 1] < (last ? 4e-5 : 2e-3) * Math.abs(W0);      // at the edges of the tools single nodes go to and fro for ever: then the work decides if (opt.say) opt.say({ info: was ? 'exact' : '', level, change, W, s, moved });
       if ((g === 10 && !was) || (s === 1 && change < want) || flat || (!last && tries > 9)) { moved = place(); tries = 0; past = []; if (level < 2) kn = levels[++level]; else if (++turns > 1 && (moved < 0.02 * dz || turns > 4)) { rounds++; change = 0; break; } }
     }
-    if (!why && (change > 25 * tol || moved > 0.1 * dz)) why = 'no balance after ' + rounds + ' rounds'; freeze = false; if (!why) { sum(u, false); const [p, q] = force.map(Math.abs); if (Math.abs(p - q) > 0.05 * Math.max(p, q)) why = 'the forces on the two tools differ by more than 5 %'; }
+    if (!why && (change > 25 * tol || moved > 0.1 * dz)) why = 'no balance after ' + rounds + ' rounds'; freeze = false; if (!why) { keep = true; sum(u, false); keep = false; const [p, q] = force.map(Math.abs); if (Math.abs(p - q) > 0.05 * Math.max(p, q)) why = 'the forces on the two tools differ by more than 5 %'; }
     /* strain of the step, from the points to the nodes */
     const add = new Float64Array(P * S), cnt = new Float64Array(P * S); if (!why) for (const e of els) for (let g = 0; g < 8; g++) {
       const J = [0, 0, 0, 0, 0, 0, 0, 0, 0], D = [0, 0, 0, 0, 0, 0, 0, 0, 0]; for (let k = 0; k < 8; k++) { const s = SHAPE[g][k], o = 3 * e[k]; for (let i = 0; i < 3; i++) for (let d = 0; d < 3; d++) { J[3 * i + d] += s[i + 1] * (X[o + d] + Un[o + d] / 2); D[3 * i + d] += s[i + 1] * Un[o + d]; } }
@@ -123,7 +123,7 @@ const FlowSolver = (() => {
     }
     for (let i = 0; i < S; i += N) { let a = 0, c = 0; for (let j = 0; j < P; j++) { a += add[j * S + i]; c += cnt[j * S + i]; } for (let j = 0; j < P; j++) { add[j * S + i] = a; cnt[j * S + i] = c; } }
     const nodes = new Map(); let id = 0; for (let j = 0; j < P; j++) for (let q = 0; q < S; q++) { if (q % N === 0 && j) continue; const a = j * S + q; nodes.set(++id, [Un[3 * a], Un[3 * a + 1], Un[3 * a + 2], cnt[a] ? add[a] / cnt[a] : 0]); }
-    return { time: why ? 0 : 1, nodes: why ? null : nodes, force: why ? [] : [[1, Math.abs(force[0]) / 1000]], die: Math.abs(force[1]) / 1000, why, rounds, unknowns: n, band: w, contact: touch.map((c) => ({ a: c.a, p: c.p.slice(), area: c.ar })) };
+    return { time: why ? 0 : 1, nodes: why ? null : nodes, force: why ? [] : [[1, Math.abs(force[0]) / 1000]], die: Math.abs(force[1]) / 1000, why, rounds, unknowns: n, band: w, contact: touch.map((c) => ({ a: c.a, p: c.p.slice(), f: c.f, area: c.ar })) };
   }
   return { step, cholesky, solveBand, near, gap };
 })();

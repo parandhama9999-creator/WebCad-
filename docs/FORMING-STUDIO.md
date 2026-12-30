@@ -52,19 +52,29 @@ Use this for every alloy that is not in the list, and for every decision: open *
 - Filling of closed cavities with flash; recesses, sockets and threads.
 - The formula for a billet in a container: it was only compared with one textbook example. For cold wire fill in *Wire held in the die*: 0 when the wire stands free (up to about 25 % reduction), otherwise the length that is held. That formula was compared with Cadora's own solver (cone of 15°, short land), not with a press.
 - Warm and hot forming: the effect of temperature is a rough estimate.
-- Stress in the tools as a result of the solver: the tools are rigid there.
-- Springback, and pressing of any solids of a drawing together. Up to v1.2.191 this was possible with programs that had to be installed separately; that option was taken out.
+- Pressing of any solids of a drawing together. Up to v1.2.191 this was possible with programs that had to be installed separately; that option was taken out.
 - Cracks and damage as a forecast.
 
 ## The head from PARTTOFORGE
 
-*Press the head* solves every blow of a cold headed part: extrusions of the shank and round cone preforms as turned bodies, the finish blow in 3D, with a hexagon or round head, with or without flange. `AUTOSTAGE` starts it by itself after the drawings. It runs with Cadora's own solver, in the desktop app and in the browser; nothing else has to be installed (one to four minutes). The metal is taken as rigid until it flows, so there is no springback. With the desktop app and CalculiX you can choose CalculiX under *Solver* to compare.
+*Press the head* solves every blow of a cold headed part: extrusions of the shank and round cone preforms as turned bodies, the finish blow in 3D, with a hexagon or round head, with or without flange. `AUTOSTAGE` starts it by itself after the drawings. It runs with Cadora's own solver, in the desktop app and in the browser; nothing else has to be installed (one to four minutes). The metal is taken as rigid until it flows. Stress in the tools, spring back and folds are worked out afterwards, see below.
 
 - Only one twelfth is solved (30 degrees, from the middle of a flat to an edge); the loads are given for the whole head. After every short step the head gets new, even elements.
-- The tools are stiff. The shank is held and takes no part. Folds, bending to one side, heat, springback and metal that flows into the shank are not seen.
+- The tools are stiff while the metal flows. The shank is held and takes no part. Bending to one side, heat and metal that flows into the shank are not seen.
 - **Read the load as a range.** It rises steeply in the last few hundredths of a millimetre, when the cavity closes. The page gives it at 95 % of the stroke and at its end. The end value depends on the mesh, on the contact stiffness and above all on how much metal there really is.
 - **Extrusions:** the load rises while the wire fills the die and the metal flows into the land, then falls as less wire rubs on the wall. The page gives the usual load on the way and the highest one. With coarse elements single steps jump by some ten percent. The wire that goes on to the next station is taken with an even hardness that is worked out from its reduction.
 - **A long wire that is held in the die needs far more load,** because it rubs on all of its length. The plan estimates that pressure (slab method, compared with the highest load of the solver in `webcad/tests/part-to-forge.test.js`: within 20 %) and marks a wire that would need more than about 2200 MPa on the punch.
 - Warm forging, a recess and open flash are not in the model; the page says so. A recess station has a load by rule of thumb only.
 - The 3D picture shows the calculated twelfth put together to the whole head; the grey shank is only drawn. Drag to turn, wheel to zoom, *cut open* for the inside, *Step* for all steps of both blows. The load graph shows the raw loads: the dips come from the new meshes. *Load as CSV* gives them as a table.
 - If a blow stops early, the page says how far it came. Do not use that load.
+
+### Stress in the tools, spring back, folds
+
+After the last blow the page goes on by itself, about ten seconds more, and shows a picture of the tools and a list with a state for each line.
+
+- **Stress in the tools:** the calculated pressure and rubbing of the metal are put on the punch or the extrusion die, a carbide insert shrunk into its steel ring. The page gives the highest tension in the carbide and its place, at the highest load and at 95 % of the stroke, and the stress of the ring. Carbide breaks by tension, not by pressure.
+- **The limits are assumed:** 1000 MPa tension for carbide under many blows, 1200 MPa for the ring. Ask your carbide supplier for the value of your grade.
+- **Inner corners** of the cavity are taken with a radius (3 % of the width across flats, at least 0.3 mm; the page names it). In a sharp corner the tension has no upper limit. A larger radius on the real tool gives less, a smaller one more.
+- **Spring back:** how much the head grows when the tools leave it, and how far the hexagon of the punch opens under the load. The sum is what the part comes out larger than the cavity across the flats. A first value for the correction of the punch, to be measured on a trial part.
+- **Folds:** the free surface is followed in every step. RISK: it closes on itself, or a notch sharper than 100 degrees of turn forms. WARN: more than 60 degrees. Folds smaller than an element (about 1 mm), and those of a wire that bends to one side, are not seen, so PASS is no proof.
+- **Not in it:** the heading die (the pressure of the held shank is not calculated), wear, stress left in the part, plastic flow of the ring. The bent tool does not change the flow of the metal. All of it rests on the load at the end of the blow, which is only a rough value.

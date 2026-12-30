@@ -227,7 +227,7 @@ const FeaHead = (() => {
       if (!done) { fails++; step *= 0.5; say({ way: s / stroke, failed: true, why }); continue; }
       if (done < 1 && left - done * dz < 0.35 * big && step > 0.008) { step *= 0.5; say({ way: s / stroke, again: true }); continue; }      // no tiny rest: its load would come out too low
       const next = moved(now, D, res.nodes); if (job.own && skew(next) < 5 && dz > 0.0045 * high) { step = (0.5 * dz) / high; say({ way: s / stroke, again: true }); continue; }      // the elements were bent too much in one go
-      b = next; for (const [t, kN] of res.force) if (t <= done + 1e-6) force.push([s + t * dz, kN * COPIES]); s += done * dz; frames.push({ way: s, body: b }); worst = skew(b); fails = 0; step = done > 0.999 ? Math.min(job.own ? 0.035 : 0.06, step * 1.25) : Math.max(0.008, step * 0.6);
+      b = next; for (const [t, kN] of res.force) if (t <= done + 1e-6) force.push([s + t * dz, kN * COPIES]); s += done * dz; frames.push({ way: s, body: b, ...(res.contact ? { touch: res.contact, rim: top - depth - s } : {}) }); worst = skew(b); fails = 0; step = done > 0.999 ? Math.min(job.own ? 0.035 : 0.06, step * 1.25) : Math.max(0.008, step * 0.6);
       say({ way: s / stroke, force: force.length ? force[force.length - 1][1] : 0, elements: now.nr * now.nz * (now.planes.length - 1), skew: worst, steps: n });
     }
     const last = renew(b, size, want, (t) => [punch(t).map(([r, z]) => [r, z + top - depth - s]), job.die || [[0, 0], [job.outer, 0]]], job.die ? 1.75 : 1, job.tail);
@@ -247,7 +247,7 @@ const FeaHead = (() => {
     return { corners: 2 * wide(last[lay], lo + gap, hi + gap), flats: 2 * wide(last[0], lo + gap, hi + gap), cavity: 2 * (q.hex ? hexR(q.size, q.edgeR || 0, SECTOR) : q.size / 2), flange: last.map((pl) => 2 * wide(pl, ...all)), strain: Math.max(...last.flatMap((pl) => pl.e)) };
   }
 
-  return { SECTOR, COPIES, MESH, conePunch, headPunch, hexR, blank, renew, volume, outline, skew, deck, moved, firstTouch, numbers, metal, room, blow, measure };
+  return { SECTOR, COPIES, MESH, evenly, fill, conePunch, headPunch, hexR, blank, renew, volume, outline, skew, deck, moved, firstTouch, numbers, metal, room, blow, measure };
 })();
 
 if (typeof module !== 'undefined') module.exports = FeaHead;

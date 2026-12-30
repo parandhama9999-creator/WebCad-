@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.193
+**After the blows are pressed, Cadora's own solver now gives the stress in the tools, the spring back of the head and folds in the surface.**
+
+- *Press the head* (*Auto Stages*, `PARTTOFORGE`) goes on by itself after the last blow. There is nothing to set and nothing to install.
+- **Stress in the tools:** highest tension in the carbide of cone punch, finish punch and extrusion die, with its place, and the stress of the shrink ring. A picture shows the tools cut open.
+- **Spring back:** how much higher and wider the head becomes outside the tools, how far the hexagon of the punch opens under the load, and how much larger the part comes out across the flats.
+- **Folds:** places where the free surface closes on itself or forms a sharp notch, with the point of the stroke.
+- All of it is in the report too. Each line has a state: PASS, WARN, RISK, or OPEN when it could not be worked out.
+- **What it does not know:** the heading die, wear, stress left in the part, folds smaller than about 1 mm and those of a wire that bends to one side. The limits of carbide and ring are assumed values. It was compared with exact formulas and another solver, not with a press: see `docs/FEA-VALIDATION.md`. Prove tools by a trial.
+
 ## v1.2.192
 **Simulation without settings: no choice of mesh and no programs from outside.**
 
