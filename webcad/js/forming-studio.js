@@ -549,7 +549,7 @@ const FormingStudio = (() => {
     { id: 'mold',     label: '3. Dies, Punch & Mold' },
     { id: 'press',    label: '4. Press & Friction' },
     { id: 'view2d',   label: '5. 2D Forming View' },
-    { id: 'view3d',   label: '6. 3D Preview & FEA' },
+    { id: 'view3d',   label: '6. 3D Preview & Simulation' },
     { id: 'report',   label: '7. Report & Export' },
   ];
 
@@ -1428,10 +1428,13 @@ const FormingStudio = (() => {
     document.body.appendChild(tip); cv.addEventListener('pointerdown', down, true); probe3D = () => { cv.removeEventListener('pointerdown', down, true); tip.remove(); };
   }
 
+  /* Programs from outside and their mesh are not offered in the app. The code stays for our own comparisons (see the tests), which set this before the page is opened. */
+  const outside = () => typeof window !== 'undefined' && window.CadoraOutsideSolver === true;
+
   function pageView3D() {
     const D = (typeof window !== 'undefined' && window.WebCADDesktop) || null;
     const FD = (typeof window !== 'undefined' && window.FeaDeck) || (typeof FeaDeck !== 'undefined' ? FeaDeck : null);
-    const hasBridge = Boolean(D && typeof D.feaDetect === 'function');
+    const hasBridge = Boolean(outside() && D && typeof D.feaDetect === 'function');
     const st = project.stages[clamp(activeStageIdx, 0, project.stages.length - 1)];
     const stageSum = calcMultiStage(project).stages[clamp(activeStageIdx, 0, project.stages.length - 1)];
 
@@ -1556,7 +1559,7 @@ const FormingStudio = (() => {
     const logBox = () => el('pre', { style: 'margin:8px 0 0;padding:6px;background:#0f172a;color:#e2e8f0;font:10.5px/1.35 monospace;border-radius:4px;max-height:110px;overflow:auto;' }, feaLog.slice(-12).join('\n'));
 
     const wrap = el('div', {}, [
-      el('h3', { class: 'fs-h3' }, '3D Assembly Preview & Nonlinear FEA (M1–M5)'),
+      el('h3', { class: 'fs-h3' }, '3D Assembly Preview & Simulation'),
       el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [
         el('div', { class: 'fs-card-t' }, 'Live 3D Motion & Exploded Tooling Video'),
         el('div', { class: 'fs-card-d' }, `Currently mapped ${project.tooling.length} solid(s). Launch ANIMATE / EXPLODEVIEW for exploded views and offline cadora-assembly.webm video export.`),
@@ -1566,7 +1569,18 @@ const FormingStudio = (() => {
           el('button', { onclick: syncSolidsFrom3D }, '↻ Refresh 3D Solids'),
         ]),
       ]),
-      el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [
+      !outside() ? el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [
+        el('div', { class: 'fs-card-t' }, 'Press a headed part by calculation'),
+        el('div', { class: 'fs-card-d' }, 'Auto Stages presses every blow of a cold headed part with the solver of Cadora. Nothing else has to be installed.'),
+        el('div', { class: 'fs-row', style: 'margin-top:6px;' }, [el('button', { id: 'fsToStages', class: 'fs-pri', onclick: () => { if (window.PartToForge) { closeModal(); window.PartToForge.openModal(); } } }, 'Open Auto Stages')]),
+      ]) : null,
+      !outside() ? el('div', { class: 'fs-card', style: 'cursor:default;' }, [
+        el('div', { class: 'fs-row' }, [el('label', {}, ['Stage ', el('select', { id: 'fsFeaStage', onchange: (e) => { activeStageIdx = +e.target.value; renderPage(); } },
+          project.stages.map((q, i) => el('option', { value: String(i), selected: i === activeStageIdx }, `${i + 1}: ${q.name}`)))])]),
+        el('div', { class: 'fs-lbl', style: 'margin-top:8px;' }, `Defects & Tool Life (Stage ${stageSum.index})`),
+        checkList(stageSum),
+      ]) : null,
+      !outside() ? null : el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [
         el('div', { class: 'fs-card-t' }, 'Tier 2 External FEA Setup (Gmsh + CalculiX ccx — User-Installed, Licence-Safe)'),
         el('div', { class: 'fs-card-d' }, hasBridge
           ? 'External CLI solvers run in isolated temp folders — zero GPL code bundled in Cadora. Install CalculiX (ccx) for 2D axisymmetric FEA and run the self-test once.'
@@ -1581,7 +1595,7 @@ const FormingStudio = (() => {
         ]) : null,
         feaSelfTest ? el('div', { class: `fs-banner ${feaSelfTest.ok ? 'pass' : 'risk'}`, style: 'margin-top:6px;margin-bottom:0;' }, feaSelfTest.text) : null,
       ]),
-      el('div', { class: 'fs-card', style: 'cursor:default;' }, [
+      !outside() ? null : el('div', { class: 'fs-card', style: 'cursor:default;' }, [
         el('div', { class: 'fs-card-t' }, 'Solve Nonlinear FEA (2D Axisym CAX4 / Full 3D Gmsh+ccx) & Deck Export'),
         el('div', { class: 'fs-row', style: 'margin-top:6px;' }, [
           el('label', {}, ['Mesh ', el('select', { onchange: (e) => { feaDensity = e.target.value; } }, ['coarse', 'medium', 'fine'].map((d) => el('option', { value: d, selected: feaDensity === d }, d)))]),

@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.192
+**Simulation without settings: no choice of mesh and no programs from outside.**
+
+- *Auto Stages* / `PARTTOFORGE`: the choices *Mesh* and *Solver* and *Export finishing blow .inp* are gone. *Press the head* always runs with Cadora's own solver.
+- *Forming Studio*, page 6: the set-up for CalculiX and Gmsh, the mesh choices and the `.inp` files are gone, and Cadora no longer looks for these programs. The page shows the motion of the tools, the checks of a stage and a button to *Auto Stages*.
+- **What is no longer possible with it:** the 2D stress picture of a single stage, springback, and pressing any solids of a drawing together. Cadora's own solver does not do these.
+
 ## v1.2.191
 **From the finished part to the forging sequence: `AUTOSTAGE` reads a STEP file or a PDF drawing, draws the stages and the tools, and presses every blow by calculation.**
 

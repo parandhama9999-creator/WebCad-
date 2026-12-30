@@ -44,14 +44,14 @@ const FormingChecks = (() => {
     const p = st.params, out = [], add = (id, title, status, text) => out.push({ id, title, status, text }), extrude = p.mode === 'extrude', f = fea && fea.key === stageKey(p) ? fea : null, part = f && f.reached < 0.999, mm = (v) => `${v.toFixed(2)} mm`;
     /* edge */
     if (extrude) add('edge', 'Edge filled', 'OPEN', 'Not looked at: there is no solver model for extrusion.');
-    else if (!f) add('edge', 'Edge filled', 'OPEN', 'Not looked at yet: run the 2D solver for this stage.');
+    else if (!f) add('edge', 'Edge filled', 'OPEN', 'Not looked at here. For a headed part, press the blows in Auto Stages.');
     else if (part) add('edge', 'Edge filled', 'OPEN', `The solver stopped at ${(f.reached * 100).toFixed(0)}% of the stroke: no statement about the finished part.`);
     else { const share = f.edgeGapMm / f.cylinderR; add('edge', 'Edge filled', share > 0.05 ? 'WARN' : 'PASS', `Between flat dies the metal stays ${mm(f.edgeGapMm)} away from the edge of a straight cylinder Ø${(2 * f.cylinderR).toFixed(2)} (Ø${(2 * f.faceR).toFixed(2)} at the dies, Ø${(2 * f.maxR).toFixed(2)} at the widest place).${share > 0.05 ? ' A sharp edge needs a closed die, with more load.' : ''} A cavity is not part of this model.`); }
     /* folds */
     const ratio = st.inL / st.inD, bend = (st.notes || []).some((n) => /buckling/i.test(n)) ? st.status : 'PASS';
     if (extrude) add('fold', 'Folds', 'OPEN', 'Not looked at for extrusion.');
     else if (bend === 'RISK') add('fold', 'Folds', 'RISK', `The free length is ${ratio.toFixed(2)} times the diameter: it can bend and fold over. The solver model is round and cannot show bending.`);
-    else if (!f || part) add('fold', 'Folds', bend === 'WARN' ? 'WARN' : 'OPEN', `Free length ${ratio.toFixed(2)} times the diameter${bend === 'WARN' ? ': it can bend and fold over in one blow.' : ': within the rule for this number of blows.'} The surface was not looked at yet: run the 2D solver.`);
+    else if (!f || part) add('fold', 'Folds', bend === 'WARN' ? 'WARN' : 'OPEN', `Free length ${ratio.toFixed(2)} times the diameter${bend === 'WARN' ? ': it can bend and fold over in one blow.' : ': within the rule for this number of blows.'} The surface is not looked at here.`);
     else add('fold', 'Folds', f.foldDeg >= 90 ? 'RISK' : f.foldDeg >= 45 || bend === 'WARN' ? 'WARN' : 'PASS', `Sharpest bend in the free surface ${f.foldDeg.toFixed(0)}°; ${mm(f.rolledMm)} of the side has rolled onto the die face.${bend === 'WARN' ? ` Free length ${ratio.toFixed(2)} times the diameter: it can bend, which this round model cannot show.` : ''} Folds smaller than an element (${mm(f.elementMm)}) are not seen.`);
     /* wear of the die face: the metal slides from the old rim to the new one; when extruding, the whole new length slides past */
     const slide = extrude ? st.outH : Math.max(0, (st.outD - st.inD) / 2), w = FP().archardWear(st.avgPressureMPa, slide, ASSUMED.dieHV, ASSUMED.wear).depthPer100kMm;

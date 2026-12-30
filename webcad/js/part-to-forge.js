@@ -303,7 +303,7 @@ const PartToForge = (() => {
     const feasibleCount = candidates.filter((c) => c.violations.length === 0).length;
 
     const warnings = [];
-    if (part.symmetryScore < 0.75) warnings.push('Part appears non-axisymmetric — manual 3D FEA & die engineer review required.');
+    if (part.symmetryScore < 0.75) warnings.push('Part appears non-axisymmetric — review by a die engineer required.');
     if (part.undercut.length) warnings.push(`The shank grows thicker again below ${part.undercut.join(' and ')}: this undercut is not in the blows, it has to be cut afterwards.`);
     if (part.recess) warnings.push('The recess is planned as a station of its own after the head. Its load is a rule of thumb, and the calculation of the blows does not know it.');
     if (feasibleCount === 0) warnings.push('No candidate met all constraints — increase press capacity or switch to warm forging.');
@@ -319,7 +319,7 @@ const PartToForge = (() => {
       candidates: candidates.slice(0, 8),
       feasibleCount,
       warnings,
-      disclaimer: 'A proposal by rules and formulas, not verified by a solver or a trial. Loads are for open flat dies: filling a closed cavity needs more. Radii, angles and gaps of the tools are usual start values. The ring of the die is taken with a yield strength of 1200 MPa. Check the critical stage with the solver and prove the tools with a trial.',
+      disclaimer: 'A proposal by rules and formulas, not verified by a solver or a trial. Loads are for open flat dies: filling a closed cavity needs more. Radii, angles and gaps of the tools are usual start values. The ring of the die is taken with a yield strength of 1200 MPa. Press the blows by calculation and prove the tools with a trial.',
     };
   }
 
@@ -342,7 +342,7 @@ const PartToForge = (() => {
 
   function reportHTML(res, sim) {
     const FT = getFT(), toolRows = FT ? FT.tools(res).map((t) => `<li>${esc(FT.words(t))}</li>`).join('') : '';
-    const simHtml = sim && FT && sim.key === FT.keyOf(res) ? `<h3>Head pressed step by step (solver: ${esc(sim.solver)}, ${esc(sim.mesh)} mesh)</h3><ul>${FT.told(sim, FT.headJob(res)).map((q) => `<li>${esc(q)}</li>`).join('')}</ul>` : '';
+    const simHtml = sim && FT && sim.key === FT.keyOf(res) ? `<h3>Head pressed step by step (calculated by ${esc(sim.solver)})</h3><ul>${FT.told(sim, FT.headJob(res)).map((q) => `<li>${esc(q)}</li>`).join('')}</ul>` : '';
     const rows = res.candidates.map((c, i) => `
       <tr${c === res.best ? ' style="background:#e0f2fe;font-weight:600;"' : ''}>
         <td>${i + 1}</td><td>Ø${c.dWire}</td><td>${c.lBlank} mm</td><td>${c.massG} g</td>
@@ -370,7 +370,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
   const V = () => (typeof window !== 'undefined' ? window.View3D : null);
   let modal = null;
   let part = sanitizePart(DEFAULT_PART);
-  let lastRes = null, chosen = 0, sim = null, simNote = '', simMesh = 'coarse', simWith = 'own', run = null, look = {}, origin = null, made = null, auto = true, trouble = '';
+  let lastRes = null, chosen = 0, sim = null, simNote = '', simWith = 'own', run = null, look = {}, origin = null, made = null, auto = true, trouble = '';
 
   function el(tag, attrs, children) {
     const node = document.createElement(tag);
@@ -444,15 +444,15 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
   /* everything in one go: the drawings at once, then every blow; the loads are written into the drawing when they are there */
   async function makeAll() { drawSheets(['sequence', 'layout', 'details']); if (!run && !getFT().headJob(lastRes).why) await runHead(); }
 
-  /* the head pressed with Cadora's own solver, or with CalculiX on the user's own computer to compare */
-  const bridge = () => { const D = typeof window !== 'undefined' ? window.WebCADDesktop : null; return D && D.feaRunCcx ? D : null; };
+  /* the head pressed with Cadora's own solver. Another one is not offered in the app: only our own comparisons (see the tests) set CadoraOutsideSolver */
+  const bridge = () => { const D = typeof window !== 'undefined' && window.CadoraOutsideSolver === true ? window.WebCADDesktop : null; return D && D.feaRunCcx ? D : null; };
   async function runHead() {
     const D = bridge(), FT = getFT(), res = lastRes, job = FT.headJob(res), own = simWith !== 'ccx' || !D; if (run || job.why) return;
     const me = run = { id: `ptf-${Date.now()}`, text: 'Starting...', stop: false, end: null }; sim = null; render();
     const solve = async (text) => { if (me.stop) throw new Error('cancelled'); const ask = (t, s) => D.feaRunCcx(me.id, t, s); return FT.answer(await (window.FeaSolve ? window.FeaSolve.ask(ask, text, 600) : ask(text, 600))); };
     try {
       const say = (q) => { me.text = `${q.blow}: ${(100 * q.way).toFixed(0)}% of the stroke${q.force ? `, ${q.force.toFixed(1)} kN` : ''}${q.failed ? ' (a step did not converge, trying a shorter one)' : ''}`; const n = modal && modal.querySelector('#ptfRun'); if (n) n.textContent = me.text; };
-      if (own) { const a = FT.apart(job, simMesh, say); me.end = a.stop; const s = await a.result; if (run !== me) return; sim = s; } else { const s = await FT.simulate(job, simMesh, solve, say); if (run !== me) return; sim = s; }
+      if (own) { const a = FT.apart(job, 'coarse', say); me.end = a.stop; const s = await a.result; if (run !== me) return; sim = s; } else { const s = await FT.simulate(job, 'coarse', solve, say); if (run !== me) return; sim = s; }
       simNote = '';
     } catch (e) { if (run === me) simNote = me.stop ? 'The calculation was cancelled.' : `The calculation failed: ${e && e.message ? e.message : e}`; } finally { if (run === me) { run = null; render(); if (sim) writeLoads(); } }
   }
@@ -472,7 +472,6 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     const FT = getFT(), D = bridge(), job = FT.headJob(lastRes), shown = sim && sim.key === job.key, lines = [];
     if (job.why) lines.push(el('div', { class: 'fs-card-d' }, `Not possible for this plan: ${job.why}.`));
     else lines.push(el('div', { class: 'fs-row' }, [
-      el('label', {}, ['Mesh ', el('select', { id: 'ptfMesh', disabled: Boolean(run), onchange: (e) => { simMesh = e.target.value; } }, [['coarse', 'Coarse'], ['medium', 'Medium (slower)']].map(([v, l]) => el('option', { value: v, selected: simMesh === v }, l)))]),
       D ? el('label', {}, ['Solver ', el('select', { id: 'ptfWith', disabled: Boolean(run), onchange: (e) => { simWith = e.target.value; } }, [['own', 'Cadora (built in)'], ['ccx', 'CalculiX (to compare)']].map(([v, l]) => el('option', { value: v, selected: simWith === v }, l)))]) : '',
       run ? el('button', { onclick: () => { run.stop = true; if (run.end) { run.end(); return; } try { Promise.resolve(D.feaCancel(run.id)).catch(() => {}); } catch (e) { /* already over */ } } }, 'Cancel') : el('button', { class: 'fs-pri', onclick: runHead }, 'Press the head'), el('span', { id: 'ptfRun' }, run ? run.text : ''),
     ]));
@@ -596,7 +595,6 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
           window.FormingStudio.openModal('view2d');
         }
       } }, 'Open in FORMINGSTUDIO'),
-      el('button', { title: b.finish.reduction > getFD().MAX_AXISYM_REDUCTION ? 'The 2D solver model was checked up to 75% height reduction' : 'The finishing blow between flat dies', disabled: b.finish.reduction > getFD().MAX_AXISYM_REDUCTION, onclick: () => downloadFile('cadora-finish-heading.inp', getFD().buildAxisymDeck(b.finish), 'text/plain') }, 'Export finishing blow .inp'),
       el('button', { onclick: () => downloadFile('cadora-forge-opt.csv', reportCSV(lastRes), 'text/csv;charset=utf-8') }, 'Export CSV'),
       el('button', { onclick: () => downloadFile('cadora-forge-opt.html', reportHTML(lastRes, sim), 'text/html;charset=utf-8') }, 'Export HTML'),
     ]));

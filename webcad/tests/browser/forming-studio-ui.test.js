@@ -10,6 +10,15 @@ let fails = 0; const eq = (n, a, b) => { const ok = JSON.stringify(a) === JSON.s
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] }), page = await b.newPage({ viewport: { width: 1280, height: 800 } }), errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.route('http://webcad.test/**', (r) => { const p = path.join(ROOT, decodeURIComponent(new URL(r.request().url()).pathname)); fs.existsSync(p) ? r.fulfill({ contentType: MIME[path.extname(p)] || 'application/octet-stream', body: fs.readFileSync(p) }) : r.fulfill({ status: 404 }); });
   await page.goto('http://webcad.test/index.html'); await page.waitForFunction(() => window.WebCAD && window.FormingStudio && typeof Commands !== 'undefined' && !!Commands.defs.FORMINGSTUDIO, null, { timeout: 60000 });
+  /* what the user sees, in the desktop app too: no mesh, no program from outside, and none is looked for */
+  await page.evaluate(() => { window.looked = 0; window.WebCADDesktop = Object.assign(window.WebCADDesktop || {}, { setDirty() {}, backup() {}, discardBackup() {}, feaDetect: async () => { window.looked++; return {}; } }); WebCAD.submit('FORMINGSTUDIO'); });
+  await page.waitForSelector('#formingModal'); await page.click('#fsNav button:has-text("3D Preview")'); await page.waitForTimeout(150);
+  eq('no mesh and no solver from outside is offered', await page.evaluate(() => { const m = document.querySelector('#formingModal'); return [/mesh|CalculiX|ccx|\.inp/i.test(m.innerText), m.querySelectorAll('#fsRemesh, #fsStroke3D').length, window.looked]; }), [false, 0, 0]);
+  eq('the checks of the stage are still there', [await page.locator('#fsMain .fs-checklist > div').count() > 4, await page.locator('#fsFeaStage option').count() > 0], [true, true]);
+  if (process.env.SHOT6) await page.locator('#formingModal').screenshot({ path: process.env.SHOT6 });
+  await page.click('#fsToStages'); await page.waitForSelector('#ptfModal'); eq('the way to the own solver', await page.locator('#formingModal').count(), 0); await page.evaluate(() => PartToForge.closeModal());
+  /* the comparison with programs from outside, for our own checks only */
+  await page.evaluate(() => { window.CadoraOutsideSolver = true; });
   await page.evaluate(() => {
     const tool = { found: true, path: '/x', version: '2.21' }; window.sent = []; window.peak = 100; window.until = 1;
     window.WebCADDesktop = Object.assign(window.WebCADDesktop || {}, { setDirty() {}, backup() {}, discardBackup() {}, feaDetect: async () => ({ ccx: tool, gmsh: tool, ready_axisym: true, ready_3d: true, threads: 2 }),

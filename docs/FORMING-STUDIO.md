@@ -2,8 +2,8 @@
 
 `FORMINGSTUDIO` estimates cold heading, upsetting and forward extrusion. It works at two levels:
 
-1. **Formulas**, always there, in the browser too: load, energy, die pressure, press use, bending, tool life.
-2. **A solver**, only in the desktop app and only when you install it yourself: CalculiX for round parts between flat dies (2D), and with Gmsh for the solids of a drawing (3D).
+1. **Formulas**: load, energy, die pressure, press use, bending, tool life.
+2. **Cadora's own solver**: it presses every blow of a headed part, see *The head from PARTTOFORGE*. No other program is needed, and there is no mesh to set.
 
 > **How far to trust it.** Nothing here replaces a trial. The biggest unknown is the material: the program uses typical curves, your bar has its own. What was compared with a real solver, how closely it agreed and where it failed is in [FEA-VALIDATION.md](FEA-VALIDATION.md). No result was compared with a real press.
 
@@ -16,7 +16,7 @@
 | 3 Dies, Punch & Mold | Interference of the shrink ring. For 3D: *Import 3D Solids* and give every solid its role. |
 | 4 Press & Friction | Up to five stages. Hardness is carried on from stage to stage; tick *Annealed before this stage* if it is taken away. |
 | 5 2D Forming View | Load, strain and stress along the stroke, defects and tool life. The coloured part is an illustration. |
-| 6 3D Preview & FEA | Solve a stage and look at the result. |
+| 6 3D Preview & Simulation | Motion and exploded view of the tools, the checks of a stage, and the way to *Auto Stages*. |
 | 7 Report & Export | Table, CSV, HTML, print. *Save to Drawing* keeps the study in the drawing. |
 
 ## Own material
@@ -39,7 +39,7 @@ Use this for every alloy that is not in the list, and for every decision: open *
 | PASS | Looked at, within the limit named in the line. |
 | WARN | Close to a limit. |
 | RISK | Beyond a limit. |
-| OPEN | **Not looked at.** Mostly: run the 2D solver for this stage. |
+| OPEN | **Not looked at.** This page does not calculate it. |
 
 - **Edge filled**: how far the metal stays away from the edge of a straight cylinder between flat dies. It does not say whether a closed cavity fills.
 - **Folds**: free length against diameter, and sharp bends in the solved surface. Bending to one side and folds smaller than an element are not seen.
@@ -47,59 +47,13 @@ Use this for every alloy that is not in the list, and for every decision: open *
 - **Carbide insert, shrink ring**: exact formulas for thick rings, with the punch pressure in the bore as upper limit. The number of strokes uses an assumed fatigue curve.
 - **Cracks inside the part are not checked.**
 
-## Installing the solvers
-
-Cadora does not contain CalculiX or Gmsh. They are separate programs with their own licences (GPL). Cadora starts them as programs of their own in a temporary folder. Get them only from their makers or from the package source of your system, and note the version you installed.
-
-**Linux (Debian, Ubuntu)**: this is what we tested, with CalculiX 2.21 and Gmsh 4.12.1:
-
-```
-sudo apt install calculix-ccx gmsh
-```
-
-**Windows**: *not tested by us.* Look for Windows programs on the pages of the makers, <http://www.calculix.de> and <https://gmsh.info>. Cadora looks in the folders of `PATH`, in `C:\Program Files\CalculiX` and in `C:\Program Files\Gmsh`. Keep the DLL files next to `ccx.exe`.
-
-**macOS**: *not tested by us.* Gmsh is on <https://gmsh.info>. For CalculiX there is a community package for Homebrew, <https://github.com/costerwi/homebrew-calculix>.
-
-If a program is not found, choose the file yourself on page 6 (*Set ccx Path*, *Set gmsh Path*). File names with a version in them, such as `ccx_2.22`, are only found this way.
-
-### Check the installation
-
-1. Page 6 shows both programs with their version.
-2. Press **Run Self-Test**. It presses a bar whose force is known exactly. *PASSED* means within 3 %. After *FAILED*, do not use this solver version.
-3. If you have Node.js and the source of Cadora: `node tools/run-fea-benchmarks.js` solves 44 cases and compares them.
-
-### What the computer needs
-
-Measured on four processor cores under Linux; other computers will differ.
-
-| Job | Time |
-|---|---|
-| 2D, coarse to fine mesh | 1 to 15 s |
-| 2D with a new mesh on the way | 10 to 30 s |
-| 3D bar between plates, coarse / medium | about 15 s / 50 s |
-| 3D heading die with bore and chamfer or rounded edge, coarse mesh | 5 to 20 minutes; with a finer mesh much longer, not tried to the end by us |
-
-A 3D job may run for up to four hours, then it is stopped. *Cancel* stops it at any time.
-
-## Reading a solver result
-
-- **Click in the section**: stress, plastic strain and movement at that place. **Path**: two clicks, and the values along the line.
-- **Hide below**: turns everything below the limit grey.
-- **Time steps** with *Play*; *Save Video* writes a WebM file.
-- **Show in 3D** and **Probe in 3D** put the part into the 3D view.
-- **New mesh when needed**: elements that have become too skew are replaced on the way. The log says how often. If it says that some elements are still too skew, do not trust the last part of the stroke.
-- **"22% apart"**: solver and formula differ by more than 10 %, mostly with much friction and a flat head. Plan with the higher load.
-- **"Stopped at 82 % of the stroke"**: the solver gave up. What you see is the part at 82 %, not the finished one.
-- **Safety factor**: yield of the soft bar against the stress. In metal that is being formed it is below 1; that is not a fault.
-- **Temperature**: worked out from the strain as if no heat were lost, so an upper limit.
-
 ## What it cannot do
 
 - Filling of closed cavities with flash; recesses, sockets and threads.
 - The formula for a billet in a container: it was only compared with one textbook example. For cold wire fill in *Wire held in the die*: 0 when the wire stands free (up to about 25 % reduction), otherwise the length that is held. That formula was compared with Cadora's own solver (cone of 15°, short land), not with a press.
 - Warm and hot forming: the effect of temperature is a rough estimate.
-- Stress in the tools from the 3D job: the tools are rigid there.
+- Stress in the tools as a result of the solver: the tools are rigid there.
+- Springback, and pressing of any solids of a drawing together. Up to v1.2.191 this was possible with programs that had to be installed separately; that option was taken out.
 - Cracks and damage as a forecast.
 
 ## The head from PARTTOFORGE
@@ -114,7 +68,3 @@ A 3D job may run for up to four hours, then it is stopped. *Cancel* stops it at 
 - Warm forging, a recess and open flash are not in the model; the page says so. A recess station has a load by rule of thumb only.
 - The 3D picture shows the calculated twelfth put together to the whole head; the grey shank is only drawn. Drag to turn, wheel to zoom, *cut open* for the inside, *Step* for all steps of both blows. The load graph shows the raw loads: the dips come from the new meshes. *Load as CSV* gives them as a table.
 - If a blow stops early, the page says how far it came. Do not use that load.
-
-## If CalculiX stops at the very beginning
-
-Every build of CalculiX brings its own equation solver. If a job ends within the first percent of the stroke, Cadora asks again with shorter steps, then with SPOOLES and then with the iterative solver, and keeps the one that works. Run the self-test on page 6 first: its second part has friction and shows such a fault.

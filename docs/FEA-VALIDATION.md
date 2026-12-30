@@ -1,5 +1,7 @@
 # Forming Studio: what was checked with a real solver
 
+> The app offers only Cadora's own solver. CalculiX and Gmsh, named below, were used by us for comparison; since v1.2.192 they are no longer an option in the app.
+
 The numbers below were solved by CalculiX. They are written by `node tools/run-fea-benchmarks.js --long --write`, never by hand.
 Run `node tools/run-fea-benchmarks.js` on your own computer after installing CalculiX: the same table must come out (the three heading dies only with `--long`, about 15 minutes). Without CalculiX the program says so and solves nothing.
 

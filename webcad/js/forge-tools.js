@@ -191,7 +191,7 @@ const ForgeTools = (() => {
       }
       g.restore(); g.fillStyle = '#111'; g.font = 'bold 12px system-ui'; g.textAlign = 'center'; g.fillText(name, cx, 15, col - 6);
     });
-    for (let i = 0; i < 120; i++) { g.fillStyle = colour(i / 120); g.fillRect(12 + i, h - 15, 1.5, 8); } g.fillStyle = '#111'; g.font = '11px system-ui'; g.textAlign = 'left'; g.fillText(`plastic strain 0 to ${max}${job.head.hex ? ' · left: middle of a flat, right: edge' : ''} · mesh ${sim.mesh}`, 140, h - 7);
+    for (let i = 0; i < 120; i++) { g.fillStyle = colour(i / 120); g.fillRect(12 + i, h - 15, 1.5, 8); } g.fillStyle = '#111'; g.font = '11px system-ui'; g.textAlign = 'left'; g.fillText(`plastic strain 0 to ${max}${job.head.hex ? ' · left: middle of a flat, right: edge' : ''}`, 140, h - 7);
   }
 
   /* ---------------- 3D picture: the whole head from its one twelfth, all steps of both blows ---------------- */
