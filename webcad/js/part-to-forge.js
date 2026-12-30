@@ -549,12 +549,12 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       el('label', { title: 'As soon as a part was read: all sheets are drawn and every blow is calculated' }, [el('input', { id: 'ptfAuto', type: 'checkbox', checked: auto, onchange: (e) => { auto = e.target.checked; } }), ' draw and press by itself']),
       el('label', {}, ['Material ', el('select', { onchange: (e) => { part.matKey = e.target.value; if (origin) origin.material = part.matKey; render(); } },
         matKeys.map((k) => el('option', { value: k, selected: part.matKey === k }, fm.DB[k].name)))]),
-      el('label', {}, ['Part ', el('select', { onchange: (e) => { setSize('partKind', e.target.value); if (e.target.value !== 'headed') setSize('shankL', 0); render(); } },
-        [['headed', 'Bolt / Screw'], ['nut', 'Nut (Hollow)'], ['sleeve', 'Sleeve / Bushing'], ['washer', 'Washer'], ['pin', 'Plain Pin']].map(([v, l]) => el('option', { value: v, selected: (part.partKind || 'headed') === v }, l)))]),
       el('label', {}, ['Head ', el('select', { onchange: (e) => { setSize('headShape', e.target.value); render(); } },
         [['round', 'Round / Cylinder'], ['hex', 'Hexagon (AF)'], ['bihex', '12-Point (Bihex)']].map(([v, l]) => el('option', { value: v, selected: part.headShape === v }, l)))]),
       el('label', {}, ['Mode ', el('select', { onchange: (e) => { part.processMode = e.target.value; if (e.target.value === 'warm' && part.tempC < 250) part.tempC = 650; render(); } },
         [['closed', 'Closed-Die Cold'], ['warm', 'Warm / Hot Forging'], ['open_flash', 'Open Flash']].map(([v, l]) => el('option', { value: v, selected: part.processMode === v }, l)))]),
+      el('label', {}, ['Part ', el('select', { onchange: (e) => { setSize('partKind', e.target.value); if (e.target.value !== 'headed') setSize('shankL', 0); render(); } },
+        [['headed', 'Bolt / Screw'], ['nut', 'Nut (Hollow)'], ['sleeve', 'Sleeve / Bushing'], ['washer', 'Washer'], ['pin', 'Plain Pin']].map(([v, l]) => el('option', { value: v, selected: (part.partKind || 'headed') === v }, l)))]),
     ]));
 
     body.appendChild(el('div', { class: 'fs-row', style: 'margin-bottom:6px;' }, [
