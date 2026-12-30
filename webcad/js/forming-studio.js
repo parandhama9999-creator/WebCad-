@@ -100,6 +100,7 @@ const FormingStudio = (() => {
   const matNote = (key) => (key === 'OWN' && Mats.DB.OWN ? Mats.ownNote() : MATERIALS[key] && MATERIALS[key].published ? '' : 'The K and n of this material are typical values that are not confirmed by a published source: decide only with the certificate of your bar.');
 
   const checksOf = () => { if (typeof window !== 'undefined' && window.FormingChecks) return window.FormingChecks; try { if (typeof require !== 'undefined') return require('./forming-checks.js'); } catch (e) { /* not there */ } return null; };
+  const shopOf = () => { if (typeof window !== 'undefined' && window.ShopCal) return window.ShopCal; try { if (typeof require !== 'undefined') return require('./shop-cal.js'); } catch (e) { /* not there */ } return null; };
 
   function sanitizeProject(raw) {
     const r = raw || {};
@@ -115,6 +116,8 @@ const FormingStudio = (() => {
       role: TOOLING_ROLES.includes(t.role) ? t.role : 'Unassigned',
       zOffset: clamp(num(t.zOffset, 0), -1000, 1000),
     })) : [];
+    const sc = shopOf();
+    const shopTrials = Array.isArray(r.shopTrials) && sc ? r.shopTrials.slice(0, 40).map(sc.sanitizeTrial) : [];
     return {
       name: String(r.name || 'Cadora Forming Study').slice(0, 80),
       template: TEMPLATES[r.template] ? r.template : 'twoBlow',
@@ -124,6 +127,7 @@ const FormingStudio = (() => {
       matKey,
       ownMat: r.ownMat || matKey === 'OWN' ? Mats.ownDef() : null,
       tempC: clamp(num(r.tempC, 20), -40, 1200),
+      kFactor: clamp(num(r.kFactor, 1.0), 0.5, 2.0),
       moldFit: {
         interferenceMm: clamp(num(mf.interferenceMm, 0.08), 0, 2),
         clearanceMm: clamp(num(mf.clearanceMm, 0.05), 0, 5),
@@ -131,6 +135,7 @@ const FormingStudio = (() => {
         cavityDepthMm: clamp(num(mf.cavityDepthMm, 18), 1, 500),
       },
       tooling,
+      shopTrials,
       stages: rawStages.map((s, i) => sanitizeStage(s, i)),
       feaSummary: checksOf() ? checksOf().clean(r.feaSummary) : [],      // a few numbers of each solved stage, never the mesh
     };
@@ -332,9 +337,10 @@ const FormingStudio = (() => {
         wire: st.wire,
         friction: st.friction,
       };
-      const curve = calcForceCurve(stepParams, 32);
+      const kCal = Number.isFinite(proj.kFactor) && proj.kFactor > 0 ? proj.kFactor : 1.0;
+      const curve = calcForceCurve(stepParams, 32).map((c) => kCal === 1.0 ? c : { ...c, forceKN: c.forceKN * kCal });
       const end = calcStep(stepParams, 1);
-      const peakForceKN = curve.reduce((m, c) => Math.max(m, c.forceKN), end.peakForceKN);
+      const peakForceKN = curve.reduce((m, c) => Math.max(m, c.forceKN), end.peakForceKN * kCal);
       const utilPct = (peakForceKN / Math.max(1, st.capacityKN)) * 100;
       const stageUpset = seg.l / Math.max(0.5, seg.d);
       let status = 'PASS';
@@ -1422,7 +1428,16 @@ const FormingStudio = (() => {
     const down = (e) => {
       if (e.button !== 0) return; const h = V().probeFeaAt(e.clientX, e.clientY); tip.style.display = h ? 'block' : 'none'; if (!h) return;
       e.preventDefault(); e.stopPropagation();
-      tip.textContent = `Stress ${h.mises.toFixed(1)} MPa\nPlastic strain ${h.peeq.toFixed(3)}\nMoved ${h.disp.toFixed(3)} mm\nYield / stress ${h.safety.toFixed(2)}\nx ${h.point[0].toFixed(2)}  y ${h.point[1].toFixed(2)}  z ${h.point[2].toFixed(2)}`;
+      tip.textContent = [
+        `Stress ${h.mises.toFixed(1)} MPa`,
+        `Plastic strain ${h.peeq.toFixed(3)}`,
+        h.temp != null ? `Temp ${h.temp.toFixed(1)} °C` : null,
+        h.damage != null ? `Damage ${(h.damage * 100).toFixed(1)}%` : null,
+        h.hv != null ? `Hardness ${Math.round(h.hv)} HV` : null,
+        `Moved ${h.disp.toFixed(3)} mm`,
+        `Yield / stress ${h.safety.toFixed(2)}`,
+        `x ${h.point[0].toFixed(2)}  y ${h.point[1].toFixed(2)}  z ${h.point[2].toFixed(2)}`,
+      ].filter(Boolean).join('\n');
       const b = tip.getBoundingClientRect(); tip.style.left = `${Math.min(e.clientX + 14, window.innerWidth - b.width - 6)}px`; tip.style.top = `${Math.min(e.clientY + 14, window.innerHeight - b.height - 6)}px`;
     };
     document.body.appendChild(tip); cv.addEventListener('pointerdown', down, true); probe3D = () => { cv.removeEventListener('pointerdown', down, true); tip.remove(); };
@@ -1574,6 +1589,57 @@ const FormingStudio = (() => {
         el('div', { class: 'fs-card-d' }, 'Auto Stages presses every blow of a cold headed part with the solver of Cadora. Nothing else has to be installed.'),
         el('div', { class: 'fs-row', style: 'margin-top:6px;' }, [el('button', { id: 'fsToStages', class: 'fs-pri', onclick: () => { if (window.PartToForge) { closeModal(); window.PartToForge.openModal(); } } }, 'Open Auto Stages')]),
       ]) : null,
+      !outside() ? (() => {
+        const PTF = typeof window !== 'undefined' ? window.PartToForge : null;
+        const FT = typeof window !== 'undefined' ? window.ForgeTools : null;
+        const pack = PTF && PTF.getLastSim && PTF.getLastSim();
+        if (!pack || !pack.sim || !FT || !FT.toView3DSurface) return null;
+        const steps = FT.steps(pack.sim); if (!steps.length) return null;
+        if (feaFrame >= steps.length) feaFrame = steps.length - 1;
+        const pushOwn3D = () => {
+          if (!V() || typeof V().setFeaMesh !== 'function') return false;
+          const fld = ['temp', 'damage', 'hv', 'disp'].includes(feaField) ? feaField : 'strain';
+          const S = FT.toView3DSurface(pack.sim, pack.job, { step: feaFrame, open: true, field: fld });
+          if (!S) return false;
+          const lo = fld === 'temp' ? Math.max(20, (pack.job.tempC || 20) - 20) : fld === 'hv' ? 80 : 0;
+          const hi = fld === 'temp' ? Math.max(100, ...pack.sim.runs.map((r) => r.maxTempC || 100)) : fld === 'damage' ? 1.0 : fld === 'hv' ? 350 : 2.0;
+          return V().setFeaMesh(S, { values: S.values, lo, hi, cut: feaCut > 0 ? lo + feaCut * (hi - lo) : -Infinity, deformScale: feaScale, yieldMPa: S.yieldMPa, clipAxis: feaClipAxis, clipFrac: feaClipFrac });
+        };
+        const cvPath = el('canvas', { id: 'fsOwnPathCv', width: 320, height: 120, class: 'fs-cv', style: 'margin-top:6px;' });
+        const stepTxt = el('span', { class: 'fs-stat' }, `Step ${feaFrame + 1}/${steps.length} · ${steps[feaFrame].name}`);
+        const paintOwnPath = () => {
+          const body = steps[feaFrame].body, rMax = Math.max(5, ...body.planes[0].p.map((q) => q[0])), zMid = 0.5 * Math.max(4, ...body.planes[0].p.map((q) => q[1]));
+          const P = FT.sectionPath(pack.sim, pack.job, feaFrame, [0, zMid], [rMax, zMid]);
+          const fld = feaField === 'temp' ? 'temp' : feaField === 'damage' ? 'damage' : feaField === 'hv' ? 'hv' : 'peeq';
+          const ctx = cvPath.getContext('2d'), w = cvPath.width, h = cvPath.height, vals = P.map((p) => (p.at ? p.at[fld] : null)), ok = vals.filter((x) => x != null);
+          ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, w, h); ctx.font = '10px system-ui'; ctx.fillStyle = '#94a3b8';
+          if (!ok.length) { ctx.fillText('No data on radial path.', 10, h / 2); return; }
+          const L = P[P.length - 1].s || 1, top = Math.max(...ok) * 1.1 || 1, pad = { l: 40, r: 8, t: 18, b: 18 }, pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+          ctx.strokeStyle = '#334155'; ctx.strokeRect(pad.l, pad.t, pw, ph); ctx.fillText(top.toFixed(2), 4, pad.t + 8); ctx.fillText(`${fld.toUpperCase()} radial path`, pad.l + 4, 12);
+          ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.beginPath(); let on = false;
+          P.forEach((p, i) => { if (vals[i] == null) { on = false; return; } const x = pad.l + (p.s / L) * pw, y = pad.t + (1 - vals[i] / top) * ph; if (on) ctx.lineTo(x, y); else ctx.moveTo(x, y); on = true; }); ctx.stroke();
+        };
+        setTimeout(paintOwnPath, 0);
+        return el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [
+          el('div', { class: 'fs-card-t' }, `3D View & Post-Processing — ${pack.job.name || 'Headed Part'}`),
+          el('div', { class: 'fs-row', style: 'margin-top:6px;flex-wrap:wrap;gap:6px;' }, [
+            el('select', { onchange: (e) => { feaField = e.target.value; paintOwnPath(); if (V() && V().hasFeaMesh && V().hasFeaMesh()) pushOwn3D(); } }, [
+              ['peeq', 'Plastic Strain (PEEQ)'], ['temp', 'Temperature °C'], ['damage', 'Ductile Damage'], ['hv', 'Hardness HV'], ['disp', 'Radial Spread'],
+            ].map(([v, l]) => el('option', { value: v, selected: feaField === v }, l))),
+            el('select', { onchange: (e) => { feaClipAxis = e.target.value; if (V() && V().hasFeaMesh && V().hasFeaMesh()) pushOwn3D(); } }, ['off', 'x', 'y', 'z'].map((ax) => el('option', { value: ax, selected: feaClipAxis === ax }, `Slice ${ax.toUpperCase()}`))),
+            el('input', { type: 'range', min: '0', max: '100', value: String(Math.round(feaClipFrac * 100)), style: 'width:74px;', oninput: (e) => { feaClipFrac = +e.target.value / 100; if (V() && V().hasFeaMesh && V().hasFeaMesh()) pushOwn3D(); } }),
+            el('label', {}, ['Hide below ', el('input', { type: 'range', min: '0', max: '95', value: String(Math.round(feaCut * 100)), style: 'width:74px;', oninput: (e) => { feaCut = +e.target.value / 100; if (V() && V().hasFeaMesh && V().hasFeaMesh()) pushOwn3D(); } })]),
+            el('button', { class: 'fs-pri', onclick: async () => { let ok = pushOwn3D(); if (!ok && V() && V().setView) { V().setView('SW Isometric'); for (let i = 0; i < 40 && !ok; i++) { await new Promise((r) => setTimeout(r, 80)); ok = pushOwn3D(); } } if (ok && V().zoomFeaMesh) V().zoomFeaMesh(); } }, 'Show in 3D'),
+            el('button', { class: probe3D ? 'fs-tab on' : '', onclick: () => { if (!V() || !V().hasFeaMesh || !V().hasFeaMesh()) pushOwn3D(); toggleProbe3D(); renderPage(); } }, 'Probe in 3D'),
+            el('button', { onclick: () => { if (probe3D) toggleProbe3D(); if (V() && V().clearFeaMesh) V().clearFeaMesh(); renderPage(); } }, 'Clear 3D'),
+          ]),
+          el('div', { class: 'fs-row', style: 'margin-top:6px;' }, [
+            el('label', {}, ['Time step ', el('input', { id: 'fsOwnStep', type: 'range', min: '0', max: String(steps.length - 1), value: String(feaFrame), style: 'width:150px;', oninput: (e) => { feaFrame = +e.target.value; stepTxt.textContent = `Step ${feaFrame + 1}/${steps.length} · ${steps[feaFrame].name}`; paintOwnPath(); if (V() && V().hasFeaMesh && V().hasFeaMesh()) pushOwn3D(); } })]),
+            stepTxt,
+          ]),
+          cvPath,
+        ]);
+      })() : null,
       !outside() ? el('div', { class: 'fs-card', style: 'cursor:default;' }, [
         el('div', { class: 'fs-row' }, [el('label', {}, ['Stage ', el('select', { id: 'fsFeaStage', onchange: (e) => { activeStageIdx = +e.target.value; renderPage(); } },
           project.stages.map((q, i) => el('option', { value: String(i), selected: i === activeStageIdx }, `${i + 1}: ${q.name}`)))])]),
@@ -1735,6 +1801,47 @@ disabled: feaBusy || !(feaTools && feaTools.ready_3d),
         el('summary', { style: 'cursor:pointer;font-size:12px;' }, [`Stage ${st.index}: ${st.name} `, el('span', { class: `fs-badge ${checksOf().worst(checksOf().all({ stages: [st] }, project)[0].checks).toLowerCase()}` }, checksOf().worst(checksOf().all({ stages: [st] }, project)[0].checks))]),
         checkList(st),
       ])),
+      (() => {
+        const sc = shopOf(); if (!sc) return null;
+        const trials = project.shopTrials || [], st0 = sum.stages[sum.stages.length - 1] || {};
+        const cal = sc.calibrate(trials, project.matKey);
+        const inpLbl = el('input', { id: 'fsCalLabel', type: 'text', placeholder: 'Lot / Trial #', style: 'width:110px;' });
+        const inpLoad = el('input', { id: 'fsCalLoad', type: 'number', step: '0.5', placeholder: 'Meas. kN', style: 'width:82px;' });
+        const inpFlg = el('input', { id: 'fsCalFlange', type: 'number', step: '0.05', placeholder: 'Flange Ø mm', style: 'width:82px;' });
+        const inpOut = el('select', { id: 'fsCalOut' }, sc.OUTCOMES.map((o) => el('option', { value: o }, o)));
+        return el('div', { class: 'fs-card', style: 'margin-top:10px;cursor:default;' }, [
+          el('div', { class: 'fs-card-t' }, `Shop Trial Calibration & Press Benchmarks (kFactor ${project.kFactor || 1.0}×)`),
+          el('div', { class: 'fs-card-d' }, cal.summary),
+          el('div', { class: 'fs-row', style: 'margin-top:6px;flex-wrap:wrap;gap:6px;' }, [
+            inpLbl, inpLoad, inpFlg, inpOut,
+            el('button', { class: 'fs-pri', onclick: () => {
+              const t = sc.sanitizeTrial({
+                label: inpLbl.value || `Trial ${trials.length + 1}`,
+                partName: project.name, matKey: project.matKey, wireD: project.d0, blankL: project.l0,
+                measuredLoadKN: num(inpLoad.value, 0), predictedLoadKN: +(st0.peakForceKN || 0).toFixed(1),
+                measuredFlangeD: num(inpFlg.value, 0), friction: st0.params ? st0.params.friction : 0.1,
+                outcome: inpOut.value,
+              });
+              project.shopTrials = [...trials, t].slice(-40); renderPage();
+            } }, 'Record Trial'),
+            cal.count > 0 ? el('button', { onclick: () => { project.kFactor = cal.kFactor; if (cal.recommendedMu != null && project.stages.length) project.stages[project.stages.length - 1].friction = cal.recommendedMu; renderPage(); } }, `Apply kFactor ${cal.kFactor}×`) : null,
+            project.kFactor !== 1.0 ? el('button', { onclick: () => { project.kFactor = 1.0; renderPage(); } }, 'Reset 1.0×') : null,
+            trials.length ? el('button', { onclick: () => downloadFile('cadora-shop-trials.csv', sc.toCSV(trials), 'text/csv;charset=utf-8') }, 'Trials CSV') : null,
+          ]),
+          trials.length ? el('table', { class: 'fs-tbl', style: 'margin-top:8px;' }, [
+            el('thead', {}, el('tr', {}, ['Trial', 'Meas. kN', 'Pred. kN', 'Delta', 'kFactor', 'μ rec', 'Outcome', 'Fit'].map((h) => el('th', {}, h)))),
+            el('tbody', {}, trials.map((tr) => {
+              const cmp = sc.compare(tr);
+              return el('tr', {}, [
+                el('td', {}, tr.label), el('td', {}, String(tr.measuredLoadKN)), el('td', {}, String(tr.predictedLoadKN)),
+                el('td', {}, cmp.loadErrPct == null ? '—' : `${cmp.loadErrPct > 0 ? '+' : ''}${cmp.loadErrPct}%`),
+                el('td', {}, `${cmp.kFactor}×`), el('td', {}, String(cmp.recommendedMu)),
+                el('td', {}, tr.outcome), el('td', {}, el('span', { class: `fs-badge ${cmp.status.toLowerCase()}` }, cmp.tag)),
+              ]);
+            })),
+          ]) : null,
+        ]);
+      })(),
       el('div', { class: 'fs-row', style: 'margin-top:10px;flex-wrap:wrap;' }, [
         el('button', { class: 'fs-pri', onclick: () => downloadFile('cadora-forming-report.csv', reportCSV(project, sum), 'text/csv;charset=utf-8') }, 'Export CSV'),
         el('button', { class: 'fs-pri', onclick: () => downloadFile('cadora-forming-report.html', reportHTML(project, sum), 'text/html;charset=utf-8') }, 'Export HTML Report'),
@@ -1750,17 +1857,199 @@ disabled: feaBusy || !(feaTools && feaTools.ready_3d),
     ]);
   }
 
+  let vpMode = 'auto', vpTurn = 0.62, vpTilt = 0.42, vpZoom = 1.0, vpMax = false;
+  function effectiveVpMode() {
+    if (vpMode !== 'auto') return vpMode;
+    if (activePage === 'mold') return 'exploded';
+    if (activePage === 'view2d' || activePage === 'report') return 'flow2d';
+    return 'cutaway';
+  }
+  function drawIsoAssembly(ctx, w, h, sum, exploded) {
+    ctx.fillStyle = '#0b1220'; ctx.fillRect(0, 0, w, h);
+    const st = sum.stages[clamp(activeStageIdx, 0, sum.stages.length - 1)];
+    const rSlug = Math.max(2, project.d0 / 2), hSlug = Math.max(6, st.inL || project.l0);
+    const rIns = Math.max(rSlug + 3, rSlug * 1.6), rRing = Math.max(rIns + 4, rSlug * 2.5);
+    const totH = hSlug * 2.3 + (exploded ? 26 : 6);
+    const sc = Math.min((w - 110) / (2.5 * rRing), (h - 90) / (totH * Math.cos(vpTilt) + 2 * rRing * Math.abs(Math.sin(vpTilt)))) * vpZoom;
+    const ca = Math.cos(vpTurn), sa = Math.sin(vpTurn), cb = Math.cos(vpTilt), sb = Math.sin(vpTilt);
+    const P = (x, y, z) => {
+      const u = x * ca - y * sa, v = x * sa + y * ca;
+      return [w * 0.46 + u * sc, h * 0.56 - (z * cb - v * sb) * sc];
+    };
+    /* subtle isometric reference grid */
+    ctx.strokeStyle = 'rgba(148,163,184,0.14)'; ctx.lineWidth = 1;
+    const gLim = rRing * 1.6, gStep = gLim / 4, gZ = -hSlug * 0.72;
+    for (let g = -4; g <= 4; g++) {
+      ctx.beginPath(); ctx.moveTo(...P(-gLim, g * gStep, gZ)); ctx.lineTo(...P(gLim, g * gStep, gZ)); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(...P(g * gStep, -gLim, gZ)); ctx.lineTo(...P(g * gStep, gLim, gZ)); ctx.stroke();
+    }
+    const drawCylCut = (rIn, rOut, z0, z1, fillSide, fillCut, fillTop, stroke) => {
+      const N = 30, th0 = 0.35 * Math.PI, th1 = 1.85 * Math.PI;
+      const ringPts = (r, z) => Array.from({ length: N + 1 }, (_, i) => { const a = th0 + ((th1 - th0) * i) / N; return P(r * Math.cos(a), r * Math.sin(a), z); });
+      const topOut = ringPts(rOut, z1), botOut = ringPts(rOut, z0), topIn = rIn > 0 ? ringPts(rIn, z1) : null, botIn = rIn > 0 ? ringPts(rIn, z0) : null;
+      ctx.lineWidth = 1; ctx.strokeStyle = stroke;
+      /* outer shell */
+      ctx.fillStyle = fillSide; ctx.beginPath();
+      topOut.forEach((pt, i) => (i ? ctx.lineTo(...pt) : ctx.moveTo(...pt)));
+      for (let i = N; i >= 0; i--) ctx.lineTo(...botOut[i]);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      /* top annulus or cap */
+      ctx.fillStyle = fillTop; ctx.beginPath();
+      topOut.forEach((pt, i) => (i ? ctx.lineTo(...pt) : ctx.moveTo(...pt)));
+      if (topIn) { for (let i = N; i >= 0; i--) ctx.lineTo(...topIn[i]); } else ctx.lineTo(...P(0, 0, z1));
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      /* two cutaway section planes */
+      for (const a of [th0, th1]) {
+        ctx.fillStyle = fillCut; ctx.beginPath();
+        ctx.moveTo(...P(rIn * Math.cos(a), rIn * Math.sin(a), z0));
+        ctx.lineTo(...P(rOut * Math.cos(a), rOut * Math.sin(a), z0));
+        ctx.lineTo(...P(rOut * Math.cos(a), rOut * Math.sin(a), z1));
+        ctx.lineTo(...P(rIn * Math.cos(a), rIn * Math.sin(a), z1));
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+      if (rIn > 0) {
+        ctx.fillStyle = '#334155'; ctx.beginPath();
+        topIn.forEach((pt, i) => (i ? ctx.lineTo(...pt) : ctx.moveTo(...pt)));
+        for (let i = N; i >= 0; i--) ctx.lineTo(...botIn[i]);
+        ctx.closePath(); ctx.fill();
+      }
+    };
+    const gap = exploded ? hSlug * 0.65 : 0;
+    /* coaxial centerline & alignment rings in exploded mode */
+    if (exploded) {
+      ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = '#f472b6'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(...P(0, 0, -hSlug * 1.1)); ctx.lineTo(...P(0, 0, hSlug * 2.1)); ctx.stroke();
+      ctx.restore();
+      ctx.strokeStyle = '#34d399'; ctx.lineWidth = 1.5;
+      for (const rz of [[rIns * 0.72, hSlug * 0.75], [rIns * 0.9, 0.25 * hSlug], [rSlug * 0.95, -hSlug * 0.1]]) {
+        ctx.beginPath();
+        for (let i = 0; i <= 32; i++) { const a = (i / 32) * Math.PI * 2; const pt = P(rz[0] * Math.cos(a), rz[0] * Math.sin(a), rz[1]); if (i) ctx.lineTo(...pt); else ctx.moveTo(...pt); }
+        ctx.stroke();
+      }
+    }
+    const zDie0 = -hSlug * 0.65, zDie1 = hSlug * 0.35;
+    drawCylCut(rSlug * 0.9, rRing, zDie0, zDie1 * 0.85, '#334155', '#475569', '#64748b', '#94a3b8'); /* Shrink Ring */
+    drawCylCut(rSlug * 0.98, rIns, zDie0 + 0.5, zDie1, '#2563eb', '#3b82f6', '#60a5fa', '#93c5fd'); /* Die Insert */
+    drawCylCut(0, rSlug * 0.42, zDie0 - hSlug * 0.25 - gap * 0.4, zDie0 + hSlug * 0.32 - gap * 0.4, '#0891b2', '#06b6d4', '#22d3ee', '#a5f3fc'); /* Ejector */
+    drawCylCut(0, rSlug, 0, hSlug * 0.85, '#ea580c', '#f97316', '#fb923c', '#fed7aa'); /* Workpiece Billet */
+    drawCylCut(0, rIns * 0.78, hSlug * 0.88 + gap, hSlug * 1.48 + gap, '#64748b', '#94a3b8', '#cbd5e1', '#f1f5f9'); /* Upper Punch */
+    /* callout labels (right side) */
+    const callouts = [
+      ['Upper Punch', P(rIns * 0.78, 0, hSlug * 1.22 + gap), '#e2e8f0'],
+      [`Billet Slug (Ø${project.d0}×${hSlug.toFixed(1)})`, P(rSlug, 0, hSlug * 0.45), '#fdba74'],
+      ['Lower Die Insert', P(rIns, 0, zDie1 * 0.65), '#93c5fd'],
+      [`Shrink Ring (Δr ${project.moldFit.interferenceMm})`, P(rRing, 0, zDie0 * 0.3), '#cbd5e1'],
+      ['Ejector Pin', P(rSlug * 0.4, 0, zDie0 - gap * 0.4), '#67e8f9'],
+    ];
+    ctx.font = '11px system-ui'; ctx.textAlign = 'left';
+    callouts.forEach(([txt, pt], idx) => {
+      const lx = w - 148, ly = 44 + idx * 42;
+      ctx.strokeStyle = 'rgba(226,232,240,0.45)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(pt[0], pt[1]); ctx.lineTo(lx - 10, ly); ctx.lineTo(lx - 4, ly); ctx.stroke();
+      ctx.fillStyle = callouts[idx][2]; ctx.beginPath(); ctx.arc(pt[0], pt[1], 2.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillText(txt, lx, ly + 4);
+    });
+    /* XYZ triad bottom-left */
+    const o = P(-rRing * 1.15, -rRing * 0.85, zDie0), ox = P(-rRing * 1.15 + rSlug * 0.8, -rRing * 0.85, zDie0), oy = P(-rRing * 1.15, -rRing * 0.85 + rSlug * 0.8, zDie0), oz = P(-rRing * 1.15, -rRing * 0.85, zDie0 + rSlug * 0.8);
+    [['X', ox, '#ef4444'], ['Y', oy, '#22c55e'], ['Z', oz, '#3b82f6']].forEach(([l, p, c]) => {
+      ctx.strokeStyle = c; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(...o); ctx.lineTo(...p); ctx.stroke();
+      ctx.fillStyle = c; ctx.fillText(l, p[0] + 3, p[1] + 3);
+    });
+    if (exploded) {
+      ctx.fillStyle = 'rgba(15,23,42,0.86)'; ctx.strokeStyle = '#334155'; ctx.fillRect(w - 150, 8, 140, 22); ctx.strokeRect(w - 150, 8, 140, 22);
+      ctx.fillStyle = '#34d399'; ctx.font = 'bold 10.5px system-ui'; ctx.fillText('Align Mode: Coaxial Z', w - 142, 23);
+    }
+  }
+  function drawFlow2DStudio(ctx, w, h, sum) {
+    ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, w, h);
+    /* Top stage strip */
+    const stripH = 68, colW = w / Math.max(1, sum.stages.length);
+    ctx.fillStyle = '#131c2e'; ctx.fillRect(0, 0, w, stripH);
+    ctx.strokeStyle = '#334155'; ctx.beginPath(); ctx.moveTo(0, stripH); ctx.lineTo(w, stripH); ctx.stroke();
+    sum.stages.forEach((st, idx) => {
+      const cx = colW * (idx + 0.5), on = idx === activeStageIdx;
+      ctx.fillStyle = on ? 'rgba(2,132,199,0.22)' : 'rgba(30,41,59,0.6)';
+      ctx.strokeStyle = on ? '#38bdf8' : '#334155'; ctx.fillRect(colW * idx + 4, 4, colW - 8, stripH - 8); ctx.strokeRect(colW * idx + 4, 4, colW - 8, stripH - 8);
+      const bw = clamp(st.outD * 0.9, 12, Math.min(48, colW - 22)), bh = clamp(st.outH * 0.75, 10, 32);
+      ctx.fillStyle = '#60a5fa'; ctx.fillRect(cx - bw / 2, 12 + (34 - bh) / 2, bw, bh);
+      ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 10px system-ui'; ctx.textAlign = 'center';
+      ctx.fillText(`St.${st.index} ${st.peakForceKN.toFixed(0)} kN`, cx, stripH - 8);
+    });
+    ctx.textAlign = 'left';
+    /* Main axisymmetric cross-section with Jet gradient, hatched carbide punch/die & white grain-flow fibers */
+    const st = sum.stages[clamp(activeStageIdx, 0, sum.stages.length - 1)];
+    const rOut = Math.max(4, st.outD / 2), hPart = Math.max(4, st.outH), cy0 = h - 42, sc = Math.min((w * 0.45) / rOut, (h - stripH - 85) / hPart);
+    const pw = rOut * sc, ph = hPart * sc, ax = w * 0.24;
+    const gr = ctx.createLinearGradient(ax, cy0, ax + pw, cy0 - ph);
+    gr.addColorStop(0, '#1d4ed8'); gr.addColorStop(0.35, '#06b6d4'); gr.addColorStop(0.7, '#eab308'); gr.addColorStop(1, '#ef4444');
+    ctx.fillStyle = gr; ctx.fillRect(ax, cy0 - ph, pw, ph);
+    /* White grain-flow fibers curving outward into upset zone */
+    ctx.strokeStyle = 'rgba(255,255,255,0.78)'; ctx.lineWidth = 1.2;
+    for (let f = 1; f <= 6; f++) {
+      const fr = f / 7;
+      ctx.beginPath(); ctx.moveTo(ax + pw * fr * 0.65, cy0);
+      ctx.bezierCurveTo(ax + pw * fr * 0.68, cy0 - ph * 0.45, ax + pw * fr * 0.95, cy0 - ph * 0.72, ax + pw * fr, cy0 - ph);
+      ctx.stroke();
+    }
+    /* Hatched Punch (top) & Die (bottom) */
+    ctx.fillStyle = '#475569'; ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1;
+    ctx.fillRect(ax - 10, cy0 - ph - 28, pw + 34, 28); ctx.strokeRect(ax - 10, cy0 - ph - 28, pw + 34, 28);
+    ctx.fillRect(ax - 10, cy0, pw + 44, 24); ctx.strokeRect(ax - 10, cy0, pw + 44, 24);
+    /* Vertical Jet Colorbar */
+    const lx = ax + pw + 56, ly = stripH + 28, lh = Math.max(90, h - stripH - 76);
+    const cg = ctx.createLinearGradient(0, ly + lh, 0, ly);
+    cg.addColorStop(0, '#1d4ed8'); cg.addColorStop(0.35, '#06b6d4'); cg.addColorStop(0.7, '#eab308'); cg.addColorStop(1, '#ef4444');
+    ctx.fillStyle = cg; ctx.fillRect(lx, ly, 12, lh);
+    ctx.fillStyle = '#cbd5e1'; ctx.font = '10px system-ui'; ctx.fillText('Strain', lx - 6, ly - 10);
+    const mStr = Math.max(0.4, st.maxStrain);
+    [0, 0.5, 1].forEach((f) => ctx.fillText((mStr * f).toFixed(2), lx + 16, ly + lh - f * lh + 3));
+    /* Centerline */
+    ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = '#38bdf8'; ctx.beginPath(); ctx.moveTo(ax, stripH + 14); ctx.lineTo(ax, cy0 + 28); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = '#94a3b8'; ctx.font = '10px system-ui'; ctx.fillText(`2D Axisym Section · Max ε ${st.maxStrain.toFixed(2)}`, 10, h - 8);
+  }
+  function drawStudioViewport(sum) {
+    const vp = modal && modal.querySelector('#fsViewport'); if (!vp) return;
+    const mode = effectiveVpMode(), st = sum.stages[clamp(activeStageIdx, 0, sum.stages.length - 1)];
+    const btns = vp.querySelectorAll('.fs-vp-btn');
+    btns.forEach((b) => b.classList.toggle('on', b.dataset.vp === mode));
+    const cv = vp.querySelector('#fsStudioCv'); if (!cv) return;
+    const r = cv.getBoundingClientRect(); if (r.width > 120 && r.height > 120) { cv.width = Math.round(r.width); cv.height = Math.round(r.height); }
+    const ctx = cv.getContext('2d');
+    if (mode === 'exploded') drawIsoAssembly(ctx, cv.width, cv.height, sum, true);
+    else if (mode === 'flow2d') drawFlow2DStudio(ctx, cv.width, cv.height, sum);
+    else if (mode === 'chart') { drawForceChart(cv, st, simFrac); }
+    else drawIsoAssembly(ctx, cv.width, cv.height, sum, false);
+    const kpis = vp.querySelectorAll('.fs-vp-kpi b');
+    if (kpis.length >= 4) {
+      kpis[0].textContent = `${st.peakForceKN.toFixed(1)} kN`;
+      kpis[1].textContent = `${st.diePressureMPa.toFixed(0)} MPa`;
+      kpis[2].textContent = `Ø${project.d0.toFixed(1)}×${project.l0.toFixed(1)}`;
+      kpis[3].textContent = `${sum.billet.upsetRatio.toFixed(2)}`;
+    }
+  }
+
   function renderPage() {
     if (!modal) return;
     stopSim(); stopFea();
+    const sum = calcMultiStage(project);
     const nav = modal.querySelector('#fsNav');
     nav.innerHTML = '';
+    nav.appendChild(el('div', { class: 'fs-tree-hdr' }, [el('span', {}, 'Process Tree'), el('span', { class: 'fs-muted' }, project.matKey)]));
     for (const p of PAGES) {
       nav.appendChild(el('button', {
         class: `fs-nav-btn${activePage === p.id ? ' on' : ''}`,
         onclick: () => { activePage = p.id; renderPage(); },
       }, p.label));
     }
+    nav.appendChild(el('div', { class: 'fs-tree-sub' }, [
+      el('div', { class: 'fs-lbl', style: 'margin:2px 0;' }, 'Model & Stations'),
+      el('div', { class: 'fs-tree-node', onclick: () => { activePage = 'billet'; renderPage(); } }, [el('span', {}, `Workpiece: ${project.matKey}`), el('span', { class: 'fs-muted' }, `Ø${project.d0}`)]),
+      el('div', { class: 'fs-tree-node', onclick: () => { activePage = 'mold'; renderPage(); } }, [el('span', {}, 'Tooling / Mold'), el('span', { class: 'fs-muted' }, `${project.tooling.length} solid`)]),
+      ...sum.stages.map((st, idx) => el('div', {
+        class: `fs-tree-node${idx === activeStageIdx ? ' on' : ''}`,
+        onclick: () => { activeStageIdx = idx; if (activePage !== 'press' && activePage !== 'view3d') activePage = 'press'; renderPage(); },
+      }, [el('span', {}, `St.${st.index}: ${st.name}`), el('span', {}, `${st.peakForceKN.toFixed(0)}kN`)])),
+    ]));
     const body = modal.querySelector('#fsMain');
     const keepScroll = body.dataset.page === activePage ? body.scrollTop : 0;
     body.dataset.page = activePage;
@@ -1768,6 +2057,7 @@ disabled: feaBusy || !(feaTools && feaTools.ready_3d),
     const map = { start: pageStart, billet: pageBillet, mold: pageMold, press: pagePress, view2d: pageView2D, view3d: pageView3D, report: pageReport };
     body.appendChild((map[activePage] || pageStart)());
     body.scrollTop = keepScroll;
+    setTimeout(() => drawStudioViewport(sum), 0);
   }
 
   function closeModal() {
@@ -1799,13 +2089,39 @@ disabled: feaBusy || !(feaTools && feaTools.ready_3d),
     if (initialPage && PAGES.some((p) => p.id === initialPage)) activePage = initialPage;
     if (modal) { renderPage(); return; }
     const hd = el('div', { class: 'fs-hd' }, [
-      el('span', {}, 'Cadora Forming Studio — Cold Forming & Die Setup'),
-      el('button', { title: 'Close', onclick: closeModal }, '×'),
+      el('span', {}, 'Cadora Forming Studio — Cold Forming Workbench'),
+      el('div', { class: 'fs-hd-tools' }, [
+        el('button', { onclick: () => { activePage = 'mold'; syncSolidsFrom3D(); } }, 'From HEADDIE / 3D'),
+        el('button', { class: 'fs-pri', onclick: () => { if (window.PartToForge) { closeModal(); window.PartToForge.openModal(); } } }, 'Open Auto Stages'),
+        el('button', { title: 'Maximize / Restore', onclick: () => { vpMax = !vpMax; modal.classList.toggle('fs-max', vpMax); setTimeout(() => drawStudioViewport(calcMultiStage(project)), 40); } }, '⤢'),
+        el('button', { class: 'fs-win', title: 'Close', onclick: closeModal }, '×'),
+      ]),
+    ]);
+    const studioCv = el('canvas', { id: 'fsStudioCv', class: 'fs-vp-cv', width: 520, height: 460, title: 'Drag to orbit 3D view, wheel to zoom' });
+    let dragVp = false, lx = 0, ly = 0;
+    studioCv.addEventListener('pointerdown', (e) => { dragVp = true; lx = e.clientX; ly = e.clientY; studioCv.setPointerCapture(e.pointerId); });
+    studioCv.addEventListener('pointermove', (e) => { if (!dragVp) return; vpTurn += (e.clientX - lx) * 0.012; vpTilt = clamp(vpTilt + (e.clientY - ly) * 0.01, -0.3, 1.35); lx = e.clientX; ly = e.clientY; drawStudioViewport(calcMultiStage(project)); });
+    studioCv.addEventListener('pointerup', () => { dragVp = false; });
+    studioCv.addEventListener('wheel', (e) => { e.preventDefault(); vpZoom = clamp(vpZoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12), 0.5, 3.0); drawStudioViewport(calcMultiStage(project)); }, { passive: false });
+    const vpBtn = (id, label) => el('button', { class: 'fs-vp-btn', 'data-vp': id, onclick: () => { vpMode = id; drawStudioViewport(calcMultiStage(project)); } }, label);
+    const vp = el('div', { id: 'fsViewport', class: 'fs-vp' }, [
+      el('div', { class: 'fs-vp-bar' }, [
+        el('div', { class: 'fs-row', style: 'gap:4px;' }, [vpBtn('cutaway', '3D Cutaway'), vpBtn('exploded', 'Exploded Mold'), vpBtn('flow2d', '2D Flow + Fibers'), vpBtn('chart', 'Force vs Stroke')]),
+        el('button', { class: 'fs-vp-btn', onclick: () => { vpTurn = 0.62; vpTilt = 0.42; vpZoom = 1.0; vpMode = 'auto'; drawStudioViewport(calcMultiStage(project)); } }, 'Reset'),
+      ]),
+      studioCv,
+      el('div', { class: 'fs-vp-foot' }, [
+        el('div', { class: 'fs-vp-kpi' }, [el('span', {}, 'Peak Load'), el('b', {}, '—')]),
+        el('div', { class: 'fs-vp-kpi' }, [el('span', {}, 'Die Press.'), el('b', {}, '—')]),
+        el('div', { class: 'fs-vp-kpi' }, [el('span', {}, 'Blank'), el('b', {}, '—')]),
+        el('div', { class: 'fs-vp-kpi' }, [el('span', {}, 'Upset Ratio'), el('b', {}, '—')]),
+      ]),
     ]);
     modal = el('div', { id: 'formingModal', class: 'fs-modal' }, [
       hd,
       el('div', { class: 'fs-shell' }, [
         el('div', { id: 'fsNav', class: 'fs-nav' }),
+        vp,
         el('div', { id: 'fsMain', class: 'fs-main' }),
       ]),
     ]);

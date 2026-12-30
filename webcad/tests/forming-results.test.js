@@ -65,7 +65,7 @@ eq('a certificate that cannot be is refused', [{ rm: 300, rp: 310 }, { rp: 200 }
   const key = () => js('forming-checks.js').stageKey({ d0: 10, matKey: 'OWN' }), k1 = key(); FS.sanitizeProject(as({ K: 901, n: 0.3 })); eq('a solved stage no longer counts when the own material changes', key() === k1, false);
   eq('the report names it and says where it comes from', /Own: Bar 7/.test(FS.reportCSV(as({ how: 'strengths' }))) && /up to 30 % higher/.test(FS.reportCSV(as({ how: 'strengths' }))), true);
   FS.sanitizeProject(as({ name: '<img src=x onerror=alert(1)>' })); eq('no markup in the name', /[<>]/.test(FM.DB.OWN.name), false);
-  eq('nonsense is not taken', [FS.sanitizeProject(as({ K: -5 })).matKey, FM.DB.OWN], ['C1018', undefined]); eq('the list has no own material now', FM.billetKeys().length, 34); }
+  eq('nonsense is not taken', [FS.sanitizeProject(as({ K: -5 })).matKey, FM.DB.OWN], ['C1018', undefined]); eq('the list has no own material now', FM.billetKeys().length, 50); }
 
 /* solver files */
 const deck = (o) => FD.buildAxisymDeck({ d0: 10, l0: 15, matKey: 'C1018', reduction: 0.4, ...o });

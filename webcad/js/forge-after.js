@@ -197,10 +197,11 @@ const ForgeAfter = (() => {
     }
     let spring = null; if (last && last.reached > 0.999) try { const q = springBack(last, mat); if (q) spring = { high: q.high, wide: q.wide, flats: q.flats }; } catch (e) { spring = null; }
     const maxCL = Math.max(0, ...sim.runs.map((r) => (r.damage ? r.damage.cl : 0))), maxOy = Math.max(0, ...sim.runs.map((r) => (r.damage ? r.damage.oyane : 0)));
+    const killedCount = sim.runs.reduce((s, r) => s + ((r.damage && r.damage.killedCount) || 0), 0), maxDieDeflectMm = Math.max(0, ...sim.runs.map((r) => r.maxDieDeflectMm || 0));
     const Ccrit = (mat && mat.Ccrit) || 0.65, damRatio = +(maxCL / Math.max(0.1, Ccrit)).toFixed(3);
     const maxTempC = Math.max(20, ...sim.runs.map((r) => r.maxTempC || 20)), startC = Number.isFinite(job.tempC) ? job.tempC : 20;
     const buck = sim.runs.map((r) => r.buckling).filter(Boolean).sort((a, b) => (a.status === 'RISK' ? -1 : b.status === 'RISK' ? 1 : a.sf - b.sf))[0] || null;
-    return { tools, folds: fold, spring, damage: { cl: +maxCL.toFixed(3), oyane: +maxOy.toFixed(3), ccrit: Ccrit, ratio: damRatio, status: damRatio >= 1.0 ? 'RISK' : damRatio >= 0.72 ? 'WARN' : 'PASS' }, thermal: { startC, maxTempC: +maxTempC.toFixed(1), riseC: +(maxTempC - startC).toFixed(1) }, buckling: buck };
+    return { tools, folds: fold, spring, damage: { cl: +maxCL.toFixed(3), oyane: +maxOy.toFixed(3), ccrit: Ccrit, ratio: damRatio, killedCount, status: killedCount > 0 || damRatio >= 1.0 ? 'RISK' : damRatio >= 0.72 ? 'WARN' : 'PASS' }, thermal: { startC, maxTempC: +maxTempC.toFixed(1), riseC: +(maxTempC - startC).toFixed(1) }, dieDeflectMm: +maxDieDeflectMm.toFixed(4), flashWidthMm: sim.flashWidthMm || 0, flashVolMm3: sim.flashVolMm3 || 0, buckling: buck };
   }
   /* the plane through the edge, for the picture: positions, highest tension, element columns of the insert */
   function section(model, r) {
@@ -218,8 +219,10 @@ const ForgeAfter = (() => {
       out.push([s, `${t.name}: highest tension in the carbide ${R(f.tension)} MPa ${where}${t.kNearly < 0.97 * t.kN ? `, ${R(t.soon.insert.tension)} at 95% of the stroke` : ''}; ring ${R(t.full.ring.mises)} of ${ASSUMED.ringYield} MPa.${f.tension > ASSUMED.tension ? ` That is above the ${ASSUMED.tension} MPa taken as the limit: the insert is likely to crack early. Less load, a larger radius in the cavity or an insert split at that place helps.` : ''}`]);
     }
     if (a.tools.some((t) => t.corner)) out.push(['', `Inner corners of the cavities are taken with R${Math.max(...a.tools.map((t) => t.corner || 0)).toFixed(2)}: a sharper corner has more tension.`]);
-    if (a.damage) { const d = a.damage; out.push([d.status, `Ductile fracture risk (Cockcroft-Latham): ${d.cl} of Ccrit ${d.ccrit} (${Math.round(100 * d.ratio)}%), Oyane ${d.oyane}${d.status === 'RISK' ? ' — high surface/chevron burst risk!' : d.status === 'WARN' ? ' — inspect outer rim / center axis.' : '.'}`]); }
+    if (a.damage) { const d = a.damage; out.push([d.status, `Ductile fracture risk (Cockcroft-Latham): ${d.cl} of Ccrit ${d.ccrit} (${Math.round(100 * d.ratio)}%), Oyane ${d.oyane}${d.killedCount > 0 ? ` · ${d.killedCount} fractured brick(s) killed` : ''}${d.status === 'RISK' ? ' — high surface/chevron burst risk!' : d.status === 'WARN' ? ' — inspect outer rim / center axis.' : '.'}`]); }
     if (a.thermal && a.thermal.riseC > 1) out.push(['', `Peak temperature ${a.thermal.maxTempC} °C (adiabatic + friction rise +${a.thermal.riseC} °C from ${a.thermal.startC} °C).`]);
+    if (a.dieDeflectMm > 0.0005) out.push(['', `Coupled elastic die expansion during flow: ${a.dieDeflectMm.toFixed(3)} mm radial deflection.`]);
+    if (a.flashWidthMm > 0) out.push(['', `Open flash trim: ${a.flashWidthMm.toFixed(2)} mm wide (~${a.flashVolMm3.toFixed(1)} mm³).`]);
     if (a.buckling && a.buckling.ratio > 2.0) out.push([a.buckling.status, `360° column stability: free L/D ${a.buckling.ratio}, Shanley SF ${a.buckling.sf}, lateral sensitivity ${a.buckling.latMm} mm.`]);
     for (const f of a.folds) if (f.status !== 'PASS') out.push([f.status, f.gap ? `${f.name}: the surface closes on itself at Ø${(2 * f.gap.r).toFixed(1)}, ${f.gap.z.toFixed(1)} high, after ${((100 * f.gap.way) / f.stroke).toFixed(0)}% of the stroke: a fold.` : `${f.name}: a notch of ${f.deg.toFixed(0)}° forms in the free surface at Ø${(2 * f.notch.r).toFixed(1)}, ${f.notch.z.toFixed(1)} high, after ${((100 * f.notch.way) / f.stroke).toFixed(0)}% of the stroke: it can become a fold.`]);
     if (a.folds.length && a.folds.every((f) => f.status === 'PASS')) out.push(['PASS', `Folds: none seen. Folds smaller than an element (${Math.max(...a.folds.map((f) => f.size)).toFixed(1)} mm) are not seen.`]);

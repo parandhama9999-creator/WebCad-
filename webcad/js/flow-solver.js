@@ -71,8 +71,8 @@ const FlowSolver = (() => {
     /* unknowns: per node radial, round, up, in its own plane; the shorter side of the mesh counts first */
     const eq = new Int32Array(P * S * 3).fill(-1), byRow = N <= M, order = []; if (byRow) for (let k = 0; k < M; k++) for (let i = 0; i < N; i++) order.push(i + k * N); else for (let i = 0; i < N; i++) for (let k = 0; k < M; k++) order.push(i + k * N);
     let n = 0; for (const q of order) { if (!isHollow && q % N === 0) { n++; for (let j = 0; j < P; j++) eq[(j * S + q) * 3 + 2] = n - 1; continue; } for (let j = 0; j < P; j++) { const a = (j * S + q) * 3; eq[a] = n++; if (j && j < L) eq[a + 1] = n++; eq[a + 2] = n++; } }
-    const X = new Float64Array(P * S * 3), E0 = new Float64Array(P * S), T0 = new Float64Array(P * S), u = new Float64Array(n), high = Math.max(...body.planes.flatMap((pl) => pl.p.map((p) => p[1]))), baseT = Number.isFinite(job.tempC) ? job.tempC : 20;
-    body.planes.forEach((pl, j) => pl.p.forEach(([r, z], q) => { const a = j * S + q; X[3 * a] = r * cs[j]; X[3 * a + 1] = r * sn[j]; X[3 * a + 2] = z; E0[a] = pl.e[q]; T0[a] = pl.T && pl.T[q] != null ? pl.T[q] : baseT; if (eq[3 * a] >= 0) u[eq[3 * a]] = (0.5 * (r - (isHollow ? (body.rIn || 0) : 0)) * dz) / high; if (eq[3 * a + 2] >= 0) u[eq[3 * a + 2]] = (-z * dz) / high; }));
+    const X = new Float64Array(P * S * 3), E0 = new Float64Array(P * S), T0 = new Float64Array(P * S), CL0 = new Float64Array(P * S), u = new Float64Array(n), high = Math.max(...body.planes.flatMap((pl) => pl.p.map((p) => p[1]))), baseT = Number.isFinite(job.tempC) ? job.tempC : 20;
+    body.planes.forEach((pl, j) => pl.p.forEach(([r, z], q) => { const a = j * S + q; X[3 * a] = r * cs[j]; X[3 * a + 1] = r * sn[j]; X[3 * a + 2] = z; E0[a] = pl.e[q]; T0[a] = pl.T && pl.T[q] != null ? pl.T[q] : baseT; CL0[a] = pl.cl && pl.cl[q] != null ? pl.cl[q] : 0; if (eq[3 * a] >= 0) u[eq[3 * a]] = (0.5 * (r - (isHollow ? (body.rIn || 0) : 0)) * dz) / high; if (eq[3 * a + 2] >= 0) u[eq[3 * a + 2]] = (-z * dz) / high; }));
     const els = []; for (let j = 0; j < L; j++) for (let k = 0; k < body.nz; k++) for (let i = 0; i < body.nr; i++) els.push([[j, i, k], [j, i + 1, k], [j + 1, i + 1, k], [j + 1, i, k], [j, i, k + 1], [j, i + 1, k + 1], [j + 1, i + 1, k + 1], [j + 1, i, k + 1]].map(([a, b, c]) => a * S + b + c * N));
     const first = new Int32Array(n); for (let i = 0; i < n; i++) first[i] = i; for (const e of els) { let lo = n; for (const a of e) for (let d = 0; d < 3; d++) if (eq[3 * a + d] >= 0) lo = Math.min(lo, eq[3 * a + d]); for (const a of e) for (let d = 0; d < 3; d++) { const q = eq[3 * a + d]; if (q >= 0) first[q] = Math.min(first[q], lo); } }
     let w = 0; for (let i = 0; i < n; i++) w = Math.max(w, i - first[i]); const A = new Float64Array(n * (w + 1)), R = new Float64Array(n);
@@ -81,15 +81,24 @@ const FlowSolver = (() => {
     for (let j = 0; j < L; j++) { for (let i = 0; i < body.nr; i++) for (const k of [0, body.nz]) quad([j * S + i + k * N, j * S + i + 1 + k * N, (j + 1) * S + i + 1 + k * N, (j + 1) * S + i + k * N]); for (let k = 0; k < body.nz; k++) { quad([j * S + body.nr + k * N, j * S + body.nr + (k + 1) * N, (j + 1) * S + body.nr + (k + 1) * N, (j + 1) * S + body.nr + k * N]); if (isHollow) quad([j * S + k * N, j * S + (k + 1) * N, (j + 1) * S + (k + 1) * N, (j + 1) * S + k * N]); } }
     const m = job.mat, coupled = Boolean(job.coupled || (job.tempC != null && job.tempC > 40) || job.edot > 0), dt = job.dt || dz / Math.max(1, job.ramSpeed || 100);
     const sig0 = (x) => m.K * Math.pow(Math.max(x, 0.004), m.n), slope0 = (x) => (x > 0.004 ? m.K * m.n * Math.pow(x, m.n - 1) : 0), work0 = (a, b) => { const F = (x) => (x > 0.004 ? (m.K * Math.pow(x, m.n + 1)) / (m.n + 1) - (m.K * Math.pow(0.004, m.n + 1)) / (m.n + 1) + 0.004 * sig0(0) : x * sig0(0)); return F(b) - F(a); };
-    const fEl = new Float64Array(els.length).fill(1);
-    const updateFlowScale = () => { if (!coupled) return; const nomRate = job.edot || (dz / Math.max(1e-3, high * dt)); for (let ei = 0; ei < els.length; ei++) { let tSum = 0; const e = els[ei]; for (let k = 0; k < 8; k++) tSum += T0[e[k]]; fEl[ei] = rateTemp(m, nomRate, tSum / 8); } };
+    const fEl = new Float64Array(els.length).fill(1), killedEl = new Uint8Array(els.length), killNodes = new Float64Array(P * S);
+    const cCrit = Math.max(0.1, m.Ccrit || 0.65), doKill = job.elementKill !== false;
+    const updateFlowScale = () => {
+      const nomRate = job.edot || (dz / Math.max(1e-3, high * dt));
+      for (let ei = 0; ei < els.length; ei++) {
+        let tSum = 0, clSum = 0; const e = els[ei]; for (let k = 0; k < 8; k++) { tSum += T0[e[k]]; clSum += CL0[e[k]]; }
+        let sc = coupled ? rateTemp(m, nomRate, tSum / 8) : 1;
+        if (doKill && (clSum / 8) / cCrit >= 1.0) { killedEl[ei] = 1; sc *= 0.03; for (let k = 0; k < 8; k++) killNodes[e[k]] = 1; }
+        fEl[ei] = sc;
+      }
+    };
     updateFlowScale();
-    const bulk = opt.bulk || 1e6, hard = job.stiff || 2e5, eps = 4e-4, zEnd = z0 - dz, wide = (l) => { const o = l.slice(), end = o[0][0] > o[o.length - 1][0] ? 0 : o.length - 1, q = [o[end][0] + 100, o[end][1]]; if (end) o.push(q); else o.unshift(q); return o; },
+    const bulk = opt.bulk || 1e6, hard = job.stiff || 2e5, dieComp = Math.max(0, Number(job.dieCompliance) || 0), eps = 4e-4, zEnd = z0 - dz, wide = (l) => { const o = l.slice(), end = o[0][0] > o[o.length - 1][0] ? 0 : o.length - 1, q = [o[end][0] + 100, o[end][1]]; if (end) o.push(q); else o.unshift(q); return o; },
       pLine = (t) => wide(punch(t).map(([r, z]) => [r, z + zEnd])), flat = wide(job.die || [[0, 0], [job.outer, 0]]), dLine = () => flat,
       mFlat = job.mandrel ? (typeof job.mandrel === 'function' ? job.mandrel : [[-1, -100], ...(Array.isArray(job.mandrel) ? job.mandrel : [[job.mandrel, -100], [job.mandrel, 500]]), [-1, 500]]) : null,
       mLine = mFlat ? (typeof mFlat === 'function' ? mFlat : () => mFlat) : null,
       contactIds = mLine ? [0, 1, 2] : [0, 1],
-      touch = [...skin].map(([a, ar]) => ({ a, ar, j: Math.floor(a / S), p: [0, 0, 0], lam: [0, 0, 0], f: [null, null, null] }));
+      touch = [...skin].map(([a, ar]) => ({ a, ar, j: Math.floor(a / S), p: [0, 0, 0], def: [0, 0, 0], lam: [0, 0, 0], f: [null, null, null] }));
     const at = (v, a, d) => { const j = Math.floor(a / S), r = eq[3 * a] < 0 ? 0 : v[eq[3 * a]], t = eq[3 * a + 1] < 0 ? 0 : v[eq[3 * a + 1]]; return d === 2 ? v[eq[3 * a + 2]] : d === 0 ? r * cs[j] - t * sn[j] : r * sn[j] + t * cs[j]; };
     const Ug = new Float64Array(P * S * 3), Un = new Float64Array(P * S * 3), ke = new Float64Array(576), re = new Float64Array(24), dN = new Float64Array(24), all = new Float64Array(192), wt = new Float64Array(8), mean = new Float64Array(24), hv = new Float64Array(24); let force = [0, 0, 0], freeze = false, keep = false, exact = 0;      // exact 0: chord stiffness; 1: full tangent
     /* v: displacements; build: also the equations. Answers the sum that is to become smallest, or Infinity for a turned over brick */
@@ -118,8 +127,8 @@ const FlowSolver = (() => {
       for (const c of touch) {
         const o = 3 * c.a, x = X[o] + Un[o], y = X[o + 1] + Un[o + 1], z = X[o + 2] + Un[o + 2], r = Math.hypot(x, y), t = r > 1e-9 ? Math.atan2(y, x) : 0, ca = Math.cos(t), sa = Math.sin(t);
         for (const k of contactIds) {
-          const line = k === 0 ? pLine : k === 1 ? dLine : mLine, [g, a, b, d] = gap(line, r, t, z, k !== 1), lam = c.lam[k], eff = lam - kn * g, active = eff > 0;
-          const pen = active ? eff / kn : 0, Fn = active ? eff * c.ar : 0, P0 = freeze ? c.p[k] : (c.p[k] = Fn);
+          const line = k === 0 ? pLine : k === 1 ? dLine : mLine, [gRaw, a, b, d] = gap(line, r, t, z, k !== 1), g = gRaw + c.def[k], lam = c.lam[k], eff = lam - kn * g, active = eff > 0;
+          const Fn = active ? eff * c.ar : 0, P0 = freeze ? c.p[k] : (c.p[k] = Fn);
           if (active) W += (lam * -g + 0.5 * kn * g * g) * c.ar; else if (lam > 0) W -= (lam * lam * c.ar) / (2 * kn);
           const nx = a * ca - b * sa, ny = a * sa + b * ca, vz = Un[o + 2] + (k === 0 ? dz : 0), dot = nx * Un[o] + ny * Un[o + 1] + d * vz, sx = Un[o] - dot * nx, sy = Un[o + 1] - dot * ny, sz = vz - dot * d, F = job.friction * P0, slip = Math.max(1e-5, F / ((job.stick || 6000) * c.ar)), l = Math.sqrt(sx * sx + sy * sy + sz * sz + slip * slip); W += F * l;
           force[k] += Fn * d + (F * -sz) / l; if (keep) c.f[k] = [Fn * nx - (F * sx) / l, Fn * ny - (F * sy) / l, Fn * d - (F * sz) / l]; if (!build || (!active && !F)) continue;
@@ -137,13 +146,19 @@ const FlowSolver = (() => {
       for (let k = 0; k < 8; k++) { const j = Math.floor(e[k] / S), c = cs[j], s = sn[j], o = 3 * k; for (let b = 0; b < 24; b++) { const x = full[24 * o + b], y = full[24 * (o + 1) + b]; full[24 * o + b] = c * x + s * y; full[24 * (o + 1) + b] = -s * x + c * y; } for (let a = 0; a < 24; a++) { const x = full[24 * a + o], y = full[24 * a + o + 1]; full[24 * a + o] = c * x + s * y; full[24 * a + o + 1] = -s * x + c * y; } const x = re[o], y = re[o + 1]; re[o] = c * x + s * y; re[o + 1] = -s * x + c * y; }
       for (let a = 0; a < 24; a++) { const I = eq[3 * e[a / 3 | 0] + (a % 3)]; if (I < 0) continue; R[I] += re[a]; const row = I * (w + 1) + w - I; for (let b = 0; b < 24; b++) { const H = eq[3 * e[b / 3 | 0] + (b % 3)]; if (H >= 0 && H <= I) A[row + H] += full[24 * a + b]; } }
     }
-    /* Uzawa Augmented-Lagrangian multiplier update for tight closed-pocket overclosure elimination */
-    function updateAL() {
-      let maxPen = 0;
+    /* Uzawa Augmented-Lagrangian + coupled elastic die compliance update */
+    function updateAL(updateDef = true) {
+      let maxPen = 0, maxDef = 0;
       for (const c of touch) {
         const o = 3 * c.a, x = X[o] + Un[o], y = X[o + 1] + Un[o + 1], z = X[o + 2] + Un[o + 2], r = Math.hypot(x, y), t = r > 1e-9 ? Math.atan2(y, x) : 0;
         for (const k of contactIds) {
-          const g = gap(k === 0 ? pLine : k === 1 ? dLine : mLine, r, t, z, k !== 1)[0];
+          const [gRaw, a, b] = gap(k === 0 ? pLine : k === 1 ? dLine : mLine, r, t, z, k !== 1);
+          if (updateDef && dieComp > 0 && c.p[k] > 0) {
+            const pMpa = c.p[k] / Math.max(1e-6, c.ar), target = Math.min(0.25, dieComp * pMpa * Math.hypot(a, b));
+            c.def[k] = 0.5 * c.def[k] + 0.5 * target;
+            if (c.def[k] > maxDef) maxDef = c.def[k];
+          }
+          const g = gRaw + c.def[k];
           if (g < 0) maxPen = Math.max(maxPen, -g);
           c.lam[k] = Math.max(0, Math.min(20000, c.lam[k] - kn * g));
         }
@@ -162,7 +177,8 @@ const FlowSolver = (() => {
         moved = place(); tries = 0; past = [];
         if (level < 2) { kn = levels[++level]; }
         else {
-          if (turns < 3 && opt.al !== false) updateAL();
+          const willExit = turns >= 1 && (moved < 0.02 * dz || turns >= 4);
+          if (turns < 3 && opt.al !== false && !willExit) updateAL(turns === 0);
           if (++turns > 1 && (moved < 0.02 * dz || turns > 4)) { rounds++; change = 0; break; }
         }
       }
@@ -223,18 +239,58 @@ const FlowSolver = (() => {
       }
       dTemp.set(Tnext);
     }
-    const Mats = load('FeaMaterials', './fea-materials.js'), nodes = new Map(), temp = new Map(), damageCL = new Map(), damageOy = new Map(), sig1 = new Map(), sigM = new Map(), hvMap = new Map();
-    let id = 0, maxTemp = -Infinity, maxCL = 0, maxOy = 0, maxS1 = -Infinity;
+    const Mats = load('FeaMaterials', './fea-materials.js'), nodes = new Map(), temp = new Map(), damageCL = new Map(), damageOy = new Map(), sig1 = new Map(), sigM = new Map(), hvMap = new Map(), cracked = new Map();
+    let id = 0, maxTemp = -Infinity, maxCL = 0, maxOy = 0, maxS1 = -Infinity, killedCount = 0;
+    for (let ei = 0; ei < killedEl.length; ei++) if (killedEl[ei]) killedCount++;
+    const maxDieDeflectMm = touch.reduce((mx, c) => Math.max(mx, c.def[0], c.def[1], c.def[2] || 0), 0);
     for (let j = 0; j < P; j++) for (let q = 0; q < S; q++) {
       if (!isHollow && q % N === 0 && j) continue; const a = j * S + q, c = cnt[a] || 1, peeq = cnt[a] ? add[a] / c : 0, cl = cnt[a] ? addCL[a] / c : 0, oy = cnt[a] ? addOy[a] / c : 0, s1 = cnt[a] ? addS1[a] / c : 0, sm = cnt[a] ? addSm[a] / c : 0, Tn = dTemp[a];
       nodes.set(++id, [Un[3 * a], Un[3 * a + 1], Un[3 * a + 2], peeq]);
-      temp.set(id, Tn); damageCL.set(id, cl); damageOy.set(id, oy); sig1.set(id, s1); sigM.set(id, sm);
+      temp.set(id, Tn); damageCL.set(id, cl); damageOy.set(id, oy); sig1.set(id, s1); sigM.set(id, sm); cracked.set(id, killNodes[a] ? 1 : 0);
       hvMap.set(id, Mats && Mats.hardnessHV ? Mats.hardnessHV(m, E0[a] + peeq, Tn) : 140);
       if (Tn > maxTemp) maxTemp = Tn; if (cl > maxCL) maxCL = cl; if (oy > maxOy) maxOy = oy; if (s1 > maxS1) maxS1 = s1;
     }
-    return { time: why ? 0 : 1, nodes: why ? null : nodes, temp: why ? null : temp, damageCL: why ? null : damageCL, damageOy: why ? null : damageOy, sig1: why ? null : sig1, sigM: why ? null : sigM, hv: why ? null : hvMap, summary: { maxTemp, maxCL, maxOy, maxS1 }, force: why ? [] : [[1, Math.abs(force[0]) / 1000]], die: Math.abs(force[1]) / 1000, why, rounds, unknowns: n, band: w, contact: touch.map((c) => ({ a: c.a, p: c.p.slice(), f: c.f, area: c.ar })) };
+    return { time: why ? 0 : 1, nodes: why ? null : nodes, temp: why ? null : temp, damageCL: why ? null : damageCL, damageOy: why ? null : damageOy, sig1: why ? null : sig1, sigM: why ? null : sigM, hv: why ? null : hvMap, cracked: why ? null : cracked, summary: { maxTemp, maxCL, maxOy, maxS1, killedCount, maxDieDeflectMm }, force: why ? [] : [[1, Math.abs(force[0]) / 1000]], die: Math.abs(force[1]) / 1000, why, rounds, unknowns: n, band: w, contact: touch.map((c) => ({ a: c.a, p: c.p.slice(), f: c.f, area: c.ar })) };
   }
-  return { step, cholesky, solveBand, near, gap, maxPrincipal, rateTemp };
+
+  /* Inter-station air/radiative dwell cooling + Fourier internal conduction (+ optional induction reheat) */
+  function coolDwell(body, opt = {}) {
+    const dtTot = Math.max(0, Number(opt.dwellSec) || 0), reheat = Number(opt.reheatC) || 0;
+    if (!body || (!dtTot && !reheat)) return body;
+    const m = opt.mat || { density: 7.85, cp: 480, k: 42 }, rhoCp = (m.density || 7.85) * 1e-3 * (m.cp || 480);
+    const N = body.nr + 1, M = body.nz + 1, S = N * M, amb = Number.isFinite(opt.ambientC) ? opt.ambientC : 20;
+    const rs = body.planes[0].p.map((q) => q[0]), zs = body.planes[0].p.map((q) => q[1]);
+    const hChar = Math.max(0.25, (Math.max(...zs) - Math.min(...zs)) / Math.max(2, body.nz), Math.max(...rs) / Math.max(2, body.nr));
+    const sub = Math.max(1, Math.min(24, Math.ceil(dtTot * 6))), dt = dtTot / sub;
+    const planes = body.planes.map((pl) => {
+      const T = new Float64Array(pl.T ? pl.T : Array(S).fill(amb));
+      if (dtTot > 0) {
+        const Tn = T.slice();
+        for (let s = 0; s < sub; s++) {
+          for (let k = 0; k < M; k++) for (let i = 0; i < N; i++) {
+            const q = i + k * N, skin = i === N - 1 || k === 0 || k === M - 1;
+            let val = T[q], sum = 0, nc = 0;
+            if (i > 0) { sum += T[q - 1]; nc++; } if (i < N - 1) { sum += T[q + 1]; nc++; }
+            if (k > 0) { sum += T[q - N]; nc++; } if (k < M - 1) { sum += T[q + N]; nc++; }
+            const cond = Math.min(0.2, ((m.k || 42) * dt) / (rhoCp * 1e6 * hChar * hChar * 1e-6));
+            if (nc) val += cond * (sum / nc - T[q]);
+            if (skin) {
+              const Tk = val + 273.15, Ta = amb + 273.15, hRad = 0.78 * 5.67e-8 * (Tk * Tk + Ta * Ta) * (Tk + Ta), hEff = 25 + hRad;
+              const alpha = Math.min(0.45, (hEff * dt) / (rhoCp * 1e6 * hChar * 1e-3));
+              val += alpha * (amb - val);
+            }
+            Tn[q] = val;
+          }
+          T.set(Tn);
+        }
+      }
+      if (reheat > amb) for (let q = 0; q < S; q++) T[q] = T[q] + 0.85 * (reheat - T[q]);
+      return { ...pl, T: Array.from(T) };
+    });
+    return { ...body, planes };
+  }
+
+  return { step, coolDwell, cholesky, solveBand, near, gap, maxPrincipal, rateTemp };
 })();
 
 if (typeof module !== 'undefined') module.exports = FlowSolver;

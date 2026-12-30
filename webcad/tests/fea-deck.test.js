@@ -12,7 +12,7 @@ function ok(name, cond) { assert.ok(cond, name); passed++; }
 function near(name, a, b, tol = 1e-4) { assert.ok(Math.abs(a - b) <= tol, `${name}: expected ${b}, got ${a}`); passed++; }
 
 /* 1. Elastic props & plastic table */
-ok('every billet material has a solver card, die materials have none', Object.keys(FD.ELASTIC_PROPS).length === 34 && !FD.ELASTIC_PROPS.H13);
+ok('every billet material has a solver card, die materials have none', Object.keys(FD.ELASTIC_PROPS).length === 50 && !FD.ELASTIC_PROPS.H13);
 const ptab = FD.plasticTable('C1018', 20, 12);
 ok('plastic table starts at zero plastic strain', ptab[0].pstrain === 0 && ptab.length === 12);
 let mono = true;

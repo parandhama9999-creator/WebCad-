@@ -3424,7 +3424,7 @@ const View3D = (() => {
       const hit = raycaster.intersectObject(overlay, false).find((h) => overlay.material.clippingPlanes.every((p) => p.distanceToPoint(h.point) >= 0)); if (!hit || !hit.face) return null;
       const S = overlay.userData.feaSurface, ids = [hit.face.a, hit.face.b, hit.face.c], P = overlay.geometry.getAttribute('position'), v = ids.map((i) => new THREE.Vector3().fromBufferAttribute(P, i));
       const w = THREE.Triangle.getBarycoord(hit.point, v[0], v[1], v[2], new THREE.Vector3()).toArray(), mix = (a) => (a && a.length ? ids.reduce((s, i, k) => s + w[k] * (a[i] || 0), 0) : 0), mises = mix(S.mises);
-      return { point: hit.point.toArray(), mises, peeq: mix(S.peeq), disp: mix(S.disp_mag), safety: Math.min(5, overlay.userData.yieldMPa / Math.max(1, mises)) };
+      return { point: hit.point.toArray(), mises, peeq: mix(S.peeq), disp: mix(S.disp_mag), safety: Math.min(5, overlay.userData.yieldMPa / Math.max(1, mises)), temp: S.temp ? mix(S.temp) : null, damage: S.damage ? mix(S.damage) : null, hv: S.hv ? mix(S.hv) : null, cracked: S.cracked ? mix(S.cracked) > 0.5 : false };
     },
     clearFeaMesh: () => { if (ready && scene && dropFea()) I().render(); },
   };

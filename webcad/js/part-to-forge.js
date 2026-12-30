@@ -128,6 +128,11 @@ const PartToForge = (() => {
       processMode,
       tempC: processMode === 'warm' ? clamp(num(r.tempC, 650), 250, 1150) : clamp(num(r.tempC, 20), -40, 1150),
       spm: clamp(num(r.spm, 90), 5, 400),
+      dwellSec: clamp(num(r.dwellSec, 0.4), 0, 120),
+      reheatC: clamp(num(r.reheatC, 0), 0, 1150),
+      coupledDie: r.coupledDie !== false,
+      elementKill: r.elementKill !== false,
+      kFactor: clamp(num(r.kFactor, 1.0), 0.5, 2.0),
       maxPressKN: clamp(num(r.maxPressKN, 1200), 20, 50000),
       friction: clamp(num(r.friction, 0.10), 0.01, 0.45),
       symmetryScore: r.symmetryScore != null ? clamp(num(r.symmetryScore, 1), 0, 1) : 1,
@@ -467,17 +472,131 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       simNote = '';
     } catch (e) { if (run === me) simNote = me.stop ? 'The calculation was cancelled.' : `The calculation failed: ${e && e.message ? e.message : e}`; } finally { if (run === me) { run = null; render(); if (sim) writeLoads(); } }
   }
-  /* 3D picture with all steps, and the load beside it; the step that is shown is marked in the load */
+  /* 3D picture with all steps, WebGL View3D clip/isosurface/probe bridge, and interactive path plot */
+  let probe3D = null, playTimer = 0;
+  function stopPlay() { clearInterval(playTimer); playTimer = 0; }
+  function stopProbe3D() { if (probe3D) { probe3D(); probe3D = null; } }
+  function fieldValBounds(s, job, field) {
+    if (field === 'temp') return { lo: Math.max(20, (job.tempC || 20) - 20), hi: Math.max(100, ...s.runs.map((r) => r.maxTempC || 100)) };
+    if (field === 'damage') return { lo: 0, hi: 1.0 };
+    if (field === 'hv') { let hi = 200; for (const r of s.runs) for (const f of r.frames) for (const pl of f.body.planes) if (pl.hv) for (const v of pl.hv) if (v > hi) hi = v; return { lo: 80, hi }; }
+    return { lo: 0, hi: 2 };
+  }
+  function pushToView3D(FT, s, job) {
+    if (!V() || typeof V().setFeaMesh !== 'function') return false;
+    const f = look.field === 'fibers' ? 'strain' : (look.field || 'strain');
+    const S = FT.toView3DSurface(s, job, { step: look.step, open: look.open !== false, field: f });
+    if (!S) return false;
+    const { lo, hi } = fieldValBounds(s, job, f), cutFrac = look.cutFrac || 0;
+    return V().setFeaMesh(S, {
+      values: S.values, lo, hi,
+      cut: cutFrac > 0 ? lo + cutFrac * (hi - lo) : -Infinity,
+      deformScale: 1, yieldMPa: S.yieldMPa,
+      clipAxis: look.clipAxis || 'off', clipFrac: look.clipFrac == null ? 0.5 : look.clipFrac,
+    });
+  }
+  function toggleProbe3D() {
+    if (probe3D) { stopProbe3D(); return; }
+    const cv = document.getElementById('cv3d'); if (!cv || !V() || typeof V().probeFeaAt !== 'function') return;
+    const tip = el('div', { id: 'ptfTip', style: 'position:fixed;display:none;z-index:80;background:#fff;color:#111;border:1px solid #334155;border-radius:4px;padding:6px 8px;font:12px/1.45 system-ui;pointer-events:none;white-space:pre;box-shadow:0 4px 14px rgba(0,0,0,.18);' });
+    const down = (e) => {
+      if (e.button !== 0) return; const h = V().probeFeaAt(e.clientX, e.clientY); tip.style.display = h ? 'block' : 'none'; if (!h) return;
+      e.preventDefault(); e.stopPropagation();
+      const lines = [
+        `Plastic strain (PEEQ): ${h.peeq.toFixed(3)}`,
+        h.temp != null ? `Temperature: ${h.temp.toFixed(1)} °C` : null,
+        h.damage != null ? `Damage (CL/Ccrit): ${(h.damage * 100).toFixed(1)}%` : null,
+        h.hv != null ? `Hardness: ${Math.round(h.hv)} HV` : null,
+        `Est. flow stress: ${h.mises.toFixed(1)} MPa`,
+        `Moved: ${h.disp.toFixed(3)} mm`,
+        h.cracked ? 'STATUS: FRACTURED (ELEMENT KILLED)' : null,
+        `x ${h.point[0].toFixed(2)}  y ${h.point[1].toFixed(2)}  z ${h.point[2].toFixed(2)}`,
+      ].filter(Boolean);
+      tip.textContent = lines.join('\n');
+      const b = tip.getBoundingClientRect(); tip.style.left = `${Math.min(e.clientX + 14, window.innerWidth - b.width - 6)}px`; tip.style.top = `${Math.min(e.clientY + 14, window.innerHeight - b.height - 6)}px`;
+    };
+    document.body.appendChild(tip); cv.addEventListener('pointerdown', down, true);
+    probe3D = () => { cv.removeEventListener('pointerdown', down, true); tip.remove(); };
+  }
+  function drawPtfPath(cv, FT, s, job) {
+    if (!cv || !look.pathPts || look.pathPts.length < 2) return;
+    const ctx = cv.getContext('2d'), w = cv.width, h = cv.height, f = look.field === 'fibers' ? 'strain' : (look.field || 'strain');
+    const P = FT.sectionPath(s, job, look.step, look.pathPts[0], look.pathPts[1]);
+    const key = f === 'temp' ? 'temp' : f === 'damage' ? 'damage' : f === 'hv' ? 'hv' : 'peeq';
+    const unit = f === 'temp' ? '°C' : f === 'damage' ? 'CL/Ccrit' : f === 'hv' ? 'HV' : 'PEEQ';
+    const vals = P.map((p) => (p.at ? p.at[key] : null)), ok = vals.filter((x) => x != null);
+    ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, w, h); ctx.font = '10.5px system-ui'; ctx.fillStyle = '#94a3b8';
+    if (!ok.length) { ctx.fillText('Path does not cross formed metal in this step.', 12, h / 2); return; }
+    const L = P[P.length - 1].s || 1, top = Math.max(...ok) * 1.12 || 1, pad = { l: 44, r: 12, t: 22, b: 22 }, pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+    ctx.strokeStyle = '#334155'; ctx.strokeRect(pad.l, pad.t, pw, ph); ctx.fillText(top.toFixed(2), 4, pad.t + 8); ctx.fillText('0', 30, pad.t + ph); ctx.fillText(`${unit} along path (0 → ${L.toFixed(2)} mm)`, pad.l + 6, 14);
+    ctx.strokeStyle = '#e879f9'; ctx.lineWidth = 2; ctx.beginPath(); let on = false;
+    P.forEach((p, i) => { if (vals[i] == null) { on = false; return; } const x = pad.l + (p.s / L) * pw, y = pad.t + (1 - vals[i] / top) * ph; if (on) ctx.lineTo(x, y); else ctx.moveTo(x, y); on = true; }); ctx.stroke();
+  }
   function pictures(FT, job) {
-    const s = sim, count = FT.steps(s).length, big = Math.min(2, Math.max(1, (typeof window !== 'undefined' && window.devicePixelRatio) || 1)), W = Math.round(420 * big), H = Math.round(330 * big), css = 'width:420px;height:330px;max-width:100%;border:1px solid #cbd5e1;border-radius:4px;'; if (look.of !== s) look = { of: s, step: count - 1, turn: 0.55, tilt: 0.45, open: true, zoom: 1 };
-    const solid = el('canvas', { id: 'ptfSolid', width: W, height: H, title: 'Drag to turn, wheel to zoom', style: `${css}cursor:grab;touch-action:none;` }), load = el('canvas', { id: 'ptfLoad', width: W, height: H, style: css }), slide = el('input', { id: 'ptfStep', type: 'range', min: 0, max: count - 1, value: look.step, style: 'width:220px;', 'aria-label': 'Step of the blows' });
-    let mouse = null, due = 0; const show = () => { if (due) return; due = requestAnimationFrame(() => { due = 0; FT.paint3D(solid, s, job, look); FT.paintLoad(load, s, { step: look.step, mouse }); }); };
-    slide.addEventListener('input', () => { look.step = Number(slide.value); show(); });
+    const s = sim, count = FT.steps(s).length, big = Math.min(2, Math.max(1, (typeof window !== 'undefined' && window.devicePixelRatio) || 1)), W = Math.round(420 * big), H = Math.round(330 * big), css = 'width:420px;height:330px;max-width:100%;border:1px solid #cbd5e1;border-radius:4px;';
+    if (look.of !== s) look = { of: s, step: count - 1, turn: 0.55, tilt: 0.45, open: true, zoom: 1, field: look.field || 'strain', clipAxis: 'off', clipFrac: 0.5, cutFrac: 0, pathPts: [] };
+    const solid = el('canvas', { id: 'ptfSolid', width: W, height: H, title: 'Drag to turn, wheel to zoom', style: `${css}cursor:grab;touch-action:none;` });
+    const load = el('canvas', { id: 'ptfLoad', width: W, height: H, style: css });
+    const slide = el('input', { id: 'ptfStep', type: 'range', min: 0, max: count - 1, value: look.step, style: 'width:190px;', 'aria-label': 'Step of the blows' });
+    const stepLbl = el('span', { id: 'ptfStepTxt', class: 'fs-stat', style: 'min-width:74px;' }, `Step ${look.step + 1}/${count}`);
+    const playBtn = el('button', { id: 'ptfPlay', onclick: () => {
+      if (playTimer) { stopPlay(); playBtn.textContent = '▶ Play'; return; }
+      if (look.step >= count - 1) look.step = 0;
+      playBtn.textContent = '⏸ Pause';
+      playTimer = setInterval(() => {
+        if (!modal || !document.getElementById('ptfStep')) { stopPlay(); return; }
+        look.step++;
+        if (look.step >= count) { look.step = count - 1; stopPlay(); playBtn.textContent = '▶ Play'; return; }
+        slide.value = String(look.step); show();
+      }, Math.max(80, Math.min(240, 2600 / Math.max(1, count))));
+    } }, '▶ Play');
+    const pathCv = look.pathPts && look.pathPts.length === 2 ? el('canvas', { id: 'ptfPath', width: 800, height: 120, class: 'fs-cv', style: 'margin-top:6px;max-width:100%;' }) : null;
+    const probeTxt = el('div', { id: 'ptfProbeTxt', class: 'fs-stat', style: 'margin-top:4px;' }, look.probeInfo || 'Tip: toggle Show in 3D + Probe in 3D to inspect exact values on the 3D solid, or define a section path below.');
+    let mouse = null, due = 0;
+    const show = () => {
+      if (due) return;
+      due = requestAnimationFrame(() => {
+        due = 0;
+        FT.paint3D(solid, s, job, look);
+        FT.paintLoad(load, s, { step: look.step, mouse });
+        stepLbl.textContent = `Step ${look.step + 1}/${count}`;
+        if (pathCv) drawPtfPath(pathCv, FT, s, job);
+        if (V() && V().hasFeaMesh && V().hasFeaMesh()) pushToView3D(FT, s, job);
+      });
+    };
+    slide.addEventListener('input', () => { stopPlay(); playBtn.textContent = '▶ Play'; look.step = Number(slide.value); show(); });
     solid.addEventListener('pointerdown', (e) => { solid.setPointerCapture(e.pointerId); let x = e.clientX, y = e.clientY; const go = (m) => { look.turn += (m.clientX - x) * 0.01; look.tilt = Math.max(-1.4, Math.min(1.5, look.tilt + (m.clientY - y) * 0.01)); x = m.clientX; y = m.clientY; show(); }, off = () => { solid.removeEventListener('pointermove', go); }; solid.addEventListener('pointermove', go); solid.addEventListener('pointerup', off, { once: true }); solid.addEventListener('pointercancel', off, { once: true }); });
     solid.addEventListener('wheel', (e) => { e.preventDefault(); look.zoom = Math.max(0.5, Math.min(6, look.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); show(); }, { passive: false });
     load.addEventListener('pointermove', (e) => { const r = load.getBoundingClientRect(); mouse = ((e.clientX - r.left) * W) / r.width; show(); }); load.addEventListener('pointerleave', () => { mouse = null; show(); });
     const save = (cv, name) => cv.toBlob((b) => { if (b) downloadFile(name, b, 'image/png'); }); show();
-    return [el('div', { class: 'fs-row', style: 'align-items:flex-start;gap:10px;' }, [solid, load]), el('div', { class: 'fs-row', style: 'margin:4px 0;' }, [el('label', {}, ['Step ', slide]), el('label', {}, [el('input', { id: 'ptfOpen', type: 'checkbox', checked: look.open, onchange: (e) => { look.open = e.target.checked; show(); } }), ' cut open']), el('button', { onclick: () => save(solid, 'cadora-head-3d.png') }, 'Save 3D picture'), el('button', { onclick: () => { mouse = null; FT.paintLoad(load, s, {}); save(load, 'cadora-head-load.png'); show(); } }, 'Save load graph'), el('button', { onclick: () => downloadFile('cadora-head-load.csv', FT.loadCSV(s), 'text/csv;charset=utf-8') }, 'Load as CSV')])];
+    const fObj = FT.steps(s)[look.step], maxR = Math.max(5, ...fObj.body.planes[0].p.map((q) => q[0])), maxZ = Math.max(5, ...fObj.body.planes[0].p.map((q) => q[1]));
+    return [
+      el('div', { class: 'fs-row', style: 'align-items:flex-start;gap:10px;' }, [solid, load]),
+      el('div', { class: 'fs-row', style: 'margin:4px 0;flex-wrap:wrap;gap:6px;' }, [
+        playBtn,
+        el('label', {}, ['Step ', slide]),
+        stepLbl,
+        el('label', {}, [el('input', { id: 'ptfOpen', type: 'checkbox', checked: look.open, onchange: (e) => { look.open = e.target.checked; show(); } }), ' cut open']),
+        el('label', {}, ['Cut ', el('input', { type: 'range', min: 0, max: 95, value: String(Math.round((look.cutFrac || 0) * 100)), style: 'width:76px;', title: 'Isosurface cutoff', oninput: (e) => { look.cutFrac = +e.target.value / 100; show(); } })]),
+        el('label', {}, ['Slice ', el('select', { onchange: (e) => { look.clipAxis = e.target.value; show(); } }, ['off', 'x', 'y', 'z'].map((ax) => el('option', { value: ax, selected: (look.clipAxis || 'off') === ax }, ax.toUpperCase())))]),
+        el('input', { type: 'range', min: 0, max: 100, value: String(Math.round((look.clipFrac == null ? 0.5 : look.clipFrac) * 100)), style: 'width:68px;', oninput: (e) => { look.clipFrac = +e.target.value / 100; show(); } }),
+        el('button', { onclick: async () => {
+          let ok = pushToView3D(FT, s, job);
+          if (!ok && V() && V().setView) { V().setView('SW Isometric'); for (let i = 0; i < 40 && !ok; i++) { await new Promise((r) => setTimeout(r, 80)); ok = pushToView3D(FT, s, job); } }
+          if (ok && V().zoomFeaMesh) V().zoomFeaMesh();
+          look.probeInfo = ok ? 'Shown in WebGL 3D view. Drag model aside to inspect clip plane & colors.' : '3D WebGL view unavailable.'; render();
+        } }, 'Show in 3D'),
+        el('button', { class: probe3D ? 'fs-tab on' : '', onclick: () => { if (!V() || !V().hasFeaMesh || !V().hasFeaMesh()) pushToView3D(FT, s, job); toggleProbe3D(); render(); } }, 'Probe in 3D'),
+        el('button', { onclick: () => { stopProbe3D(); if (V() && V().clearFeaMesh) V().clearFeaMesh(); render(); } }, 'Clear 3D'),
+        el('button', { onclick: () => { look.pathPts = look.pathPts && look.pathPts.length === 2 ? [] : [[0, maxZ * 0.5], [maxR, maxZ * 0.5]]; render(); } }, look.pathPts && look.pathPts.length === 2 ? 'Hide Path Plot' : 'Path Plot (Radial)'),
+        el('button', { onclick: () => { look.pathPts = [[maxR * 0.5, 0], [maxR * 0.5, maxZ]]; render(); } }, 'Path Plot (Axial)'),
+        el('button', { onclick: () => save(solid, 'cadora-head-3d.png') }, 'Save 3D picture'),
+        el('button', { onclick: () => { mouse = null; FT.paintLoad(load, s, {}); save(load, 'cadora-head-load.png'); show(); } }, 'Save load graph'),
+        el('button', { onclick: () => downloadFile('cadora-head-load.csv', FT.loadCSV(s), 'text/csv;charset=utf-8') }, 'Load as CSV'),
+      ]),
+      probeTxt,
+      pathCv,
+    ];
   }
   /* stress in the tools, spring back and folds (forge-after.js) */
   function afterwards(job) {
@@ -493,8 +612,8 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       run ? el('button', { onclick: () => { run.stop = true; if (run.end) { run.end(); return; } try { Promise.resolve(D.feaCancel(run.id)).catch(() => {}); } catch (e) { /* already over */ } } }, 'Cancel') : el('button', { class: 'fs-pri', onclick: runHead }, 'Press the head'), el('span', { id: 'ptfRun' }, run ? run.text : ''),
     ]));
     if (simNote && !run) lines.push(el('div', { class: 'fs-banner risk', style: 'padding:4px 8px;' }, simNote));
-    if (shown) { const cv = el('canvas', { id: 'ptfSim', width: 800, height: 300, class: 'fs-cv', style: 'margin:6px 0;max-width:100%;' }); const modeSel = el('select', { style: 'margin-left:6px;', onchange: (e) => { look.field = e.target.value; FT.paint(cv, sim, job, look.field); } }, [['strain', 'Strain + Fibers'], ['temp', 'Temperature °C'], ['damage', 'Ductile Damage'], ['fibers', 'Grain Flow Emphasis']].map(([v, l]) => el('option', { value: v, selected: (look.field || 'strain') === v }, l))); lines.push(el('div', { class: 'fs-row', style: 'margin-top:4px;' }, [el('label', {}, ['Section Field ', modeSel])]), cv, ...pictures(FT, job), el('div', { class: `fs-banner ${sim.done ? 'warn' : 'risk'}`, style: 'padding:4px 8px;' }, sim.done ? 'Calculated, not proven by a trial.' : 'NOT COMPLETE: do not use this load.'), el('ul', { class: 'fs-checks', style: 'margin:4px 0 0;' }, FT.told(sim, job).map((q) => el('li', {}, q))), ...afterwards(job)); setTimeout(() => FT.paint(cv, sim, job, look.field || 'strain'), 0); }
-    return el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [el('div', { class: 'fs-card-t' }, `Pressed step by step: ${lastRes.part.partKind !== 'headed' ? lastRes.part.partKind : lastRes.part.headShape === 'bihex' ? '12-point head' : lastRes.part.headShape === 'hex' ? 'hexagon' : 'round head'}${lastRes.part.flangeD > lastRes.part.headD ? ' with flange' : ''} (${lastRes.part.tempC > 40 ? `${lastRes.part.tempC}°C` : 'cold'}, 3D)`), el('div', { class: 'fs-card-d' }, 'Includes coupled thermal/rate plasticity, Augmented-Lagrangian pocket contact, heading die + recess pin stress, ductile damage & buckling safety.'), ...lines]);
+    if (shown) { const cv = el('canvas', { id: 'ptfSim', width: 800, height: 300, class: 'fs-cv', style: 'margin:6px 0;max-width:100%;' }); const modeSel = el('select', { style: 'margin-left:6px;', onchange: (e) => { look.field = e.target.value; FT.paint(cv, sim, job, look.field); const ps = document.getElementById('ptfSolid'); if (ps) FT.paint3D(ps, sim, job, look); const pp = document.getElementById('ptfPath'); if (pp) drawPtfPath(pp, FT, sim, job); if (V() && V().hasFeaMesh && V().hasFeaMesh()) pushToView3D(FT, sim, job); } }, [['strain', 'Strain + Fibers'], ['temp', 'Temperature °C'], ['damage', 'Ductile Damage'], ['hv', 'Hardness HV'], ['fibers', 'Grain Flow Emphasis']].map(([v, l]) => el('option', { value: v, selected: (look.field || 'strain') === v }, l))); lines.push(el('div', { class: 'fs-row', style: 'margin-top:4px;' }, [el('label', {}, ['Section Field ', modeSel])]), cv, ...pictures(FT, job), el('div', { class: `fs-banner ${sim.done ? 'warn' : 'risk'}`, style: 'padding:4px 8px;' }, sim.done ? 'Calculated, not proven by a trial.' : 'NOT COMPLETE: do not use this load.'), el('ul', { class: 'fs-checks', style: 'margin:4px 0 0;' }, FT.told(sim, job).map((q) => el('li', {}, q))), ...afterwards(job)); setTimeout(() => FT.paint(cv, sim, job, look.field || 'strain'), 0); }
+    return el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [el('div', { class: 'fs-card-t' }, `Pressed step by step: ${lastRes.part.partKind !== 'headed' ? lastRes.part.partKind : lastRes.part.headShape === 'bihex' ? '12-point head' : lastRes.part.headShape === 'hex' ? 'hexagon' : 'round head'}${lastRes.part.flangeD > lastRes.part.headD ? ' with flange' : ''} (${lastRes.part.tempC > 40 ? `${lastRes.part.tempC}°C` : 'cold'}, 3D)`), el('div', { class: 'fs-card-d' }, 'Includes coupled thermal/rate + die deflection, inter-station cooling, crack element kill, open flash, & buckling safety.'), ...lines]);
   }
 
   const getAS = () => (typeof window !== 'undefined' ? window.AutoStage : null);
@@ -563,8 +682,10 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       numIn('Bore Ø ', 'boreD', '0.5'),
       el('label', { title: 'For example M8, M8x1 or 1/4-20 UNC. The shank then gets the diameter to roll the thread from.' }, ['Thread ', el('input', { id: 'ptfThread', type: 'text', value: part.thread || '', placeholder: 'none', style: 'width:84px;', onchange: (e) => { part.thread = e.target.value; render(); } })]),
       threadBlank(part.thread) ? el('span', {}, `Shank Ø ${lastRes.part.shankD} (from the thread)`) : numIn('Shank Ø ', 'shankD'), numIn('Shank L ', 'shankL'), threadBlank(part.thread) ? numIn('Thread L ', 'threadL') : '',
-      numIn('Temp °C ', 'tempC', '10'), numIn('Press SPM ', 'spm', '5'),
+      numIn('Temp °C ', 'tempC', '10'), numIn('Dwell s ', 'dwellSec', '0.1'), numIn('Reheat °C ', 'reheatC', '25'), numIn('Press SPM ', 'spm', '5'),
       numIn('Press kN ', 'maxPressKN', '50'), numIn('Friction μ ', 'friction', '0.01'),
+      el('label', { title: 'Coupled elastic radial ring expansion during cavity filling' }, [el('input', { type: 'checkbox', checked: part.coupledDie !== false, onchange: (e) => { part.coupledDie = e.target.checked; render(); } }), ' coupled die']),
+      el('label', { title: 'Soften/kill fractured elements when Cockcroft-Latham damage >= Ccrit' }, [el('input', { type: 'checkbox', checked: part.elementKill !== false, onchange: (e) => { part.elementKill = e.target.checked; render(); } }), ' crack kill']),
     ]));
 
     if (origin) body.appendChild(readCard());
@@ -623,14 +744,14 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     setTimeout(() => drawStageStrip(cv, lastRes), 0);
   }
 
-  function closeModal() { stopRun(); if (modal) { modal.remove(); modal = null; } }
+  function closeModal() { stopRun(); stopPlay(); stopProbe3D(); if (modal) { modal.remove(); modal = null; } }
   function openModal() {
     if (modal) { render(); return; }
     const hd = el('div', { class: 'fs-hd' }, [
       el('span', {}, 'Cadora PARTTOFORGE — Blank, Blows & Die Proposal'),
       el('button', { title: 'Close', onclick: closeModal }, '×'),
     ]);
-    modal = el('div', { id: 'ptfModal', class: 'fs-modal', style: 'width:min(860px,96vw);' }, [
+    modal = el('div', { id: 'ptfModal', class: 'fs-modal', style: 'width:min(1080px,97vw);height:auto;max-height:92vh;' }, [
       hd,
       el('div', { id: 'ptfBody', class: 'fs-main', style: 'max-height:78vh;overflow:auto;' }),
     ]);
@@ -647,7 +768,8 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     Object.assign(Commands.aliases, { AUTOFORGE: 'PARTTOFORGE', FORGEOPT: 'PARTTOFORGE', BLANKOPT: 'PARTTOFORGE' });
   }
 
-  return { DEFAULT_PART, STD_WIRES, HSS_MPA, heldPressure, shankSteps, threadBlank, coneFor, withWire, sanitizePart, partVolumes, analyzeHexFill, optimizeShrinkFit, optimizeForging, reportCSV, reportHTML, openModal, closeModal, take, refuse };
+  const getLastSim = () => (sim && lastRes && getFT() ? { sim, job: getFT().headJob(lastRes), res: lastRes } : null);
+  return { DEFAULT_PART, STD_WIRES, HSS_MPA, heldPressure, shankSteps, threadBlank, coneFor, withWire, sanitizePart, partVolumes, analyzeHexFill, optimizeShrinkFit, optimizeForging, reportCSV, reportHTML, openModal, closeModal, take, refuse, getLastSim };
 })();
 
 if (typeof module !== 'undefined') module.exports = PartToForge;

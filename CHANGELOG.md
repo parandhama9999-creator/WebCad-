@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.2.195
+**Cadora Forming Studio Simufact-Style 3-Pane Workbench, Phase 3 Physics & Shop Calibration.**
+
+- **Simufact-Style 3-Pane Forming Workbench (`FORMINGSTUDIO`, `style.css`):** Upgraded Forming Studio into a 3-pane docked workbench with a left **Process Tree** (model/tooling/station nodes), center dark **3D/2D Studio Viewport** (`3D Cutaway`, `Exploded Mold`, `2D Flow + Fibers`, `Force vs Stroke` with mouse orbit/zoom & live callouts), and right **Property & Engineering Inspector** with maximize (`⤢`) toggle and top quick-launch bar.
+- **View3D Post-Processing UI (`part-to-forge.js`, `forming-studio.js`, `view3d.js`, `forge-tools.js`):** Added `toView3DSurface()`, `sampleSection()`, and `sectionPath()` so Cadora's built-in solver streams multi-field 3D WebGL meshes (`PEEQ`, `Temperature °C`, `Damage`, `Hardness HV`, `Radial Spread`) to `View3D` with live time-step scrubbing + Play/Pause, clip-plane slicing (`X/Y/Z`), isosurface cutoffs, interactive radial/axial path plots, and click-to-probe `View3D.probeFeaAt` floating tooltips.
+- **Phase 3 Solver Upgrades (`flow-solver.js`, `fea-head.js`, `forge-tools.js`, `forge-after.js`):**
+  - *Coupled elastic die deflection:* Shrink-fit radial compliance (`dieCompliance`) expands cavity/die walls dynamically during flow and reports `maxDieDeflectMm`.
+  - *Crack propagation (element kill):* Elements exceeding critical Cockcroft–Latham damage (`Ccrit`) soften (`killedCount`) and display fracture flags in 2D/3D overlays.
+  - *Inter-station dwell cooling & induction reheat (`coolDwell`):* Radiative + convective air cooling and Fourier conduction between consecutive forming blows, with optional reheat targets.
+  - *Open-flash gutter simulation:* `open_flash` mode now models parting-line flash land + relief gutter flow, estimating `flashWidthMm` and `flashVolMm3`.
+  - *50 billet alloys:* Added `C1008`, `C1015`, `C1038`, `10B38`, `15B25`, `16MnCr5`, `20MnCr5`, `42CrMo4`, `AISI5140`, `AISI52100`, `SS321`, `SS410`, `SS420`, `Inconel718`, `Al5052O`, `CuZn37` (`50` billet alloys total + AutoStage text detection).
+- **Shop Trial Calibration Manager (`shop-cal.js`):** Record or import CSV shop press trials (measured load kN, flange/AF dimensions, springback, defect outcomes), inspect `Load Δ %`, back-calculate empirical `kFactor` and friction `μ`, and calibrate Forming Studio predictions.
+
 ## v1.2.194
 **Cadora Forming Studio & PARTTOFORGE Phase 1 + Phase 2 Physics & Fastener Parity Upgrade.**
 

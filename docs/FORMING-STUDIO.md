@@ -49,20 +49,21 @@ Use this for every alloy that is not in the list, and for every decision: open *
 
 ## What it cannot yet do
 
-- Filling of open flash gutters and full helical rolled threads inside 3D FEA (thread rolling diameter is computed analytically).
-- Inter-station induction/furnace transfer dwell simulation over long conveyor delays (blow-to-blow adiabatic work heat and die-contact conduction/chilling are coupled during each stroke).
-- Pressing of arbitrary unrelated non-fastener brackets/plates together. Up to v1.2.191 external external-CLI assembly jobs were offered; that option was removed for license isolation.
+- Full helical rolled threads inside 3D FEA (thread rolling diameter is computed analytically).
+- Microstructure grain-size recrystallization / phase-transformation modeling (DRX/SRX).
+- Pressing of arbitrary unrelated non-fastener brackets/plates together. Up to v1.2.191 external-CLI assembly jobs were offered; that option was removed for license isolation.
 
 ## The head & parts from PARTTOFORGE
 
-*Press the head* solves every blow of cold or warm headed parts: extrusions of the shank, cone preforms, 3D hexagon/12-point (`bihex`)/round/flange heads, hollow bores/nuts/sleeves/washers with internal mandrels, plain pins, and recess punch penetration (`hex`/`round`/`poly`). `AUTOSTAGE` plans and triggers all stations in sequence (`Cadora`'s built-in pure-JS solver, zero external installers). Stress in punches, extrusion dies, heading dies, and recess pins, spring back, surface folds, Cockcroft–Latham / Oyane damage, 360° Shanley tangent-modulus buckling, Vickers hardness HV, and velocity-tracked grain-flow fibers follow automatically.
+*Press the head* solves every blow of cold or warm headed parts: extrusions of the shank, cone preforms, 3D hexagon/12-point (`bihex`)/round/flange heads, **open-flash gutter** parts, hollow bores/nuts/sleeves/washers with internal mandrels, plain pins, and recess punch penetration (`hex`/`round`/`poly`). `AUTOSTAGE` plans and triggers all stations in sequence (`Cadora`'s built-in pure-JS solver, zero external installers). Stress in punches, extrusion dies, heading dies, and recess pins, spring back, surface folds, Cockcroft–Latham / Oyane damage with element-kill fracture softening, coupled elastic die expansion, inter-station cooling/reheat, 360° Shanley tangent-modulus buckling, Vickers hardness HV, and velocity-tracked grain-flow fibers follow automatically.
 
-- **Contact & Symmetry:** 30° 1/12th sector exact symmetry for hex, 12-point (`bihex`), and round/flanged heads with Rockafellar Augmented-Lagrangian (`lam`) contact for closed pockets and reduced penalty-stiffness scatter (`< 3%` over a 10× stiffness span).
-- **Coupled Thermal, Rate & Microstructure:** Temperature (`20–1150 °C`) and press speed (`SPM`) couple via Johnson–Cook rate & thermal softening, Taylor–Quinney adiabatic plastic heat (`β=0.9`), and tool-interface chilling; local hardness (`HV`) and grain-flow fiber polylines are tracked across remeshes.
+- **Simufact-Style 3-Pane Workbench:** `FORMINGSTUDIO` features a left **Process Tree**, permanent dark **3D/2D Studio Viewport** (`3D Cutaway`, `Exploded Mold`, `2D Flow + Fibers`, `Force vs Stroke`), and right **Property & Shop Trial Calibration Inspector**.
+- **Contact & Symmetry:** 30° 1/12th sector exact symmetry for hex, 12-point (`bihex`), and round/flanged heads with Rockafellar Augmented-Lagrangian (`lam`) contact for closed pockets and coupled elastic die radial compliance during flow.
+- **Coupled Thermal, Rate, Inter-Station Dwell & Microstructure:** Temperature (`20–1150 °C`), press speed (`SPM`), and inter-station transfer cooling/induction reheat couple via Johnson–Cook rate & thermal softening, Taylor–Quinney adiabatic plastic heat (`β=0.9`), and tool-interface chilling; local hardness (`HV`) and grain-flow fiber polylines are tracked across remeshes.
 - **Read the load as a range.** It rises steeply in the last few hundredths of a millimetre when a closed cavity fills completely. The page reports both 95% stroke load and final peak load.
 - **Extrusions:** load rises as the wire fills the cone/land, then falls as held container wall friction shortens. Work hardening (`eps0`) carries forward to subsequent stations unless annealed.
-- **Ductile Fracture & Buckling:** Normalized Cockcroft–Latham (`Ccrit`) and Oyane triaxiality damage track barrel/rim/chevron risk; slender free-length columns (`L/D > 2.25`) report Shanley tangent-modulus stability SF and lateral sensitivity.
-- The 3D view rotates/cuts open the 12-sector assembly, while 2D sections toggle between **Strain + Fibers**, **Temperature °C**, **Ductile Damage**, and **Grain Flow Emphasis**.
+- **Ductile Fracture & Buckling:** Normalized Cockcroft–Latham (`Ccrit`) with element-kill crack softening (`cl/Ccrit >= 1.0`) and Oyane triaxiality damage track barrel/rim/chevron risk; slender free-length columns (`L/D > 2.25`) report Shanley tangent-modulus stability SF and lateral sensitivity.
+- **View3D Post-Processing:** Interactive time-step scrubber + Play/Pause, `View3D` WebGL multi-field heatmaps (`PEEQ`, `Temp °C`, `Damage`, `HV`), `Probe in 3D` tooltips, `X/Y/Z` slice planes, isosurface cutoff, and radial/axial section path plots.
 
 ### Stress in the tools, spring back, folds
 

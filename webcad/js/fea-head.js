@@ -34,12 +34,14 @@ const FeaHead = (() => {
   function bihexR(af, edgeR, t) {
     return Math.max(hexR(af, edgeR, t), hexR(af, edgeR, SECTOR - (Math.abs(t) % SECTOR)));
   }
-  /* head: { hex, bihex, size (across flats or diameter), edgeR, depth, chamfer (diameter of flat top, 30 degrees), flangeD, rim, cone (degrees) } */
+  /* head: { hex, bihex, size (across flats or diameter), edgeR, depth, chamfer (diameter of flat top, 30 degrees), flangeD, rim, cone (degrees), flashLand, flashGutter } */
   const headPunch = (q) => (t) => {
     const w = q.bihex ? bihexR(q.size, q.edgeR || 0, t) : q.hex ? hexR(q.size, q.edgeR || 0, t) : q.size / 2, top = Math.min(q.chamfer ? q.chamfer / 2 : w, w - 1e-3), drop = q.chamfer ? (w - top) * Math.tan(Math.PI / 6) : 0, wall = [w, q.depth - drop], end = q.chamfer ? [[top, q.depth]] : [], rR = q.rootR == null ? 0.3 : q.rootR;
-    if (!(q.flangeD > q.size)) return [[q.outer, 0], ...arc([q.outer, 0], [w, 0], wall, rR), wall, ...end, [0, q.depth]];
+    const F0 = q.flangeD > q.size ? q.flangeD / 2 : w;
+    const flash = q.flashLand > 0 ? [[q.outer, q.flashGutter || 0.8], [F0 + q.flashLand + 0.6, q.flashGutter || 0.8], [F0 + q.flashLand, 0]] : [[q.outer, 0]];
+    if (!(q.flangeD > q.size)) return [...flash, ...arc(q.flashLand > 0 ? [F0 + q.flashLand, 0] : [q.outer, 0], [w, 0], wall, rR), wall, ...end, [0, q.depth]];
     const F = q.flangeD / 2, foot = [w, q.rim + (F - w) * Math.tan(((q.cone || 0) * Math.PI) / 180)];
-    return [[q.outer, 0], [F, 0], [F, q.rim], ...arc([F, q.rim], foot, wall, rR), wall, ...end, [0, q.depth]];
+    return [...flash, [F, 0], [F, q.rim], ...arc([F, q.rim], foot, wall, rR), wall, ...end, [0, q.depth]];
   };
   /* recess punch: z = 0 is the pin tip, z = q.depth is the flat clamping guide face */
   const recessPunch = (q) => (t) => {
@@ -104,9 +106,9 @@ const FeaHead = (() => {
     return ([r, z]) => {
       let w0 = 1, w1 = 0, w2 = 0, t = null;
       for (let n = 0; n < tri.length; n++) { const bx = boxes[n]; if (r < bx[0] - 1e-9 || r > bx[1] + 1e-9 || z < bx[2] - 1e-9 || z > bx[3] + 1e-9) continue; const [A, B, C] = tri[n].map((q) => pl.p[q]), D = (B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]); if (Math.abs(D) < 1e-14) continue; const u = ((r - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (z - A[1])) / D, v = ((B[0] - A[0]) * (z - A[1]) - (r - A[0]) * (B[1] - A[1])) / D; if (u >= -1e-6 && v >= -1e-6 && u + v <= 1 + 1e-6) { t = tri[n]; w0 = 1 - u - v; w1 = u; w2 = v; break; } }
-      if (!t) { let best = 0, d = Infinity; pl.p.forEach((q, i) => { const w = (q[0] - r) ** 2 + (q[1] - z) ** 2; if (w < d) { d = w; best = i; } }); return { e: pl.e[best], T: pl.T ? pl.T[best] : null, cl: pl.cl ? pl.cl[best] : 0, oy: pl.oy ? pl.oy[best] : 0 }; }
+      if (!t) { let best = 0, d = Infinity; pl.p.forEach((q, i) => { const w = (q[0] - r) ** 2 + (q[1] - z) ** 2; if (w < d) { d = w; best = i; } }); return { e: pl.e[best], T: pl.T ? pl.T[best] : null, cl: pl.cl ? pl.cl[best] : 0, oy: pl.oy ? pl.oy[best] : 0, cr: pl.cracked ? pl.cracked[best] : 0 }; }
       const lerp3 = (arr, fb) => (arr ? arr[t[0]] * w0 + arr[t[1]] * w1 + arr[t[2]] * w2 : fb);
-      return { e: lerp3(pl.e, 0), T: pl.T ? lerp3(pl.T, 20) : null, cl: lerp3(pl.cl, 0), oy: lerp3(pl.oy, 0) };
+      return { e: lerp3(pl.e, 0), T: pl.T ? lerp3(pl.T, 20) : null, cl: lerp3(pl.cl, 0), oy: lerp3(pl.oy, 0), cr: pl.cracked ? (lerp3(pl.cracked, 0) > 0.5 ? 1 : 0) : 0 };
     };
   }
   const strainAt = (b, pl) => { const at = fieldAt(b, pl); return (p) => at(p).e; };
@@ -128,7 +130,7 @@ const FeaHead = (() => {
     const R = d / 2, rIn = Math.max(0, Math.min(R * 0.9, opts.rIn || 0)), T0 = Number.isFinite(opts.tempC) ? opts.tempC : 20, n = (nr + 1) * (nz + 1);
     const inner = rIn > 0 ? evenly([[rIn, 0], [rIn, h]], nz) : null;
     const P = fill(evenly([[rIn, 0], [R, 0]], nr), evenly([[R, 0], [R, h]], nz), evenly([[rIn, h], [R, h]], nr), nr, nz, inner);
-    return { nr, nz, ...(rIn > 0 ? { rIn } : {}), fibers: initFibers(rIn, R, h), planes: angles(layers).map(() => ({ p: P.map((q) => q.slice()), e: new Array(n).fill(eps), T: new Array(n).fill(T0), cl: new Array(n).fill(0), oy: new Array(n).fill(0) })) };
+    return { nr, nz, ...(rIn > 0 ? { rIn } : {}), fibers: initFibers(rIn, R, h), planes: angles(layers).map(() => ({ p: P.map((q) => q.slice()), e: new Array(n).fill(eps), T: new Array(n).fill(T0), cl: new Array(n).fill(0), oy: new Array(n).fill(0), cracked: new Array(n).fill(0) })) };
   }
   /* new even elements in every plane. want: volume to keep; lines(t): faces of the tools at the angle t. tail: below this height an extruded shank hangs free */
   function renew(b, size, want, lines, steep = 1, tail) {
@@ -152,7 +154,7 @@ const FeaHead = (() => {
     });
     const long = (l) => l.reduce((s, p, i) => (i ? s + Math.hypot(p[0] - l[i - 1][0], p[1] - l[i - 1][1]) : 0), 0), most = (k) => Math.max(...parts.map((q) => long(q[k])));
     const nr = Math.max(6, Math.round(Math.max(most(0), most(2)) / size)), nz = Math.max(8, Math.round(most(1) / size));
-    return { nr, nz, ...(rIn > 0 ? { rIn } : {}), ...(b.fibers ? { fibers: b.fibers.map((f) => f.map((pt) => pt.slice())) } : {}), planes: parts.map(([lo, si, up, inn], j) => { const p = fill(evenly(lo, nr), evenly(si, nz), evenly(up, nr), nr, nz, inn ? evenly(inn, nz) : null), at = fieldAt(b, b.planes[j]), F = p.map(at); return { p, e: F.map((x) => Math.max(0, x.e)), T: F.some((x) => x.T != null) ? F.map((x) => x.T ?? 20) : undefined, cl: F.map((x) => Math.max(0, x.cl)), oy: F.map((x) => Math.max(0, x.oy)) }; }) };
+    return { nr, nz, ...(rIn > 0 ? { rIn } : {}), ...(b.fibers ? { fibers: b.fibers.map((f) => f.map((pt) => pt.slice())) } : {}), planes: parts.map(([lo, si, up, inn], j) => { const p = fill(evenly(lo, nr), evenly(si, nz), evenly(up, nr), nr, nz, inn ? evenly(inn, nz) : null), at = fieldAt(b, b.planes[j]), F = p.map(at); return { p, e: F.map((x) => Math.max(0, x.e)), T: F.some((x) => x.T != null) ? F.map((x) => x.T ?? 20) : undefined, cl: F.map((x) => Math.max(0, x.cl)), oy: F.map((x) => Math.max(0, x.oy)), cracked: F.map((x) => x.cr || 0) }; }) };
   }
   /* smallest corner angle of the elements in the planes, turned over ones count as 0 */
   function skew(b) {
@@ -227,7 +229,7 @@ const FeaHead = (() => {
   const sane = (U, h) => { for (const u of U.values()) for (let k = 0; k < 4; k++) if (!Number.isFinite(u[k]) || (k < 3 ? Math.abs(u[k]) > 3 * h : u[k] < -0.01 || u[k] > 20)) return false; return true; };
   function moved(b, D, U, extra = null) {
     const layers = b.planes.length - 1, th = angles(layers), S = (b.nr + 1) * (b.nz + 1), P = [], hollow = b.rIn > 0;
-    const tMap = extra && extra.temp, clMap = extra && extra.damageCL, oyMap = extra && extra.damageOy;
+    const tMap = extra && extra.temp, clMap = extra && extra.damageCL, oyMap = extra && extra.damageOy, hvMap = extra && extra.hv, crMap = extra && extra.cracked;
     for (let j = 0; j <= layers; j++) P.push(b.planes[j].p.map(([r, z], q) => {
       const id = D.id[j * S + q], u = U.get(id), x = r * Math.cos(th[j]) + u[0], y = r * Math.sin(th[j]) + u[1];
       return {
@@ -235,18 +237,20 @@ const FeaHead = (() => {
         T: tMap && tMap.has(id) ? tMap.get(id) : (b.planes[j].T ? b.planes[j].T[q] : null),
         cl: (b.planes[j].cl ? b.planes[j].cl[q] : 0) + (clMap && clMap.has(id) ? clMap.get(id) : 0),
         oy: (b.planes[j].oy ? b.planes[j].oy[q] : 0) + (oyMap && oyMap.has(id) ? oyMap.get(id) : 0),
+        hv: hvMap && hvMap.has(id) ? hvMap.get(id) : (b.planes[j].hv ? b.planes[j].hv[q] : null),
+        cr: (crMap && crMap.has(id) ? crMap.get(id) : 0) || (b.planes[j].cracked ? b.planes[j].cracked[q] : 0),
       };
     }));
     const planes = th.map((t, j) => {
-      const p = [], e = [], T = [], cl = [], oy = [];
+      const p = [], e = [], T = [], cl = [], oy = [], hv = [], cracked = [];
       for (let q = 0; q < S; q++) {
         let o;
         if (!hollow && q % (b.nr + 1) === 0) o = { ...P[0][q], r: 0 };
         else if (j === 0 || j === layers) o = P[j][q];
-        else { let a = 0; while (a < layers - 1 && P[a + 1][q].t < t) a++; const A = P[a][q], B = P[a + 1][q], w = Math.abs(B.t - A.t) > 1e-9 ? Math.max(0, Math.min(1, (t - A.t) / (B.t - A.t))) : 0; o = { r: lerp(A.r, B.r, w), z: lerp(A.z, B.z, w), e: lerp(A.e, B.e, w), T: A.T != null && B.T != null ? lerp(A.T, B.T, w) : null, cl: lerp(A.cl, B.cl, w), oy: lerp(A.oy, B.oy, w) }; }
-        p.push([o.r, o.z]); e.push(o.e); if (o.T != null) T.push(o.T); cl.push(o.cl); oy.push(o.oy);
+        else { let a = 0; while (a < layers - 1 && P[a + 1][q].t < t) a++; const A = P[a][q], B = P[a + 1][q], w = Math.abs(B.t - A.t) > 1e-9 ? Math.max(0, Math.min(1, (t - A.t) / (B.t - A.t))) : 0; o = { r: lerp(A.r, B.r, w), z: lerp(A.z, B.z, w), e: lerp(A.e, B.e, w), T: A.T != null && B.T != null ? lerp(A.T, B.T, w) : null, cl: lerp(A.cl, B.cl, w), oy: lerp(A.oy, B.oy, w), hv: A.hv != null && B.hv != null ? lerp(A.hv, B.hv, w) : null, cr: (A.cr || B.cr) ? 1 : 0 }; }
+        p.push([o.r, o.z]); e.push(o.e); if (o.T != null) T.push(o.T); cl.push(o.cl); oy.push(o.oy); if (o.hv != null) hv.push(o.hv); cracked.push(o.cr ? 1 : 0);
       }
-      return { p, e, ...(T.length === S ? { T } : {}), cl, oy };
+      return { p, e, ...(T.length === S ? { T } : {}), cl, oy, ...(hv.length === S ? { hv } : {}), cracked };
     });
     const fibers = b.fibers ? advectFibers(b.fibers, b.planes[0], planes[0], b.nr, b.nz) : undefined;
     return { nr: b.nr, nz: b.nz, ...(hollow ? { rIn: b.rIn } : {}), ...(fibers ? { fibers } : {}), planes };
@@ -284,13 +288,13 @@ const FeaHead = (() => {
   const metal = (key) => { const row = Mats.get(key), base = Mats.flowRow(key); return { K: base.K, n: base.n, E: row.E, nu: row.nu, density: base.density, cp: base.cp, k: base.k, C: base.C, m: base.m, Tm: base.Tm, Ccrit: base.Ccrit, hv: base.hv }; };
   async function blow(body, punch, depth, gap, job, solve, say = () => {}) {
     const J = { ...job, mat: job.mat || metal(job.matKey) }, G = MESH[job.mesh] || MESH.coarse, want = volume(body), top = firstTouch(body, punch) + depth, stroke = top - depth - gap, size = job.size || G.h * Math.cbrt(want), force = [], frames = [{ way: 0, body }];
-    const order = job.order || STIFF, used = []; let lead = 0, s = 0, b = body, step = job.own ? 0.03 : 0.05, fails = 0, n = 0, worst = 90; if (!(stroke > 0)) throw new Error('The punch does not touch the metal before it arrives.');
+    const order = job.order || STIFF, used = []; let lead = 0, s = 0, b = body, step = job.own ? 0.03 : 0.05, fails = 0, n = 0, worst = 90, killedCount = 0, maxDeflectMm = 0; if (!(stroke > 0)) throw new Error('The punch does not touch the metal before it arrives.');
     const spd = Math.max(1, job.ramSpeed || 100);
     while (s < stroke - 1e-6 && n < 120 && fails < 6) {
       n++; const z0 = top - depth - s, lines = (t) => [punch(t).map(([r, z]) => [r, z + z0]), job.die || [[0, 0], [job.outer, 0]]];
       const now = renew(b, size * (fails % 2 ? 0.93 : 1), want, lines, job.die ? 1.75 : 1, job.tail), high = Math.max(...now.planes[0].p.map((q) => q[1])), left = stroke - s, big = step * high, dz = left <= big * 1.3 ? left : left < 2 * big ? left / 2 : big;
       let D = null, res = null, done = 0, why = '';
-      if (job.own) { const r = await job.own(now, punch, z0, dz, { ...J, dt: dz / spd }); if (r && r.time === 1 && r.nodes && sane(r.nodes, high)) { done = 1; res = r; D = { id: numbers(now) }; used.push(J.stiff || 0); } else why = (r && r.why) || 'no result'; } else
+      if (job.own) { const r = await job.own(now, punch, z0, dz, { ...J, dt: dz / spd }); if (r && r.time === 1 && r.nodes && sane(r.nodes, high)) { done = 1; res = r; D = { id: numbers(now) }; used.push(J.stiff || 0); if (r.summary) { killedCount = Math.max(killedCount, r.summary.killedCount || 0); maxDeflectMm = Math.max(maxDeflectMm, r.summary.maxDieDeflectMm || 0); } } else why = (r && r.why) || 'no result'; } else
       for (const [i, stiff] of order.entries()) {
         const pace = (lead + i) % PACE.length, T = deck(now, punch, z0, dz, { ...J, stiff, pace: PACE[pace] }); let r = null; try { r = await solve(T.text, T); } catch (e) { if (/cancel|abort/i.test(String(e && e.message))) throw e; r = { why: String((e && e.message) || e) }; }
         const part = r && r.time > 0.02 && r.nodes && r.nodes.size >= T.count && sane(r.nodes, high) ? Math.min(1, r.time) : 0; if (r && r.why) why = r.why; if (part > done) { done = part; res = r; D = T; } if (done > 0.999) { used.push(stiff); lead = pace; break; }
@@ -305,7 +309,7 @@ const FeaHead = (() => {
     const last = renew(b, size, want, (t) => [punch(t).map(([r, z]) => [r, z + top - depth - s]), job.die || [[0, 0], [job.outer, 0]]], job.die ? 1.75 : 1, job.tail);
     const maxCL = Math.max(0, ...last.planes.flatMap((pl) => pl.cl || [0])), maxOy = Math.max(0, ...last.planes.flatMap((pl) => pl.oy || [0])), maxTemp = Math.max(20, ...last.planes.flatMap((pl) => pl.T || [job.tempC || 20]));
     const buckling = bucklingCheck(body, J, { force });
-    return { body: last, force, frames, reached: s / stroke, stroke, stiff: used, skew: worst, steps: n, volume: want, peak: force.reduce((m, q) => Math.max(m, q[1]), 0), damage: { cl: maxCL, oyane: maxOy }, maxTempC: maxTemp, buckling };
+    return { body: last, force, frames, reached: s / stroke, stroke, stiff: used, skew: worst, steps: n, volume: want, peak: force.reduce((m, q) => Math.max(m, q[1]), 0), damage: { cl: maxCL, oyane: maxOy, killedCount }, maxTempC: maxTemp, maxDieDeflectMm: +maxDeflectMm.toFixed(4), buckling };
   }
 
   /* room between the closed tools inside the radius R, in mm3 of the whole head */
