@@ -246,9 +246,9 @@ const Features = (() => {
         for (const [k, lab] of PARAMS[n.op] || []) {
           if (typeof n[k] !== 'number') continue;
           const l = document.createElement('label'); l.textContent = lab + ' ';
-          const inp = document.createElement('input'); inp.type = 'number'; inp.step = 'any'; inp.value = String(Math.round(n[k] * 1e6) / 1e6);
+          const inp = document.createElement('input'); inp.type = 'text'; inp.inputMode = 'decimal'; inp.value = String(Math.round(n[k] * 1e6) / 1e6);
           inp.dataset.k = k;
-          inp.onchange = () => { const v = parseFloat(inp.value); if (!isFinite(v) || (isPos(n.op, k) && v <= 0) || (k === 'sides' && v < 3)) { inp.value = String(at(root, row.path)[k]); return; } root = setParam(root, row.path, k, v); };
+          inp.onchange = () => { const v = Ent.read(inp.value); if (!isFinite(v) || (isPos(n.op, k) && v <= 0) || (k === 'sides' && v < 3)) { inp.value = String(at(root, row.path)[k]); return; } root = setParam(root, row.path, k, v); };
           l.appendChild(inp); ps.appendChild(l);
         }
         if (n.op === 'fillet' || n.op === 'chamfer' || n.op === 'thread') { const s = document.createElement('span'); s.className = 'feat-note'; s.textContent = n.op === 'thread' ? n.t.call : `${n.edges.length} edge(s)`; ps.appendChild(s); }

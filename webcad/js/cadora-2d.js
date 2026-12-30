@@ -136,7 +136,7 @@
     if (!r || !r.id) return;
     const e = api.get(r.id);
     if (!e || e.type !== 'pline') { api.log('Select a revision cloud polyline.'); return; }
-    const arcLen = yield req('distance', `Specify new approximate chord length <${Ent.fmt(api.S.revArc || 10)}>`, { default: api.S.revArc || 10 });
+    const arcLen = yield req('distance', `Specify new approximate chord length <${Ent.len(api.S.revArc || 10)}>`, { default: api.S.revArc || 10 });
     if (typeof arcLen !== 'number' || arcLen <= 0) return;
     api.S.revArc = arcLen;
     const pts = e.pts || [], out = [], bul = [];
@@ -176,7 +176,7 @@
     if (!e || e.type !== 'arc') { api.log('Select an arc.'); return; }
     const txt = String((yield req('string', 'Enter arc-aligned text')) || '').trim();
     if (!txt) return;
-    const h = yield req('distance', `Text height <${Ent.fmt(api.S.textHeight || 2.5)}>`, { default: api.S.textHeight || 2.5 });
+    const h = yield req('distance', `Text height <${Ent.len(api.S.textHeight || 2.5)}>`, { default: api.S.textHeight || 2.5 });
     const th = typeof h === 'number' && h > 0 ? h : (api.S.textHeight || 2.5);
     const span = G.arcSpan(e.a1, e.a2), n = txt.length;
     const created = [];
@@ -468,15 +468,13 @@
     const d = W().doc || {};
     const xrefs = Object.entries(d.blocks || {}).filter(([, b]) => b && b.xref);
     if (!xrefs.length) { api.log('No attached external references (xrefs) in this drawing.'); return; }
-    const r = yield req('entity', 'Select xref to open');
-    let hit = null;
+    const r = xrefs.length > 1 ? yield req('entity', 'Select attached drawing to open') : null; let hit = xrefs.length > 1 ? null : xrefs[0];
     if (r && r.id) {
       const e = api.get(r.id);
       if (e && e.type === 'insert' && d.blocks[e.name] && d.blocks[e.name].xref) hit = [e.name, d.blocks[e.name]];
     }
-    if (!hit) hit = xrefs[0];
-    if (api.openXrefTab) api.openXrefTab(hit[0], hit[1].ents || []);
-    api.log(`Opened xref "${hit[0]}" in a drawing tab.`);
+    if (!hit) { api.log('This is not an attached drawing.'); return; }
+    api.openXrefTab(hit[0]);
   }
 
   /* ---------------- Parametric, Info & Hyperlinks ---------------- */

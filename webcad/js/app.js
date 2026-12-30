@@ -122,7 +122,7 @@
   const S = {
     grid: true, snap: false, ortho: false, osnap: true, polar: false, lwt: false, dyn: true, autoDim: false, dimDrive: false,
     ucsIcon: true, viewCube: true, navBar: true, cmdLine: true, cmdAutoHide: true, menuBar: true,
-    gridSize: 10, snapSize: 10, precision: 2, polarInc: 45, crossSize: 5, startViews: '', cursorStyle: 'cross', cursorAuto: true, cursorColor: '#ffff00', cursorWidth: 1, cursorDash: false, pickBox: 10, ltScale: 1,
+    newUnit: 'mm', gridSize: 10, snapSize: 10, precision: 2, polarInc: 45, crossSize: 5, startViews: '', cursorStyle: 'cross', cursorAuto: true, cursorColor: '#ffff00', cursorWidth: 1, cursorDash: false, pickBox: 10, ltScale: 1,
     osnapModes: { ...DEFAULT_OSNAP },
     textHeight: 2.5, dimHeight: 2.5, offsetDist: 10, filletRadius: 0, chamferDist: 5, polySides: 6, lastRadius: undefined,
     hatchPattern: 'ANSI31', hatchScale: 1, hatchAngle: 0, lastBlock: null, textStyle: 'Standard', dimStyle: 'ISO-25', otrack: true, selCycling: false, t2dEngine: 'rust',
@@ -139,7 +139,7 @@
     if (window.View3D && View3D.setQuality) View3D.setQuality(S.view3dQuality === 'standard' ? 'standard' : 'enhanced', true);
   }
   const newLayer = (name, color = 7) => ({ name, color, visible: true, frozen: false, locked: false, plot: true, transp: 0, desc: '', lt: 'CONTINUOUS', lw: 0.25 });
-  const newLayout = (name) => ({ name, paper: 'ISO A3', orient: 'landscape', ents: [], view: null, init: false });
+  const newLayout = (name, d) => ({ name, paper: 'ISO A3', orient: 'landscape', ents: [], view: null, init: false, ...(d && Units.imperial(d) ? { paper: 'ANSI B (Tabloid)', unit: 'in' } : {}) });      // unit 'in': the sheet itself is measured in inches
   const emptyDoc = () => ({ layers: [newLayer('0')], entities: [], blocks: {}, currentLayer: '0', nextId: 1 });
   let doc = normalizeDoc0(emptyDoc());
   function normalizeDoc0(d) { d.textStyles = DEFAULT_TEXT_STYLES(); d.dimStyles = DEFAULT_DIM_STYLES(); d.groups = {}; d.layouts = [newLayout('Layout1'), newLayout('Layout2')]; return d; }
@@ -160,6 +160,18 @@
   UI.build($('#ribbonTabs'), $('#ribbonBody'));
   Ent.setBlockSource(() => doc.blocks);
   Ent.setStyleSource(() => ({ textStyles: doc.textStyles, dimStyles: doc.dimStyles }));
+  Units.setSource(() => doc);
+  /* The linetype scale belongs to the drawing (LTSCALE of a DXF or DWG file); a new drawing begins with the one of its unit */
+  let ltNew = 1;
+  Object.defineProperty(S, 'ltScale', { enumerable: true, get: () => (doc && doc.ltScale > 0 ? doc.ltScale : ltNew), set: (v) => { if (v > 0 && +v !== S.ltScale) doc.ltScale = +v; } });
+  /* Sizes that suit millimetres do not suit inches: grid, text height, offset … are kept once for every kind of unit and change with the drawing */
+  function syncUnits() {
+    const k = Units.kindOf(doc), was = Units.KINDS[S.unitKind] ? S.unitKind : 'mm', K = Units.KINDS[k].S, keys = Units.KEYS.filter((q) => q !== 'ltScale'); ltNew = K.ltScale;
+    if (k !== was) { S.unitSets = { ...S.unitSets, [was]: Object.fromEntries(keys.map((q) => [q, S[q]])) }; for (const q of keys) S[q] = (S.unitSets[k] || K)[q] ?? K[q]; if (Units.imperial() !== /in|ft/.test(was)) { const p = S.plot.paper; S.plot.paper = S.otherPaper || (Units.imperial() ? 'ANSI A (Letter)' : 'ISO A4'); S.otherPaper = p; } S.unitKind = k; S.lastRadius = undefined; Ent.precision = S.precision; }
+    if (k !== 'mm' && !Object.hasOwn(doc.dimStyles || {}, S.dimStyle)) S.dimStyle = Object.hasOwn(doc.dimStyles || {}, K.dimStyle) ? K.dimStyle : 'Standard';
+    return k !== was;
+  }
+  const emptySpan = () => Units.KINDS[Units.kindOf(doc)].span / 300;      // the empty drawing on the screen: 330 × 230 mm, 13 × 9 in, …
   const canvas = $('#cv'), ctx = canvas.getContext('2d');
   let W = 0, H = 0, DPR = 1;
 
@@ -205,7 +217,7 @@
   const viewPrimCache = new WeakMap();
   const viewPrimsOf = (e) => { const af = Ent.annoFactor(); let c = viewPrimCache.get(e); if (!c || c.blocks !== doc.blocks || c.sv !== styleVersion || c.af !== af) { c = { p: Ent.viewPrims(e), blocks: doc.blocks, sv: styleVersion, af }; viewPrimCache.set(e, c); } return c.p; };
   const fmt = (n) => Ent.fmt(n);
-  const isNum = (s) => /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(s);
+  const len = (n) => Units.len(n), isNum = (s) => Units.parse(s) != null;      // a length as the drawing writes it; 12, 3/4, 5'6-1/2", 25mm
   const ltName = (k) => k.charAt(0) + k.slice(1).toLowerCase();
   let MAP = { s: 3, tx: 0, ty: 0 };
   const w2s = (p) => P(p.x * MAP.s + MAP.tx, -p.y * MAP.s + MAP.ty);
@@ -215,8 +227,9 @@
     const k = vp.k, px = (vp.x1 + vp.x2) / 2 - vp.cx * k, py = (vp.y1 + vp.y2) / 2 - vp.cy * k;
     return { s: Lm.s * k, tx: px * Lm.s + Lm.tx, ty: -py * Lm.s + Lm.ty };
   }
-  function paperSize(L) {
-    let [pw, ph] = IO.PAPERS[L.paper] || IO.PAPERS['ISO A3'];
+  const sheetMM = (L) => (L && L.unit === 'in' ? 25.4 : 1);      // millimetres of one unit of the sheet
+  function paperSize(L) {      // in units of the sheet
+    const u = sheetMM(L); let [pw, ph] = IO.PAPERS[L.paper] || IO.PAPERS['ISO A3']; pw /= u; ph /= u;
     return L.orient === 'portrait' ? [Math.min(pw, ph), Math.max(pw, ph)] : [Math.max(pw, ph), Math.min(pw, ph)];
   }
   function syncMap() {
@@ -255,7 +268,7 @@
     if (e.type === 'table' && (!Array.isArray(e.cols) || !Array.isArray(e.rows) || !e.cols.every(fin) || !e.rows.every(fin))) return false;
     return true;
   }
-  let droppedBadObjects = 0;
+  let droppedBadObjects = 0, oddBlocks = null;
   const keepValid = (list) => list.filter((e) => { if (e && typeof e === 'object' && entityValid(e)) return true; droppedBadObjects++; return false; });
   function normalizeDoc(d) {
     if (!d || typeof d !== 'object') d = emptyDoc();
@@ -270,6 +283,7 @@
       if (!def || typeof def !== 'object') delete d.blocks[name];
       else def.ents = Array.isArray(def.ents) ? keepValid(def.ents) : [];
     }
+    { const g = Ent.guardBlocks(d.blocks); if (g.loops.length || g.heavy.length) oddBlocks = g; }
     d.textStyles = { ...DEFAULT_TEXT_STYLES(), ...(d.textStyles && typeof d.textStyles === 'object' ? d.textStyles : {}) };
     d.dimStyles = { ...DEFAULT_DIM_STYLES(), ...(d.dimStyles && typeof d.dimStyles === 'object' ? d.dimStyles : {}) };
     if (!d.groups || typeof d.groups !== 'object' || Array.isArray(d.groups)) d.groups = {};
@@ -688,20 +702,24 @@
     groups: () => doc.groups,
     setGroup: (name, ids) => { const g = { ...doc.groups }; if (ids) g[name] = ids.slice(); else delete g[name]; doc.groups = g; markDirty(); },
     setSelection: (ids) => { selection.clear(); ids.forEach((id) => selection.add(id)); },
-    download: (name, data, mime) => IO.download(name, data, mime),
+    download: (name, data, mime) => IO.download(name, data, mime), deliver: (name, data, mime, tell) => IO.deliver(name, data, mime, tell),
     startCommand: (name) => setTimeout(() => startCommand(name), 0),
     switchToModel: () => setSpace({ mode: 'model' }),
     showLayout: (i) => setTimeout(() => { if (doc.layouts[i]) setSpace({ mode: 'paper', li: i }); }, 0),      // once the command is over: changing the space ends a running one
     currentViewport: () => curVport(),
     allLayouts: () => doc.layouts,
-    openXrefTab: (name, entsList) => {
-      const idx = addTab(name, { ...emptyDoc(), entities: entsList.map((e, i) => ({ ...Ent.clone(e), id: i + 1 })), nextId: entsList.length + 1 });
-      switchTab(idx);
-      zoomExtents();
-    },
+    /* the attached drawing as a drawing of its own, with its blocks, layers and styles; once the command is over: another window ends a running one */
+    openXrefTab: (name) => setTimeout(() => {
+      const def = doc.blocks[name]; if (!def) return; const pre = name + '|', plain = (n) => (n.startsWith(pre) ? n.slice(pre.length) : n), blocks = {}, used = new Set(['0']);
+      const own = (list) => list.map((e) => { const c = Ent.clone(e); delete c.id; if (c.type === 'insert') c.name = plain(c.name); used.add(c.layer); return c; });
+      const entities = own(def.ents).map((e, i) => ({ ...e, id: i + 1 })); for (const [n, b] of Object.entries(doc.blocks)) if (n.startsWith(pre)) blocks[plain(n)] = { ...b, ents: own(b.ents) };
+      const { units, lunits, lprec, ltScale, textStyles, dimStyles } = JSON.parse(JSON.stringify(doc)), layers = doc.layers.filter((l) => used.has(l.name)).map((l) => ({ ...l, visible: true, frozen: false, locked: false }));
+      openInNewTab({ ...emptyDoc(), units, lunits, lprec, ltScale, textStyles, dimStyles, layers, blocks, entities, nextId: entities.length + 1 }, `${name} (attached)`); zoomExtents();
+      log(`The attached drawing "${name}" is open as a copy (${entities.length} objects). Changes here do not change ${def.xref}: save it and attach it again.`);
+    }, 0),
     inLayout: () => space.mode !== 'model',
     currentLayout: () => curLayout(),
-    layoutPrintable: () => { const [pw, ph] = paperSize(curLayout()); return { x1: 10, y1: 10, x2: pw - 10, y2: ph - 10 }; },
+    layoutPrintable: () => { const [pw, ph] = paperSize(curLayout()), m = 10 / sheetMM(curLayout()); return { x1: m, y1: m, x2: pw - m, y2: ph - m }; },
     addViewport: (r) => { const vp = addViewportTo(curLayout(), r); markDirty(); return vp; },
   };
 
@@ -710,7 +728,7 @@
     if (cmd) cancelCommand();
     if (window.View3D && View3D.clearTransient) View3D.clearTransient();
     const keepSrcPlane = ['COPY','MIRROR','OFFSET','ARRAYRECT','ARRAYPOLAR','ARRAYPATH','3DARRAY','PASTECLIP','MOVE','ROTATE','SCALE','ALIGN','STRETCH','PASTEBLOCK','PASTESPEC'].includes(name);
-    cmd = { name, gen, req: null, snapshot: serialize(), dirty: false, steps: 0, keepSrcPlane, plane: opts.plane !== undefined ? opts.plane : (window.FeatureMgr ? FeatureMgr.activePlane(name) : undefined) };
+    cmd = { name, gen, req: null, snapshot: serialize(), layers: doc.layers.slice(), dirty: false, steps: 0, keepSrcPlane, plane: opts.plane !== undefined ? opts.plane : (window.FeatureMgr ? FeatureMgr.activePlane(name) : undefined) };
     cmd.ground = cmd.plane;   // inside a sketch the drawing commands work on its plane
     api.preview = null; api.highlight = []; api.previewHide = null; api.gripIds = null; if (win && win.fence) win = null;
     if (!opts.silent) log(`Command: ${name}`, 'echo');
@@ -774,6 +792,8 @@
     if (cmd.held) { const h = cmd.held; cmd = null; api.preview = null; resume(h); return; }
     if (cmd.dirty && window.Cons && !Cons.afterEdit(doc, cmd.snapshot)) { restore(cmd.snapshot); cmd.dirty = false; }
     if (cmd.dirty) { pushUndo(cmd.snapshot); autosave(); cmd.steps = (cmd.steps || 0) + 1; }
+    /* a command that ended without drawing anything leaves none of the layers it had got ready */
+    else if (!cmd.steps && cmd.layers && doc.layers.length > cmd.layers.length) { const old = new Set(cmd.layers), used = new Set([doc.currentLayer]); for (const L of [doc.entities, ...Object.values(doc.blocks).map((b) => b.ents), ...doc.layouts.map((l) => l.ents)]) for (const e of L) used.add(e.layer); doc.layers = doc.layers.filter((l) => old.has(l) || used.has(l.name)); }
     if (cmd.steps && window.CadoraUX && cmd.name !== 'GRIP') CadoraUX.logActivity(cmd.name, 'Executed drawing command');
     cmd = null;
     api.preview = null; api.highlight = []; api.previewHide = null; api.gripIds = null; if (win && win.fence) win = null;
@@ -996,34 +1016,29 @@
   const ucsToW = (p) => { const u = ucs(); if (!u) return p; const v = ucsVec(P(p.x, p.y)); return Object.assign(P(u.ox + v.x, u.oy + v.y), p.z != null ? { z: p.z } : {}); };
   const wToUcs = (p) => { const u = ucs(); if (!u) return p; return G.rot(P(p.x - u.ox, p.y - u.oy), -ucsAng()); };
   function parsePoint(text, req) {
-    const base = req.base || lastPoint;
-    const N = '([-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)';
-    let m;
-    let t = text.replace(/\s+/g, '');
+    const base = req.base || lastPoint, t = text.trim();
+    if (t === '@') { const b = req.from || base; return b ? { ...b } : null; }      // the last point itself
     if (ucs() && /^@?\*/.test(t)) {   // *x,y (or @*dx,dy) is in world coordinates whatever the UCS
       const sv = doc.ucs; doc.ucs = null;
       try { return parsePoint(t.replace('*', ''), req); } finally { doc.ucs = sv; }
     }
-    const withZ = (q, zVal) => (zVal != null && zVal !== 0 ? Object.assign(q, { z: zVal }) : q);
-    if (ucs()) {
-      const ua = ucsAng(), rel = t.startsWith('@');
-      if ((m = t.match(new RegExp(`^@${N}<${N}$`)))) return base ? withZ(G.polar(base, G.rad(+m[2]) + ua, +m[1]), base.z) : null;
-      if ((m = t.match(new RegExp(`^@${N},${N}(?:,${N})?$`)))) { if (!base) return null; const v = ucsVec(P(+m[1], +m[2])); const q = P(base.x + v.x, base.y + v.y); q.z = (base.z || 0) + (m[3] != null ? +m[3] : 0); return q; }
-      if (!rel && (m = t.match(new RegExp(`^${N},${N}(?:,${N})?$`)))) return ucsToW(Object.assign(P(+m[1], +m[2]), m[3] != null ? { z: +m[3] } : {}));
-      if (!rel && (m = t.match(new RegExp(`^${N}<${N}$`)))) return ucsToW(G.polar(P(0, 0), G.rad(+m[2]), +m[1]));
+    const q = Units.point(t);
+    if (q) {
+      if (q.rel && !base) return null;
+      const u = !!ucs(), o = q.rel ? base : P(0, 0), Z = (p, z) => (z != null && z !== 0 ? Object.assign(p, { z }) : p);
+      if (q.xyz) {
+        const [x, y, z] = q.xyz; if (!q.rel) { const p = z == null ? P(x, y) : Object.assign(P(x, y), { z }); return u ? ucsToW(p) : p; }
+        const v = ucsVec(P(x, y)), p = P(base.x + v.x, base.y + v.y); return u || z != null ? Object.assign(p, { z: (base.z || 0) + (z || 0) }) : Z(p, base.z);
+      }
+      const a = G.rad(q.a), h = q.b == null ? 0 : q.d * Math.sin(G.rad(q.b)), flat = q.b == null ? q.d : q.d * Math.cos(G.rad(q.b)), dz = q.b == null ? q.z || 0 : h;      // d<a  d<a,z  d<a<b (b: up from the plane)
+      return q.rel ? Z(G.polar(base, a + ucsAng(), flat), (base.z || 0) + dz) : u ? ucsToW(Z(G.polar(o, a, flat), dz)) : Z(G.polar(o, a, flat), dz);
     }
-    if (t === '@') return base ? withZ(P(base.x, base.y), base.z) : null;
-    if ((m = t.match(new RegExp(`^@${N}<${N}$`)))) return base ? withZ(G.polar(base, G.rad(+m[2]), +m[1]), base.z) : null;
-    if ((m = t.match(new RegExp(`^@${N},${N}$`)))) return base ? withZ(P(base.x + +m[1], base.y + +m[2]), base.z) : null;
-    if ((m = t.match(new RegExp(`^${N},${N}$`)))) return P(+m[1], +m[2]);
-    if ((m = t.match(new RegExp(`^@${N},${N},${N}$`)))) return base ? Object.assign(P(base.x + +m[1], base.y + +m[2]), { z: (base.z || 0) + +m[3] }) : null;
-    if ((m = t.match(new RegExp(`^${N},${N},${N}$`)))) return Object.assign(P(+m[1], +m[2]), { z: +m[3] });
-    if ((m = t.match(new RegExp(`^${N}<${N}$`)))) return G.polar(P(0, 0), G.rad(+m[2]), +m[1]);
-    if (req.base && isNum(t)) {
+    const d = req.base ? Units.parse(t) : null;
+    if (d != null) {
       let dir = (function(){ const d = { x: (cursor.x - req.base.x), y: (cursor.y - req.base.y), z: cmd && FLAT_CMDS.has(cmd.name) ? 0 : ((cursor.z || 0) - (req.base.z || 0)) }; const l = Math.hypot(d.x, d.y, d.z); return l > 1e-9 ? { x: d.x / l, y: d.y / l, z: d.z / l } : { x: 1, y: 0, z: 0 }; })();
       if (req.zDir && Array.isArray(req.zDir)) dir = { x: req.zDir[0], y: req.zDir[1], z: req.zDir[2] };
       // marked (not enumerable, so never copied into a drawing) so a command can tell a typed distance from a click
-      return Object.defineProperty({ x: req.base.x + dir.x * +t, y: req.base.y + dir.y * +t, z: (req.base.z || 0) + (dir.z || 0) * +t }, 'typed', { value: true });
+      return Object.defineProperty({ x: req.base.x + dir.x * d, y: req.base.y + dir.y * d, z: (req.base.z || 0) + (dir.z || 0) * d }, 'typed', { value: true });
     }
     return null;
   }
@@ -1104,18 +1119,19 @@
         const rq = ptMod && ptMod.type === 'from' && ptMod.base ? { ...r, base: ptMod.base } : r;
         const p = cmd.facePlane && text.startsWith('@') ? relOnPlane(text, rq, cmd.facePlane) : parsePoint(text, rq);
         if (p) { feedPoint(p, true); }
-        else if (r.acceptNumber && isNum(text)) step(+text);
+        else if (r.acceptNumber && isNum(text)) step(Units.parse(text));
         else log('Point or option keyword required.', 'err');
         break;
       }
       case 'distance': case 'number': case 'angle':
-        if (isNum(text)) {
+        const typed = r.type === 'angle' ? Units.angle(text) : Units.parse(text);
+        if (typed != null) {
           // PRESSPULL: a plain number goes the way the pointer shows (r.h is the height last shown for this prompt)
-          const back = r.followPointer && r.h < 0 && +text > 0, v = back ? -text : +text;
+          const back = r.followPointer && r.h < 0 && typed > 0, v = back ? -typed : typed;
           if (back) { const A = window.WebCADAuto; if (A && A.recording && A.recorded.length) A.recorded[A.recorded.length - 1] = String(v); }
           step(v);
         }
-        else log('Requires a numeric value' + (r.options ? ' or option keyword.' : '.'), 'err');
+        else log((r.type === 'angle' ? 'Requires an angle, for example 45 or 45d30\'' : 'Requires a numeric value') + (r.options ? ' or option keyword.' : '.'), 'err');
         break;
       case 'select': {
         /* L: the object made last; P: the objects the previous command was given */
@@ -1180,6 +1196,12 @@
     if (!vp) viewMoving();
     syncMap(); render();
   }
+  /* two fingers: what lay under them stays under them (screen places before and after, and by how much they spread) */
+  function pinch(f, x0, y0, x1, y1) {
+    const r = canvas.getBoundingClientRect(); syncMap(); const a = s2w(x0 - r.left, y0 - r.top), vp = curVport(), tgt = vp || viewObj();
+    if (vp && vp.locked) return; if (vp) vp.k = Math.min(1e6, Math.max(1e-9, vp.k * f)); else tgt.scale = Math.min(1e6, Math.max(1e-6, tgt.scale * f));
+    syncMap(); const b = s2w(x1 - r.left, y1 - r.top); tgt.cx += a.x - b.x; tgt.cy += a.y - b.y; mouse.inside = false; if (!vp) viewMoving(); syncMap(); render();
+  }
   /* fill: how much of the view the window takes (1 = all of it, as ZOOM Window does) */
   function zoomWindow(a, b, fill) {
     if (window.View3D && View3D.active && View3D.active()) { api.zoomWindow(a, b); return; }
@@ -1213,7 +1235,7 @@
     }
     const px = proxyEnts();   // objects kept from the file (pictures, wipeouts ...) count for the extents too
     const e = extents(px.length ? [...px, ...doc.entities] : doc.entities);
-    if (!e) { if (space.mode === 'model') { view.cx = 150; view.cy = 100; view.scale = Math.min(W / 330, H / 230); } syncMap(); render(); return; }
+    if (!e) { if (space.mode === 'model') { const u = emptySpan(); view.cx = 150 * u; view.cy = 100 * u; view.scale = Math.min(W / 330, H / 230) / u; } syncMap(); render(); return; }
     if (e.x2 - e.x1 < 1e-9 && e.y2 - e.y1 < 1e-9) { e.x1 -= 10; e.x2 += 10; e.y1 -= 10; e.y2 += 10; }
     zoomWindow(P(e.x1, e.y1), P(e.x2, e.y2));
   }
@@ -1326,8 +1348,8 @@
   function initLayout(L) {
     if (L.init) return;
     L.init = true;
-    const [pw, ph] = paperSize(L);
-    const r = { x1: 10, y1: 10, x2: pw - 10, y2: ph - 10 };
+    const [pw, ph] = paperSize(L), m = 10 / sheetMM(L);
+    const r = { x1: m, y1: m, x2: pw - m, y2: ph - m };
     addViewportTo(L, r);
   }
   function addViewportTo(L, r) {
@@ -1353,8 +1375,8 @@
     return null;
   }
   function paperPoint(sx, sy) { const Lm = mapFor(curLayout().view); return P((sx - Lm.tx) / Lm.s, (Lm.ty - sy) / Lm.s); }
-  const fmtScale = (k) => (k >= 1 ? `${+k.toFixed(4)}:1` : `1:${+(1 / k).toFixed(4)}`);
-  const parseScale = (s) => { const m = String(s).match(/^\s*([\d.]+)\s*:\s*([\d.]+)\s*$/); return m && +m[2] > 0 ? +m[1] / +m[2] : null; };
+  /* vp.k is units of the sheet for one unit of the drawing; what is shown and typed is paper size : real size */
+  const vpUnit = (L) => Units.mm(doc) / sheetMM(L || curLayout()), fmtScale = (k, L) => Units.scaleName(k / vpUnit(L), doc), parseScale = (s, L) => { const r = Units.scale(s); return r ? r * vpUnit(L) : null; };
 
   /* ================================ Picking & snapping ================================ */
   /* Lazy 32x32 spatial hash grid for large drawings so pointermove pick/snap is O(1) instead of O(N). */
@@ -1757,7 +1779,7 @@
       if (!hoverGrip && !win) hoverId = pickAt(raw, r ? r.type !== 'entity' : true) || (r && r.type === 'entity' ? pickAt(raw, false) : null);
     }
     cursor = p;
-    { const q = wToUcs(p); $('#coords').textContent = `${fmt(q.x)}, ${fmt(q.y)}, ${fmt(0)}`; }
+    { const q = wToUcs(p); $('#coords').textContent = `${len(q.x)}, ${len(q.y)}, ${len(0)}`; }
   }
 
   /* ================================ Rendering ================================ */
@@ -2265,7 +2287,7 @@
           const a = w2s(P(0, ph)), b = w2s(P(pw, 0));
           ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(a.x + 5, a.y + 5, b.x - a.x, b.y - a.y);
           ctx.fillStyle = '#ffffff'; ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
-          const m1 = w2s(P(5, ph - 5)), m2 = w2s(P(pw - 5, 5));
+          const q5 = 5 / sheetMM(L), m1 = w2s(P(q5, ph - q5)), m2 = w2s(P(pw - q5, q5));
           ctx.strokeStyle = '#9aa3af'; ctx.setLineDash([4, 4]); ctx.lineWidth = 1; ctx.strokeRect(m1.x + 0.5, m1.y + 0.5, m2.x - m1.x, m2.y - m1.y); ctx.setLineDash([]);
           for (const vp of L.ents) {
             if (vp.type !== 'vport' || !isVisible(vp)) continue;
@@ -2416,11 +2438,11 @@
       if (snapHit) drawSnapMarker(snapHit);
       else if (trackHit) {
         const l = trackHit.lines[0];
-        const txt = trackHit.lines.length > 1 ? 'Intersection of tracking paths' : `Tracking: ${fmt(G.dist(l.t, trackHit.p))} < ${+G.deg(G.normAng(Math.atan2(trackHit.p.y - l.t.y, trackHit.p.x - l.t.x))).toFixed(1)}°`;
+        const txt = trackHit.lines.length > 1 ? 'Intersection of tracking paths' : `Tracking: ${len(G.dist(l.t, trackHit.p))} < ${+G.deg(G.normAng(Math.atan2(trackHit.p.y - l.t.y, trackHit.p.x - l.t.x))).toFixed(1)}°`;
         label(txt, c.x + 14, c.y - 34, '#3fd36b');
       } else if (polarHit) {
         const d = G.dist(polarHit.base, cursor);
-        label(`Polar: ${fmt(d)} < ${+G.deg(G.normAng(polarHit.ang)).toFixed(2)}°`, c.x + 14, c.y - 34, '#3fd36b');
+        label(`Polar: ${len(d)} < ${+G.deg(G.normAng(polarHit.ang)).toFixed(2)}°`, c.x + 14, c.y - 34, '#3fd36b');
       }
     }
     if (window.CadoraUX && CadoraUX.drawOverlay) {
@@ -2438,17 +2460,17 @@
     if (S.dynDim !== false && r.base && wantsPointReq(r)) {
       if (r.zDir) {
         const hv = heightVal != null ? heightVal : Math.hypot(cursor.x - r.base.x, cursor.y - r.base.y, (cursor.z || 0) - (r.base.z || 0));
-        html += ` <span class="dynbox">${fmt(hv)}</span>`;
+        html += ` <span class="dynbox">${len(hv)}</span>`;
       } else {
         const d = G.dist(r.base, cursor), a = G.deg(G.normAng(G.angle(r.base, cursor)));
-        if (r.sizes) { const [w, h] = r.sizes(cursor); html += ` <span class="dynbox">${fmt(w)}</span> × <span class="dynbox">${fmt(h)}</span>`; }
-        else html += ` <span class="dynbox">${fmt(d)}</span> <span class="dynbox">${a.toFixed(0)}°</span>`;
+        if (r.sizes) { const [w, h] = r.sizes(cursor); html += ` <span class="dynbox">${len(w)}</span> × <span class="dynbox">${len(h)}</span>`; }
+        else html += ` <span class="dynbox">${len(d)}</span> <span class="dynbox">${a.toFixed(0)}°</span>`;
       }
     } else if (S.dynDim !== false && r.turn && r.turn.now != null) html += ` <span class="dynbox">${r.turn.now.toFixed(0)}°</span>`;
-    else if (S.dynDim !== false && r.reach) { const d = View3D.reach(r.reach); if (d) html += ` <span class="dynbox">${fmt(d)}</span>`; }
+    else if (S.dynDim !== false && r.reach) { const d = View3D.reach(r.reach); if (d) html += ` <span class="dynbox">${len(d)}</span>`; }
     else if (S.dynPointer !== false && wantsPointReq(r) && r.type === 'point') {
-      html += ` <span class="dynbox">${fmt(cursor.x)}</span> <span class="dynbox">${fmt(cursor.y)}</span>` +
-        (window.View3D && View3D.active() ? ` <span class="dynbox">${fmt(cursor.z || 0)}</span>` : '');
+      html += ` <span class="dynbox">${len(cursor.x)}</span> <span class="dynbox">${len(cursor.y)}</span>` +
+        (window.View3D && View3D.active() ? ` <span class="dynbox">${len(cursor.z || 0)}</span>` : '');
     }
     const typed = $('#cmd').value;
     if (typed && S.dynPrompts !== false) html += ` <span class="dynbox typed">${esc(typed)}</span>`;
@@ -3036,12 +3058,13 @@
       else if (autoDimIds.size) { autoDimIds.clear(); render(); }
       return;
     }
-    if (inField) return;
     const mod = ev.ctrlKey || ev.metaKey;
+    if (inField && mod && !ev.altKey && /^[sopf]$/i.test(ev.key) && !t.closest('.askbox-wrap')) t.blur();      // what was typed counts first
+    else if (inField) return;
     if (mod) {
       const k = ev.key.toLowerCase();
       const map = {
-        z: () => (ev.shiftKey ? redo() : undo()), y: redo, s: () => (ev.shiftKey ? saveAsDialog() : quickSave()), o: () => $('#fileInput').click(),
+        z: () => (ev.shiftKey ? redo() : undo()), y: redo, s: () => (ev.shiftKey ? saveAsDialog() : quickSave()), o: () => startCommand('OPEN'), f: () => startCommand('FIND'),
         n: newDrawing, p: plot, 1: () => togglePalette('#palProps'), 9: () => toggle('cmdLine'), 0: () => $('#app').classList.toggle('clean'),
         a: selectAll, c: () => startCommand('COPYCLIP'), x: () => startCommand('CUTCLIP'), v: () => startCommand('PASTECLIP'),
         tab: () => userSwitchTab((activeTab + (ev.shiftKey ? tabs.length - 1 : 1)) % tabs.length), w: () => closeTab(activeTab),
@@ -3108,7 +3131,7 @@
 
   /* Mass properties for the Properties palette, using the same numbers as MASSPROP. */
   const densityOf = () => S.density || 7.85e-3;   // g/mm³ (steel)
-  const massText = (g) => (g >= 1000 ? `${fmt(g / 1000)} kg` : `${fmt(g)} g`);
+  const massText = (V) => Units.mass(Units.grams(V, densityOf()));      // of a volume in drawing units
   const massCache = new WeakMap();
   function solidMass(e) {
     if (!e || !e.mesh || !window.Solid3D) return null;
@@ -3220,7 +3243,7 @@
         get: (e) => Ent.dimValue(e),
         set: (t, v) => (v > 1e-6 && U.driveDimChange(ents(), t, v) ? undefined : false),
       }
-      : roF('Measurement', (e) => (e.kind === 'ang' ? fmt(Ent.dimValue(e)) + '°' : fmt(Ent.dimValue(e))));
+      : roF('Measurement', (e) => (e.kind === 'ang' ? fmt(Ent.dimValue(e)) + '°' : len(Ent.dimValue(e))));
     const dimRadF = () => ({
       k: 'r', label: 'Radius', kind: 'num',
       get: (e) => e.r,
@@ -3349,19 +3372,19 @@
     const single = ents.length === 1;
     const rows = [
       roF('Solid type', (e) => esc(e.kind || 'Solid')),
-      roF(single ? 'Volume' : 'Total volume', () => (ms.length ? `${fmt(totalVol)} mm³` : '—')),
-      roF(single ? 'Mass' : 'Total mass', () => (ms.length ? massText(totalVol * densityOf()) : '—')),
-      roF(single ? 'Surface area' : 'Total area', () => (ms.length ? `${fmt(totalArea)} mm²` : '—')),
+      roF(single ? 'Volume' : 'Total volume', () => (ms.length ? Units.volume(totalVol) : '—')),
+      roF(single ? 'Mass' : 'Total mass', () => (ms.length ? massText(totalVol) : '—')),
+      roF(single ? 'Surface area' : 'Total area', () => (ms.length ? Units.area(totalArea) : '—')),
     ];
     if (single && ms[0]) {
       const b = ms[0].bbox, c = ms[0].centroid;
       rows.push(
-        roF('Size', () => `${fmt(b.x2 - b.x1)} × ${fmt(b.y2 - b.y1)} × ${fmt(b.z2 - b.z1)} mm`),
+        roF('Size', () => `${len(b.x2 - b.x1)} × ${len(b.y2 - b.y1)} × ${len(b.z2 - b.z1)} ${Units.of()}`),
         roF('Centroid', () => `X ${fmt(c[0])}  Y ${fmt(c[1])}  Z ${fmt(c[2])}`),
       );
     }
     rows.push(
-      roF('Density', () => `${fmt(densityOf() * 1000)} g/cm³`),
+      roF('Density', () => Units.density(densityOf())),
       { label: 'Report', kind: 'btn', cmd: 'MASSPROP', text: 'Mass Properties…' },
     );
     return [{ sec: '3D Geometry & Mass', rows }];
@@ -3372,8 +3395,8 @@
       sec: 'Geometry',
       rows: [
         numF('x1', 'Start X'), numF('y1', 'Start Y'), numF('x2', 'End X'), numF('y2', 'End Y'),
-        roF('Delta X', (e) => fmt(e.x2 - e.x1)), roF('Delta Y', (e) => fmt(e.y2 - e.y1)),
-        roF('Length', (e) => fmt(Ent.length(e))),
+        roF('Delta X', (e) => len(e.x2 - e.x1)), roF('Delta Y', (e) => len(e.y2 - e.y1)),
+        roF('Length', (e) => len(Ent.length(e))),
         roF('Angle', (e) => fmt(G.deg(G.normAng(Math.atan2(e.y2 - e.y1, e.x2 - e.x1)))) + '°'),
       ],
     }],
@@ -3383,8 +3406,8 @@
         numF('cx', 'Center X'), numF('cy', 'Center Y'),
         numF('r', 'Radius', 0, true),
         { k: 'dia', label: 'Diameter', kind: 'num', get: (e) => e.r * 2, set: (t, v) => { if (v <= 0) return false; t.r = v / 2; } },
-        roF('Circumference', (e) => fmt(Ent.length(e))),
-        roF('Area', (e) => fmt(Math.PI * e.r * e.r)),
+        roF('Circumference', (e) => len(Ent.length(e))),
+        roF('Area', (e) => Units.area(Math.PI * e.r * e.r)),
       ],
     }],
     arc: () => [{
@@ -3394,7 +3417,7 @@
         numF('r', 'Radius', 0, true),
         degF('a1', 'Start angle'), degF('a2', 'End angle'),
         roF('Total angle', (e) => fmt(G.deg(G.arcSpan(e.a1, e.a2))) + '°'),
-        roF('Arc length', (e) => fmt(Ent.length(e))),
+        roF('Arc length', (e) => len(Ent.length(e))),
       ],
     }],
     pline: () => [
@@ -3407,8 +3430,8 @@
           { k: 'sy0', label: 'Start Y', kind: 'num', get: (e) => (e.pts[0] ? e.pts[0].y : 0), set: (t, v) => { if (t.pts[0]) t.pts[0].y = v; } },
           { k: 'ex0', label: 'End X', kind: 'num', get: (e) => (e.pts.length ? e.pts[e.pts.length - 1].x : 0), set: (t, v) => { if (t.pts.length) t.pts[t.pts.length - 1].x = v; } },
           { k: 'ey0', label: 'End Y', kind: 'num', get: (e) => (e.pts.length ? e.pts[e.pts.length - 1].y : 0), set: (t, v) => { if (t.pts.length) t.pts[t.pts.length - 1].y = v; } },
-          roF('Length', (e) => fmt(Ent.length(e))),
-          roF('Area', (e) => (e.closed ? fmt(Math.abs(G.polyArea(Ent.closedPolygon(e) || e.pts.map((p) => (Array.isArray(p) ? P(p[0], p[1]) : P(p.x, p.y)))))) : '—')),
+          roF('Length', (e) => len(Ent.length(e))),
+          roF('Area', (e) => (e.closed ? Units.area(Math.abs(G.polyArea(Ent.closedPolygon(e) || e.pts.map((p) => (Array.isArray(p) ? P(p[0], p[1]) : P(p.x, p.y)))))) : '—')),
         ],
       },
     ],
@@ -3419,8 +3442,8 @@
         numF('ra', 'Major radius', 0, true), numF('rb', 'Minor radius', 0, true),
         roF('Radius ratio', (e) => fmt(e.ra ? e.rb / e.ra : 0)),
         degF('rot', 'Rotation'),
-        roF('Perimeter', (e) => fmt(Ent.length(e))),
-        roF('Area', (e) => e.a1 == null ? fmt(Math.PI * e.ra * e.rb) : 'Open arc'),
+        roF('Perimeter', (e) => len(Ent.length(e))),
+        roF('Area', (e) => e.a1 == null ? Units.area(Math.PI * e.ra * e.rb) : 'Open arc'),
       ],
     }],
     text: () => [
@@ -3462,11 +3485,11 @@
     hatch: () => [
       { sec: 'Pattern', rows: [enumF('pattern', 'Pattern name', () => Object.keys(HATCH_PATTERNS), 'ANSI31'), degF('angle', 'Angle'), numF('scale', 'Scale', 0, true)] },
       { sec: 'Misc', rows: [boolF('anno', 'Annotative')] },
-      { sec: 'Geometry', rows: [roF('Area', (e) => fmt(Math.abs(Ent.hatchArea(e.loops)))), roF('Boundaries', (e) => e.loops.length), roF('Follows boundary', (e) => (e.assoc ? 'Yes' : 'No'))] },
+      { sec: 'Geometry', rows: [roF('Area', (e) => Units.area(Math.abs(Ent.hatchArea(e.loops)))), roF('Boundaries', (e) => e.loops.length), roF('Follows boundary', (e) => (e.assoc ? 'Yes' : 'No'))] },
     ],
     spline: () => [
       { sec: 'Misc', rows: [boolF('closed', 'Closed')] },
-      { sec: 'Geometry', rows: [roF('Fit points', (e) => e.pts.length), roF('Length', (e) => fmt(Ent.length(e)))] },
+      { sec: 'Geometry', rows: [roF('Fit points', (e) => e.pts.length), roF('Length', (e) => len(Ent.length(e)))] },
     ],
     attdef: () => [
       { sec: 'Text', rows: [strF('tag', 'Tag'), strF('prompt', 'Prompt'), strF('def', 'Default'), enumF('style', 'Style', textStyleOpts, 'Standard'), enumF('align', 'Justify', ALIGN_OPTS, 'left'), numF('h', 'Height', 0, true), degF('rot', 'Rotation')] },
@@ -3474,7 +3497,7 @@
       { sec: 'Geometry', rows: [numF('x', 'Position X'), numF('y', 'Position Y')] },
     ],
     table: () => [
-      { sec: 'Table', rows: [enumF('style', 'Text style', textStyleOpts, 'Standard'), numF('th', 'Text height', 0, true), boolF('titleRow', 'Title row'), roF('Columns', (e) => e.cols.length), roF('Rows', (e) => e.rows.length)] },
+      { sec: 'Table', rows: [enumF('style', 'Text style', textStyleOpts, 'Standard'), numF('th', 'Text height', 0, true), boolF('titleRow', 'Title row'), roF('Columns', (e) => e.cols.length), roF('Rows', (e) => e.rows.length), degF('rot', 'Rotation')] },
       { sec: 'Geometry', rows: [numF('x', 'Position X'), numF('y', 'Position Y')] },
     ],
     image: () => [
@@ -3485,11 +3508,11 @@
       {
         sec: 'Misc',
         rows: [
-          { k: 'scaleText', label: 'Standard scale', kind: 'enum', opts: () => ['1:1', '1:2', '1:5', '1:10', '1:20', '1:25', '1:50', '1:100', '1:200', '1:250', '1:500', '1:1000', '2:1', '5:1', '10:1'], get: (e) => fmtScale(e.k), set: (t, v) => { const kk = parseScale(v); if (!kk) return false; t.k = kk; syncMap(); } },
+          { k: 'scaleText', label: 'Standard scale', kind: 'enum', opts: () => Units.scales(doc), get: (e) => fmtScale(e.k), set: (t, v) => { const kk = parseScale(v); if (!kk) return false; t.k = kk; syncMap(); } },
           boolF('locked', 'Display locked'),
         ],
       },
-      { sec: 'Geometry', rows: [numF('cx', 'View center X'), numF('cy', 'View center Y'), roF('Size', (e) => `${fmt(e.x2 - e.x1)} × ${fmt(e.y2 - e.y1)} mm`)] },
+      { sec: 'Geometry', rows: [numF('cx', 'View center X'), numF('cy', 'View center Y'), roF('Size', (e) => `${len(e.x2 - e.x1)} × ${len(e.y2 - e.y1)} ${Units.of()}`)] },
     ],
     helix: () => [{
       sec: 'Geometry',
@@ -3503,7 +3526,7 @@
     point: () => [{ sec: 'Geometry', rows: [numF('x', 'Position X'), numF('y', 'Position Y')] }],
     xline: () => [{ sec: 'Geometry', rows: [numF('x', 'Base X'), numF('y', 'Base Y'), roF('Dir X', (e) => fmt(e.dx)), roF('Dir Y', (e) => fmt(e.dy))] }],
     ray: () => [{ sec: 'Geometry', rows: [numF('x', 'Base X'), numF('y', 'Base Y'), roF('Dir X', (e) => fmt(e.dx)), roF('Dir Y', (e) => fmt(e.dy))] }],
-    region: () => [{ sec: 'Geometry', rows: [roF('Loops', (e) => e.loops.length), roF('Area', (e) => fmt(Math.abs(Ent.hatchArea(e.loops))))] }],
+    region: () => [{ sec: 'Geometry', rows: [roF('Loops', (e) => e.loops.length), roF('Area', (e) => Units.area(Math.abs(Ent.hatchArea(e.loops))))] }],
     wipeout: () => [{ sec: 'Geometry', rows: [roF('Vertices', (e) => e.pts.length), roF('Show frame', () => (S.wipeoutFrame !== false ? 'Yes' : 'No'))] }],
     gdtol: (es) => ((es || []).some((e) => Array.isArray(e.rows)) ? [
       {
@@ -3582,7 +3605,7 @@
       );
       html += sec('Text & Dimension',
         row('Text style', `<select data-doc="textStyle">${textStyleOpts().map((n) => `<option ${n === S.textStyle ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`) +
-        row('Text height', `<input type="number" step="any" data-doc="textHeight" value="${S.textHeight}">`) +
+        row('Text height', `<input type="text" inputmode="decimal" data-doc="textHeight" value="${S.textHeight}">`) +
         row('Dim style', `<select data-doc="dimStyle">${dimStyleOpts().map((n) => `<option ${n === S.dimStyle ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`) +
         row('Precision', `<select data-doc="precision">${PREC_OPTS.map((o) => `<option value="${o.v}" ${+o.v === S.precision ? 'selected' : ''}>${o.l}</option>`).join('')}</select>`)
       );
@@ -3660,7 +3683,7 @@
               body += row(f.label, `<input type="text" data-fid="${fid}" class="${varies ? 'varies' : ''}" placeholder="${varies ? '*VARIES*' : esc(def || '')}"${def != null ? ` data-def="${esc(def)}"` : ''}${f.tip ? ` title="${esc(f.tip)}"` : ''} value="${esc(shown)}">`);
             } else {
               const valStr = varies ? '' : String(+(+cur).toFixed(6));
-              body += row(f.label, `<input type="number" step="any" data-fid="${fid}" class="${varies ? 'varies' : ''}" placeholder="${varies ? '*VARIES*' : ''}" value="${valStr}">`);
+              body += row(f.label, `<input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-num data-fid="${fid}" class="${varies ? 'varies' : ''}" placeholder="${varies ? '*VARIES*' : ''}" value="${valStr}">`);
             }
           }
           html += sec(s.sec, body);
@@ -3671,8 +3694,8 @@
           const vol = ms.reduce((a, m) => a + m.volume, 0);
           html += sec('3D Geometry & Mass',
             row('Solids', `<span class="ro">${ms.length}</span>`) +
-            row('Total volume', `<span class="ro">${fmt(vol)} mm³</span>`) +
-            row('Total mass', `<span class="ro">${massText(vol * densityOf())}</span>`) +
+            row('Total volume', `<span class="ro">${Units.volume(vol)}</span>`) +
+            row('Total mass', `<span class="ro">${massText(vol)}</span>`) +
             row('Full report', '<button class="btn" style="padding:2px 8px" data-cmd="MASSPROP">Mass Properties…</button>')
           );
         }
@@ -3685,8 +3708,8 @@
         let v = raw;
         if (f.kind === 'num' || f.kind === 'deg') {
           if (String(raw).trim() === '' || raw === '-' || raw === '.') return;
-          v = parseFloat(raw);
-          if (!isFinite(v)) { if (commit) updateProps(); return; }
+          v = f.kind === 'deg' ? Units.angle(raw) : Units.parse(raw);
+          if (v == null) { if (commit) updateProps(); return; }
         }
         if (!propLiveSnap) propLiveSnap = serialize();
         let changed = false;
@@ -3784,7 +3807,7 @@
         const k = inp.dataset.doc;
         if (k === 'ltScale') { const v = parseFloat(inp.value); if (isFinite(v) && v > 0) S.ltScale = v; else if (!commit) return; }
         else if (k === 'curLtScale') { const v = parseFloat(inp.value); if (isFinite(v) && v > 0) doc.curLtScale = v; else if (!commit) return; }
-        else if (k === 'textHeight') { const v = parseFloat(inp.value); if (isFinite(v) && v > 0) S.textHeight = v; else if (!commit) return; }
+        else if (k === 'textHeight') { const v = Ent.read(inp.value); if (isFinite(v) && v > 0) S.textHeight = v; else if (!commit) return; }
         else if (k === 'textStyle') S.textStyle = inp.value;
         else if (k === 'dimStyle') S.dimStyle = inp.value;
         else if (k === 'precision') { S.precision = Math.max(0, Math.min(8, parseInt(inp.value, 10) || 0)); Ent.precision = S.precision; }
@@ -4007,7 +4030,34 @@
   $$('#dlgSettings [data-stab]').forEach((b) => {
     b.onclick = () => selectSettingsTab(b.dataset.stab);
   });
-  const STR_SETTINGS = new Set(['startViews', 'uiStyle', 'uiMode', 'view3dQuality', 'iconSize', 'cursorStyle', 'cursorColor']);
+  /* ---- the unit of the drawing (tab Units) ---- */
+  const FRACS = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => [n, n ? `1/${2 ** n}` : '1']), formatsOf = (u) => Object.entries(Units.FORMATS).filter(([f]) => f === 'decimal' || f === 'scientific' || u === 'in' || (u === 'ft' && f === 'fractional'));
+  const dlgUnit = () => ({ units: $('#duUnit').value, lunits: $('#duFormat').value, lprec: +$('#duFrac').value });
+  function fillUnits(d) {
+    const opt = (l, now) => l.map(([v, n]) => `<option value="${v}" ${String(v) === String(now) ? 'selected' : ''}>${esc(n)}</option>`).join(''), fs = formatsOf(d.units), f = fs.some(([v]) => v === d.lunits) ? d.lunits : 'decimal';
+    $('#duUnit').innerHTML = opt(Object.entries(Units.NAME), d.units); $('#duFormat').innerHTML = opt(fs, f); $('#duFrac').innerHTML = opt(FRACS, d.lprec);
+    $('#duFracRow').hidden = f !== 'fractional' && f !== 'architectural'; const nu = $('#dlgSettings [data-set="newUnit"]'); nu.innerHTML = opt(Object.entries(Units.KINDS).map(([k, q]) => [k, q.name]), nu.value || S.newUnit);
+  }
+  $('#duUnit').onchange = $('#duFormat').onchange = () => {      // the sizes below change with it: those last used with that unit
+    const d = dlgUnit(); fillUnits(d); const k = Units.kindOf(dlgUnit()), own = k === Units.kindOf(doc) ? S : { ...Units.KINDS[k].S, ...(S.unitSets || {})[k] };
+    for (const q of Units.KEYS) { const el = $(`#dlgSettings [data-set="${q}"]`); if (el && own[q] != null) el.value = own[q]; }
+  };
+  /* everything drawn becomes f times as large, sheets keep their picture */
+  function scaleDrawing(f) {
+    doc.entities = Ent.sized(doc.entities, f); for (const L of doc.layouts) for (const v of L.ents) if (v.type === 'vport') { v.cx *= f; v.cy *= f; v.k /= f; }
+    doc.dimStyles = Object.fromEntries(Object.entries(doc.dimStyles).map(([n, s]) => [n, { ...s, scale: (s.scale > 0 ? s.scale : 1) * f }])); doc.ltScale = S.ltScale * f; if (doc.ucs) doc.ucs = { ...doc.ucs, ox: (doc.ucs.ox || 0) * f, oy: (doc.ucs.oy || 0) * f, ...(doc.ucs.pl ? { pl: { ...doc.ucs.pl, o: { x: doc.ucs.pl.o.x * f, y: doc.ucs.pl.o.y * f, z: (doc.ucs.pl.o.z || 0) * f } } } : {}) };
+  }
+  function setUnits(d, scale) {
+    const old = Units.of(), same = d.units === old && d.lunits === Units.format() && (d.lprec === Units.prec() || $('#duFracRow').hidden); if (same) return;
+    const f = Units.MM[old] / Units.MM[d.units], some = doc.entities.length > 0, tied = (doc.constraints || []).some((c) => c.param); if (scale && f !== 1 && tied) { log('This drawing has sizes held by constraints, so it cannot be scaled to another unit. Nothing was changed.', 'err'); return; }
+    recordChange(() => {
+      if (scale && f !== 1 && some) scaleDrawing(f); else if (!some) delete doc.ltScale;
+      doc.units = d.units; if (d.lunits === 'decimal') { delete doc.lunits; delete doc.lprec; } else { doc.lunits = d.lunits; doc.lprec = d.lprec; } Units.addStyle(doc, Units.kindOf(doc));
+      if (!some) for (const L of doc.layouts) if (!L.init) Object.assign(L, { unit: undefined }, newLayout(L.name, doc));
+    });
+    if (f !== 1 && (!some || scale)) zoomExtents(); log(`Units: ${Units.NAME[Units.of()]}, ${Units.FORMATS[Units.format()].toLowerCase()}.${f !== 1 && some ? scale ? ` What is drawn was scaled by ${+f.toPrecision(8)} and keeps its real size.` : ' The numbers of the drawing stayed as they are.' : ''}`);
+  }
+  const STR_SETTINGS = new Set(['newUnit', 'startViews', 'uiStyle', 'uiMode', 'view3dQuality', 'iconSize', 'cursorStyle', 'cursorColor']);
   const DEFAULT_TRUE_BOOL = new Set(['dynPointer', 'dynDim', 'dynPrompts', 'menuBar', 'cursorAuto']);
   function loadSettingsDialog() {
     $$('#dlgSettings [data-set]').forEach((el) => {
@@ -4015,15 +4065,17 @@
       if (el.type === 'checkbox') el.checked = DEFAULT_TRUE_BOOL.has(k) ? S[k] !== false : !!S[k];
       else el.value = S[k];
     });
+    fillUnits({ units: Units.of(), lunits: Units.format(), lprec: Units.prec() }); $('#duScale').checked = false;
     $$('#dlgSettings [data-osnap]').forEach((cb) => { cb.checked = !!S.osnapModes[cb.dataset.osnap]; });
     CadoraCursor.preview();
   }
   $('#dsOk').onclick = () => {
+    setUnits(dlgUnit(), $('#duScale').checked);
     $$('#dlgSettings [data-set]').forEach((el) => {
       const k = el.dataset.set;
       if (el.type === 'checkbox') S[k] = el.checked;
       else if (STR_SETTINGS.has(k)) S[k] = el.value;
-      else { const v = parseFloat(el.value); if (isFinite(v) && v >= (+el.min || 0) && v > (k === 'precision' || k === 'crossSize' ? -1 : 0)) S[k] = v; }
+      else { const v = Ent.read(el.value); if (isFinite(v) && v >= (+el.min || 0) && v > (k === 'precision' || k === 'crossSize' ? -1 : 0)) S[k] = v; }
     });
     S.precision = Math.min(8, Math.round(S.precision));
     S.crossSize = Math.max(1, Math.min(100, Math.round(S.crossSize)));
@@ -4045,8 +4097,8 @@
     const el = $(id);
     if (!el) return;
     el.value = S[key];
-    el.oninput = () => { const v = parseFloat(el.value); if (isFinite(v) && v > 0) { S[key] = v; if (after) after(); render(); } };
-    el.onchange = () => { const v = parseFloat(el.value); if (isFinite(v) && v > 0) { S[key] = v; autosave(); if (after) after(); render(); } else el.value = S[key]; };
+    el.oninput = () => { const v = Ent.read(el.value); if (isFinite(v) && v > 0) { S[key] = v; if (after) after(); render(); } };
+    el.onchange = () => { const v = Ent.read(el.value); if (isFinite(v) && v > 0) { S[key] = v; autosave(); if (after) after(); render(); } else el.value = S[key]; };
   }
 
   /* ================================ Status bar ================================ */
@@ -4056,9 +4108,10 @@
     $('#navbar').hidden = !S.navBar;
     $('#cmdWrap').classList.toggle('hidden', !S.cmdLine);
     syncCmdMini();
-    $('#unitsLabel').textContent = `Decimal ${(0).toFixed(S.precision)}`;
+    if (syncUnits()) refreshStyleControls(); $('#unitsLabel').textContent = Units.label(); $('#unitsLabel').title = `Drawing unit: ${Units.NAME[Units.of()]}. Click to change (UNITS).`;
     ['#rbTextH', '#rbDimH', '#rbLtScale'].forEach((id) => { const el = $(id); if (el && document.activeElement !== el) el.value = S[{ '#rbTextH': 'textHeight', '#rbDimH': 'dimHeight', '#rbLtScale': 'ltScale' }[id]]; });
   }
+  $('#unitsLabel').onclick = () => openSettingsTab(4);
   $$('[data-toggle]').forEach((b) => {
     b.onclick = () => { toggle(b.dataset.toggle); cmdInput.focus(); };
     b.oncontextmenu = (ev) => { ev.preventDefault(); togglePalette('#dlgSettings', true); };
@@ -4125,10 +4178,14 @@
     const t = tabs[activeTab];
     if (t) Object.assign(t, { doc, fileName, modified, undo: undoStack, redo: redoStack, view: { ...view }, space });
   }
-  function blankTab() {
+  /* an empty drawing in the unit asked for, or in the one new drawings begin in */
+  function freshDoc(kind) {
+    const d = Units.setUp(normalizeDoc0(emptyDoc()), Units.KINDS[kind] ? kind : S.newUnit); if (Units.imperial(d)) d.layouts = ['Layout1', 'Layout2'].map((n) => newLayout(n, d)); return d;
+  }
+  function blankTab(kind) {
     drawingSeq++;
     while (tabs.some((t) => t.fileName === 'Drawing' + drawingSeq)) drawingSeq++;
-    return { id: ++tabSeq, doc: normalizeDoc0(emptyDoc()), fileName: 'Drawing' + drawingSeq, modified: false, undo: [], redo: [], view: null, space: { mode: 'model' }, path: null };
+    return { id: ++tabSeq, doc: freshDoc(kind), fileName: 'Drawing' + drawingSeq, modified: false, undo: [], redo: [], view: null, space: { mode: 'model' }, path: null };
   }
   function showTab(i) {
     if (cmd) cancelCommand();
@@ -4140,7 +4197,7 @@
     doc = t.doc; fileName = t.fileName; undoStack = t.undo; redoStack = t.redo; space = t.space || { mode: 'model' };
     if (t.view) Object.assign(view, t.view);
     viewsFrom = performance.now() + 1500; for (const h of Object.values(viewHists.get(t) || {})) { clearTimeout(h.timer); h.cur = h.next = null; }
-    selection.clear(); styleVersion++;
+    syncUnits(); selection.clear(); styleVersion++;
     setModified(t.modified, true);
     syncMap(); refreshLayoutTabs(); refreshStyleControls(); refreshAll();
     if (window.View3D && View3D.split) { View3D.showDrawing(t); if (!t.view) t.view = { ...view }; }
@@ -4452,12 +4509,12 @@
     ctx.restore();
   }
 
-  function newDrawing() {
+  function newDrawing(kind) {
     autoDimIds.clear();
     stashTab();
-    tabs.push(blankTab());
+    tabs.push(blankTab(kind));
     showTab(tabs.length - 1);
-    log(`New drawing: ${fileName}.`);
+    log(`New drawing: ${fileName}, in ${Units.KINDS[Units.kindOf(doc)].name.toLowerCase()}.`);
   }
   /* ================= Save As with AutoCAD file types ================= */
   const SAVE_TYPES = [
@@ -4511,6 +4568,7 @@
         }
         if (!p) return false;
         if (!tabs.includes(tab)) return false;
+        if (tabs.some((x) => x !== tab && x.path === p)) log(`${p} is also open in another window here, with its older content. Close that window without saving.`, 'err');
         tab.path = p; shown = p;
         savedName = String(p).split(/[\\/]/).pop().replace(/\.(wcad\.json|json|dxf|dwg)$/i, '');
       } else {
@@ -4596,8 +4654,8 @@
     if (!t) { saveAsDialog(); return; }
     writeAs(t, fileName, window.WebCADDesktop ? tab.path : null);
   }
-  function exportDXF() { IO.download(`${fileName}.dxf`, IO.toDXF2000(doc), 'application/dxf'); log(`Exported ${fileName}.dxf (DXF 2000).`); }   // export is a copy: keep the modified flag so the close prompt still works
-  function exportDXF12() { IO.download(`${fileName}-r12.dxf`, IO.toDXF(doc), 'application/dxf'); log(`Exported ${fileName}-r12.dxf (DXF R12, maximum compatibility).`); }
+  function exportDXF() { const n = fileName; IO.deliver(`${n}.dxf`, IO.toDXF2000(doc), 'application/dxf', () => log(`Exported ${n}.dxf (DXF 2000).`)); }   // export is a copy: keep the modified flag so the close prompt still works
+  function exportDXF12() { const n = fileName; IO.deliver(`${n}-r12.dxf`, IO.toDXF(doc), 'application/dxf', () => log(`Exported ${n}-r12.dxf (DXF R12, maximum compatibility).`)); }
   /* ---------- flattened, colour-resolved list for plotting ---------- */
   function plotItems(list) {
     const out = [];
@@ -4614,11 +4672,9 @@
     (list || doc.entities).forEach(push);
     return out;
   }
-  function scaleValue(o) {
-    if (o.scale === 'custom') return 1 / Math.max(1e-9, +o.custom || 1);
-    const m = String(o.scale).match(/^([\d.]+):([\d.]+)$/);
-    return m ? +m[1] / +m[2] : 1;
-  }
+  /* millimetres on the paper for one drawing unit */
+  const scaleValue = (o) => Units.mm(doc) * (o.scale === 'custom' ? 1 / Math.max(1e-9, +o.custom || 1) : Units.scale(o.scale) || 1);
+  const plotRatio = (k) => Units.scaleName(k / Units.mm(doc), doc);
   /* PLOTSTAMP: drawing name, sheet, paper and date; empty when the stamp is off */
   function plotStamp(o, sheet, paper) {
     return o.stamp ? `${fileName}  |  ${sheet}  |  ${paper}  |  ${new Date().toISOString().slice(0, 10)}` : '';
@@ -4641,15 +4697,14 @@
     const e = extents();
     if (!e) { log('Nothing to export.', 'err'); return; }
     const m = 5, aw = e.x2 - e.x1, ah = e.y2 - e.y1;
-    const geom = { area: e, k: 1, ox: m, oy: m, pw: aw + 2 * m, ph: ah + 2 * m, clip: { x1: 0, y1: 0, x2: aw + 2 * m, y2: ah + 2 * m }, mono: false, plotLw: true, ltScale: S.ltScale };
-    IO.download(`${fileName}.svg`, IO.toSVG(plotItems(), geom), 'image/svg+xml');
-    log(`Exported ${fileName}.svg (1 drawing unit = 1 mm).`);
+    const k = Units.mm(doc), geom = { area: e, k, ox: m, oy: m, pw: aw * k + 2 * m, ph: ah * k + 2 * m, clip: { x1: 0, y1: 0, x2: aw * k + 2 * m, y2: ah * k + 2 * m }, mono: false, plotLw: true, ltScale: S.ltScale };
+    const say = `Exported ${fileName}.svg (real size: 1 ${Units.of()} = ${k} mm).`; IO.deliver(`${fileName}.svg`, IO.toSVG(plotItems(), geom), 'image/svg+xml', () => log(say));
   }
   function exportPDF() {
     if (!doc.entities.length && space.mode === 'model') { log('Nothing to plot.', 'err'); return; }
     const geom = plotGeom(S.plot);
-    IO.download(`${fileName}.pdf`, IO.toPDF(currentPlotItems(), geom, fileName), 'application/pdf');
-    log(`Saved ${fileName}.pdf — ${S.plot.paper} ${S.plot.orient}, scale ${S.plot.fit ? 'fit (1:' + (1 / geom.k).toFixed(2) + ')' : S.plot.scale}.`);
+    const say = `Saved ${fileName}.pdf — ${S.plot.paper} ${S.plot.orient}, scale ${space.mode !== 'model' ? '1:1' : S.plot.fit ? `fit (${plotRatio(geom.k)})` : S.plot.scale === 'custom' ? plotRatio(geom.k) : S.plot.scale}.`;
+    IO.deliver(`${fileName}.pdf`, IO.toPDF(currentPlotItems(), geom, fileName), 'application/pdf', () => log(say));
   }
   /* the 3D view, or all views when there are several, as a picture: the drawing with its texts, without grid, UCS icon, cursor, frames and view names */
   async function picture3D() {
@@ -4665,20 +4720,20 @@
     }
     return out;
   }
-  async function export3D(ext, type) { const c = await picture3D(); c.toBlob((b) => { IO.download(`${fileName}.${ext}`, b, type); log(`Exported ${fileName}.${ext} (current view).`); }, type, 0.92); }
+  async function export3D(ext, type) { const c = await picture3D(); c.toBlob((b) => IO.deliver(`${fileName}.${ext}`, b, type, () => log(`Exported ${fileName}.${ext} (current view).`)), type, 0.92); }
   function exportPNG() {
     if (in3D()) return export3D('png', 'image/png');
     exportMode = true; draw();
-    canvas.toBlob((b) => { IO.download(`${fileName}.png`, b, 'image/png'); exportMode = false; render(); log(`Exported ${fileName}.png (current view).`); });
+    canvas.toBlob((b) => { exportMode = false; render(); IO.deliver(`${fileName}.png`, b, 'image/png', () => log(`Exported ${fileName}.png (current view).`)); });
   }
   function exportJPG() {
     if (in3D()) return export3D('jpg', 'image/jpeg');
     exportMode = true; draw();
-    canvas.toBlob((b) => { IO.download(`${fileName}.jpg`, b, 'image/jpeg'); exportMode = false; render(); log(`Exported ${fileName}.jpg (current view).`); }, 'image/jpeg', 0.92);
+    canvas.toBlob((b) => { exportMode = false; render(); IO.deliver(`${fileName}.jpg`, b, 'image/jpeg', () => log(`Exported ${fileName}.jpg (current view).`)); }, 'image/jpeg', 0.92);
   }
 
   /* ---------- Plot dialog ---------- */
-  const PLOT_SCALES = ['1:1', '1:2', '1:5', '1:10', '1:20', '1:25', '1:50', '1:100', '1:200', '1:250', '1:500', '1:1000', '1:2000', '1:5000', '2:1', '5:1', '10:1', 'custom'];
+  const plotScales = () => [...Units.scales(doc), 'custom'];
   function openPlotDialog() {
     if (!doc.entities.length && space.mode === 'model') { log('Nothing to plot.', 'err'); return; }
     const o = S.plot;
@@ -4686,19 +4741,21 @@
     if (space.mode !== 'model') { const L = curLayout(); o.paper = L.paper; o.orient = L.orient; }
     $('#dlgPlot .pal-head span').textContent = 'Plot — ' + (space.mode === 'model' ? 'Model' : curLayout().name);
     $('#plPaper').innerHTML = Object.keys(IO.PAPERS).map((p) => `<option ${p === o.paper ? 'selected' : ''}>${p}</option>`).join('');
-    $('#plScale').innerHTML = PLOT_SCALES.map((s) => `<option value="${s}" ${s === o.scale ? 'selected' : ''}>${s === 'custom' ? 'Custom' : s}</option>`).join('');
+    if (!plotScales().includes(o.scale)) o.scale = '1:1';
+    $('#plScale').innerHTML = plotScales().map((s) => `<option value="${esc(s)}" ${s === o.scale ? 'selected' : ''}>${s === 'custom' ? 'Other…' : esc(s)}</option>`).join('');
     $('#plArea').value = o.area; $('#plFit').checked = o.fit; $('#plCustom').value = o.custom; $('#plCenter').checked = o.center;
     $('#plMono').checked = o.mono; $('#plLw').checked = o.plotLw;
     if ($('#plCtb') && window.CadoraPlus5) $('#plCtb').innerHTML = CadoraPlus5.plotStyleNames().map((n) => `<option value="${esc(n === 'None' ? '' : n)}" ${(o.ctb || '') === (n === 'None' ? '' : n) ? 'selected' : ''}>${esc(n)}</option>`).join('');
     $$('input[name=plOrient]').forEach((r) => { r.checked = r.value === o.orient; });
     $('#plPrinter').value = o.printer || 'pdf';
+    $('#plUnit').innerHTML = Object.entries(Units.NAME).map(([u, n]) => `<option value="${u}" ${u === Units.of() ? 'selected' : ''}>${n}</option>`).join('');
     togglePalette('#dlgPlot', true);
     updatePlotDialog();
   }
   function readPlotDialog() {
     const o = S.plot;
     o.paper = $('#plPaper').value; o.area = $('#plArea').value; o.fit = $('#plFit').checked; o.scale = $('#plScale').value;
-    o.custom = parseFloat($('#plCustom').value) || 1; o.center = $('#plCenter').checked; o.mono = $('#plMono').checked; o.plotLw = $('#plLw').checked; if ($('#plCtb')) o.ctb = $('#plCtb').value;
+    { const v = $('#plCustom').value, k = Units.scale(v); o.custom = k ? 1 / k : Math.abs(Units.parse(v)) || 1; } { const u = $('#plUnit').value; if (space.mode === 'model' && u !== Units.of()) recordChange(() => { doc.units = u; }); } o.center = $('#plCenter').checked; o.mono = $('#plMono').checked; o.plotLw = $('#plLw').checked; if ($('#plCtb')) o.ctb = $('#plCtb').value;
     o.orient = ($$('input[name=plOrient]').find((r) => r.checked) || { value: 'landscape' }).value;
     o.gray = $('#plGray').checked; o.printer = $('#plPrinter').value;
     if (space.mode !== 'model') { const L = curLayout(); if (L.paper !== o.paper || L.orient !== o.orient) { L.paper = o.paper; L.orient = o.orient; L.view = null; } }
@@ -4713,7 +4770,7 @@
     $('#plPrint').classList.toggle('primary', sys); $('#plPdf').classList.toggle('primary', !sys);
     $('#plPrinterHint').textContent = sys ? 'Print… opens your computer\'s print window — pick any installed printer there. Set scale to 100% / Actual size.' : 'Save PDF writes a vector PDF at the exact plot scale.';
     const geom = plotGeom(o);
-    $('#plInfo').textContent = `Paper ${geom.pw.toFixed(0)} × ${geom.ph.toFixed(0)} mm · scale ${o.fit ? '1:' + (1 / geom.k).toFixed(3).replace(/\.?0+$/, '') + ' (fit)' : o.scale === 'custom' ? '1:' + o.custom : o.scale} · plotted size ${((geom.area.x2 - geom.area.x1) * geom.k).toFixed(1)} × ${((geom.area.y2 - geom.area.y1) * geom.k).toFixed(1)} mm`;
+    $('#plInfo').textContent = `Paper ${geom.pw.toFixed(0)} × ${geom.ph.toFixed(0)} mm · scale ${space.mode !== 'model' ? '1:1' : o.fit ? plotRatio(geom.k) + ' (fit)' : o.scale === 'custom' ? plotRatio(geom.k) : o.scale} · plotted size ${((geom.area.x2 - geom.area.x1) * geom.k).toFixed(1)} × ${((geom.area.y2 - geom.area.y1) * geom.k).toFixed(1)} mm`;
     // preview
     const cv = $('#plotPreview'), pc = cv.getContext('2d');
     const dpr = window.devicePixelRatio || 1, cw = cv.clientWidth, ch = cv.clientHeight;
@@ -5220,7 +5277,7 @@
         let cx = e.x; for (let c = 0; c < cell.c; c++) cx += e.cols[c];
         let cy = e.y; for (let r = 0; r < cell.r; r++) cy -= e.rows[r];
         const W0 = e.titleRow && cell.r === 0 ? e.cols.reduce((x, y) => x + y, 0) : e.cols[cell.c];
-        openTextEditor({ at: P(cx, cy), w: W0, h: e.th, align: 'center', raw: cellRaw((e.cells[cell.r] && e.cells[cell.r][cell.c]) || ''), oneLine: true, font: (Ent.tstyle(e.style) || {}).font, look: { bold: !!(Ent.tstyle(e.style) || {}).bold, italic: !!(Ent.tstyle(e.style) || {}).italic } }, (v, meta) => {
+        openTextEditor({ at: e.rot ? G.ap(G.mRotate(P(e.x, e.y), e.rot), P(cx, cy)) : P(cx, cy), w: W0, h: e.th, align: 'center', raw: cellRaw((e.cells[cell.r] && e.cells[cell.r][cell.c]) || ''), oneLine: true, font: (Ent.tstyle(e.style) || {}).font, look: { bold: !!(Ent.tstyle(e.style) || {}).bold, italic: !!(Ent.tstyle(e.style) || {}).italic } }, (v, meta) => {
           if (v == null) return;
           const st = Ent.tstyle(e.style) || {}, m = meta.model; if (m.chars.some((c) => TextFmt.FLAGS.some((k) => !!c[k] !== !!st[k]) || c.stack)) v = TextFmt.fromModel(trimEnd(m), { bold: st.bold, italic: st.italic }).text;
           recordChange(() => { const t = Ent.clone(e); while (t.cells.length <= cell.r) t.cells.push([]); t.cells[cell.r][cell.c] = v.replace(/\s*\n\s*/g, ' ').trim(); replaceEntity(e.id, t); });
@@ -5355,7 +5412,7 @@
   $('#htSelect').onclick = () => { if (cmd && cmd.name === 'HATCH' && cmd.req && cmd.req.options) { log('Select', 'muted'); step({ option: 'Select' }); } };
 
   /* the drawing's paper-space objects (title block, notes, viewports) as Layout1, on the smallest sheet that holds them */
-  function paperLayout(paper, nd, name) {
+  function paperLayout(paper, nd, name, inch) {
     const L = { ...newLayout(name || 'Layout1'), init: true, ents: paper.map((e) => ({ ...e, id: nd.nextId++ })) };
     let b = null;
     for (const e of L.ents) {
@@ -5365,7 +5422,8 @@
     }
     if (b) {
       const atOrigin = b.x1 >= -1 && b.y1 >= -1 && b.x1 <= 50 && b.y1 <= 50;   // the sheet starts at 0,0: margins count
-      const w = atOrigin ? b.x2 : b.x2 - b.x1, h = atOrigin ? b.y2 : b.y2 - b.y1, fits = ([pw, ph]) => Math.max(pw, ph) >= Math.max(w, h) - 1 && Math.min(pw, ph) >= Math.min(w, h) - 1;
+      let w = atOrigin ? b.x2 : b.x2 - b.x1, h = atOrigin ? b.y2 : b.y2 - b.y1; const fits = ([pw, ph]) => Math.max(pw, ph) >= Math.max(w, h) - 1 && Math.min(pw, ph) >= Math.min(w, h) - 1;
+      if (inch && Math.max(w, h) <= 50) { L.unit = 'in'; w *= 25.4; h *= 25.4; }      // a sheet said to be in inches but larger than any paper was drawn in millimetres
       const sizes = Object.entries(IO.PAPERS).sort((a, c) => a[1][0] * a[1][1] - c[1][0] * c[1][1]);
       L.paper = (sizes.find(([, s]) => fits(s)) || sizes[sizes.length - 1])[0];
       L.orient = h > w ? 'portrait' : 'landscape';
@@ -5455,16 +5513,18 @@
     });
   }
   function loadText(name, text, shownName, path) {
-    droppedBadObjects = 0;
+    droppedBadObjects = 0; oddBlocks = null;
     try {
       let nd, xrefNote = null;
+      let cut = false;
       if (/\.dxf$/i.test(name)) {
+        const fault = IO.dxfFault(text); if (fault && fault.bad) throw new Error(fault.bad); cut = !!fault;
         const res = IO.fromDXF(text);
         if (res.droppedBad) log(`${res.droppedBad} damaged object(s) with invalid numbers were left out of this drawing.`, 'err');
         nd = { layers: res.layers, entities: [], blocks: res.blocks || {}, currentLayer: '0', nextId: 1 };
         if (res.dimStyles && Object.keys(res.dimStyles).length) nd.dimStyles = res.dimStyles;
         if (res.textStyles && Object.keys(res.textStyles).length) nd.textStyles = res.textStyles;
-        if (res.units) nd.units = res.units;
+        Object.assign(nd, Units.fromHeader(res.units, res.header));
         if (res.header && res.header.$CLAYER && res.layers.some((l) => l.name === res.header.$CLAYER)) nd.currentLayer = res.header.$CLAYER;
         if (res.header && +res.header.$LTSCALE > 0) nd.ltScale = +res.header.$LTSCALE;
         if (res.header && +res.header.$CELTSCALE > 0) nd.curLtScale = +res.header.$CELTSCALE;
@@ -5478,7 +5538,7 @@
           // every AutoCAD layout keeps its own tab, name and sheet (they were merged into one before)
           const pls = (res.paperLayouts || []).filter((L, k, a) => L.name && a.findIndex((x) => x.name === L.name) === k);
           nd.layouts = pls.length > 1 || (pls.length === 1 && pls[0].ents.length === res.paper.length)
-            ? pls.map((L) => { const o = L.ents.length ? paperLayout(L.ents, nd, L.name) : newLayout(L.name); if (L.rec) o.dxfRec = L.rec; return o; })
+            ? pls.map((L) => { const o = L.ents.length ? paperLayout(L.ents, nd, L.name, L.inch) : newLayout(L.name); if (L.rec) o.dxfRec = L.rec; return o; })
             : [paperLayout(res.paper, nd), newLayout('Layout2')];
           if (nd.layouts.length < 2) nd.layouts.push(newLayout(nd.layouts.some((L) => L.name === 'Layout2') ? 'Layout3' : 'Layout2'));
         }
@@ -5508,9 +5568,14 @@
         CadoraUX.recordRecentDoc(shownName || name, path || null);
         CadoraUX.logActivity('Opened File', shownName || name);
       }
+      { const ver = (nd.dxfMeta && nd.dxfMeta.header.$ACADVER) || '', ext = (/\.(dwg|dxf)$/i.exec(shownName || name) || [])[1], T = ext && SAVE_TYPES.filter((t) => t.ext === ext.toLowerCase()), same = T && T.find((t) => (t.ver === '2000' ? 'AC1015' : t.ver) === ver); /* not R12: it cannot hold what is drawn here */ if (same) tabs[activeTab].saveFmt = same.id; else if (T && ver) log(`${shownName || name} is in an old version of the format (${{ AC1006: 'R10', AC1009: 'R12', AC1012: 'R13', AC1014: 'R14' }[ver] || ver}). Save makes it a ${(T[0].ext === 'dxf' ? T.find((t) => t.id === 'dxf2000') : T[0]).label.replace(/ \(.*$/, '')}.`, 'muted'); }
       log(`Opened ${shownName || name}: ${doc.entities.length} objects, ${doc.layers.length} layers, ${Object.keys(doc.blocks).length} blocks.`);
+      if (Units.of() !== 'mm') log(`This drawing is in ${Units.NAME[Units.of()]}. If that is not so, set its unit with UNITS: paper sizes, weights and 3D files follow it.`, 'muted');
+      if (cut) log(`This file ends too early: it was cut off when it was saved or copied. ${doc.entities.length} object(s) could be read, others are missing. Look for an older copy (${/\.dwg$/i.test(shownName || '') ? '.bak' : 'the .bak file beside it'}), and do not save over the original.`, 'err');
       if (xrefNote) log(xrefNote, 'err');
       if (droppedBadObjects) log(`${droppedBadObjects} damaged object(s) (missing or invalid numbers) were left out of this drawing.`, 'err');
+      if (oddBlocks && oddBlocks.loops.length) log(`${oddBlocks.loops.length === 1 ? 'A block' : oddBlocks.loops.length + ' blocks'} in this file contained ${oddBlocks.loops.length === 1 ? 'itself' : 'themselves'} (${oddBlocks.loops.slice(0, 5).join(', ')}): the reference that closed the ring was taken out.`, 'err');
+      if (oddBlocks && oddBlocks.heavy.length) log(`Blocks nested in one another stand for more than 3 million objects (${oddBlocks.heavy.slice(0, 5).join(', ')}${oddBlocks.heavy.length > 5 ? ' …' : ''}). They are kept, but shown as a point only.`, 'err');
     } catch (err) {
       console.error(err); log('Could not open file: ' + err.message, 'err');
     }
@@ -5543,8 +5608,7 @@
   async function downloadDWG() {
     try {
       const bytes = await DWG.fromDXF(IO.toDXF2000(doc));
-      IO.download(fileName + '.dwg', new Blob([bytes], { type: 'application/acad' }), 'application/acad');
-      log(`Saved ${fileName}.dwg (DWG 2018 format).`);
+      const n = fileName; IO.deliver(n + '.dwg', new Blob([bytes], { type: 'application/acad' }), 'application/acad', () => log(`Saved ${n}.dwg (DWG 2018 format).`));
     } catch (err) {
       console.error(err);
       log('Could not write DWG: ' + (err.message || err), 'err');
@@ -5560,10 +5624,9 @@
   const vp = $('#viewport');
   vp.addEventListener('dragover', (ev) => { ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; vp.classList.add('drop-hover'); });
   vp.addEventListener('dragleave', (ev) => { if (!vp.contains(ev.relatedTarget)) vp.classList.remove('drop-hover'); });
-  vp.addEventListener('drop', (ev) => {
-    ev.preventDefault();
-    vp.classList.remove('drop-hover');
-    const files = [...ev.dataTransfer.files].filter((f) => /\.(dxf|dwg|json|step|stp|pdf|png|jpe?g|webp|bmp)$/i.test(f.name));
+  vp.addEventListener('drop', (ev) => { ev.preventDefault(); vp.classList.remove('drop-hover'); openDropped([...ev.dataTransfer.files]); });
+  function openDropped(list) {
+    const files = list.filter((f) => /\.(dxf|dwg|json|step|stp|pdf|png|jpe?g|webp|bmp)$/i.test(f.name));
     if (!files.length) { log('Drop a .dwg, .dxf, .step, .pdf or .json file to open it, or a picture of a drawing to trace it.', 'muted'); return; }
     for (const f of files) {
       if (/\.dwg$/i.test(f.name)) { loadDWG(f); continue; }
@@ -5574,7 +5637,7 @@
       rd.onload = () => loadText(f.name, String(rd.result));
       rd.readAsText(f);
     }
-  });
+  }
 
   /* ================================ Ribbon & chrome ================================ */
   $('#ribbonTabs').addEventListener('click', (ev) => {
@@ -5779,7 +5842,7 @@
           if (!p || typeof p.x !== 'number') return;
           const defW = (extents(ents()) ? Math.max(10, (extents(ents()).x2 - extents(ents()).x1) / 3) : 100);
           api.preview = (c) => { const w = Math.max(G.dist(p, c), 1e-6); return [{ type: 'pline', closed: true, pts: [p, P(p.x + w, p.y), P(p.x + w, p.y + w * ratio), P(p.x, p.y + w * ratio)] }]; };
-          const w = yield { type: 'distance', prompt: `Specify width <${fmt(defW)}>`, base: p, default: defW };
+          const w = yield { type: 'distance', prompt: `Specify width <${len(defW)}>`, base: p, default: defW };
           if (typeof w !== 'number' || w <= 0) return;
           api.add({ type: 'image', x: p.x, y: p.y, w, h: w * ratio, rot: 0, src: url, name: f.name });
           log(`Image "${f.name}" attached (${img.naturalWidth}×${img.naturalHeight} px).`);
@@ -5814,7 +5877,7 @@
           const j = JSON.parse(text);
           if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('Not a Cadora drawing');
           const bl = j.blocks && typeof j.blocks === 'object' && !Array.isArray(j.blocks) ? j.blocks : {};
-          src = { entities: Array.isArray(j.entities) ? j.entities : [], blocks: bl, layers: Array.isArray(j.layers) ? j.layers : [] };
+          src = { entities: Array.isArray(j.entities) ? j.entities : [], blocks: bl, layers: Array.isArray(j.layers) ? j.layers : [], units: j.units };
         }
       } catch (err) { log('Could not read the file: ' + err.message, 'err'); return; }
       if (!src || typeof src !== 'object') { log('Could not read the file: empty drawing.', 'err'); return; }
@@ -5831,7 +5894,8 @@
         if (!def || typeof def !== 'object') continue;
         blocks[prefix + bn] = { base: def.base || P(0, 0), ents: (Array.isArray(def.ents) ? def.ents : []).map(ren) };
       }
-      blocks[name] = { base: P(0, 0), ents: src.entities.map((e) => { const t = ren({ ...e }); delete t.id; return t; }), xref: f.name };
+      const own = Ent.sized(src.entities, Units.factor(src.units)); if (own !== src.entities) log(`${f.name} is in ${Units.NAME[src.units]}, this drawing in ${Units.NAME[Units.of()]}: it was scaled to its real size.`);
+      blocks[name] = { base: P(0, 0), ents: own.map((e) => { const t = ren({ ...e }); delete t.id; return t; }), xref: f.name };
       for (const l of src.layers) if (l && typeof l === 'object' && l.name && !doc.layers.some((x) => x.name === l.name)) doc.layers.push(newLayer(l.name, l.color || 7));
       doc.blocks = blocks;
       runGen('XATTACH', (function* () {
@@ -5864,7 +5928,7 @@
           const j = JSON.parse(await f.text());
           if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('Not a Cadora drawing');
           const bl = j.blocks && typeof j.blocks === 'object' && !Array.isArray(j.blocks) ? j.blocks : {};
-          src = { entities: Array.isArray(j.entities) ? j.entities : [], blocks: bl, layers: Array.isArray(j.layers) ? j.layers : [] };
+          src = { entities: Array.isArray(j.entities) ? j.entities : [], blocks: bl, layers: Array.isArray(j.layers) ? j.layers : [], units: j.units };
         }
         if (!src || typeof src !== 'object') throw new Error('Empty drawing');
         if (!Array.isArray(src.entities)) src.entities = [];
@@ -5887,7 +5951,7 @@
           if (!target || !def || typeof def !== 'object') continue;
           if (!blocks[target]) blocks[target] = { base: def.base || P(0, 0), ents: (Array.isArray(def.ents) ? def.ents : []).map((x) => { const t = ren(Ent.clone(x)); delete t.id; return t; }), ...(def.dyn ? { dyn: def.dyn } : {}), ...(def.attribs ? { attribs: def.attribs } : {}) };
         }
-        const mainEnts = (src.entities || []).map((x) => { const t = ren(Ent.clone(x)); delete t.id; return t; });
+        const mainEnts = Ent.sized(src.entities || [], Units.factor(src.units)).map((x) => { const t = ren(Ent.clone(x)); delete t.id; return t; });
         let name = base, i = 1;
         while (blocks[name] && JSON.stringify(blocks[name].ents) !== JSON.stringify(mainEnts)) name = `${base}(${++i})`;
         blocks[name] = { base: P(0, 0), ents: mainEnts };
@@ -5915,8 +5979,8 @@
     vs.hidden = !vp;
     if (vp) {
       const cur = fmtScale(vp.k);
-      const list = ['1:1', '1:2', '1:5', '1:10', '1:20', '1:25', '1:50', '1:100', '1:200', '1:250', '1:500', '1:1000', '1:2000', '1:5000', '2:1', '5:1', '10:1'];
-      $('#vpScale').innerHTML = (list.includes(cur) ? '' : `<option selected>${cur}</option>`) + list.map((s) => `<option ${s === cur ? 'selected' : ''}>${s}</option>`).join('');
+      const list = Units.scales(doc);
+      $('#vpScale').innerHTML = (list.includes(cur) ? '' : `<option selected>${esc(cur)}</option>`) + list.map((s) => `<option ${s === cur ? 'selected' : ''}>${esc(s)}</option>`).join('');
       $('#vpLock').classList.toggle('on', !!vp.locked);
     }
   }
@@ -5942,7 +6006,7 @@
   function newLayoutCmd() {
     let n = doc.layouts.length + 1;
     while (doc.layouts.some((L) => L.name === 'Layout' + n)) n++;
-    recordChange(() => { doc.layouts.push(newLayout('Layout' + n)); });
+    recordChange(() => { doc.layouts.push(newLayout('Layout' + n, doc)); });
     setSpace({ mode: 'paper', li: doc.layouts.length - 1 });
   }
   const PAPER_KEYS = { A4: 'ISO A4', A3: 'ISO A3', A2: 'ISO A2', A1: 'ISO A1', A0: 'ISO A0', Letter: 'ANSI A (Letter)', Tabloid: 'ANSI B (Tabloid)', C: 'ANSI C', D: 'ANSI D', E: 'ANSI E' };
@@ -5983,8 +6047,8 @@
     const px = proxyEnts(), model = plotItems(px.length ? [...px, ...doc.entities] : doc.entities);
     for (const vp of L.ents) {
       if (vp.type !== 'vport' || !isVisible(vp)) continue;
-      const k = vp.k, w = vp.x2 - vp.x1, h = vp.y2 - vp.y1;
-      const map = { k, tx: (vp.x1 + vp.x2) / 2 - vp.cx * k, ty: (vp.y1 + vp.y2) / 2 - vp.cy * k, clip: { x1: vp.x1, y1: vp.y1, x2: vp.x2, y2: vp.y2 },
+      const u = sheetMM(L), k = vp.k, w = vp.x2 - vp.x1, h = vp.y2 - vp.y1;
+      const map = { k: k * u, tx: ((vp.x1 + vp.x2) / 2 - vp.cx * k) * u, ty: ((vp.y1 + vp.y2) / 2 - vp.cy * k) * u, clip: { x1: vp.x1 * u, y1: vp.y1 * u, x2: vp.x2 * u, y2: vp.y2 * u },
         area: { x1: vp.cx - w / 2 / k, y1: vp.cy - h / 2 / k, x2: vp.cx + w / 2 / k, y2: vp.cy + h / 2 / k } };
       for (const it of model) items.push({ ...it, vp: map, af: k > 0 ? 1 / k : 1 });
     }
@@ -5992,8 +6056,8 @@
     return items;
   }
   function layoutGeom(L, o) {
-    const [pw, ph] = paperSize(L);
-    return { area: { x1: 0, y1: 0, x2: pw, y2: ph }, k: 1, ox: 0, oy: 0, pw, ph, clip: { x1: 5, y1: 5, x2: pw - 5, y2: ph - 5 }, mono: o.mono, gray: o.gray, plotLw: o.plotLw, ltScale: S.ltScale, ctb: window.CadoraPlus5 ? CadoraPlus5.resolvePlotStyle(o.ctb) : null, stamp: plotStamp(o, L.name, L.paper) };
+    const [aw, ah] = paperSize(L), k = sheetMM(L), pw = aw * k, ph = ah * k;
+    return { area: { x1: 0, y1: 0, x2: aw, y2: ah }, k, ox: 0, oy: 0, pw, ph, clip: { x1: 0, y1: 0, x2: pw, y2: ph }, mono: o.mono, gray: o.gray, plotLw: o.plotLw, ltScale: S.ltScale, ctb: window.CadoraPlus5 ? CadoraPlus5.resolvePlotStyle(o.ctb) : null, stamp: plotStamp(o, L.name, L.paper) };
   }
   const currentPlotItems = () => { if (space.mode !== 'model') return layoutItems(curLayout()); const px = proxyEnts(); return plotItems(px.length ? [...px, ...doc.entities] : doc.entities); };
   /* ================= Sheet Set Manager: the layouts as numbered sheets of one set ================= */
@@ -6012,7 +6076,7 @@
         if (ss.company) a.COMPANY = ss.company;
         if (ss.drawnBy) a.DRAWN = ss.drawnBy;
         const vp = L.ents.find((q) => q.type === 'vport');
-        if (vp && vp.k > 0) a.SCALE = fmtScale(vp.k);
+        if (vp && vp.k > 0) a.SCALE = fmtScale(vp.k, L);
         e.attribs = a; k++;
       }
     });
@@ -6020,24 +6084,26 @@
   }
   function newSheet(title, num) {
     const ss = sheetSet(), i = doc.layouts.length;
-    const L = newLayout('');
-    L.paper = 'ISO A3'; L.orient = 'landscape'; L.init = true;
+    const L = newLayout('', doc);
+    const u = sheetMM(L), size = u === 1 ? 'A3' : 'B', [W0, H0] = Commands.SHEETS[size];
+    L.paper = Commands.paperName(size); L.orient = 'landscape'; L.init = true;
     L.sheetNo = num || `${ss.prefix || ''}${String(i + 1).padStart(2, '0')}`;
     L.sheetTitle = title || `Sheet ${i + 1}`;
     L.name = `${L.sheetNo} ${L.sheetTitle}`;
-    const name = 'TITLEBLOCK-A3';
-    if (!doc.blocks[name]) doc.blocks = { ...doc.blocks, [name]: Commands.titleBlockDef('A3') };
-    const vp = addViewportTo(L, { x1: 25, y1: 52, x2: 405, y2: 282 });
+    const name = `TITLEBLOCK-${size}`;
+    if (!doc.blocks[name]) doc.blocks = { ...doc.blocks, [name]: Commands.titleBlockDef(size) };
+    const vp = addViewportTo(L, { x1: 25 / u, y1: 52 / u, x2: (W0 - 15) / u, y2: (H0 - 15) / u });
     const STD = [10, 5, 2, 1, 1 / 2, 1 / 5, 1 / 10, 1 / 20, 1 / 25, 1 / 50, 1 / 100, 1 / 200, 1 / 250, 1 / 500, 1 / 1000, 1 / 2000, 1 / 5000, 1 / 10000];
-    vp.k = STD.find((k) => k <= vp.k * 1.0001) || vp.k;   // largest standard scale that still fits
-    L.ents.push({ type: 'insert', name, x: 0, y: 0, sx: 1, sy: 1, rot: 0, attribs: {}, id: doc.nextId++, layer: doc.currentLayer });
+    const std = Units.imperial(doc) ? Units.scales(doc).map((s) => Units.scale(s)).sort((a, b) => b - a) : STD;
+    vp.k = std.map((r) => r * vpUnit(L)).find((k) => k <= vp.k * 1.0001) || vp.k;   // largest standard scale that still fits
+    L.ents.push({ type: 'insert', name, x: 0, y: 0, sx: 1 / u, sy: 1 / u, rot: 0, attribs: {}, id: doc.nextId++, layer: doc.currentLayer });
     doc.layouts.push(L);
     return L;
   }
   function sheetListTable(at) {
     const rows = doc.layouts.map((L, i) => [sheetNo(L, i), sheetTitle(L)]);
-    const th = 2.5, rh = th * 2.2;
-    return { type: 'table', x: at.x, y: at.y, cols: [30, 110], rows: [rh * 1.2, rh, ...rows.map(() => rh)], cells: [['SHEET LIST', ''], ['Number', 'Title'], ...rows], th, titleRow: true, style: S.textStyle };
+    const u = sheetMM(curLayout()), th = 2.5 / u, rh = th * 2.2;
+    return { type: 'table', x: at.x, y: at.y, cols: [30 / u, 110 / u], rows: [rh * 1.2, rh, ...rows.map(() => rh)], cells: [['SHEET LIST', ''], ['Number', 'Title'], ...rows], th, titleRow: true, style: S.textStyle };
   }
   function openSheetSet() {
     const ss = sheetSet();
@@ -6074,7 +6140,7 @@
         apply(); wrap.remove();
         if (space.mode === 'model') setSpace({ mode: 'paper', li: 0 });
         const L = curLayout(), [pw, ph] = paperSize(L);
-        recordChange(() => { L.ents.push({ ...sheetListTable(P(pw - 165, ph - 15)), id: doc.nextId++, layer: doc.currentLayer }); });
+        recordChange(() => { L.ents.push({ ...sheetListTable(P(pw - 165 / sheetMM(L), ph - 15 / sheetMM(L))), id: doc.nextId++, layer: doc.currentLayer }); });
         log('Sheet list table inserted (top right of this sheet).'); return;
       }
       if (a === 'publish') { apply(); wrap.remove(); publish(); }
@@ -6086,8 +6152,7 @@
     const pages = doc.layouts.map((L) => { if (!L.init) initLayout(L); return { items: layoutItems(L), geom: layoutGeom(L, S.plot) }; })
       .filter((p) => p.items.length);
     if (!pages.length) { log('No layouts to publish.', 'err'); return; }
-    IO.download(`${fileName}-sheets.pdf`, IO.toPDFPages(pages, fileName), 'application/pdf');
-    log(`Published ${pages.length} sheet(s) to ${fileName}-sheets.pdf.`);
+    const n = `${fileName}-sheets.pdf`; IO.deliver(n, IO.toPDFPages(pages, fileName), 'application/pdf', () => log(`Published ${pages.length} sheet(s) to ${n}.`));
   }
 
   /* ================================ Text & dimension styles ================================ */
@@ -6476,7 +6541,7 @@
   bootLicence();
   try {
     const s = JSON.parse(localStorage.getItem(STORE_SET) || 'null');
-    if (s) { Object.assign(S, s); S.osnapModes = { ...DEFAULT_OSNAP, ...(s.osnapModes || {}) }; }
+    if (s) { delete s.ltScale; Object.assign(S, s); S.osnapModes = { ...DEFAULT_OSNAP, ...(s.osnapModes || {}) }; }
   } catch (e) { /* ignore */ }
   if (S.ribbonState && RIBBON_STATES.includes(S.ribbonState)) setRibbonState(S.ribbonState);
   S.autoDim = false;   // always start in regular mode; enabled only when the user clicks AD
@@ -6493,6 +6558,8 @@
       if (d) { const j = JSON.parse(d); if (Array.isArray(j.entities) && Array.isArray(j.layers) && j.layers.length) { doc = normalizeDoc(j); restored = j.entities.length > 0; } }
     } catch (e) { /* ignore */ }
   }
+  if (!restored && !doc.entities.length && S.newUnit !== 'mm') doc = freshDoc();
+  syncUnits();
 
   refreshStyleControls();
   refreshLayoutTabs();
@@ -6526,7 +6593,9 @@
   cmdInput.focus();
 
   window.WebCAD = {
-    submit, get doc() { return doc; }, view, S, selection, openUserGuide, tabsInfo: () => { stashTab(); return tabs.map((t, i) => ({ index: i, name: t.fileName, active: i === activeTab })); }, docOfTab: (i) => (i === activeTab ? doc : tabs[i] && tabs[i].doc), sheets: { open: () => openSheetSet(), newSheet: (t, n) => { const L = newSheet(t, n); updateTitleBlocks(); refreshLayoutTabs(); return L; }, updateTitleBlocks, sheetListTable }, workAnno, annoModel, ucsToW, wToUcs, blockEditInfo: () => blockEdit(), editBlock, undo, redo, zoomExtents, startCommand, log, loadText, openDWGBytes,
+    submit, pinch, get doc() { return doc; }, view, S, selection, openUserGuide, tabsInfo: () => { stashTab(); return tabs.map((t, i) => ({ index: i, name: t.fileName, active: i === activeTab })); }, docOfTab: (i) => (i === activeTab ? doc : tabs[i] && tabs[i].doc), sheets: { open: () => openSheetSet(), newSheet: (t, n) => { const L = newSheet(t, n); updateTitleBlocks(); refreshLayoutTabs(); return L; }, updateTitleBlocks, sheetListTable }, workAnno, annoModel, ucsToW, wToUcs, blockEditInfo: () => blockEdit(), editBlock, undo, redo, zoomExtents, startCommand, log, loadText, openDWGBytes, openDropped,
+    /* the window that shows this file, or -1 (names on Windows do not tell capitals apart) */
+    tabOfPath: (p) => { const same = (a) => (/\\/.test(a) ? a.replace(/^\\\\\?\\/, '').toLowerCase() : a); return p ? tabs.findIndex((t) => t.path && same(t.path) === same(p)) : -1; },
     saveNative: (as, dwg) => {
       const tab = tabs[activeTab];
       const format = dwg ? SAVE_TYPES[0] : (!as && typeFor(tab)) || SAVE_TYPES.find(t => t.id === 'wcad');

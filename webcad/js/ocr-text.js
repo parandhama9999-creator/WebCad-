@@ -7,8 +7,14 @@
 'use strict';
 const OCRText = (() => {
   const LAYER = 'Text (OCR)', DEFAULT_LANGS = 'eng+rus', CONF_MIN = 60, DB_NAME = 'cadora_ocr_packs', STORE = 'files';
-  const CDN_JS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
-  const CDN_LANG = (lang) => `https://cdn.jsdelivr.net/npm/@tesseract-ocr/tessdata_fast@4.1.0/${lang}.traineddata.gz`;
+  /* the engine is three programs. Only these exact files are run: what comes from the internet or from a stick is compared with them first */
+  const CDN = 'https://cdn.jsdelivr.net/npm/', PARTS = {
+    'tesseract.min.js': { url: 'tesseract.js@5.1.1/dist/tesseract.min.js', sha: 'a8e29918d098b2b06e1012bdaeffb4aec0445c5d5654709023e0bd1f442a80e8' },
+    'worker.min.js': { url: 'tesseract.js@5.1.1/dist/worker.min.js', sha: 'aca1229639fc9907d86f96e825955a2b7c5716d17f3bc3acd71f9c7ab66181fc' },
+    'tesseract-core-simd-lstm.wasm.js': { url: 'tesseract.js-core@5.1.1/tesseract-core-simd-lstm.wasm.js', sha: 'ce20eda9533cbed1e6c2b4276fbae1e0adc61b6754b5513084be601787b457cf' },
+  };
+  const CDN_LANG = (lang) => `${CDN}@tesseract.js-data/${lang}@1.0.0/4.0.0_best_int/${lang}.traineddata.gz`;
+  async function sha256(buf) { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map((b) => b.toString(16).padStart(2, '0')).join(''); }
   const W = () => window.WebCAD, opt = (r) => (r && r.option) || null, req = (type, prompt, o = {}) => ({ type, prompt, ...o });
   const wait = (p) => window.DrawingViews.waitFor(p);
   const P = (x, y) => ({ x, y });
@@ -66,7 +72,7 @@ const OCRText = (() => {
         type: 'text',
         x: tx,
         y: ty,
-        h: Math.max(0.5, +(hPx * k * 0.85).toPrecision(4)),
+        h: +(hPx * k * 0.85).toPrecision(4),
         text,
         rot,
         layer,
@@ -188,6 +194,7 @@ const OCRText = (() => {
       inp.multiple = true;
       inp.accept = '.js,.traineddata,.gz';
       inp.onchange = () => resolve([...(inp.files || [])]);
+      inp.addEventListener('cancel', () => resolve([]));
       inp.click();
     });
   }
@@ -197,9 +204,10 @@ const OCRText = (() => {
     if (!files || !files.length) return false;
     let saved = 0;
     for (const f of files) {
-      const buf = new Uint8Array(yield* wait(f.arrayBuffer()));
-      if (/tesseract.*\.js$/i.test(f.name)) {
-        yield* wait(dbPut('engine:tesseract.min.js', new TextDecoder().decode(buf)));
+      const buf = new Uint8Array(yield* wait(f.arrayBuffer())), part = Object.keys(PARTS).find((n) => n === f.name);
+      if (part) {
+        if ((yield* wait(sha256(buf))) !== PARTS[part].sha) { api.log(`${f.name} is not the file that Cadora was tested with (${PARTS[part].url.split('/')[0]}): left out.`, 'err'); continue; }
+        yield* wait(dbPut('engine:' + part, new TextDecoder().decode(buf)));
         saved++;
       } else if (/\.traineddata(\.gz)?$/i.test(f.name)) {
         const lang = f.name.replace(/\.traineddata(\.gz)?$/i, '').toLowerCase();
@@ -209,25 +217,30 @@ const OCRText = (() => {
         }
       }
     }
-    api.log(saved ? `OCR pack imported: ${saved} file(s) stored offline.` : 'No tesseract.min.js or *.traineddata files were selected.', saved ? undefined : 'hint');
+    const miss = yield* wait(missing([])); api.log(saved ? `OCR pack: ${saved} file(s) stored.${miss.length ? ` Still needed: ${miss.join(', ')}.` : ''}` : `None of these files belongs to the OCR pack. It needs ${Object.keys(PARTS).join(', ')} and a language file such as eng.traineddata.gz.`, saved && !miss.length ? undefined : 'hint');
     return saved > 0;
   }
 
-  async function fetchPack(langs) {
-    const engCode = await dbGet('engine:tesseract.min.js');
-    if (!engCode) {
-      const r = await fetch(CDN_JS);
-      if (!r.ok) throw new Error(`Tesseract.js download failed (HTTP ${r.status})`);
-      await dbPut('engine:tesseract.min.js', await r.text());
-    }
-    for (const lang of langs) {
-      const have = await dbGet('lang:' + lang);
-      if (have) continue;
-      const r = await fetch(CDN_LANG(lang));
-      if (!r.ok) throw new Error(`Language pack "${lang}" download failed (HTTP ${r.status})`);
-      await dbPut('lang:' + lang, new Uint8Array(await r.arrayBuffer()));
-    }
+  /* what is not stored yet: parts of the engine and languages */
+  async function missing(langs) {
+    const keys = await dbKeys().catch(() => []);
+    return [...Object.keys(PARTS).filter((n) => !keys.includes('engine:' + n)), ...langs.filter((l) => !keys.includes('lang:' + l)).map((l) => `${l}.traineddata.gz`)];
   }
+  async function fetchPack(langs) {
+    const get = async (url, what) => { const r = await fetch(url); if (!r.ok) throw new Error(`${what} could not be downloaded (HTTP ${r.status})`); return new Uint8Array(await r.arrayBuffer()); };
+    for (const [n, p] of Object.entries(PARTS)) {
+      if (await dbGet('engine:' + n)) continue;
+      const b = await get(CDN + p.url, n); if (await sha256(b) !== p.sha) throw new Error(`${n} is not the file that Cadora was tested with; it was not stored`);
+      await dbPut('engine:' + n, new TextDecoder().decode(b));
+    }
+    for (const lang of langs) if (!(await dbGet('lang:' + lang))) await dbPut('lang:' + lang, await get(CDN_LANG(lang), `The language "${lang}"`));
+  }
+  /* the engine looks for its languages in a store of its own */
+  async function giveLanguages(langs) {
+    const db = await new Promise((resolve, reject) => { const r = indexedDB.open('keyval-store'); r.onupgradeneeded = () => r.result.createObjectStore('keyval'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+    try { for (const l of langs) { const data = await dbGet('lang:' + l); await new Promise((resolve, reject) => { const tx = db.transaction('keyval', 'readwrite'); tx.objectStore('keyval').put(data, `./${l}.traineddata`); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); }); } } finally { db.close(); }
+  }
+  const blobUrl = (code) => URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
 
   function ensureLayer(api) {
     if (!api.layerExists(LAYER)) api.allLayers().push(W().newLayer(LAYER, 2));
@@ -236,7 +249,7 @@ const OCRText = (() => {
   function* OCRTEXT(api) {
     const src = waiting; waiting = null;
     const keys = yield* wait(dbKeys().catch(() => []));
-    const hasEngine = keys.includes('engine:tesseract.min.js') || !!(typeof window !== 'undefined' && window.Tesseract);
+    const own = !!(typeof window !== 'undefined' && window.Tesseract && !loadedMod);      // brought by the page itself
     const cachedLangs = keys.filter((k) => String(k).startsWith('lang:')).map((k) => k.slice(5));
     let langs = cachedLangs.length ? cachedLangs : parseLangs(DEFAULT_LANGS);
 
@@ -259,7 +272,7 @@ const OCRText = (() => {
       if (mode === 'Download') {
         const A = typeof AIProviders !== 'undefined' ? AIProviders : null;
         if (A && A.companyBlocked && A.companyBlocked('openai')) {
-          api.log('Company mode is on: downloads are blocked. Use Import to load local Tesseract.js + *.traineddata files offline.', 'err');
+          api.log('Company mode is on: downloads are blocked. Use Import to load the files from this computer.', 'err');
           return;
         }
         const ok = opt(yield req('keyword', `Download Tesseract.js (Apache-2.0) + [${langs.join('+')}] once from jsDelivr for offline use? [Yes/No] <No>`, { options: ['Yes', 'No'], default: { option: 'No' } }));
@@ -271,9 +284,9 @@ const OCRText = (() => {
       }
     }
 
-    if (!hasEngine) {
-      api.log('No offline OCR pack is installed yet. Use OCRTEXT → Download (one-time, Apache-2.0 Tesseract.js) or Import (air-gapped local files).', 'hint');
-      return;
+    if (!own) {
+      const miss = yield* wait(missing(langs));
+      if (miss.length) { api.log(`The offline OCR pack is not complete: ${miss.join(', ')} missing. Use OCRTEXT, Download (once, Apache-2.0 Tesseract.js), or Import to load the files from this computer.`, 'hint'); return; }
     }
 
     const pic = yield* window.TraceImage.picture(api, src);
@@ -284,14 +297,18 @@ const OCRText = (() => {
     const engCode = loadedMod || window.Tesseract ? null : yield* wait(dbGet('engine:tesseract.min.js'));
     const Tess = loadedMod || window.Tesseract || (yield* wait(loadEngineFromCode(engCode)));
     const prep = preprocessCanvas(got.c);
-    const worker = yield* wait(Tess.createWorker(langs.join('+'), 1, {
+    const urls = own ? [] : [blobUrl(yield* wait(dbGet('engine:worker.min.js'))), blobUrl(yield* wait(dbGet('engine:tesseract-core-simd-lstm.wasm.js')))]; if (!own) yield* wait(giveLanguages(langs));
+    let failed = null; const worker = yield* wait(Tess.createWorker(langs.join('+'), 1, {
+      ...(own ? {} : { workerPath: urls[0], corePath: `${urls[1]}#core.js`, workerBlobURL: false }), errorHandler: (e) => { failed = e; },
       logger: (m) => { if (m && m.status === 'recognizing text' && Math.round((m.progress || 0) * 100) % 25 === 0) api.log(`OCR: ${Math.round((m.progress || 0) * 100)}%`, 'muted'); },
     }));
     let data;
     try {
+      if (failed) throw failed;
       const res = yield* wait(worker.recognize(prep.canvas));
       data = res && res.data;
     } finally {
+      for (const u of urls) URL.revokeObjectURL(u);
       try { yield* wait(worker.terminate()); } catch (e) { /* already stopped */ }
     }
     if (!data || !data.text || !data.text.trim()) {
@@ -299,15 +316,15 @@ const OCRText = (() => {
       return;
     }
 
-    const e0 = src && src.ent;
-    const k = e0 ? e0.w / got.pic.w : (ppi ? 25.4 / ppi : 297 / Math.max(got.pic.w, got.pic.h));
+    const e0 = pic.src && pic.src.ent, part = got.part || { x: 0, y: 0, w: got.pic.w };      // a clipped picture: only what is seen was read
+    const k = e0 ? e0.w / part.w : (ppi ? 25.4 / ppi : 297 / Math.max(got.pic.w, got.pic.h)) / Ent.mm();
     const old = !e0 && W().doc.entities.length ? W().extents() : null;
     const meta = {
       k,
       w: got.pic.w,
       h: got.pic.h,
-      x: e0 ? e0.x : (old && Number.isFinite(old.x2) ? old.x2 + got.pic.w * k * 0.08 : 0),
-      y: e0 ? e0.y : (old && Number.isFinite(old.y1) ? old.y1 : 0),
+      x: e0 ? e0.x + (part.x * Math.cos(e0.rot || 0) - part.y * Math.sin(e0.rot || 0)) * k : (old && Number.isFinite(old.x2) ? old.x2 + got.pic.w * k * 0.08 : 0),
+      y: e0 ? e0.y + (part.x * Math.sin(e0.rot || 0) + part.y * Math.cos(e0.rot || 0)) * k : (old && Number.isFinite(old.y1) ? old.y1 : 0),
       rot: e0 ? (e0.rot || 0) : 0,
     };
     const items = (data.lines && data.lines.length ? data.lines : (data.words || []));

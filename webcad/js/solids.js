@@ -28,6 +28,8 @@ const Solid3D = (() => {
     const [a, b, c] = n, d = -(a * p[0] + b * p[1] + c * p[2]);
     return [1 - 2 * a * a, -2 * a * b, -2 * a * c, 0, -2 * a * b, 1 - 2 * b * b, -2 * b * c, 0, -2 * a * c, -2 * b * c, 1 - 2 * c * c, 0, -2 * a * d, -2 * b * d, -2 * c * d, 1];
   }
+  /* solids of this drawing in millimetres, for files that are in millimetres */
+  const inMM = (es) => (Ent.mm() === 1 ? es : Ent.sized(es, Ent.mm()).map((e) => { const c = { ...e }; delete c.id; return c; }));
   const applyAffine = (m, m2d) => mmul(fromAffine2D(m2d), m || I4);
   const isIdentity = (m) => !m || m.every((x, i) => Math.abs(x - I4[i]) < 1e-12);
 
@@ -293,7 +295,7 @@ const Solid3D = (() => {
   function* heightPrompt(api, base, mkPreview, label = 'Specify height', wp = null) {
     const zDir = wp ? planeNormal3(wp) : true;
     api.preview = (c) => { const h = c.h != null ? c.h : G.dist(base, c); return mkPreview(h || 1e-6); };
-    const h = yield req('distance', `${label} <${Ent.fmt(lastH())}>`, { base, zDir, default: lastH() });
+    const h = yield req('distance', `${label} <${Ent.len(lastH())}>`, { base, zDir, default: lastH() });
     if (typeof h !== 'number' || Math.abs(h) < 1e-9) return null;
     W().S.lastHeight = h;
     return h;
@@ -363,7 +365,7 @@ const Solid3D = (() => {
     const lc = toLocalWP(c, wp);
     const mkC = (rad) => { const ci = { type: 'circle', cx: lc.x, cy: lc.y, r: Math.max(1e-6, rad) }; if (wp) ci.plane = wp; return [ci]; };
     api.preview = (q) => mkC(G.dist(lc, toLocalWP(q, wp)));
-    let r = yield req('distance', `${label}${def ? ` <${Ent.fmt(def)}>` : ''}`, { base: c, options: ['Diameter'], default: def });
+    let r = yield req('distance', `${label}${def ? ` <${Ent.len(def)}>` : ''}`, { base: c, options: ['Diameter'], default: def });
     if (opt(r) === 'Diameter') { api.preview = (q) => mkC(G.dist(lc, toLocalWP(q, wp)) / 2); const d = yield req('distance', 'Specify diameter', { base: c }); r = typeof d === 'number' ? d / 2 : null; }
     return typeof r === 'number' && r > 0 ? r : null;
   }
@@ -385,7 +387,7 @@ const Solid3D = (() => {
     const mk = (h) => placeOnWP(solidEnt(h >= 0 ? CSG3.frustum(lc.x, lc.y, z0, r, rt, h, SEG()) : CSG3.frustum(lc.x, lc.y, z0 + h, rt, r, -h, SEG()), 'Cone', { cen: [[lc.x, lc.y, z0]] }), wp);
     for (;;) {
       api.preview = (q) => { const h = q.h != null ? q.h : G.dist(c, q); return [mk(h || 1e-6)]; };
-      const h = yield req('distance', `Specify height or [Top radius] <${Ent.fmt(lastH())}>`, { base: c, zDir, options: ['Top radius'], default: lastH() });
+      const h = yield req('distance', `Specify height or [Top radius] <${Ent.len(lastH())}>`, { base: c, zDir, options: ['Top radius'], default: lastH() });
       if (opt(h) === 'Top radius') { const v = yield req('distance', 'Specify top radius <0>', { base: c, default: 0 }); if (typeof v === 'number' && v >= 0) rt = v; continue; }
       if (typeof h !== 'number' || Math.abs(h) < 1e-9) return;
       W().S.lastHeight = h;
@@ -448,7 +450,7 @@ const Solid3D = (() => {
     };
     for (;;) {
       api.preview = (q) => [mk((q.h != null ? q.h : G.dist(c, q)) || 1e-6)];
-      const h = yield req('distance', `Specify height or [Top radius] <${Ent.fmt(lastH())}>`, { base: c, zDir, options: ['Top radius'], default: lastH() });
+      const h = yield req('distance', `Specify height or [Top radius] <${Ent.len(lastH())}>`, { base: c, zDir, options: ['Top radius'], default: lastH() });
       if (opt(h) === 'Top radius') { const v = yield req('distance', 'Specify top radius <0>', { base: c, default: 0 }); if (typeof v === 'number' && v >= 0) rt = v; continue; }
       if (typeof h !== 'number' || Math.abs(h) < 1e-9) return;
       if (W().S) W().S.lastHeight = h;
@@ -493,7 +495,7 @@ const Solid3D = (() => {
     for (;;) {
       const mk = (h) => profs.flatMap((p) => (p.face && !taper ? PressPull.pullPreview([p.face], h) : solidEnt(meshOnPlane(CSG3.extrude(p.loop, h >= 0 ? 0 : h, Math.abs(h), taper), Ent.hasPlane && Ent.hasPlane(p.e) ? p.e.plane : null), 'Extrusion')));
       api.preview = (c) => mk((c.h != null ? c.h : G.dist(base, c)) || 1e-6);
-      const h = yield req('distance', `Specify height of extrusion or [Direction/Path/Taper angle] <${Ent.fmt(lastH())}>`, { base, zDir, options: ['Direction', 'Path', 'Taper angle'], default: lastH() });
+      const h = yield req('distance', `Specify height of extrusion or [Direction/Path/Taper angle] <${Ent.len(lastH())}>`, { base, zDir, options: ['Direction', 'Path', 'Taper angle'], default: lastH() });
       if (opt(h) === 'Taper angle') { const a = yield req('number', `Specify angle of taper <${taper}>`, { default: taper }); if (typeof a === 'number' && Math.abs(a) < 89) taper = a; continue; }
       if (opt(h) === 'Path') { yield* SweepTool.sweepAlong(api, profs); return; }
       if (opt(h) === 'Direction') {
@@ -818,7 +820,7 @@ const Solid3D = (() => {
     for (;;) {
       const mk = (h) => ({ type: 'helix', cx: c.x, cy: c.y, z: c.z || 0, r1, r2, h, turns, ccw, a0: 0 });
       api.preview = (q) => [mk((q.h != null ? q.h : G.dist(c, q)) || 1e-6)];
-      const h = yield req('distance', `Specify helix height or [Turns/turn Height/tWist] <${Ent.fmt(lastH())}>`, { base: c, zDir: true, options: ['Turns', 'turn Height', 'tWist'], default: lastH() });
+      const h = yield req('distance', `Specify helix height or [Turns/turn Height/tWist] <${Ent.len(lastH())}>`, { base: c, zDir: true, options: ['Turns', 'turn Height', 'tWist'], default: lastH() });
       if (opt(h) === 'Turns') { const v = yield req('number', `Enter number of turns <${turns}>`, { default: turns }); if (typeof v === 'number' && v > 0 && v <= 500) turns = W().S.helixTurns = v; continue; }
       if (opt(h) === 'turn Height') { const v = yield req('distance', 'Specify distance between turns (pitch)', { base: c }); if (typeof v === 'number' && v > 0) { const hh = v * turns; W().S.helixR = r1; api.add(mk(hh)); } return; }
       if (opt(h) === 'tWist') { const k = yield req('keyword', 'Enter twist direction [CW/CCW] <CCW>', { options: ['CW', 'CCW'], default: { option: 'CCW' } }); ccw = opt(k) !== 'CW'; continue; }
@@ -1018,10 +1020,10 @@ const Solid3D = (() => {
       report.push({ name: e.kind || 'Solid', exact: !!ex, V, mp, b, I });
       const lines = [
         '----------------   SOLIDS   ----------------',
-        `Mass:                      ${fmtMass(V * rho)}`,
-        `Volume:                    ${f(V)} mm³`,
-        `Surface area:              ${f(mp.area)} mm²`,
-        `Density:                   ${+(rho * 1000).toFixed(3)} g/cm³`,
+        `Mass:                      ${Ent.mass(V, rho)}`,
+        `Volume:                    ${Ent.volume(V)}`,
+        `Surface area:              ${Ent.area(mp.area)}`,
+        `Density:                   ${Ent.density(rho)}`,
         `Bounding box:          X: ${f(b.x1)}  --  ${f(b.x2)}`,
         `                       Y: ${f(b.y1)}  --  ${f(b.y2)}`,
         `                       Z: ${f(b.z1)}  --  ${f(b.z2)}`,
@@ -1034,7 +1036,7 @@ const Solid3D = (() => {
       text.push(...lines);
     }
     if (es.length > 1) {
-      const l = `Total volume: ${f(tot)} mm³   Total mass: ${fmtMass(tot * rho)}`;
+      const l = `Total volume: ${Ent.volume(tot)}   Total mass: ${Ent.mass(tot, rho)}`;
       api.log(l); text.push(l);
     }
     const note = 'Set the material with DENSITY.';
@@ -1043,13 +1045,11 @@ const Solid3D = (() => {
     const ans = yield req('keyword', 'Write analysis to a file? [Yes/No] <No>', { options: ['Yes', 'No'], default: { option: 'No' } });
     if (opt(ans) === 'Yes') {
       const name = (W().fileName || 'drawing') + '.mpr';
-      IO.download(name, text.join('\r\n') + '\r\n', 'text/plain');
-      api.log(`Mass properties written to ${name}.`);
+      IO.deliver(name, text.join('\r\n') + '\r\n', 'text/plain', () => api.log(`Mass properties written to ${name}.`));
     }
   }
   const MATERIALS = { Steel: 7.85, Stainless: 8.0, Aluminium: 2.70, Brass: 8.50, Copper: 8.96, Titanium: 4.43, Castiron: 7.20, Plastic: 1.05, Nylon: 1.14 };
-  const materialName = (rho) => { const g = rho * 1000; const k = Object.keys(MATERIALS).find((m) => Math.abs(MATERIALS[m] - g) < 1e-9); return k ? `${k} ${g} g/cm³` : `${+g.toFixed(4)} g/cm³`; };
-  const fmtMass = (g) => (g >= 1000 ? `${Ent.fmt(g / 1000)} kg` : `${Ent.fmt(g)} g`);
+  const materialName = (rho) => { const k = Object.keys(MATERIALS).find((m) => Math.abs(MATERIALS[m] - rho * 1000) < 1e-9); return `${k ? `${k} ` : ''}${Ent.density(rho)}`; };
   function* DENSITY(api) {
     const cur = (W().S.density || 7.85e-3) * 1000;
     const names = Object.keys(MATERIALS);
@@ -1059,20 +1059,21 @@ const Solid3D = (() => {
   }
   /* results window, so the figures don't scroll away in the command history */
   function showMassReport(rows, rho, mat, tot) {
+    const unit = (Ent.area(1).match(/([a-z]+)²/) || [0, 'mm'])[1], g = unit === 'mm' ? 1 : Ent.mm() ** 3 / 1000;      // inertia: g·mm², in other units kg·unit²
     const f = (x) => Ent.fmt(x), esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     let box = document.getElementById('massReport');
     if (!box) { box = document.createElement('div'); box.id = 'massReport'; document.body.appendChild(box); }
     const one = (r, i) => `
       <div class="mr-solid">
         ${rows.length > 1 ? `<div class="mr-sub">${esc(r.name)} ${i + 1}</div>` : ''}
-        <div class="mr-mass">${esc(fmtMass(r.V * rho))}</div>
+        <div class="mr-mass">${esc(Ent.mass(r.V, rho))}</div>
         <table>
-          <tr><th>Volume</th><td>${f(r.V)} mm³ <span class="mr-dim">(${f(r.V / 1000)} cm³)</span></td></tr>
-          <tr><th>Surface area</th><td>${f(r.mp.area)} mm²</td></tr>
+          <tr><th>Volume</th><td>${Ent.volume(r.V)}${Ent.mm() === 1 ? ` <span class="mr-dim">(${f(r.V / 1000)} cm³)</span>` : ''}</td></tr>
+          <tr><th>Surface area</th><td>${Ent.area(r.mp.area)}</td></tr>
           <tr><th>Centroid</th><td>X ${f(r.mp.centroid[0])} &nbsp; Y ${f(r.mp.centroid[1])} &nbsp; Z ${f(r.mp.centroid[2])}</td></tr>
-          <tr><th>Bounding box</th><td>${f(r.b.x2 - r.b.x1)} × ${f(r.b.y2 - r.b.y1)} × ${f(r.b.z2 - r.b.z1)} mm</td></tr>
-          <tr><th>Moments of inertia</th><td>Ixx ${f(r.I.Ixx * rho)} &nbsp; Iyy ${f(r.I.Iyy * rho)} &nbsp; Izz ${f(r.I.Izz * rho)} <span class="mr-dim">g·mm²</span></td></tr>
-          <tr><th>Radii of gyration</th><td>X ${f(r.V > 1e-12 ? Math.sqrt(Math.abs(r.I.Ixx / r.V)) : 0)} &nbsp; Y ${f(r.V > 1e-12 ? Math.sqrt(Math.abs(r.I.Iyy / r.V)) : 0)} &nbsp; Z ${f(r.V > 1e-12 ? Math.sqrt(Math.abs(r.I.Izz / r.V)) : 0)} mm</td></tr>
+          <tr><th>Bounding box</th><td>${f(r.b.x2 - r.b.x1)} × ${f(r.b.y2 - r.b.y1)} × ${f(r.b.z2 - r.b.z1)} ${unit}</td></tr>
+          <tr><th>Moments of inertia</th><td>Ixx ${f(r.I.Ixx * rho * g)} &nbsp; Iyy ${f(r.I.Iyy * rho * g)} &nbsp; Izz ${f(r.I.Izz * rho * g)} <span class="mr-dim">${unit === 'mm' ? 'g' : 'kg'}·${unit}²</span></td></tr>
+          <tr><th>Radii of gyration</th><td>X ${f(r.V > 1e-12 ? Math.sqrt(Math.abs(r.I.Ixx / r.V)) : 0)} &nbsp; Y ${f(r.V > 1e-12 ? Math.sqrt(Math.abs(r.I.Iyy / r.V)) : 0)} &nbsp; Z ${f(r.V > 1e-12 ? Math.sqrt(Math.abs(r.I.Izz / r.V)) : 0)} ${unit}</td></tr>
         </table>
         ${r.exact ? '' : '<div class="mr-dim">Approximate: this solid has no exact geometry (mesh).</div>'}
       </div>`;
@@ -1080,7 +1081,7 @@ const Solid3D = (() => {
       <div class="mr-head"><b>Mass Properties</b><button type="button" class="mr-x" title="Close">×</button></div>
       <div class="mr-mat">Material: <b>${esc(mat)}</b></div>
       ${rows.map(one).join('')}
-      ${rows.length > 1 ? `<div class="mr-total">Total: <b>${esc(fmtMass(tot * rho))}</b> &nbsp; ${f(tot)} mm³</div>` : ''}
+      ${rows.length > 1 ? `<div class="mr-total">Total: <b>${esc(Ent.mass(tot, rho))}</b> &nbsp; ${Ent.volume(tot)}</div>` : ''}
       <div class="mr-actions"><button type="button" data-a="mat">Change material</button><button type="button" data-a="copy">Copy</button><button type="button" data-a="close">Close</button></div>`;
     box.hidden = false;
     box.onclick = (ev) => {
@@ -1098,9 +1099,9 @@ const Solid3D = (() => {
     let ids = yield req('select', 'Select solids to export <all>');
     let es = ids && ids.length ? solidsOf(api, ids) : api.allEntities().filter((e) => e.type === 'solid');
     if (!es.length) { api.log('There are no solids to export.'); return; }
-    const data = CSG3.toSTL(es.map(world), W().fileName || 'Cadora');
-    IO.download((W().fileName || 'drawing') + '.stl', new Blob([data], { type: 'model/stl' }), 'model/stl');
-    api.log(`STL: ${es.length} solid(s), ${es.reduce((s, e) => s + world(e).t.length / 3, 0)} triangles.`);
+    const data = CSG3.toSTL(inMM(es).map(world), W().fileName || 'Cadora');      // STL names no unit; everybody takes it as millimetres
+    const said = `STL: ${es.length} solid(s), ${es.reduce((s, e) => s + world(e).t.length / 3, 0)} triangles${Ent.mm() === 1 ? '' : ', written in millimetres'}.`;
+    IO.deliver((W().fileName || 'drawing') + '.stl', new Blob([data], { type: 'model/stl' }), 'model/stl', () => api.log(said));
   }
   function* FLATSHOT(api) {
     const es = api.visibleEntities().filter((e) => e.type === 'solid');
@@ -1231,7 +1232,7 @@ const Solid3D = (() => {
     });
     let d = 0;
     if (!distinctPlanes) {
-      d = yield req('distance', `Specify distance between sections <${Ent.fmt(lastH())}>`, { default: lastH() });
+      d = yield req('distance', `Specify distance between sections <${Ent.len(lastH())}>`, { default: lastH() });
       if (typeof d !== 'number' || Math.abs(d) < 1e-9) return;
       W().S.lastHeight = d;
     }
@@ -1297,7 +1298,8 @@ const Solid3D = (() => {
     const box = document.getElementById('cmd'), made = new Map(); let slow = false, timer = 0;
     const make = (t) => ss.map((id) => { const e = api.get(id); return { id, e, ent: Kernel.toEnt(Kernel.shell(shapes.get(id), t, picked.filter((a) => a.solid === id).map((a) => a.index)), 'Solid') }; });
     const result = (t) => { if (!made.has(t)) { const t0 = performance.now(); let r; try { r = make(t); } catch (e) { r = { error: e && typeof e.message === 'string' ? e.message : 'the solid cannot be hollowed' }; } made.set(t, r); slow = slow || performance.now() - t0 > 1500; } return made.get(t); };
-    const typed = () => { const v = box ? parseFloat(box.value) : NaN; return isFinite(v) && Math.abs(v) > 1e-9 ? v : lastShell; };
+    let lastShell = shellMM ? shellMM / Ent.mm() : Ent.mm() === 1 ? 1 : +(1 / Ent.mm()).toPrecision(2);
+    const typed = () => { const v = box ? Ent.read(box.value) : NaN; return isFinite(v) && Math.abs(v) > 1e-9 ? v : lastShell; };
     const redraw = () => { clearTimeout(timer); timer = setTimeout(() => W()._int.render(), 150); };
     if (box) box.addEventListener('input', redraw);
     try {
@@ -1308,18 +1310,18 @@ const Solid3D = (() => {
           api.previewHide = new Set(ss); return [...r.map((x) => ({ ...x.ent, _pvResult: true })), ...picked.map((a) => ({ type: 'hl3d', polys: a.lines, color: PressPull.CHOSEN, wide: 2 }))];
         };
         redraw();
-        const t = yield req('distance', `Specify wall thickness (negative: outside the solid) <${Ent.fmt(lastShell)}>`, { default: lastShell });
+        const t = yield req('distance', `Specify wall thickness (negative: outside the solid) <${Ent.len(lastShell)}>`, { default: lastShell });
         if (typeof t !== 'number' || Math.abs(t) < 1e-9) return;
         const r = result(t);
         if (r.error) { api.log(`Cannot hollow the solid: ${r.error}. Give another thickness.`, 'err'); continue; }
-        lastShell = t;
+        lastShell = t; shellMM = t * Ent.mm();
         for (const x of r) api.replace(x.id, { ...x.ent, ...keepProps(x.e) });
         api.log(`${r.length} solid(s) hollowed, wall ${Ent.fmt(Math.abs(t))}${picked.length ? `, ${picked.length} face(s) open` : ', closed all round'}.`);
         return;
       }
     } finally { clearTimeout(timer); if (box) box.removeEventListener('input', redraw); api.preview = null; api.previewHide = null; }
   }
-  let lastShell = 1;
+  let shellMM = 0;      // the last wall thickness, in millimetres
   /* solids without exact geometry: closed all round */
   function* shellMesh(api, ss) {
     const th = yield req('distance', 'Specify shell thickness <1>', { default: 1 });
@@ -1381,6 +1383,6 @@ REVOLVE: [REVOLVE, 'Revolves closed 2D objects and flat faces about an axis into
     FIL: 'FILLETEDGE', CHA: 'CHAMFEREDGE', SH: 'SHELL', '3DMIRROR': 'MIRROR3D',
     VS: 'VSCURRENT', CYL: 'CYLINDER', PYR: 'PYRAMID', TOR: 'TORUS', V3D: '-VIEW', SEISO: 'VIEWSEISO', SWISO: 'VIEWSWISO', NEISO: 'VIEWNEISO', NWISO: 'VIEWNWISO', FSHOT: 'FLATSHOT' });
 
-  return { typedValue, profilesOrFaces, nestProfiles, exact, feat, keepProps, removeProfiles, lastHeight: lastH, world, edgeSegs, prims2D, snaps2D, centers, applyAffine, solidEnt, isSolid: isSolidEnt, helixPath, helixPrims, helixTransform, loopOf, pathOf, boolean, flatLines, mmul, rotateAxis, mirrorPlane, translate, I4, transformEnt3D, apply3D, planeMat, planeNormal3, meshOnPlane, xformPt3 };
+  return { typedValue, profilesOrFaces, nestProfiles, exact, feat, keepProps, removeProfiles, lastHeight: lastH, world, edgeSegs, prims2D, snaps2D, centers, applyAffine, inMM, solidEnt, isSolid: isSolidEnt, helixPath, helixPrims, helixTransform, loopOf, pathOf, boolean, flatLines, mmul, rotateAxis, mirrorPlane, translate, I4, transformEnt3D, apply3D, planeMat, planeNormal3, meshOnPlane, xformPt3 };
 })();
 window.Solid3D = Solid3D;

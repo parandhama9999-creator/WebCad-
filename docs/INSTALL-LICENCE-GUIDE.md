@@ -1,6 +1,5 @@
 # Cadora — Install, Licence & Troubleshooting Guide (Step by Step)
 
-> **Original work only.** No Autodesk/AutoCAD code, logos or assets.
 > ఈ guide మూడు భాగాలు: **(A) మీరు — యాప్‌ని install చేయడం**, **(B) మీరు — licence key ఇవ్వడం**,
 > **(C) Customer — activate చేయడం + Troubleshooting**.
 
@@ -10,21 +9,21 @@
 
 ### A1. Installer download చేయడం
 
-GitHub release `webcad-v1.2.142` (or latest `webcad-v*`) నుంచి మీ OS కి సరిపోయే ఫైల్ download చేయండి:
+GitHub release `webcad-v<version>` నుంచి (`<version>` = చివరి release సంఖ్య, ఉదా: 1.2.190) మీ OS కి సరిపోయే ఫైల్ download చేయండి:
 
 | OS | File |
 |---|---|
-| Windows (64-bit) | `Cadora_1.2.142_x64-setup.exe` |
-| Linux (Debian/Ubuntu) | `Cadora_1.2.142_amd64.deb` |
-| Linux (Fedora/RHEL) | `Cadora-1.2.142-1.x86_64.rpm` |
-| macOS (Apple Silicon) | `Cadora_1.2.142_aarch64.dmg` |
+| Windows (64-bit) | `Cadora_<version>_x64-setup.exe` |
+| Linux (Debian/Ubuntu) | `Cadora_<version>_amd64.deb` |
+| Linux (Fedora/RHEL) | `Cadora-<version>-1.x86_64.rpm` |
+| macOS (Apple Silicon) | `Cadora_<version>_aarch64.dmg` |
 
 ### A2. Install చేయడం
 
 - **Windows:** `.exe` ని double-click చేయండి → wizard లో Next → Install → Finish.
   (Windows “publisher unknown” హెచ్చరిక వస్తే → **More info → Run anyway**.)
-- **Linux (.deb):** `sudo dpkg -i Cadora_1.2.142_amd64.deb` లేదా file manager లో double-click.
-- **Linux (.rpm):** `sudo rpm -i Cadora-1.2.142-1.x86_64.rpm`
+- **Linux (.deb):** `sudo dpkg -i Cadora_<version>_amd64.deb` లేదా file manager లో double-click.
+- **Linux (.rpm):** `sudo rpm -i Cadora-<version>-1.x86_64.rpm`
 - **macOS:** `.dmg` తెరిచి `Cadora.app` ని **Applications** folder లోకి drag చేయండి.
   (మొదటిసారి “damaged/unidentified developer” అంటే → **right-click → Open** ఒకసారి చేయండి.)
 
@@ -54,19 +53,25 @@ npm run build      # installers: src-tauri/target/release/bundle/
 > మరియు **సురక్షితమైన చోట backup** తీసి ఉంచుకోండి. అది పోతే కొత్త keys తయారు చేయలేరు
 > (ఇప్పటికే ఇచ్చిన keys మాత్రం పని చేస్తూనే ఉంటాయి).
 
-### B1. Key తయారు చేయడం
+### B1. Customer Computer ID తీసుకోవడం
 
-Project folder లో terminal తెరిచి (Node.js ఉండాలి):
+**ఒక key = ఒక కంప్యూటర్.** Customer యాప్‌లో **ABOUT → Activate Licence** window లో కనిపించే
+**Computer ID** (`XXXX-XXXX-XXXX-XXXX`) ని copy చేసి మీకు పంపాలి. అది లేకుండా key తయారు కాదు.
+
+### B2. Key తయారు చేయడం
+
+సులభమైన దారి: **Cadora Key Generator** app (`tools/keygen-app`). పేరు, Computer ID ఇచ్చి **Generate licence key** నొక్కండి.
+
+లేదా project folder లో terminal తెరిచి (Node.js ఉండాలి):
 
 ```bash
 # Lifetime key (default — ఒక్కసారి ఇస్తే జీవితాంతం)
-node tools/licence-keygen.js --name "Customer Name" --email buyer@example.com --lifetime
+node tools/licence-keygen.js --name "Customer Name" --email buyer@example.com --lifetime --machine 1234-ABCD-5678-EF01
 
 # Term key (ఉదా: 365 రోజులు)
-node tools/licence-keygen.js --name "Customer Name" --days 365
+node tools/licence-keygen.js --name "Customer Name" --days 365 --machine 1234-ABCD-5678-EF01
 
-# ఎన్ని machines కైనా (ఉదా: company లో 5)
-node tools/licence-keygen.js --name "Company" --lifetime --seats 5
+# Company లో 5 కంప్యూటర్లు అయితే: ప్రతి కంప్యూటర్ Computer ID తో ఒక key, మొత్తం 5 keys
 ```
 
 Output:
@@ -79,23 +84,24 @@ Output:
 }
 ```
 
-### B2. Key పంపడం
+### B3. Key పంపడం
 
 `key` విలువను (WCAD1.… మొత్తం ఒకే line) customer కి **email/WhatsApp** ద్వారా పంపండి.
 Payment ఎలా తీసుకుంటారో అది మీ వ్యవహారం — యాప్‌లో payment link/amount లేదు.
 
-### B3. మీ records ఉంచుకోవడం
+### B4. మీ records ఉంచుకోవడం
 
 పంపిన ప్రతి key ని ఒక file లో (ఉదా: `orders.txt`) ఇలా నమోదు చేయండి:
 
 ```
-2026-12-09  Customer Name  buyer@example.com  WC-XXXXXXXX  lifetime  1 seat
+2026-12-09  Customer Name  buyer@example.com  WC-XXXXXXXX  lifetime  1234-ABCD-5678-EF01
 ```
 
 ---
 
 ## C) Customer — Activate చేయడం
 
+0. Key కొనే ముందు: **ABOUT → Activate Licence** లో కనిపించే **Computer ID** ని copy చేసి seller కి పంపండి.
 1. యాప్ తెరవండి. Trial అయిపోయి ఉంటే **Activate Cadora** dialog వస్తుంది.
 2. మీరు పంపిన **WCAD1.… key** మొత్తం copy చేసి, **Licence key** box లో paste చేయండి.
 3. **Activate** button నొక్కండి → “Licence activated” అని వస్తుంది.
@@ -119,7 +125,13 @@ Payment ఎలా తీసుకుంటారో అది మీ వ్య�
 ### D3. Trial అయిపోయింది కానీ key వేసినా gate మళ్లీ వస్తుంది
 
 → Key expired అయి ఉండవచ్చు (term key) లేదా తప్పు key.
-**Fix:** B1 లో కొత్త key తయారు చేసి పంపండి. Lifetime key అయితే దీని సమస్య రాదు.
+**Fix:** B2 లో కొత్త key తయారు చేసి పంపండి. Lifetime key అయితే దీని సమస్య రాదు.
+
+### D3a. “This licence key was issued for a different computer”
+
+→ Key వేరే కంప్యూటర్ Computer ID కి తయారైంది.
+**Fix:** ఈ కంప్యూటర్ లోని Computer ID ని customer నుంచి తీసుకుని B2 లో కొత్త key తయారు చేయండి.
+Windows మళ్లీ install చేసినా, కంప్యూటర్ మారినా Computer ID మారవచ్చు.
 
 ### D4. “This licence key is dated in the future”
 

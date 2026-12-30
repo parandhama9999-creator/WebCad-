@@ -484,13 +484,12 @@ const StepExport = (() => {
     let ids = yield { type: 'select', prompt: 'Select solids to export <all>' };
     let solids = ids && ids.length ? solidsOf(api, ids) : api.allEntities().filter((e) => e.type === 'solid');
     if (!solids.length) { api.log('No solids selected.'); return; }
-    api.log(`Generating STEP for ${solids.length} solid(s)…`);
+    api.log(`Generating STEP for ${solids.length} solid(s)…`); solids = Solid3D.inMM(solids);      // the file is in millimetres
     const W = window.WebCAD, name = (W && W.fileName || 'drawing') + '.step';
     const exactBlob = window.Kernel && Kernel.ok() && solids.every((e) => Kernel.hasBrep(e))
       && Kernel.attempt('STEP export', () => Kernel.toSTEP(solids.map((e, i) => ({ shape: Kernel.shapeOf(e), name: `${e.kind || 'Solid'} ${i + 1}`, color: W.colorOf(e) }))));
-    if (exactBlob) { IO.download(name, exactBlob, 'application/step'); api.log(`${solids.length} exact solid(s) exported to STEP.`); return; }
-    IO.download(name, toSTEP(solids, 'Cadora'), 'application/step');
-    api.log(`${solids.length} solid(s) exported to STEP (faceted).`);
+    if (exactBlob) { IO.deliver(name, exactBlob, 'application/step', () => api.log(`${solids.length} exact solid(s) exported to STEP.`)); return; }
+    IO.deliver(name, toSTEP(solids, 'Cadora'), 'application/step', () => api.log(`${solids.length} solid(s) exported to STEP (faceted).`));
   }
 
   function* IGESOUT(api) {
@@ -498,20 +497,28 @@ const StepExport = (() => {
     let solids = ids && ids.length ? solidsOf(api, ids) : api.allEntities().filter((e) => e.type === 'solid');
     if (!solids.length) { api.log('No solids selected.'); return; }
     api.log(`Generating IGES for ${solids.length} solid(s)…`);
-    const text = toIGES(solids, 'Cadora');
+    const text = toIGES(Solid3D.inMM(solids), 'Cadora');
     const W = window.WebCAD;
-    IO.download((W && W.fileName || 'drawing') + '.igs', text, 'application/iges');
-    api.log(`${solids.length} solid(s) exported to IGES.`);
+    IO.deliver((W && W.fileName || 'drawing') + '.igs', text, 'application/iges', () => api.log(`${solids.length} solid(s) exported to IGES.`));
   }
 
   /* STEP import: exact solids through OpenCascade, added to the current drawing */
+  /* what is wrong with a STEP file, in plain words; null when it looks whole */
+  async function stepFault(file) {
+    if (!file.size) return 'the file is empty (0 bytes)';
+    const head = await file.slice(0, 4096).text(), tail = await file.slice(Math.max(0, file.size - 4096)).text();
+    if (!/ISO-10303-21\s*;/.test(head)) return /^PK\x03\x04/.test(head) ? 'this is a zipped STEP file: unzip it first, then import the .step file inside it' : 'this is not a STEP file, although its name ends like one';
+    if (!/END-ISO-10303-21\s*;/.test(tail)) return 'the file ends too early: it was cut off when it was saved, copied or downloaded. Get it again from where it came';
+    return null;
+  }
   async function importSTEPFile(file) {
     const W = window.WebCAD;
     W.log(`Importing ${file.name}…`, 'muted');
     try {
+      const fault = await stepFault(file); if (fault) throw new Error(fault);
       if (!window.Kernel || !(await Kernel.load())) throw new Error('the 3D kernel (OpenCascade) could not be loaded');
-      const shapes = await Kernel.fromSTEP(file);
-      const ents = shapes.map((s) => Kernel.toEnt(s, 'Imported'));
+      let shapes; try { shapes = await Kernel.fromSTEP(file); } catch (err) { console.error(err); throw new Error('its contents are damaged or of a kind that cannot be read. Ask for the part again as STEP AP214 or AP242, with solids'); }
+      const ents = Ent.sized(shapes.map((s) => Kernel.toEnt(s, 'Imported')));      // the kernel gives millimetres
       W.recordChange(() => ents.forEach((e) => W.api.add(e)));
       W.log(`Imported ${ents.length} solid(s) from ${file.name}. Use -VIEW SEiso or 3DORBIT to look at them.`);
       W.zoomExtents();

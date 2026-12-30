@@ -187,7 +187,7 @@
     $('#autoEx').onclick = () => { $('#autoCode').value = EXAMPLES[$('#autoMode').value]; };
     $('#autoMode').onchange = () => syncPanel();
     $('#autoRec').onclick = () => (Auto.recording ? stopRecording() : startRecording());
-    $('#autoSave').onclick = () => { const js = $('#autoMode').value === 'js'; IO.download(js ? 'webcad-script.js' : 'webcad-script.scr', $('#autoCode').value, 'text/plain'); };
+    $('#autoSave').onclick = () => { const js = $('#autoMode').value === 'js'; IO.download(js ? 'cadora-script.js' : 'cadora-script.scr', $('#autoCode').value, 'text/plain'); };
     $('#autoLoad').onclick = () => pickText('.scr,.js,.txt', (name, text) => { $('#autoMode').value = /\.js$/i.test(name) ? 'js' : 'script'; $('#autoCode').value = text; syncPanel(); });
     $('#autoCode').addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); run(); } if (ev.key === 'Tab') { ev.preventDefault(); document.execCommand('insertText', false, '  '); } });
   }

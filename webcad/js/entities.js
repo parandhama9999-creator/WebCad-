@@ -171,8 +171,10 @@ const Ent = (() => {
   let depth = 0;
 
   const clone = (e) => JSON.parse(JSON.stringify(e));
+  /* n decimals, a half goes up as on paper: 1.005 is 1.01 although the machine holds a little less than 1.005 */
+  const fix = (n, d) => { const v = +n; return (v + Math.sign(v) * Math.min(Math.abs(v) * 1e-12, 1e-4 * 10 ** -d)).toFixed(d); };
   const fmt = (n) => {
-    const s = (+n).toFixed(precision);
+    const s = fix(n, precision);
     return s === '-' + (0).toFixed(precision) ? (0).toFixed(precision) : s;
   };
 
@@ -257,12 +259,13 @@ const Ent = (() => {
     if (ds.ufmt === 'scientific') out = a.toExponential(dec).replace('e+', 'E+').replace('e-', 'E-');
     else if (ds.ufmt === 'fractional') out = frac(a);
     else if (ds.ufmt === 'architectural' || ds.ufmt === 'engineering') {
+      const q = ds.ufmt === 'architectural' ? Math.pow(2, Math.max(0, Math.min(8, dec))) : Math.pow(10, dec); a = Math.round(a * q) / q;      // rounded first: 11.999" is 1'-0", never 12"
       const ft = Math.floor(a / 12 + 1e-9), inch = a - ft * 12;
-      const inS = ds.ufmt === 'architectural' ? frac(inch) : (+inch.toFixed(dec)).toString();
+      const inS = ds.ufmt === 'architectural' ? frac(inch) : (+fix(inch, dec)).toString();
       out = (ft ? ft + "'" : '') + (ft && inS !== '0' || !ft ? (ft ? '-' : '') + inS + '"' : '');
       if (ft && inS === '0') out = ft + "'-0\"";
     } else {
-      out = a.toFixed(dec);
+      out = fix(a, dec);
       if (ds.zsup === 'trail' || ds.zsup === 'both') out = out.includes('.') ? out.replace(/0+$/, '').replace(/\.$/, '') : out;
       if (ds.zsup === 'lead' || ds.zsup === 'both') out = out.replace(/^0(?=\.)/, '');
       if (ds.dsep && ds.dsep !== '.') out = out.replace('.', ds.dsep);
@@ -331,7 +334,7 @@ const Ent = (() => {
     const upper = Math.abs(+ds.tolUpper || 0), lower = Math.abs(+ds.tolLower || 0);
     const dec = ds.tolDec == null ? ds.dec : Math.max(0, Math.min(8, Math.round(+ds.tolDec || 0)));
     const zs = ds.tolZsup || '';      // zero suppression of the tolerance values (own setting)
-    const f = (x) => { let o = (+x).toFixed(dec); if (zs === 'trail' || zs === 'both') o = o.includes('.') ? o.replace(/0+$/, '').replace(/\.$/, '') : o; if (zs === 'lead' || zs === 'both') o = o.replace(/^0(?=\.)/, ''); return o; };
+    const f = (x) => { let o = fix(x, dec); if (zs === 'trail' || zs === 'both') o = o.includes('.') ? o.replace(/0+$/, '').replace(/\.$/, '') : o; if (zs === 'lead' || zs === 'both') o = o.replace(/^0(?=\.)/, ''); return o; };
     let suffix = '';
     if (mode === 'symmetric') suffix = ' ±' + f(upper);
     else if (mode === 'deviation') suffix = ' +' + f(upper) + '/-' + f(lower);
@@ -1179,7 +1182,10 @@ const Ent = (() => {
       return prims({ ...e, sx: k, sy: k, x: c.x - k * (b.x1 + b.x2) / 2, y: c.y - k * (b.y1 + b.y2) / 2 });
     } finally { depth--; }
   }
+  const turned = (prims, o, a) => { const co = Math.cos(a), si = Math.sin(a), T = (p) => P(o.x + (p.x - o.x) * co - (p.y - o.y) * si, o.y + (p.x - o.x) * si + (p.y - o.y) * co); return prims.map((q) => ({ ...q, ...(q.a && q.a.x != null ? { a: T(q.a), b: T(q.b) } : {}), ...(q.p ? { p: T(q.p) } : {}), ...(q.c && q.c.x != null ? { c: T(q.c) } : {}), ...(q.a1 != null ? { a1: q.a1 + a, a2: q.a2 + a } : {}), ...(q.pts ? { pts: q.pts.map(T) } : {}), ...(q.loops ? { loops: q.loops.map((l) => l.map(T)) } : {}), ...(q.k === 'text' ? { rot: (q.rot || 0) + a } : {}) })); };
+  const tableSize = (e) => [e.cols.reduce((a, b) => a + b, 0), e.rows.reduce((a, b) => a + b, 0)];
   function tablePrims(e) {
+    if (e.rot) return turned(tablePrims({ ...e, rot: 0 }), P(e.x, e.y), e.rot);
     const out = [], st = tstyle(e.style), shx = resolveShx(null, st);
     const dd = (typeof window !== 'undefined' && window.WebCAD && window.WebCAD.doc) || {};
     const ts = (e.tstyle && (dd.tableStyles || {})[e.tstyle]) || null;
@@ -1211,6 +1217,7 @@ const Ent = (() => {
     return out;
   }
   function tableCellAt(e, p) {
+    if (e.rot) return tableCellAt({ ...e, rot: 0 }, G.ap(G.mRotate(P(e.x, e.y), -e.rot), p));
     let y = e.y;
     for (let r = 0; r < e.rows.length; r++) {
       if (p.y <= y && p.y >= y - e.rows[r]) {
@@ -1226,13 +1233,13 @@ const Ent = (() => {
   /* ================= Hatch ================= */
   const hatchCache = new WeakMap();
   function hatchFamilies(e) {
-    if (e.pat) return e.pat;
+    if (e.pat) return e.pat; const X = e.ox || 0, Y = e.oy || 0;      // where the pattern starts: it goes along when the hatch is moved
     const fams = HATCH_PATTERNS[e.pattern || 'ANSI31'];
     if (!fams) return null;
     const s = e.scale || 1, ang = e.angle || 0;
     const co = Math.cos(ang), si = Math.sin(ang);
     return fams.map((f) => ({
-      a: f.a + G.deg(ang), ox: (f.ox * co - f.oy * si) * s, oy: (f.ox * si + f.oy * co) * s,
+      a: f.a + G.deg(ang), ox: (f.ox * co - f.oy * si) * s + X, oy: (f.ox * si + f.oy * co) * s + Y,
       dx: f.dx * s, dy: f.dy * s, dash: f.dash ? f.dash.map((d) => d * s) : null,
     }));
   }
@@ -1631,10 +1638,29 @@ const Ent = (() => {
     });
     placedCache.set(kids, { plane: e.plane, list }); return list;
   }
+  /* Files can hold blocks that contain themselves (no program can draw that) and blocks nested so that a reference stands for more
+     objects than any computer holds. The first lose the reference that closes the ring; the second are kept, but shown as a point.
+     Returns the names of both. */
+  const HEAVY = 3e6; let heavyDefs = new WeakSet();
+  function guardBlocks(blocks) {
+    const state = new Map(), loops = [], heavy = [];      // name -> 'open' while it is being counted, then its number of objects
+    const count = (name) => {
+      const def = Object.hasOwn(blocks, name) ? blocks[name] : null; if (!def || !Array.isArray(def.ents)) return 0; if (state.has(name)) return state.get(name); state.set(name, 'open'); let n = 0, bad = null;
+      for (const k of def.ents) {
+        if (!k || k.type !== 'insert') { n++; continue; } const c = count(k.name); if (c === 'open') { (bad = bad || new Set()).add(k); continue; }
+        const a = k.arr; n += c * (a ? Math.max(1, (a.cols | 0) || 1) * Math.max(1, (a.rows | 0) || 1) * Math.max(1, (a.levels | 0) || 1) : 1);
+      }
+      if (bad) { def.ents = def.ents.filter((k) => !bad.has(k)); loops.push(name); }
+      if (n > HEAVY) { heavyDefs.add(def); heavy.push(name); } state.set(name, n); return n;
+    };
+    for (const n of Object.keys(blocks)) count(n);
+    return { loops, heavy };
+  }
   function children(e) {
     const blocks = blockSource();
     const def = blocks[e.name];
     if (!def || depth > 8) return [];
+    if (heavyDefs.has(def)) return [{ type: 'point', x: e.x, y: e.y, layer: e.layer, ...(e.z ? { z: e.z } : {}) }];
     const attDisp = (typeof window !== 'undefined' && window.WebCAD && window.WebCAD.S && window.WebCAD.S.attDisp) || 'Normal';
     const c = kidCache.get(e);
     if (c && c.blocks === blocks && c.attDisp === attDisp) return c.kids;
@@ -2218,7 +2244,7 @@ const Ent = (() => {
         if (e.closed && e.pts.length > 2) { const poly = flatPline(e).pts, A = G.polyArea(poly); if (Math.abs(A) > 1e-12) { let cx = 0, cy = 0; for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length], k = a.x * b.y - b.x * a.y; cx += (a.x + b.x) * k; cy += (a.y + b.y) * k; } add(P(cx / (6 * A), cy / (6 * A)), 'gcen'); } }
         break;
       case 'attdef': add(P(e.x, e.y), 'ins'); break;
-      case 'table': { const W = e.cols.reduce((a, b) => a + b, 0), Hh = e.rows.reduce((a, b) => a + b, 0); [[0, 0], [W, 0], [W, -Hh], [0, -Hh]].forEach(([x, y]) => add(P(e.x + x, e.y + y), 'end')); break; }
+      case 'table': { const W = e.cols.reduce((a, b) => a + b, 0), Hh = e.rows.reduce((a, b) => a + b, 0); const turn = G.mRotate(P(e.x, e.y), e.rot || 0); [[0, 0], [W, 0], [W, -Hh], [0, -Hh]].forEach(([x, y]) => add(G.ap(turn, P(e.x + x, e.y + y)), 'end')); break; }
       case 'image': case 'vport': prims(e).forEach((pr) => add(pr.a, 'end')); break;
       case 'solid': return window.Solid3D ? Solid3D.snaps2D(e) : out;
       case 'helix': { add({ x: e.cx, y: e.cy, z: e.z || 0 }, 'cen'); const hp = Solid3D.helixPath(e); add({ x: hp[0][0], y: hp[0][1], z: hp[0][2] }, 'end'); add({ x: hp[hp.length - 1][0], y: hp[hp.length - 1][1], z: hp[hp.length - 1][2] }, 'end'); break; }
@@ -2545,6 +2571,8 @@ const Ent = (() => {
 
   /* ================= Affine transform ================= */
   /* a move, turn, mirror or scaling along the axes keeps the shape of a drawing; a shear does not */
+  /* what a scaling that is not the same in X and Y does to letters that run along the angle rot: how their height and their width grow */
+  const letterScale = (m, rot) => { const d = Math.abs(G.mDet(m)), v = G.av(m, P(Math.cos(rot || 0), Math.sin(rot || 0))), L = Math.hypot(v.x, v.y); return L > 1e-15 && d > 1e-30 ? { h: d / L, w: L * L / d } : { h: Math.sqrt(d), w: 1 }; };
   function transform(e, m) {
     const t = clone(e);
     const keepPic = e.type === 'dim' && e._pic && !!orthDecomp(mmul(m, e._pic.m || [1, 0, 0, 1, 0, 0])) && !!dimPicture(e);   // an unchanged imported dimension keeps AutoCAD's picture of itself
@@ -2576,7 +2604,11 @@ const Ent = (() => {
         Object.assign(t, { x1: Math.min(a.x, b.x), y1: Math.min(a.y, b.y), x2: Math.max(a.x, b.x), y2: Math.max(a.y, b.y) });
         break;
       }
-      case 'table': { const p = mp(e.x, e.y); Object.assign(t, { x: p.x, y: p.y, cols: e.cols.map((c) => c * s), rows: e.rows.map((r) => r * s), th: e.th * s }); break; }
+      case 'table': {
+        const [W, H] = tableSize(e), co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0), at = (x, y) => mp(e.x + x * co - y * si, e.y + x * si + y * co); let p = at(0, 0), r = dirAng(e.rot || 0);
+        if (mirrored) { p = at(W, 0); r += Math.PI; if (Math.cos(r) < -1e-6 || (Math.abs(Math.cos(r)) <= 1e-6 && Math.sin(r) < 0)) { p = at(0, -H); r += Math.PI; } }      // a mirrored table stays readable: another corner is its first one
+        r = Math.atan2(Math.sin(r), Math.cos(r)); if (Math.abs(r) < 1e-12) delete t.rot; else t.rot = r;
+        Object.assign(t, { x: p.x, y: p.y, cols: e.cols.map((c) => c * s), rows: e.rows.map((r) => r * s), th: e.th * s }); break; }
       case 'image': { const p = mp(e.x, e.y); Object.assign(t, { x: p.x, y: p.y, w: e.w * s, h: e.h * s, rot: dirAng(e.rot || 0) }); if (e.clip && e.clip.pts) t.clip = { ...e.clip, pts: e.clip.pts.map((q) => mp(q.x, q.y)) }; break; }
       case 'circle': { const c = mp(e.cx, e.cy); Object.assign(t, { cx: c.x, cy: c.y, r: e.r * s }); break; }
       case 'point': { const p = mp(e.x, e.y); Object.assign(t, { x: p.x, y: p.y }); break; }
@@ -2595,6 +2627,7 @@ const Ent = (() => {
         let r = dirAng(e.rot || 0);
         if (mirrored) r = readable(r);
         Object.assign(t, { x: p.x, y: p.y, h: e.h * s, rot: r });
+        if (e.type !== 'mtext') { const q = letterScale(m, e.rot); if (Math.abs(q.w - 1) > 1e-9) { t.h = e.h * q.h; t.wf = (e.wf > 0 ? e.wf : tstyle(e.style).width || 1) * q.w; } }      // pulled or squeezed letters
         if (e.type === 'mtext') {
           if (e.w) t.w = e.w * s;
           if (typeof MText !== 'undefined' && e.text) t.text = MText.scaleCodes(e.text, s);   // indents, tab stops and absolute sizes written in the text scale too
@@ -2602,9 +2635,13 @@ const Ent = (() => {
         break;
       }
       case 'ellipse': {
-        const c = mp(e.cx, e.cy);
+        const c = mp(e.cx, e.cy), R = e.rot || 0, u = G.av(m, P(e.ra * Math.cos(R), e.ra * Math.sin(R))), w = G.av(m, P(-e.rb * Math.sin(R), e.rb * Math.cos(R)));
+        if (Math.abs(G.dot(u, w)) > 1e-9 * G.len(u) * G.len(w) || Math.abs(G.len(u) / G.len(w) * e.rb / e.ra - 1) > 1e-9) {      // not the same in X and Y: its axes are looked for anew
+          const t0 = Math.atan2(2 * G.dot(u, w), G.dot(u, u) - G.dot(w, w)) / 2, A = G.add(G.mul(u, Math.cos(t0)), G.mul(w, Math.sin(t0))), B = G.add(G.mul(u, -Math.sin(t0)), G.mul(w, Math.cos(t0)));
+          Object.assign(t, { cx: c.x, cy: c.y, ra: G.len(A), rb: G.len(B), rot: Math.atan2(A.y, A.x) }); if (e.a1 != null) { t.a1 = mirrored ? t0 - e.a2 : e.a1 - t0; t.a2 = mirrored ? t0 - e.a1 : e.a2 - t0; } break;
+        }
         if (mirrored && e.a1 != null) { t.a1 = -e.a2; t.a2 = -e.a1; }
-        const v = G.av(m, P(e.ra * Math.cos(e.rot || 0), e.ra * Math.sin(e.rot || 0)));
+        const v = u;
         Object.assign(t, { cx: c.x, cy: c.y, ra: G.len(v), rb: e.rb * s, rot: Math.atan2(v.y, v.x) });
         break;
       }
@@ -2616,6 +2653,7 @@ const Ent = (() => {
         } else {
           t.scale = (e.scale || 1) * s;
           t.angle = dirAng(e.angle || 0);
+          if (e.pattern !== 'SOLID' && !e.grad) { const o = mp(e.ox || 0, e.oy || 0); delete t.ox; delete t.oy; if (Math.abs(o.x) + Math.abs(o.y) > 1e-9) { t.ox = o.x; t.oy = o.y; } }
         }
         break;
       }
@@ -2670,6 +2708,16 @@ const Ent = (() => {
       }
     }
     return t;
+  }
+
+  /* objects made in millimetres (fasteners, threads, tools, title blocks), in the unit of this drawing */
+  function sized(list, k = 1 / Ent.mm()) {
+    if (Math.abs(k - 1) < 1e-12) return list; const m = G.mScale(P(0, 0), k);
+    return list.map((e) => {
+      if (e.type === 'solid') return { ...e, m: Solid3D.mmul([k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, 0, 0, 0, 1], e.m || [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]) };
+      const t = transform(e, m); for (const q of ['z', 'elev', 'thickness']) if (e[q]) t[q] = e[q] * k; if (e.type === 'poly3d') t.pts = e.pts.map((p) => ({ ...p, x: p.x * k, y: p.y * k, z: (p.z || 0) * k }));
+      if (e.plane) t.plane = { ...e.plane, o: { x: e.plane.o.x * k, y: e.plane.o.y * k, z: (e.plane.o.z || 0) * k } }; return t;
+    });
   }
 
   /* ================= 3D / Plane-aware affine transform ================= */
@@ -2770,7 +2818,7 @@ const Ent = (() => {
       case 'wipeout': t.pts = e.pts.map((p) => (inR(p.x, p.y) ? P(p.x + dx, p.y + dy) : P(p.x, p.y))); break;
       case 'region': t.loops = e.loops.map((l) => l.map((p) => (inR(p.x, p.y) ? P(p.x + dx, p.y + dy) : P(p.x, p.y)))); break;
       case 'vport': mv(t, 'x1', 'y1'); mv(t, 'x2', 'y2'); if (t.x1 > t.x2) [t.x1, t.x2] = [t.x2, t.x1]; if (t.y1 > t.y2) [t.y1, t.y2] = [t.y2, t.y1]; break;
-      case 'hatch': t.loops = e.loops.map((l) => l.map((p) => (inR(p.x, p.y) ? P(p.x + dx, p.y + dy) : P(p.x, p.y)))); break;
+      case 'hatch': if (e.loops.every((l) => l.every((p) => inR(p.x, p.y)))) return transform(e, G.mTranslate(dx, dy)); t.loops = e.loops.map((l) => l.map((p) => (inR(p.x, p.y) ? P(p.x + dx, p.y + dy) : P(p.x, p.y)))); break;
       case 'circle': case 'arc': case 'ellipse': mv(t, 'cx', 'cy'); break;
       case 'text': case 'mtext': case 'insert': mv(t, 'x', 'y'); break;
       case 'gdtol': case 'datum': mv(t, 'x', 'y'); if (t.leader && inR(t.leader.x, t.leader.y)) t.leader = P(t.leader.x + dx, t.leader.y + dy); break;
@@ -2836,6 +2884,7 @@ const Ent = (() => {
     const base = { layer: e.layer };
     for (const k of ['color', 'lt', 'lw', 'trueColor']) if (e[k] != null) base[k] = e[k];
     if (hasPlane(e)) base.plane = clone(e.plane);
+    if (e.type === 'insert' && heavyDefs.has(blockSource()[e.name])) return null;      // (its objects do not fit into any drawing)
     if (e.type === 'insert') {
       const pl = hasPlane(e) ? e.plane : e.z ? levelPlane(e.z) : null, solid = (k) => k.type === 'solid' || k.type === 'helix';
       return children(e).map((k) => {
@@ -2916,7 +2965,9 @@ const Ent = (() => {
     clone, fmt, measure, prims, tess, tessAll, textRect, bbox, hitDist, hitDistInfo, insideRect, crossesRect, snaps, grips,
     transform, transformInPlane, stretch, offset, explode, length, dimGeom, angGeom, dimValue, ellipsePts, openCurve, lineVsPrim, circleVsPrim, primInts,
     keepDimText, leaves, geomPrims, readable, ctrlCodes, dynEnts, flattenDyn, arrMatrices, arrLevelPlanes, flattenArr, safeBlockNames, fieldText, isAnno, setAnnoFactor, annoFactor, bakeAnno, nearestOn, perpPoints, tanPoints, children, usesBlock, hatchArea, pointInLoops, closedPolygon, wrapLines, richTextPrims,
-    bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, isRichCell: (s) => CELL_CODES.test(s), tstyle, styleLook, faceOf, fontCss, shxOf: resolveShx, dimStyleOf, addFonts, fontNames, dimExtra, dimNum, dimAngText: fmtAng, dimLabel, dimTolerance, arrowShape, insertMatrix, invAff, attribItems, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
+    len: (v) => fmt(v), mm: () => 1, area: (v) => fmt(v) + ' mm²', volume: (v) => fmt(v) + ' mm³',      // units.js puts the unit of the drawing here
+    read: (s) => parseFloat(s), mass: (v, rho) => (v * rho >= 1000 ? `${fmt(v * rho / 1000)} kg` : `${fmt(v * rho)} g`), density: (rho) => `${+(rho * 1000).toFixed(4)} g/cm³`, sized,
+    bulgeArc, segAt, plineFlat, flatPline, hasBulges, splinePts, splineBeziers, tableCellAt, tableSize, guardBlocks, letterScale, fix, isRichCell: (s) => CELL_CODES.test(s), tstyle, styleLook, faceOf, fontCss, shxOf: resolveShx, dimStyleOf, addFonts, fontNames, dimExtra, dimNum, dimAngText: fmtAng, dimLabel, dimTolerance, arrowShape, insertMatrix, invAff, attribItems, referencedBlocks, collectBlockDefs, GDT_SYMBOLS, gdtolText,
     radJogOf, planGrips, hasPlane, planPrims, levelOf, isRaised, levelPlane, spaceOf, planeOnPlane, planeIn, isTall, planeFromPlan, axesFor, dxfSpace, lineInSpace, placedKids, planeTo3D, planeFrom3D, planeNormal3: planeNorm3, displayPrims, viewPrims, dimPicture, dimPicSig, sealDimPictures,
     setStyleSource(fn) { styleSource = fn; },
     get precision() { return precision; }, set precision(v) { precision = v; },

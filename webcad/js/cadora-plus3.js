@@ -17,14 +17,7 @@
   const same = (a, b) => Math.hypot(...nrm(a).map((c, i) => c - nrm(b)[i])) < 1e-6;
   const ensureLayer = (api, name, color, lt) => { if (!api.layerExists(name)) api.allLayers().push({ name, color, visible: true, locked: false, lt: lt || 'CONTINUOUS', lw: 0.25 }); return name; };
   const preselected = (types) => { const s = [...W().selection]; if (s.length !== 1) return null; const e = W().doc.entities.find((x) => x.id === s[0]); return e && types.includes(e.type) ? e : null; };
-  function* waitFor(promise) {
-    /* the news goes to the command that waits, not to another one that was started after Esc. While 'ZOOM or 'PAN holds it, the news waits too */
-    let done = false, val, err; const I = W()._int, mine = I.cmd && I.cmd(), held = (c) => !!c && (c === mine || held(c.held && c.held.cmd)), ready = () => { if (!mine) { I.step('__ready'); return; } const now = I.cmd(); if (now === mine) I.step('__ready'); else if (held(now)) setTimeout(ready, 100); };
-    promise.then((v) => { done = true; val = v; ready(); }, (e) => { done = true; err = e; ready(); });
-    while (!done) yield req('keyword', 'Working…', { options: [] });
-    if (err) throw err;
-    return val;
-  }
+  const waitFor = (promise) => Commands.waitFor(promise);
 
   /* ================= drawing views ================= */
   const NAMES = { front: 'Front', back: 'Back', top: 'Top', bottom: 'Bottom', right: 'Right', left: 'Left', iso_se: 'Iso SE', iso_sw: 'Iso SW', iso_ne: 'Iso NE', iso_nw: 'Iso NW' };

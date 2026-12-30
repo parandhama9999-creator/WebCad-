@@ -261,9 +261,8 @@
     const tags = [...new Set(rows.flatMap((r) => Object.keys(r.attribs)))].sort();
     const head = ['Type', 'Layer', 'Block', 'Kind', 'Color', 'Linetype', ...tags];
     const csv = [head.join(','), ...rows.map((r) => [r.type, r.layer, r.name, r.kind, r.color, r.linetype, ...tags.map((t) => r.attribs[t])].map(escCsv).join(','))].join('\r\n') + '\r\n';
-    const name = 'webcad-dataextraction.csv';
-    api.download(name, csv, 'text/csv');
-    api.log(`DATAEXTRACTION: ${rows.length} row(s) -> ${name} (${tags.length} attribute column(s)).`);
+    const name = 'cadora-dataextraction.csv';
+    give(api, name, csv, 'text/csv', `DATAEXTRACTION: ${rows.length} row(s) -> ${name} (${tags.length} attribute column(s)).`);
     // Also drop a table on the drawing when asked via on-screen count.
     api.log(`Columns: ${head.join(', ')}`, 'muted');
   }
@@ -278,17 +277,16 @@
     }
     return rows;
   }
+  const give = (api, name, data, mime, say) => (api.deliver ? api.deliver(name, data, mime, () => api.log(say)) : (api.download(name, data, mime), api.log(say)));      // told only when the file has been written
   function* ATTEXT(api) {
     const rows = attRows(api, false);
     const csv = ['Block,Layer,Tag,Value', ...rows.flatMap((r) => Object.entries(r.attribs).map(([t, v]) => [r.name, r.layer, t, v].map(escCsv).join(',')))].join('\r\n') + '\r\n';
-    api.download('webcad-attribs.csv', csv, 'text/csv');
-    api.log(`ATTEXT: ${rows.length} block reference(s) -> webcad-attribs.csv`);
+    give(api, 'cadora-attributes.csv', csv, 'text/csv', `ATTEXT: ${rows.length} block reference(s) -> cadora-attributes.csv`);
   }
   function* ATTOUT(api) {
     const rows = attRows(api, false);
     const txt = rows.map((r) => `${r.name}  [${r.layer}]  ${Object.entries(r.attribs).map(([k, v]) => `${k}=${v}`).join('  ')}`).join('\n');
-    api.download('webcad-attribs.txt', txt, 'text/plain');
-    api.log(`ATTOUT: ${rows.length} block reference(s) -> webcad-attribs.txt`);
+    give(api, 'cadora-attributes.txt', txt, 'text/plain', `ATTOUT: ${rows.length} block reference(s) -> cadora-attributes.txt`);
   }
 
   function* BREAKLINE(api) {
@@ -460,11 +458,11 @@
       api.preview = (c) => [frame(c, 1)];
       const at = yield req('point', 'Specify insertion point <0,0>', { default: P(0, 0) }), p = isPt(at) ? at : P(0, 0);
       api.preview = () => [frame(p, 1)];
-      const sc = yield req('number', 'Specify scale factor (1 = real PDF size in mm) <1>', { default: 1 }), s = typeof sc === 'number' && sc > 0 ? sc : 1;
+      const sc = yield req('number', 'Specify scale factor (1 = size of the paper) <1>', { default: 1 }), s = typeof sc === 'number' && sc > 0 ? sc : 1;
       api.preview = null;
       if (!api.layerExists('PDF_Underlay')) api.addLayer('PDF_Underlay', 8);
       const e = api.add(mk(p, s)); api.reorder([e.id], 'back');
-      api.log(`PDFUNDERLAY: page ${no} of ${file.name} placed behind the drawing, ${Ent.fmt(pic.w * s)} x ${Ent.fmt(pic.h * s)} mm, layer PDF_Underlay.`);
+      api.log(`PDFUNDERLAY: page ${no} of ${file.name} placed behind the drawing, ${Ent.len(pic.w * s)} x ${Ent.len(pic.h * s)}, layer PDF_Underlay.`);
     } finally { api.preview = null; if (pdf.destroy) pdf.destroy(); }
   }
   async function pageImage(pdf, no) {      // about 200 dots per inch, less for very large sheets: the picture is kept in the drawing file
@@ -473,7 +471,7 @@
     const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
     await page.render({ canvasContext: x, viewport: vp }).promise;
     const png = c.toDataURL('image/png'), jpg = png.length > 1.5e6 ? c.toDataURL('image/jpeg', 0.85) : png;      // line work is smallest as PNG, a photograph as JPEG
-    return { src: jpg.length < png.length ? jpg : png, w: v1.width * 25.4 / 72, h: v1.height * 25.4 / 72 };
+    return { src: jpg.length < png.length ? jpg : png, w: v1.width * 25.4 / 72 / Ent.mm(), h: v1.height * 25.4 / 72 / Ent.mm() };
   }
 
   function collectMesh(e, out, blocks) {
@@ -516,7 +514,7 @@
     const faces = [];
     for (const id of ids) collectMesh(api.get(id), faces, blocks);
     if (!faces.length) { api.log('OBJOUT: no mesh geometry found in the selection.'); return; }
-    const verts = new Map();
+    const verts = new Map(), mm = Ent.mm(), n = (v) => (mm === 1 ? v : +(v * mm).toPrecision(12));      // in millimetres, like STL: the file names no unit
     const keyOf = (p) => `${p.x},${p.y},${p.z || 0}`;
     const lines = ['# Cadora OBJ export', 'o WebCADSelection'];
     const idx = new Map();
@@ -524,14 +522,13 @@
     for (const f of faces) {
       const ids2 = f.v.map((p) => {
         const k = keyOf(p);
-        if (!idx.has(k)) { idx.set(k, vi++); lines.push(`v ${p.x} ${p.y} ${p.z || 0}`); }
+        if (!idx.has(k)) { idx.set(k, vi++); lines.push(`v ${n(p.x)} ${n(p.y)} ${n(p.z || 0)}`); }
         return idx.get(k);
       });
       if (ids2.length >= 3) lines.push('f ' + ids2.join(' '));
     }
     const text = lines.join('\n') + '\n';
-    api.download('webcad-selection.obj', text, 'text/plain');
-    api.log(`OBJOUT: ${faces.length} face(s), ${idx.size} vertices -> webcad-selection.obj`);
+    give(api, 'cadora-selection.obj', text, 'text/plain', `OBJOUT: ${faces.length} face(s), ${idx.size} vertices -> cadora-selection.obj`);
   }
 
   /* ================= Dynamic-block authoring extensions ================= */
@@ -973,13 +970,7 @@
     return refs;
   }
 
-  function* waitForPromise(promise) {
-    let done = false, val, err;
-    promise.then((v) => { done = true; val = v; W()._int.step('__ready'); }, (e) => { done = true; err = e; W()._int.step('__ready'); });
-    while (!done) yield req('keyword', 'Working…', { options: [] });
-    if (err) throw err;
-    return val;
-  }
+  const waitForPromise = (promise) => Commands.waitFor(promise);
   function pickCsv() {
     return new Promise((resolve) => {
       const inp = document.createElement('input');

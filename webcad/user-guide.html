@@ -70,6 +70,7 @@
       <a href="#s10">10. Layouts, Plot & File Formats</a>
       <a href="#s11">11. 3D Solids, Surfaces & Mesh</a>
       <a href="#s12">12. Fasteners, Gears & Disciplines</a>
+      <a href="#s12b">Cold Forming</a>
       <a href="#s13">13. Productivity, AI, T2D & LISP</a>
       <a href="#s14">14. Autosave & Crash Recovery</a>
       <a href="#s15">15. Shortcuts & Command Index</a>
@@ -100,7 +101,7 @@
     </section>
 
     <section id="s2">
-      <h3>2. Workspace, AutoCAD-Style Interface &amp; Navigation</h3>
+      <h3>2. Workspace, Interface &amp; Navigation</h3>
       <ul>
         <li><b>Workspaces:</b> Switch between <b>Drafting &amp; Annotation</b> (2D) and <b>3D Modeling</b> via the status bar gear icon or title-bar workspace menu.</li>
         <li><b>Ribbon Tabs (2D):</b> <code>Home</code>, <code>Insert</code>, <code>Annotate</code>, <code>Parametric</code>, <code>View</code>, <code>Manage</code>, <code>Output</code>, <code>Collaborate</code>, <code>Layout</code>, <code>Fasteners &amp; Tools</code>, <code>Disciplines</code>, <code>AI &amp; Automation</code>, <code>Reverse Engineering</code>.</li>
@@ -115,6 +116,8 @@
       <ul>
         <li><b>Coordinate Entry:</b> Absolute <code>x,y</code> / <code>x,y,z</code>, relative <code>@dx,dy</code>, polar <code>@dist&lt;angle</code>, or <b>Direct Distance Entry</b> (point cursor and type a distance).</li>
         <li><b>Object Snaps (<code>F3</code> / <code>DSETTINGS</code>):</b> <code>END</code>, <code>MID</code>, <code>CEN</code>, <code>GCEN</code>, <code>NODE</code>, <code>QUAD</code>, <code>INT</code>, <code>INS</code>, <code>PER</code>, <code>TAN</code>, <code>NEA</code>. Use <code>FROM</code>, <code>M2P</code>, or <code>Ctrl/Shift + Right-click</code> for one-shot snaps.</li>
+        <li><b>Units (<code>UNITS</code>, or click the unit in the status bar):</b> millimetres, centimetres, metres, inches or feet for every drawing, lengths as decimals, fractions or feet and inches. Type lengths as you write them: <code>5'6-1/2"</code>, <code>3/4</code>, <code>25mm</code>, <code>1.5in</code>; angles as <code>45d30'15"</code>. A length with a mark is turned into the unit of the drawing.</li>
+        <li><b>Touch screens:</b> one finger clicks and drags, two fingers zoom and pan, three turn the 3D view, a finger held still is the right button.</li>
         <li><b>Selection Modes:</b> Left-to-right blue Window, right-to-left green Crossing, press-and-drag Lasso, <code>SC</code> Selection Cycling for overlapping objects, <code>QSELECT</code>, <code>FILTER</code>, <code>SELECTSIMILAR</code>, and <code>ADDSELECTED</code>.</li>
       </ul>
     </section>
@@ -160,7 +163,7 @@
     <section id="s8">
       <h3>8. Layers, Blocks, Attributes &amp; External References</h3>
       <ul>
-        <li><b>Layer Properties Manager (<code>LA</code>):</b> On/Off, Freeze, <b>VP Freeze</b>, Lock, Color, Linetype, Lineweight, <b>Transparency</b>, <b>Plot/No-Plot</b>, Description. Layer tools: <code>LAYOFF</code>, <code>LAYISO</code>, <code>LAYON</code>, <code>LAYMCUR</code>, <code>LAYLCK</code>, <code>LAYULK</code>, <code>LAYMCH</code>, <code>LAYMRG</code>, <code>LAYDEL</code>, <code>LAYWALK</code>, <code>LAYTRANSLATOR</code>, <code>VPLAYER</code>, <code>MATCHPROP</code> (<code>MA</code>).</li>
+        <li><b>Layer Properties Manager (<code>LA</code>):</b> On/Off, Freeze, <b>VP Freeze</b>, Lock, Color, Linetype, Lineweight, <b>Transparency</b>, <b>Plot/No-Plot</b>, Description. Layer tools: <code>LAYOFF</code>, <code>LAYISO</code>, <code>LAYON</code>, <code>LAYMCUR</code>, <code>LAYLCK</code>, <code>LAYULK</code>, <code>LAYMCH</code>, <code>LAYMRG</code>, <code>LAYDEL</code>, <code>LAYWALK</code>, <code>LAYTRANS</code>, <code>VPLAYER</code>, <code>MATCHPROP</code> (<code>MA</code>).</li>
         <li><b>Blocks &amp; Smart Blocks:</b> <code>BLOCK</code> (<code>B</code>), <code>WBLOCK</code>, <code>INSERT</code> (<code>I</code>), <code>MINSERT</code>, <code>BEDIT</code> (<code>BE</code>), <code>BSAVEAS</code>, <code>BCLOSE</code>, <code>BCONVERT</code>, <code>BREPLACE</code>, <code>BPARAMETER2</code>, <code>RESETBLOCK</code>, <code>BCOUNT</code>, <code>COUNTLIST</code>.</li>
         <li><b>Attributes &amp; Xrefs:</b> <code>ATTDEF</code>, <code>EATTEDIT</code> (<code>ATE</code>), <code>ATTIPEDIT</code>, <code>BATTMAN</code>, <code>BATTORDER</code>, <code>ATTREDEF</code>, <code>ATTDISP</code>, <code>ATTIN</code>, <code>ATTOUT</code>, <code>ATTEXT</code>, <code>DATAEXTRACTION</code>, <code>XREF</code> (<code>XR</code>), <code>XBIND</code>, <code>BINDXREF</code>, <code>XOPEN</code>, <code>XCLIP</code>, <code>IMAGEATTACH</code>, <code>PDFUNDERLAY</code>.</li>
       </ul>
@@ -174,9 +177,9 @@
     <section id="s10">
       <h3>10. Paper Space Layouts, Viewports, Plotting &amp; File Formats</h3>
       <ul>
-        <li><b>Layouts &amp; Viewports:</b> <code>LAYOUT</code>, <code>MVIEW</code> (<code>MV</code>), <code>VPORTS</code>, <code>VPMAX</code>/<code>VPMIN</code>, <code>VPSYNC</code>, <code>CHSPACE</code>, <code>PAGESETUP</code>, <code>TITLEBLOCK</code>, <code>SHEETSET</code>.</li>
+        <li><b>Layouts &amp; Viewports:</b> <code>LAYOUT</code>, <code>MVIEW</code> (<code>MV</code>), <code>VPORTS</code>, <code>VPSYNC</code>, <code>CHSPACE</code>, <code>PAGESETUP</code>, <code>TITLEBLOCK</code>, <code>SHEETSET</code>.</li>
         <li><b>Plot &amp; Publish:</b> <code>PLOT</code> (<code>Ctrl+P</code>), <code>PLOTSTYLE</code> (<code>.ctb</code>), <code>PLOTSTAMP</code>, <code>EXPORTPDF</code>, <code>PUBLISH</code> (multi-sheet vector PDF).</li>
-        <li><b>Interoperability:</b> Native <code>.wcad.json</code>; built-in DWG R2000–2018+ import &amp; <code>SAVEDWG</code> via <code>acad-ts</code> (plus optional external converter <code>DWGSETUP</code>); AutoCAD 2000 <code>DXFIN</code>/<code>DXFOUT</code> &amp; <code>DXFOUTR12</code>; <code>RECOVER</code>; <code>STEPOUT</code>/<code>STEPIN</code>; <code>IGESOUT</code>; <code>STLOUT</code>; <code>OBJOUT</code>; <code>SVG</code>; <code>PNG</code>; <code>JPGOUT</code>; <code>PDFIMPORT</code>.</li>
+        <li><b>Interoperability:</b> Native <code>.wcad.json</code>; built-in DWG R2000–2018+ import &amp; <code>SAVEDWG</code> via <code>acad-ts</code> (plus optional external converter <code>DWGSETUP</code>); DXF 2000IN</code>/<code>DXFOUT</code> &amp; <code>DXFOUTR12</code>; <code>RECOVER</code>; <code>STEPOUT</code>/<code>STEPIN</code>; <code>IGESOUT</code>; <code>STLOUT</code>; <code>OBJOUT</code>; <code>SVG</code>; <code>PNG</code>; <code>JPGOUT</code>; <code>PDFIMPORT</code>.</li>
       </ul>
     </section>
 
@@ -184,6 +187,9 @@
       <h3>11. 3D Solids, Surfaces &amp; Mesh Modeling</h3>
       <ul>
         <li><b>Solids:</b> <code>BOX</code>, <code>WEDGE</code>, <code>CYLINDER</code>, <code>CONE</code>, <code>SPHERE</code>, <code>TORUS</code>, <code>PYRAMID</code>, <code>EXTRUDE</code>, <code>REVOLVE</code>, <code>SWEEP</code>, <code>LOFT</code>, <code>HELIX</code>, <code>UNION</code>, <code>SUBTRACT</code>, <code>INTERSECT</code>, <code>SLICE</code>, <code>SHELL</code>, <code>FILLETEDGE</code>, <code>CHAMFEREDGE</code>, <code>SOLIDEDIT</code>, <code>3DMOVE</code>, <code>3DROTATE</code>, <code>3DSCALE</code>, <code>MIRROR3D</code>, <code>3DARRAY</code>.</li>
+        <li><b>Press and pull:</b> <code>PRESSPULL</code> pulls a closed area up to a solid, or a face of a solid out or in. The area under the pointer is highlighted and the result is shown before you click.</li>
+        <li><b>3D to 2D:</b> <code>3DTO2D</code> makes a sheet with views, dimensions and proposed tolerances from a solid. Check the tolerances before you use them.</li>
+        <li><b>PDF, scan or photo to a drawing:</b> <code>PDFTO3D</code> reads a PDF that came from a CAD program, <code>TRACEIMAGE</code> traces a scan or photo, <code>OCRTEXT</code> reads its texts offline after a one-time download, <code>AIDRAWING</code> asks an AI service of your choice. Compare the result with the original, above all the numbers.</li>
         <li><b>Check a drawing:</b> <code>DRAWCHECK</code> compares the written sizes with the drawn ones and lists what does not fit, what contradicts itself and what is missing. Click a line to see the place, then press Redraw, Write, Mark red or Ignore. Nothing changes by itself. <code>DRAWING3D</code> makes the solid from the corrected drawing.</li>
         <li><b>Threads:</b> <code>THREAD</code> cuts metric, UNC, UNF, BSW and BSF threads. In 3D click a rod, a hole or a flat face of a solid; in 2D click a circle, or the start and the end of the thread. Size, length, left-hand and look are in its window.</li>
         <li><b>Letters:</b> <code>EMBOSS</code> raises letters on a flat or round face of a solid, <code>ENGRAVE</code> cuts them in. Type the letters, click the place, give the height or depth.</li>
@@ -197,9 +203,19 @@
       <p>Run <code>FASTLIB</code> (or use the <b>Fasteners &amp; Tools</b> ribbon tab) to configure and place parametric 2D or 3D solid bolts, screws, nuts, washers, rivets, pins, retaining rings, aerospace fasteners, automotive studs, and cold-forming tooling (<code>HEADDIE</code>, <code>HEADPUNCH</code>, <code>EXTDIE</code>, <code>KOPIN</code>, <code>UPSETPLAN</code>). Use <code>GEAR</code> for spur, helical, internal, rack, bevel, worm, and sprocket profiles, and the <b>Disciplines</b> tab for <code>WELDSYM</code>, <code>WIRE</code>, and <code>WIRENUM</code>.</p>
     </section>
 
+    <section id="s12b">
+      <h3>Cold Forming</h3>
+      <ul>
+        <li><code>PARTTOFORGE</code> plans the stations for a headed part: wire, cone preform, finish blow, tools of every station. <i>Press the head</i> solves the preform and the finish blow step by step and shows the load.</li>
+        <li><code>FORMINGSTUDIO</code> calculates upsetting, extrusion and heading stage by stage, with materials, tools and a report.</li>
+        <li><b>The results are estimates.</b> They were compared with formulas and with other solvers, not with presses. Prove tools and loads by a trial before production.</li>
+      </ul>
+    </section>
+
     <section id="s13">
       <h3>13. Productivity, Collaboration, AI Assistant, T2D &amp; LISP</h3>
       <ul>
+        <li><b>Calculator (<code>QUICKCALC</code>):</b> normal and scientific, in a window beside the drawing.</li>
         <li><b>Quick Measure (<code>QM</code>):</b> Hover to measure distances, 90° corners, segment lengths/angles, and circle/arc sizes live.</li>
         <li><b>Review &amp; Standards:</b> <code>DWGCOMPARE</code>, <code>TRACE</code>/<code>TRACECLOSE</code>, <code>ACTIVITYINSIGHTS</code>, <code>STDCHECK</code>, <code>LAYERTRANSLATOR</code>.</li>
         <li><b>AI &amp; Text to Drawing:</b> <code>TEXT2DWG</code> (<code>T2D</code> — natural language to CAD geometry via deterministic DSL + Rust engine), <code>AI</code> (Assistant with local zero-token command/BOM/selection routing), <code>AISETUP</code>, <code>MARKUPIMPORT</code>.</li>

@@ -34,12 +34,13 @@ const IO = (() => {
     const w = (code, val) => { out.push(String(code)); out.push(TEXT_CODES.has(code) ? dxfCaret(val) : String(val)); };
     const num = (v) => (Math.abs(v) < 1e-12 ? 0 : +(+v).toFixed(8));
     const deg = (r) => num(G.deg(G.normAng(r)));
-    const safeTxt = (s) => String(s).replace(/[\r\n]+/g, ' ');
+    const SIGN = { '°': '%%d', 'Ø': '%%c', '⌀': '%%c', '±': '%%p' }, safeTxt = (s) => String(s).replace(/[\r\n]+/g, ' ').replace(/[°Ø⌀±]/g, (c) => SIGN[c]);      // (R12 knows these signs by their codes only)
+    const near = (c) => aciOf('#' + c.toString(16).padStart(6, '0'));
     const common = (e, type) => {
       w(0, type); w(8, e.layer || '0');
       if (e.lt) w(6, e.lt);
       if (e.ltScale != null && e.ltScale !== 1) w(48, num(e.ltScale));
-      if (e.color != null) w(62, e.color);
+      if (e.color != null || e.trueColor != null) w(62, e.trueColor != null ? near(e.trueColor) : e.color);      // (R12 has 255 colours: the nearest one)
     };
     let Z = 0, face = null;      // the height of the object that is being written, and the direction it faces when that is not up
     const facing = () => { if (face) { w(210, num(face.n.x)); w(220, num(face.n.y)); w(230, num(face.n.z)); } };
@@ -97,7 +98,7 @@ const IO = (() => {
       const rot = m ? Math.atan2(m[1] * Math.cos(a.rot || 0) + m[3] * Math.sin(a.rot || 0), m[0] * Math.cos(a.rot || 0) + m[2] * Math.sin(a.rot || 0)) : (a.rot || 0);
       const al = a.align === 'center' ? 1 : a.align === 'right' ? 2 : 0;
       common({ ...a, layer: (!a.layer || a.layer === '0') && e ? e.layer : a.layer }, type);
-      w(10, num(p.x)); w(20, num(p.y)); w(30, Z); w(40, num(a.h * (m ? Math.sqrt(Math.abs(G.mDet(m))) : 1))); w(1, safeTxt(value));
+      w(10, num(p.x)); w(20, num(p.y)); w(30, Z); const q = m ? Ent.letterScale(m, a.rot) : { h: 1, w: 1 }, wf = (a.wf > 0 ? a.wf : (Ent.tstyle(a.style) || {}).width || 1) * (Math.abs(q.w - 1) > 1e-9 ? q.w : 1); w(40, num(a.h * q.h)); w(1, safeTxt(value)); if (Math.abs(wf - 1) > 1e-9) w(41, num(wf));
       if (type === 'ATTDEF') w(3, safeTxt(a.prompt || a.tag));
       w(2, a.tag); w(70, a.invisible ? 1 : 0); if (Math.abs(rot) > 1e-12) w(50, deg(rot));
       if (al) { w(72, al); w(11, num(p.x)); w(21, num(p.y)); w(31, Z); }
@@ -177,7 +178,10 @@ const IO = (() => {
 
     w(0, 'SECTION'); w(2, 'HEADER');
     w(9, '$ACADVER'); w(1, 'AC1009');
-    w(9, '$INSUNITS'); w(70, 4);
+    w(9, '$INSUNITS'); w(70, { in: 1, ft: 2, mm: 4, cm: 5, m: 6 }[doc.units] || 4);
+    if (doc.lunits) { w(9, '$LUNITS'); w(70, { scientific: 1, engineering: 3, architectural: 4, fractional: 5 }[doc.lunits] || 2); w(9, '$LUPREC'); w(70, doc.lprec == null ? 4 : doc.lprec); }
+    if (doc.currentLayer) { w(9, '$CLAYER'); w(8, doc.currentLayer); }
+    if (doc.ltScale > 0) { w(9, '$LTSCALE'); w(40, num(doc.ltScale)); }
     { const dst = (doc.dimStyles && doc.dimStyles.Standard) || {};
       w(9, '$DIMTOL'); w(70, dst.tolMode === 'symmetric' || dst.tolMode === 'deviation' ? 1 : 0);
       w(9, '$DIMLIM'); w(70, dst.tolMode === 'limits' ? 1 : 0);
@@ -200,7 +204,7 @@ const IO = (() => {
     w(0, 'TABLE'); w(2, 'LAYER'); w(70, doc.layers.length);
     for (const l of doc.layers) {
       w(0, 'LAYER'); w(2, l.name); w(70, (l.locked ? 4 : 0) | (l.frozen ? 1 : 0));
-      w(62, l.visible === false && (!l.frozen || l._offToo) ? -Math.abs(l.color) : l.color); w(6, l.lt || 'CONTINUOUS');
+      w(62, (l.visible === false && (!l.frozen || l._offToo) ? -1 : 1) * Math.abs(l.trueColor != null ? near(l.trueColor) : l.color || 7)); w(6, l.lt || 'CONTINUOUS');
     }
     w(0, 'ENDTAB');
     w(0, 'ENDSEC');
@@ -274,7 +278,8 @@ const IO = (() => {
     let pairs = parsed ? parsed.pairs : null;
     const fastRecs = parsed ? parsed.fast : null;
     let fastAt = 0;
-    const plainValue = (code, v) => { if (TEXT_CODES.has(code)) return v.includes('^') ? dxfUncaret(v) : v; return NAME_CODES.has(code) ? unName(v.includes('^') ? dxfUncaret(v) : v) : v; };
+    /* 1.#QNAN, -1.#IND, 1.#INF: what a failed calculation of the program that wrote the file looks like. Read as a number it would be 1; it is none, so the object is left out and told */
+    const noNum = (code, v) => code >= 10 && code < 60 && /^\s*[-+]?\d+\.#[A-Z]/i.test(v), plainValue = (code, v) => { if (noNum(code, v)) return code === 39 ? '0' : code === 48 ? '1' : 'NaN'; if (TEXT_CODES.has(code)) return v.includes('^') ? dxfUncaret(v) : v; return NAME_CODES.has(code) ? unName(v.includes('^') ? dxfUncaret(v) : v) : v; };
     if (pairs) { for (let i = 0; i < pairs.length; i++) { const q = pairs[i], v = q[0] > 0 ? plainValue(q[0], q[1]) : q[1]; if (v !== q[1]) q[1] = v; } }
     else {
       pairs = [];
@@ -1406,12 +1411,12 @@ const IO = (() => {
         const nm = unName(String(get(gs, 1, '')).trim()), rec = get(gs, 330), tab = parseInt(get(gs, 71, '0'), 10) || 0;
         const recName = rec != null ? recNameByHandle[String(rec).toUpperCase()] : null;
         if (!nm || !recName || /^[*$]model_space$/i.test(recName)) continue;
-        byRec[/^[*$]paper_space$/i.test(recName) ? '*Paper_Space' : recName] = { name: nm, tab };
+        byRec[/^[*$]paper_space$/i.test(recName) ? '*Paper_Space' : recName] = { name: nm, tab, inch: k0 > 0 && parseInt(get(r.groups.slice(0, k0), 72, '1'), 10) === 0 };      // paper measured in inches
       }
       const named = Object.keys(byRec).length > 0;
       const recOf = (k) => { const n = Object.keys(tableHandles.blockRec).find((x) => (k === '*Paper_Space' ? /^[*$]paper_space$/i.test(x) : x === k)); return n ? String(tableHandles.blockRec[n]).toUpperCase() : null; };
       const item = (name, tab, k, list) => { const o = { name, tab, ents: list, current: k === '*Paper_Space' }; const r = recOf(k); if (r) o.rec = r; return o; };
-      for (const [k, info] of Object.entries(byRec)) paperLayouts.push(item(info.name, info.tab, k, paperBy.get(k) || []));
+      for (const [k, info] of Object.entries(byRec)) paperLayouts.push({ ...item(info.name, info.tab, k, paperBy.get(k) || []), ...(info.inch ? { inch: true } : {}) });
       for (const [k, list] of paperBy) if (!byRec[k] && list.length) paperLayouts.push(item(named ? k.replace(/^[*$]/, '') : 'Layout1', 999, k, list));
       paperLayouts.sort((a, b) => a.tab - b.tab);
     }
@@ -1542,7 +1547,7 @@ const IO = (() => {
       for (const o of own.values()) if (o.d.length) ops.push(o);
     }
     if (Ent.setAnnoFactor) Ent.setAnnoFactor(af0);
-    if (geom.stamp) ops.push({ kind: 'text', p: P(5, 1.5), size: 2.5, s: geom.stamp, color: '#000000', rot: 0, align: 'left' });
+    if (geom.stamp) ops.push({ kind: 'text', stamp: true, p: P(5, 1.5), size: 2.5, s: geom.stamp, color: '#000000', rot: 0, align: 'left' });
     return ops;
   }
 
@@ -1598,7 +1603,7 @@ const IO = (() => {
   const textWidthPdf = (s, size, font, bold) => (pdfFont(font) === 'F3' ? String(s).length * 0.6 * size : pdfWidth(s, size, bold) * (pdfFont(font) === 'F2' ? 0.93 : 1));
   function pageContent(ops, geom, imgRefs, maskRefs) {
     const MM = 72 / 25.4;
-    const c = [`${f(MM)} 0 0 ${f(MM)} 0 0 cm`, '1 J 1 j'];
+    const u = MM.toFixed(8), c = [`${u} 0 0 ${u} 0 0 cm`, '1 J 1 j q'];
     const cl = geom.clip;
     c.push(`${f(cl.x1)} ${f(cl.y1)} ${f(cl.x2 - cl.x1)} ${f(cl.y2 - cl.y1)} re W n`);
     let curClip = null;
@@ -1609,7 +1614,7 @@ const IO = (() => {
       curClip = cp;
     };
     for (const op of ops) {
-      setClip(op.clip || null);
+      setClip(op.clip || null); if (op.stamp) c.push('Q q');      // the stamp stands below the frame
       if (op.kind === 'stroke') {
         c.push(`${rgb(op.color)} RG ${f(op.width)} w ${op.dash ? `[${op.dash.map(f).join(' ')}] 0 d` : '[] 0 d'}`);
         let path = '';
@@ -1635,7 +1640,7 @@ const IO = (() => {
         c.push(`q ${f(op.w * op.co)} ${f(op.w * op.si)} ${f(-op.h * op.si)} ${f(op.h * op.co)} ${f(op.x)} ${f(op.y)} cm /${name} Do Q`);
       }
     }
-    setClip(null);
+    setClip(null); c.push('Q');
     return c.join('\n');
   }
   /* pages: [{ items, geom }]  -> one PDF with a page per sheet */
@@ -1706,6 +1711,7 @@ const IO = (() => {
     };
     for (const op of ops) {
       const ca = clipAttr(op.clip);
+      if (op.stamp) parts.push('</g>\n<g fill="none">');
       if (ca) parts.push(`<g${ca}>`);
       if (op.kind === 'image') {
         parts.push(`<image href="${op.img.url}" x="0" y="${f(-op.h)}" width="${f(op.w)}" height="${f(op.h)}" preserveAspectRatio="none" transform="translate(${f(op.x)} ${f(H - op.y)}) rotate(${f(-G.deg(op.rot))})"/>`);
@@ -1718,7 +1724,7 @@ const IO = (() => {
         parts.push(`<path d="${d}" fill="${op.color}" fill-rule="evenodd" stroke="none"/>`);
       } else if (op.kind === 'text') {
         const anchor = op.align === 'center' ? 'middle' : op.align === 'right' ? 'end' : 'start';
-        parts.push(`<text transform="translate(${f(op.p.x)} ${Y(op.p)}) rotate(${f(-G.deg(op.rot))}) scale(${f(op.wf || 1)} 1)" font-size="${f(op.size)}" font-family='${Ent.fontCss(op.font)}' text-anchor="${anchor}"${op.bold ? ' font-weight="bold"' : ''}${op.italic ? ' font-style="italic"' : ''} fill="${op.color}" stroke="none">${esc(op.s)}</text>`);
+        parts.push(`<text transform="translate(${f(op.p.x)} ${Y(op.p)}) rotate(${f(-G.deg(op.rot))}) scale(${f(op.wf || 1)} 1)" font-size="${f(op.size)}" font-family="${esc(Ent.fontCss(op.font)).replace(/"/g, '&quot;')}" text-anchor="${anchor}"${op.bold ? ' font-weight="bold"' : ''}${op.italic ? ' font-style="italic"' : ''} fill="${op.color}" stroke="none">${esc(op.s)}</text>`);
       }
       if (ca) parts.push('</g>');
     }
@@ -1739,5 +1745,15 @@ const IO = (() => {
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
 
-  return { toDXF, fromDXF, asciiDxf, aciOf, dxfCaret, dxfUncaret, plotOps, toPDF, toPDFPages, toSVG, download, PAPERS, helvWidth, bulgePts };
+  /* what is wrong with the text of a DXF file: nothing (null), { bad } when it cannot be one, { cut } when its end is missing */
+  function dxfFault(text) {
+    const s = String(text || ''); if (!s.replace(/[\s\0]+/g, '')) return { bad: 'the file is empty' };
+    if (/^AutoCAD Binary DXF/.test(s)) return { bad: 'it is a binary DXF; save it as an ASCII DXF or as a DWG in the program that made it' };
+    if (!/^[ \t]*0[ \t]*\r?\n[ \t]*SECTION[ \t]*\r?$/m.test(s)) return { bad: /^AC10\d\d/.test(s) ? 'it is a DWG file with the wrong ending; rename it to .dwg' : /^%PDF/.test(s) ? 'it is a PDF file with the wrong ending' : 'it is not a DXF drawing, or it is badly damaged' };
+    return /(^|\n)[ \t]*0[ \t]*\r?\n[ \t]*EOF[\s\0\x1a]*$/.test(s.slice(-400)) ? null : { cut: true };
+  }
+  /* save a file and tell it: the desktop app asks where, and nothing is told when the user cancels there */
+  function deliver(name, content, mime, tell) { const r = IO.download(name, content, mime); if (r && typeof r.then === 'function') return r.then((ok) => { if (ok !== false) tell(); return ok !== false; }); tell(); return r; }
+
+  return { dxfFault, deliver, toDXF, fromDXF, asciiDxf, aciOf, dxfCaret, dxfUncaret, plotOps, toPDF, toPDFPages, toSVG, download, PAPERS, helvWidth, bulgePts };
 })();

@@ -105,7 +105,7 @@ const TraceImage = (() => {
       let shown = '', res; try { res = yield* wait(work.run(got.pic, {}, (at) => { const t = STAGE[at]; if (t && t !== shown) { shown = t; api.log(`Tracing: ${t}…`, 'muted'); } })); } catch (e) { api.log(`This picture could not be traced: ${e.message || e}`, 'err'); return; }
       let R = res.out; if (!R.pieces.length) { api.log('No lines were found in this picture.', 'err'); return; }
       /* where it goes: over the picture in the drawing, or beside what is there; the size: of the paper where it is known */
-      const e0 = src.ent, quarter = Math.PI / 2, old = !e0 && W().doc.entities.length ? W().extents() : null, place = { k: ppi ? 25.4 / ppi : 297 / Math.max(R.w, R.h), x: 0, y: 0, rot: 0 };
+      const e0 = src.ent, quarter = Math.PI / 2, old = !e0 && W().doc.entities.length ? W().extents() : null, place = { k: (ppi ? 25.4 / ppi : 297 / Math.max(R.w, R.h)) / Ent.mm(), x: 0, y: 0, rot: 0 };
       if (e0) { const m = got.part || { x: 0, y: 0, w: got.pic.w }; place.k = e0.w / m.w * (got.pic.w / R.w); const w = (e0.rot || 0) - R.picture.rot, n = Math.round(w / quarter) * quarter; place.rot = Math.abs(w - n) < 0.1 ? n : w; const u = e0.w / m.w, co = Math.cos(e0.rot || 0), si = Math.sin(e0.rot || 0); place.x = e0.x + (m.x * co - m.y * si) * u; place.y = e0.y + (m.x * si + m.y * co) * u; if (got.part) api.log('Only the part inside the clip is traced.', 'muted'); } else if (old && Number.isFinite(old.x2)) { place.x = old.x2 + R.w * place.k * 0.08; place.y = old.y1; }
       const image = under(got.c, res.flat), put = (R, first, dims) => {
         R.uneven = uneven(R);
@@ -121,7 +121,7 @@ const TraceImage = (() => {
       put(R, true); show(); report(api, name, R, res.flat);
       if (!e0) api.log(ppi ? 'The size is that of the paper. If the drawing is not 1:1, give one size that you know.' : 'The picture does not say how large the paper was: give one size, or the sizes mean nothing.', ppi ? 'muted' : 'hint');
       /* the real size, from one line or circle whose size is known */
-      let real = false; const N = R.says, paper = N && ppi ? N.k * ppi / 25.4 : 0, ratio = paper ? [1, 2, 2.5, 5, 10, 20, 50, 100].flatMap((v) => [[v, `1:${v}`], [1 / v, `${v}:1`]]).find(([v]) => Math.abs(paper / v - 1) < 0.012) : null;
+      let real = false; const N = R.says, paper = N && ppi ? N.k * Ent.mm() * ppi / 25.4 : 0, ratio = paper ? [1, 2, 2.5, 5, 10, 20, 50, 100].flatMap((v) => [[v, `1:${v}`], [1 / v, `${v}:1`]]).find(([v]) => Math.abs(paper / v - 1) < 0.012) : null;
       if (N) api.log(`Numbers in the picture were read: ${N.n} of ${N.of} agree with one size of the drawing${ratio ? `, drawn at a scale of ${ratio[1]}` : ''}.${N.good ? '' : ' The others do not, so take it with care.'}`, N.good ? undefined : 'hint');
       else if (R.dims.filter((d) => d.read).length > 3) api.log('Numbers in the picture were read, but they do not agree with one size: the drawing is not true to scale, or they are hard to read. Give one size yourself.', 'hint');
       for (;;) {

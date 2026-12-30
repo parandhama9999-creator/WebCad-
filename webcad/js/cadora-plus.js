@@ -497,17 +497,18 @@
 
   /* ---------------- inquiry ---------------- */
   function describe(e) {
+    const l = Ent.len, ar = (v) => (Ent.mm() === 1 ? f(v) : Ent.area(v));
     const L = [`${e.type.toUpperCase()}${e.kind ? ' (' + e.kind + ')' : ''}   Layer: "${e.layer || '0'}"   Color: ${e.color == null ? 'BYLAYER' : e.color}   Linetype: ${e.lt || 'BYLAYER'}`];
-    if (e.type === 'line') L.push(`  from ${f(e.x1)},${f(e.y1)} to ${f(e.x2)},${f(e.y2)}   Length ${f(Ent.length(e))}   Angle ${f(G.deg(G.normAng(Math.atan2(e.y2 - e.y1, e.x2 - e.x1))))}°`);
-    else if (e.type === 'circle') L.push(`  center ${f(e.cx)},${f(e.cy)}   Radius ${f(e.r)}   Diameter ${f(2 * e.r)}   Circumference ${f(G.TAU * e.r)}   Area ${f(Math.PI * e.r * e.r)}`);
-    else if (e.type === 'arc') L.push(`  center ${f(e.cx)},${f(e.cy)}   Radius ${f(e.r)}   Start ${f(G.deg(e.a1))}°   End ${f(G.deg(e.a2))}°   Length ${f(Ent.length(e))}`);
-    else if (e.type === 'point') L.push(`  at ${f(e.x)},${f(e.y)}`);
-    else if (isText(e)) L.push(`  at ${f(e.x)},${f(e.y)}   Height ${f(e.h)}   Text "${e.text}"`);
-    else if (e.type === 'insert') L.push(`  block "${e.name}" at ${f(e.x)},${f(e.y)}   Scale ${f(e.sx)},${f(e.sy)}   Rotation ${f(G.deg(e.rot || 0))}°`);
+    if (e.type === 'line') L.push(`  from ${l(e.x1)},${l(e.y1)} to ${l(e.x2)},${l(e.y2)}   Length ${l(Ent.length(e))}   Angle ${f(G.deg(G.normAng(Math.atan2(e.y2 - e.y1, e.x2 - e.x1))))}°`);
+    else if (e.type === 'circle') L.push(`  center ${l(e.cx)},${l(e.cy)}   Radius ${l(e.r)}   Diameter ${l(2 * e.r)}   Circumference ${l(G.TAU * e.r)}   Area ${ar(Math.PI * e.r * e.r)}`);
+    else if (e.type === 'arc') L.push(`  center ${l(e.cx)},${l(e.cy)}   Radius ${l(e.r)}   Start ${f(G.deg(e.a1))}°   End ${f(G.deg(e.a2))}°   Length ${l(Ent.length(e))}`);
+    else if (e.type === 'point') L.push(`  at ${l(e.x)},${l(e.y)}`);
+    else if (isText(e)) L.push(`  at ${l(e.x)},${l(e.y)}   Height ${l(e.h)}   Text "${e.text}"`);
+    else if (e.type === 'insert') L.push(`  block "${e.name}" at ${l(e.x)},${l(e.y)}   Scale ${f(e.sx)},${f(e.sy)}   Rotation ${f(G.deg(e.rot || 0))}°`);
     else if (e.type === 'dim') L.push(`  value ${Ent.dimLabel(e)}`);
     if (['pline', 'spline', 'ellipse'].includes(e.type)) {
-      L.push(`  Length ${f(Ent.length(e))}${e.type === 'pline' ? `   ${e.pts.length} vertices` : ''}`);
-      const poly = Ent.closedPolygon(e); if (poly) L.push(`  Area ${f(Math.abs(G.polyArea(poly)))}`);
+      L.push(`  Length ${l(Ent.length(e))}${e.type === 'pline' ? `   ${e.pts.length} vertices` : ''}`);
+      const poly = Ent.closedPolygon(e); if (poly) L.push(`  Area ${ar(Math.abs(G.polyArea(poly)))}`);
     }
     return L;
   }
@@ -526,7 +527,7 @@
     if (o === 'Radius') {
       const r = yield req('entity', 'Select arc or circle'); const e = r && r.id && api.get(r.id);
       if (!e || (e.type !== 'circle' && e.type !== 'arc')) { api.log('Select an arc or a circle.'); return; }
-      api.log(`Radius = ${f(e.r)}   Diameter = ${f(2 * e.r)}`); return;
+      api.log(`Radius = ${Ent.len(e.r)}   Diameter = ${Ent.len(2 * e.r)}`); return;
     }
     const a = yield req('entity', 'Select first line'); const b = a && a.id ? yield req('entity', 'Select second line') : null;
     const e1 = a && api.get(a.id), e2 = b && b.id && api.get(b.id);
@@ -879,23 +880,15 @@
     const fname = (fn || name).replace(/[<>/\\":;?*|=`,]/g, '_');
     try {
       if (opt(fk) === 'DXF') {
-        IO.download(fname + '.dxf', new Blob([IO.toDXF2000(sub)], { type: 'application/dxf' }), 'application/dxf');
-        api.log(`${moved.length} object(s) written to ${fname}.dxf (re-insert it with INSERTFILE).`);
+        IO.deliver(fname + '.dxf', new Blob([IO.toDXF2000(sub)], { type: 'application/dxf' }), 'application/dxf', () => api.log(`${moved.length} object(s) written to ${fname}.dxf (re-insert it with INSERTFILE).`));
       } else {
         const bytes = yield* waitFor(DWG.fromDXF(IO.toDXF2000(sub)));
-        IO.download(fname + '.dwg', new Blob([bytes], { type: 'application/acad' }), 'application/acad');
-        api.log(`${moved.length} object(s) written to ${fname}.dwg.`);
+        IO.deliver(fname + '.dwg', new Blob([bytes], { type: 'application/acad' }), 'application/acad', () => api.log(`${moved.length} object(s) written to ${fname}.dwg.`));
       }
     } catch (e) { api.log('Could not write the drawing: ' + (e.message || e), 'err'); }
   }
   /* wait for a promise inside a command (the command stays active until it settles) */
-  function* waitFor(promise) {
-    let done = false, val, err;
-    promise.then((v) => { done = true; val = v; W()._int.step('__ready'); }, (e) => { done = true; err = e; W()._int.step('__ready'); });
-    while (!done) yield req('keyword', 'Working…', { options: [] });
-    if (err) throw err;
-    return val;
-  }
+  const waitFor = (promise) => Commands.waitFor(promise);
   /* BATTMAN (AutoCAD 2027 Block Attribute Manager): add/edit/delete attribute definitions of a block. */
   function* BATTMAN(api) {
     const d = W().doc;

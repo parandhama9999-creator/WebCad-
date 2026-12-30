@@ -3408,6 +3408,12 @@ const View3D = (() => {
       I().render();
       return true;
     },
+    /* two fingers zoom and move, three turn (js/touch.js) */
+    pinch: (f, x0, y0, x1, y1) => {
+      const go = () => { const a = planeAtTarget(x0, y0); st.halfH = Math.max(1e-6, st.halfH / f); const b = planeAtTarget(x1, y1); st.target.add(a.sub(b)); }, i = split ? viewAt(x0, y0) : -1;
+      beginInteract(); settleCam(); if (split && i >= 0 && i !== split.act) { inView(i, go); split.panes[i].dirty = true; } else go(); I().render(); endInteractSoon();
+    },
+    turnBy: (dx, dy) => { beginInteract(); settleCam(); orbitBy(dx, dy); I().render(); endInteractSoon(); },
     hasFeaMesh: () => Boolean(ready && scene && scene.getObjectByName('__feaOverlay')),
     zoomFeaMesh: () => { const m = ready && scene && scene.getObjectByName('__feaOverlay'); if (m) { const f = fitBox(m.geometry.boundingBox); moveTo(f.c, f.h); } },
     /* the values under the pointer, interpolated in the triangle that is hit; what the clip plane hides cannot be hit */

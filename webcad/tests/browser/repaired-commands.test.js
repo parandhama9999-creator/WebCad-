@@ -32,16 +32,16 @@ let fails = 0; const eq = (n, a, b) => { const ok = JSON.stringify(a) === JSON.s
 
   /* attributes and data as files */
   await clear(); await ev(() => { const a = WebCAD.api; a.defineBlock('PARTNOTE', { base: { x: 0, y: 0 }, ents: [{ id: 1, type: 'circle', cx: 0, cy: 0, r: 5, layer: '0' }, { id: 2, type: 'attdef', tag: 'CODE', prompt: 'Code', def: '', x: 0, y: 0, h: 2, layer: '0' }] }); a.add({ type: 'insert', name: 'PARTNOTE', x: 10, y: 10, sx: 1, sy: 1, rot: 0, attribs: { CODE: 'A-7, left' } }); a.add({ type: 'line', x1: 0, y1: 0, x2: 9, y2: 0 }); });
-  f = await file('ATTEXT'); await end(); eq('ATTEXT gives the file', f && [f[0], f[1].trim().split('\r\n')], ['webcad-attribs.csv', ['Block,Layer,Tag,Value', 'PARTNOTE,0,CODE,"A-7, left"']]);
-  f = await file('ATTOUT'); await end(); eq('ATTOUT gives the file', f && [f[0], /PARTNOTE.*CODE=A-7, left/.test(f[1])], ['webcad-attribs.txt', true]);
-  f = await file('DATAEXTRACTION', ''); await end(); eq('DATAEXTRACTION gives the file, a row for every object', f && [f[0], f[1].trim().split('\r\n').length, /"A-7, left"/.test(f[1])], ['webcad-dataextraction.csv', 3, true]);
+  f = await file('ATTEXT'); await end(); eq('ATTEXT gives the file', f && [f[0], f[1].trim().split('\r\n')], ['cadora-attributes.csv', ['Block,Layer,Tag,Value', 'PARTNOTE,0,CODE,"A-7, left"']]);
+  f = await file('ATTOUT'); await end(); eq('ATTOUT gives the file', f && [f[0], /PARTNOTE.*CODE=A-7, left/.test(f[1])], ['cadora-attributes.txt', true]);
+  f = await file('DATAEXTRACTION', ''); await end(); eq('DATAEXTRACTION gives the file, a row for every object', f && [f[0], f[1].trim().split('\r\n').length, /"A-7, left"/.test(f[1])], ['cadora-dataextraction.csv', 3, true]);
 
   /* a solid, and one inside a block, as OBJ */
   await clear(); await S('BOX', '0,0,0', '20,10', '5'); await end(); const box = await last();
   await ev((e) => { const { id, ...q } = e; WebCAD.api.defineBlock('SOLIDBLOCK', { base: { x: 0, y: 0 }, ents: [{ ...q, id: 1 }] }); }, box); await ev(() => WebCAD.api.add({ type: 'insert', name: 'SOLIDBLOCK', x: 100, y: 0, sx: 1, sy: 1, rot: 0 }));
   const ids = (await all()).map((e) => e.id); await ev((l) => WebCAD.api.setSelection(l), ids); f = await file('OBJOUT', ''); await end();
   const v = f ? f[1].split('\n').filter((l) => l.startsWith('v ')).map((l) => l.split(' ').slice(1).map(Number)) : []; const span = [0, 1, 2].map((k) => [Math.min(...v.map((p) => p[k])), Math.max(...v.map((p) => p[k]))]);
-  eq('OBJOUT gives the file, with the solid in the block too', [f && f[0], span, f && f[1].split('\n').filter((l) => l.startsWith('f ')).length], ['webcad-selection.obj', [[0, 120], [0, 10], [0, 5]], 24]);
+  eq('OBJOUT gives the file, with the solid in the block too', [f && f[0], span, f && f[1].split('\n').filter((l) => l.startsWith('f ')).length], ['cadora-selection.obj', [[0, 120], [0, 10], [0, 5]], 24]);
 
   /* variables */
   await clear(); await S('CELTSCALE', '2.5'); await end(); await S('LINE', '0,0', '50,0', ''); await end(); eq('CELTSCALE: new objects take the scale, no error', [(await last()).ltScale, errs.length], [2.5, 0]); await S('CELTSCALE', '1'); await end();

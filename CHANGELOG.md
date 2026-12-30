@@ -1,5 +1,43 @@
 # Changelog
 
+## v1.2.190
+**Drawings in inches, feet, centimetres and metres; typed feet, inches and fractions; and many faults of the last check repaired.**
+
+*Units*
+- **Every drawing has its own unit** (`UNITS`, or a click on the unit in the status bar): millimetres, centimetres, metres, inches, feet and inches, decimal feet. *New drawings begin in* sets it for new ones. Grid, snap, text height, offset, linetype scale and dimension style then suit the unit. When the unit of a drawing changes, what is drawn can keep its real size.
+- **Lengths can be typed as they are written:** `5'6-1/2"`, `3/4`, `2-3/8"`, `25mm`, `1.5in`; angles as `45d30'15"` or `N30d15'E`. A length with a mark is turned into the unit of the drawing.
+- **Lengths can be shown** as decimals, fractions, feet and inches, or scientific, in the command line, the properties and dimensions.
+- **Real sizes stay real in every unit:** paper and plot scale (also `1/4"=1'-0"`), fasteners, threads, gears, weights, STEP, IGES and STL files, drawings that are attached, inserted or pasted from a drawing in another unit. Before, all of these took one unit for one millimetre. **Please check weights, STEP files and library parts that were made earlier in drawings in inches or metres.** Inch drawings begin with ANSI sheets.
+- `PDFTO3D` still takes the numbers as they are written, and `INSERT` of a block that was made in another unit is not scaled by itself.
+
+*Files*
+- **A damaged, empty or cut off DXF or STEP file is told**, with what could be read. Before, half a drawing opened without a word. Numbers that are none (`1.#QNAN`) are left out and counted, blocks that contain themselves are opened without them, blocks nested to billions of objects no longer stop the program.
+- **Save keeps the version of the file** (for example DWG 2004); before, it became the newest one. A file that is open is shown instead of opened a second time. Before Cadora writes over a file that somebody else has changed, or over another file, it asks.
+- **Letters in blocks with unequal scales** shrank with every save. Corrected. 3D polylines keep linetype and lineweight, `^` in texts and free colours stay what they are.
+- **DXF R12:** °, Ø and ± as this old format knows them, the nearest of its 255 colours, the current layer and the linetype scale.
+- **"Exported" is only said when the file was written.** Before, it was also said after *Cancel*.
+- **PDF at 1:1 was 0.0125 % too large** (1000 mm became 1000.125 mm). Corrected. Nothing is cut off at the edge of a sheet, and `PLOTSTAMP` prints.
+- **`PDFTO3D`: the edge of a round body that the PDF holds in crumbs of a few hundredths of a millimetre is one edge now.** Before, such an outline could stay open, depending on where the view lay on the sheet, and holes or flats of the part were then missing or wrong.
+- SVG files with special signs in font names can be opened.
+
+*Drawing and editing*
+- `FILLET` and `CHAMFER` with circles, arcs and neighbouring pieces of a polyline; `CHAMFER` with two distances, or a distance and an angle.
+- `TRIM` cuts splines, and ellipses and polylines stay what they are. `EXTEND` for polylines and elliptical arcs. `BREAK` with `@`.
+- `AREA` > *Object* for circles, ellipses, arcs, splines, regions and hatches, with *Add* and *Subtract*.
+- `STRETCH` goes on after *Enter*. Tables turn with `ROTATE`; the lines of a hatch move and turn with it. 1.005 is shown as 1.01, not 1.00.
+- `XOPEN` opens an attached drawing (it always ended in an error). The room template has all four walls.
+- Layers that `GEAR`, `TRACE` and others make go away with `U`.
+- *Esc* while a file is read no longer puts a senseless word into the next command.
+
+*Windows, keyboard, touch*
+- **Touch screens:** one finger draws and selects, two fingers zoom and pan, three turn the 3D view, a finger held still is the right button. Tried with simulated fingers, not on a real device.
+- `F12`, `Ctrl+O`, `Ctrl+S` and `Ctrl+F` work everywhere in the desktop app. PDF, STEP and pictures can be dropped on the window. Tool Palettes can be read again (black on white).
+- **`OCRTEXT` works in the desktop app.** Its program files are compared with the tested ones before they are run.
+- The installer no longer links `.stl` files to Cadora, which cannot open them, and no longer adds a firewall rule that nothing needed.
+- **User guide:** units, touch, new editing options, pictures and PDF to drawings, cold forming; three command names in it did not exist. The licence guide now says that every key needs the Computer ID. The privacy policy names the Computer ID and the one-time download of `OCRTEXT`; both were missing.
+
+*Not done yet:* names, paper and orientation of layouts and object groups are not written to DWG and DXF; Cadora does not say yet which objects of a foreign file it cannot read and would lose on *Save*; colours of STEP files are not read; curved faces go to IGES in small pieces.
+
 ## v1.2.189
 - **`PARTTOFORGE`, *Press the head* no longer needs another program.** Cadora now has its own solver for the cone preform and the finish blow of a hexagon or round head, with or without flange. It runs in the desktop app and in the browser, beside the window, and can be cancelled. The desktop app can still use CalculiX to compare (*Solver*).
 - **How far it was checked:** plain upsetting against the formula (within 0.5 % for the middle of a step), and one flanged M10 hexagon head against CalculiX: 90 and 85 kN at half the stroke, 393 and 398 kN at its end with medium elements, 378 and 468 kN with coarse ones. Between 70 and 95 % of the stroke the own solver gives 20 to 60 % more. No trial in a press. See `docs/FEA-VALIDATION.md`.

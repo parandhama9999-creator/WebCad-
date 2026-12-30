@@ -30,9 +30,9 @@
     return arr(p);
   }
 
-  let from = null, base = null;      // the plane faced when the objects were copied, and the base point given (in space)
-  function take(api, ids, b) { api.setClipboard(ids.map((id) => api.get(id))); from = planeNow(); base = b || null; }
-  function read(api) { const clip = api.getClipboard(); if (!clip || !clip.length) { api.log('The clipboard is empty.'); return null; } return clip; }
+  let from0 = null, base0 = null, unit0 = 1, from = null, base = null;      // the plane faced when the objects were copied, and the base point given (in space)
+  function take(api, ids, b) { api.setClipboard(ids.map((id) => api.get(id))); from0 = planeNow(); base0 = b || null; unit0 = Ent.mm(); }
+  function read(api) { const clip = api.getClipboard(); if (!clip || !clip.length) { api.log('The clipboard is empty.'); return null; } const k = unit0 / Ent.mm(); from = from0 && k !== 1 ? { ...from0, o: from0.o.map((v) => v * k) } : from0; base = base0 && base0.map((v) => v * k); return Ent.sized(clip, k); }      // copied in a drawing with another unit: the real size stays
 
   /* the corners of an object in space */
   function cornersOf(e) {

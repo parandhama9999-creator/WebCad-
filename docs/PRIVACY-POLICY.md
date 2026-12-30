@@ -1,9 +1,9 @@
 # Privacy Policy — Cadora
 
-Effective date: 26 December 2026 (applies to Cadora v1.2.156 and later)
+Effective date: 29 December 2026 (applies to Cadora v1.2.190 and later)
 
 This policy explains what personal data Cadora handles, why, and what choices you have.
-It was written from a review of the Cadora source code at v1.2.59. It is not legal advice.
+It was written from a review of the Cadora source code, last at v1.2.190. It is not legal advice.
 
 Cadora is published by **Parandama**, trading as **Parandama Systems** ("we", "us").
 Contact for every privacy question: **parandhama9999@gmail.com**
@@ -14,16 +14,19 @@ Contact for every privacy question: **parandhama9999@gmail.com**
 
 - Cadora has **no account, no sign-up and no analytics**. It does not track you.
 - Your drawings, settings and licence key stay on your computer.
-- The **only** time Cadora sends data over the internet is when **you** use the AI assistant
+- Cadora sends the content of your work over the internet only when **you** use the AI assistant
   (or the AI markup tools, or the AI drawing reader) and have chosen an AI provider and entered its key. Then the
   content of that request goes to the provider you chose (section 4).
+- One more thing can use the internet: the download of the offline text reader, once, if you ask for it (section 5).
 - If you use only the drawing features, Cadora sends nothing from your computer.
 
 ## 2. What Cadora stores on your computer
 
 | Data | Where | Why | Leaves your computer? |
 |---|---|---|---|
-| Drawings (`.wcad.json`, `.dxf`, `.dwg`) and autosave / crash-recovery copies | Folders you choose | To work on your drawings | No |
+| Drawings (`.wcad.json`, `.dxf`, `.dwg`) | Folders you choose | To work on your drawings | No |
+| Autosave and crash-recovery copies of drawings that are not saved yet | The app's own data folder, or browser storage | To give your work back after a crash | No |
+| Program and language files of the offline text reader (`OCRTEXT`), if you loaded them | Browser or app storage | To read texts in pictures on your computer | No |
 | Settings (units, layers, toolbar, colours, recent files) | Browser or app storage on your computer | To remember your preferences | No |
 | Licence key | Browser or app storage on your computer | To check your licence | No |
 | AI provider settings (provider name, model, server address) | Browser or app storage on your computer | To use the AI assistant | No |
@@ -36,8 +39,13 @@ remove the key from AI settings.
 ## 3. Licence checking
 
 Licence keys are checked **on your computer**, using a digital signature (Ed25519). The check
-does not contact any server, so Cadora works offline. Your licence key contains the licence
-type, the number of devices and its expiry. It does not contain your drawings.
+does not contact any server, so Cadora works offline. Your licence key contains your name or
+company name, your e-mail address if you gave one, the licence type, its serial number, its
+dates, and the **Computer ID** it was made for. It does not contain your drawings.
+
+A key works on one computer. The Computer ID is a code of 16 digits and letters that Cadora makes from the identity
+your operating system gave this computer (in the browser version: a random number). Cadora shows it
+to you; it is sent to us only if you send it.
 
 ## 4. The AI assistant and AI markup tools (optional)
 
@@ -69,14 +77,17 @@ Cadora does not store your prompts or responses on any server of ours. We do not
 
 ## 5. Other internet connections
 
-Cadora does not load fonts, scripts or images from the internet. The desktop app contacts
-the internet only for the AI requests above. The DWG converter (built in, or an external
+Cadora does not load fonts or images from the internet. Besides the AI requests above there is one
+connection: `OCRTEXT` > *Download* fetches the offline text reader and its languages, once, from the
+public file server cdn.jsdelivr.net, after you answered Yes. That server sees your internet address, as with any
+download; nothing of your drawing is sent. With *Import* you can load the same files from a disk
+instead. Reading then happens on your computer. The DWG converter (built in, or an external
 converter you install) runs locally.
 
 ## 6. Data we hold as the seller
 
 When you buy a licence we keep the order details you give us: name or company name, e-mail
-address, billing details, licence type, number of devices, and the invoice. We use them to
+address, billing details, licence type, the Computer ID of each licensed computer, and the invoice. We use them to
 issue the licence, send invoices and support you, and to meet tax and accounting rules in
 India. We keep them for as long as the law requires for invoices and accounts, and then delete them.
 

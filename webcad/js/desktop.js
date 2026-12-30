@@ -40,6 +40,8 @@
       try {
         const f = await invoke('open_drawing', { path: path || null });
         if (!f) return;
+        const at = W().tabOfPath(f.path);
+        if (at >= 0) { W().switchTab(at); say(`${f.name} is open already: its window is shown. Close it first to read the file again.`, 'muted'); setTitle(); return; }
         let dxfText = f.text;
         let via = 'external converter';
         if (f.ext === 'dwg' && !dxfText && f.data_b64) {
@@ -82,8 +84,8 @@
       let p;
       if (content instanceof Blob) p = await invoke('save_binary', { suggested: name, ext, dataB64: await blobToB64(content) });
       else p = await invoke('save_text', { path: null, suggested: name, ext, content: String(content) });
-      if (p) say(`Saved ${p}`, 'muted');
-    } catch (e) { say('Save failed: ' + e, 'err'); origDownload(name, content, mime); }
+      say(p ? `Saved ${p}` : 'Cancelled: nothing was saved.', 'muted'); return !!p;
+    } catch (e) { say('Save failed: ' + e, 'err'); origDownload(name, content, mime); return false; }
   };
 
   // Automatic backups of every unsaved drawing, every 60 seconds.
@@ -112,7 +114,14 @@
     T.event.listen('webcad://open-file', (ev) => { if (ev.payload) window.WebCADDesktop.open(ev.payload); });
     T.event.listen('tauri://drag-drop', (ev) => {
       const paths = (ev.payload && ev.payload.paths) || [];
-      paths.filter((p) => /\.(dxf|dwg|json)$/i.test(p)).forEach((p) => window.WebCADDesktop.open(p));
+      (async () => {
+        for (const p of paths) {
+          const name = p.split(/[\\/]/).pop();
+          if (/\.(dxf|dwg|json)$/i.test(p)) await window.WebCADDesktop.open(p);
+          else if (/\.(step|stp|pdf|png|jpe?g|webp|bmp)$/i.test(p)) { try { W().openDropped([new File([b64ToBytes(await invoke('read_dropped', { path: p }))], name)]); } catch (e) { say('Could not open the file: ' + e, 'err'); } }
+          else W().openDropped([{ name }]);      // tells what can be dropped
+        }
+      })();
     });
   }
 

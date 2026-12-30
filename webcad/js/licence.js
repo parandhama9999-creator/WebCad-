@@ -467,7 +467,7 @@ if (typeof window !== 'undefined') {
       const k = String(ev.key || '').toUpperCase();
       if (k === 'F12' || ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && (k === 'I' || k === 'J' || k === 'C')) || ((ev.ctrlKey || ev.metaKey) && k === 'U')) {
         ev.preventDefault();
-        ev.stopPropagation();
+        if (k !== 'F12') ev.stopPropagation();      // F12 switches the dynamic input
       }
     }, true);
     window.addEventListener('contextmenu', (ev) => {

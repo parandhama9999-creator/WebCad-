@@ -11,13 +11,7 @@
   const f = (v) => Ent.fmt(v);
   const sel = function* (api, prompt) { return yield* Commands.selectObjects(api, prompt); };
   const ucsAng = () => { const u = W().doc.ucs; return u ? u.ang || 0 : 0; };
-  function* waitFor(promise) {
-    let done = false, val, err;
-    promise.then((v) => { done = true; val = v; W()._int.step('__ready'); }, (e) => { done = true; err = e; W()._int.step('__ready'); });
-    while (!done) yield req('keyword', 'Working…', { options: [] });
-    if (err) throw err;
-    return val;
-  }
+  const waitFor = (promise) => Commands.waitFor(promise);
   const ensureLayer = (api, name, color) => { if (!api.layerExists(name)) api.allLayers().push({ name, color, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.25 }); return name; };
   const hexOfAci = (n) => (typeof ACI !== 'undefined' && ACI[n]) || '#ffffff';
   function nearestAci(hex) {
@@ -525,10 +519,10 @@
     }
     const at = yield req('point', 'Specify insertion point <0,0>', { default: P(0, 0) });
     const ins = isPt(at) ? at : P(0, 0);
-    const sc = yield req('number', 'Specify scale factor (1 = real PDF size in mm) <1>', { default: 1 });
+    const sc = yield req('number', 'Specify scale factor (1 = size of the paper) <1>', { default: 1 });
     const scale = typeof sc === 'number' && sc > 0 ? sc : 1;
     let ents;
-    try { const page = yield* waitFor(pdf.getPage(pageNo)); ents = yield* waitFor(pdfPageEnts(page, pdfLib, 25.4 / 72 * scale, { pdf })); } catch (e) { api.log(`PDF import failed: ${e.message || e}`, 'err'); return; }
+    try { const page = yield* waitFor(pdf.getPage(pageNo)); ents = yield* waitFor(pdfPageEnts(page, pdfLib, 25.4 / 72 * scale / Ent.mm(), { pdf })); } catch (e) { api.log(`PDF import failed: ${e.message || e}`, 'err'); return; }
     if (!ents.length) { yield* window.Pdf3D.scanned(api, { pdf, page: pageNo, name }); return; }
     const layer = ensureLayer(api, 'PDF_Geometry', 7);
     const m = G.mTranslate(ins.x, ins.y);

@@ -50,6 +50,14 @@ function bodyOf(signature) {
   assert.ok(!/\.take\(\)/.test(startup), 'startup_file no longer consumes the path');
 }
 
+/* 11. a dropped file is read only when it really was dropped, once, and not when it is a drawing or huge */
+{
+  const drop = bodyOf('async fn read_dropped(');
+  assert.ok(/!is_import_ext\(&p\)\s*\|\|\s*!state\.dropped\.lock\(\)\.unwrap\(\)\.remove\(/.test(drop), 'only dropped files, and each of them once');
+  assert.ok(drop.indexOf('remove(') < drop.indexOf('fs::read('), 'the check comes before the reading'); assert.ok(/300 \* 1024 \* 1024/.test(drop), 'there is a limit');
+  const ext = bodyOf('fn is_import_ext('); for (const e of ['step', 'stp', 'pdf', 'png', 'jpg']) assert.ok(ext.includes(`"${e}"`), e); for (const e of ['exe', 'txt', 'js', 'key']) assert.ok(!ext.includes(`"${e}"`), `${e} is not read`);
+}
+
 /* 12. converter_status distinguishes the built-in codec from an external converter. */
 {
   const info = bodyOf('struct ConverterInfo');

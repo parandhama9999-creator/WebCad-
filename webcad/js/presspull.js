@@ -310,7 +310,7 @@
         if (a.slope) { try { slopeOf(a); } catch (e) { api.log(`The neighbouring faces cannot be followed (${why(e)}); the face is pulled straight.`); a.slope = false; } }
         const label = list.length > 1 ? 'Specify distance for all the areas' : a.kind === 'round' ? `Specify distance (radius is ${Ent.fmt(a.wall.r)}; ${a.wall.hole ? 'negative makes the hole larger' : 'negative makes it thinner'})` : a.host != null ? 'Specify distance (negative presses in)' : a.kind === 'curve' ? 'Specify height of the surface' : 'Specify extrusion height';
         api.preview = (c) => { const h = c && c.h != null ? c.h : G.dist(a.base, c); return pullPreview(list, h || 1e-6); };
-        const h = yield req('distance', `${label} <${Ent.fmt(last)}>`, { base: a.base, zDir: a.n, default: last, followPointer: true });
+        const h = yield req('distance', `${label} <${Ent.len(last)}>`, { base: a.base, zDir: a.n, default: last, followPointer: true });
         api.preview = null;
         if (typeof h !== 'number' || Math.abs(h) < 1e-9) continue;
         if (a.kind !== 'round') WebCAD.S.lastHeight = h;

@@ -15,7 +15,7 @@ use licence::{
     licence_activate, licence_remove_key, licence_status, licence_machine_id, licence_verify_key,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, DragDropEvent, Emitter, Manager, RunEvent, State, WindowEvent};
@@ -49,6 +49,10 @@ struct AppState {
     /// Paths the user chose in a native dialog during this session. Writes supplied by the
     /// frontend are only accepted for these paths (or for recent files from settings).
     known_paths: Mutex<HashSet<String>>,
+    /// Pictures, PDF and STEP files dropped on the window: each may be read once.
+    dropped: Mutex<HashSet<String>>,
+    /// How each drawing looked on the disk when it was opened or saved here last.
+    stamps: Mutex<HashMap<String, safe_write::Stamp>>,
     session_dir: Option<PathBuf>,
     fea_jobs: fea::FeaJobs,
 }
@@ -133,10 +137,19 @@ fn is_known_path(state: &State<'_, AppState>, path: &Path) -> bool {
 /// A drawing the user handed to Cadora through the operating system (drag and drop, "Open with")
 /// is as much their choice as one picked in a dialog.
 fn trust_dropped(app: &AppHandle, path: &Path) {
-    if is_drawing_ext(path) {
-        if let Some(state) = app.try_state::<AppState>() {
+    if let Some(state) = app.try_state::<AppState>() {
+        if is_drawing_ext(path) {
             state.known_paths.lock().unwrap().insert(path_key(path));
+        } else if is_import_ext(path) {
+            state.dropped.lock().unwrap().insert(path_key(path));
         }
+    }
+}
+
+/// Remember the file as it is now, to notice later that another program wrote it.
+fn seen(state: &State<AppState>, path: &Path) {
+    if let Some(s) = safe_write::stamp(path) {
+        state.stamps.lock().unwrap().insert(path_key(path), s);
     }
 }
 
@@ -153,6 +166,10 @@ fn ext_of(p: &Path) -> String {
 /// Only drawing formats Cadora can read may be opened from a frontend-supplied path.
 fn is_drawing_ext(p: &Path) -> bool {
     matches!(ext_of(p).as_str(), "dwg" | "dxf" | "json")
+}
+/// Files that are read into a drawing when they are dropped on the window.
+fn is_import_ext(p: &Path) -> bool {
+    matches!(ext_of(p).as_str(), "step" | "stp" | "pdf" | "png" | "jpg" | "jpeg" | "webp" | "bmp")
 }
 
 fn read_drawing(state: &State<AppState>, path: &Path) -> Result<OpenedFile, String> {
@@ -230,16 +247,41 @@ async fn open_drawing(app: AppHandle, state: State<'_, AppState>, path: Option<S
         },
     };
     let f = read_drawing(&state, &path)?;
+    seen(&state, &path);
     state.known_paths.lock().unwrap().insert(path_key(&path));
     remember(&app, &state, &path);
     Ok(Some(f))
 }
 
+/// The content of a picture, PDF or STEP file that was dropped on the window. Any other path is refused.
+#[tauri::command]
+async fn read_dropped(state: State<'_, AppState>, path: String) -> Result<String, String> {
+    let p = PathBuf::from(path);
+    if !is_import_ext(&p) || !state.dropped.lock().unwrap().remove(&path_key(&p)) {
+        return Err(format!("Refusing to read \"{}\": it was not dropped on the window.", p.display()));
+    }
+    let len = std::fs::metadata(&p).map_err(|e| format!("{}: {e}", p.display()))?.len();
+    if len > 300 * 1024 * 1024 { return Err(format!("{} is larger than 300 MB.", p.display())); }
+    let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+fn overwrite_question(app: &AppHandle, message: String) -> bool {
+    app.dialog()
+        .message(message)
+        .title("Cadora")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom("Overwrite".into(), "Cancel".into()))
+        .blocking_show()
+}
+
 fn ask_save_path(app: &AppHandle, suggested: &str, ext: &str, label: &str) -> Result<Option<PathBuf>, String> {
     match app.dialog().file().add_filter(label, &[ext]).set_file_name(suggested).blocking_save_file() {
         Some(fp) => {
-            let mut p = fp.into_path().map_err(|e| e.to_string())?;
-            if ext_of(&p) != ext { p.set_extension(ext); }
+            let chosen = fp.into_path().map_err(|e| e.to_string())?;
+            let p = safe_write::with_ending(&chosen, ext);
+            // the dialog asked about the name as it was typed, not about the one with its ending
+            if p != chosen && p.exists() && !overwrite_question(app, format!("{} already exists. Overwrite it?", p.display())) { return Ok(None); }
             Ok(Some(p))
         }
         None => Ok(None),
@@ -256,6 +298,10 @@ fn save_target(app: &AppHandle, state: &State<'_, AppState>, path: Option<String
                 "Refusing to write to \"{}\": this path was not chosen in a file dialog. Use Save As to pick a location.",
                 target.display()
             ));
+        }
+        let changed = safe_write::changed_since(&target, state.stamps.lock().unwrap().get(&path_key(&target)));
+        if changed && !overwrite_question(app, format!("{} was changed by another program or computer after it was opened or saved here.\n\nOverwrite it with this drawing? The other version is kept in {}.\nCancel keeps the file; use Save As to save this drawing under another name.", target.display(), safe_write::backup_path(&target).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())) {
+            return Ok(None);
         }
         return Ok(Some(target));
     }
@@ -278,7 +324,7 @@ async fn save_text(app: AppHandle, state: State<'_, AppState>, path: Option<Stri
         std::fs::write(&target, content)
     };
     written.map_err(|e| format!("{}: {e}", target.display()))?;
-    if ext == "json" || ext == "dxf" { remember(&app, &state, &target); }
+    if ext == "json" || ext == "dxf" { seen(&state, &target); remember(&app, &state, &target); }
     Ok(Some(target.to_string_lossy().to_string()))
 }
 
@@ -296,6 +342,7 @@ async fn save_dwg(app: AppHandle, state: State<'_, AppState>, path: Option<Strin
         safe_write::keep_backup(&target);
         dwg::dxf_to_dwg(&c, dxf.as_deref().unwrap_or_default(), &target)?;
     }
+    seen(&state, &target);
     remember(&app, &state, &target);
     Ok(Some(target.to_string_lossy().to_string()))
 }
@@ -720,6 +767,8 @@ pub fn run() {
                 startup_file: Mutex::new(startup.clone()),
                 dirty: Mutex::new(false),
                 known_paths: Mutex::new(HashSet::new()),
+                dropped: Mutex::new(HashSet::new()),
+                stamps: Mutex::new(HashMap::new()),
                 session_dir,
                 fea_jobs: fea::FeaJobs::default(),
             });
@@ -751,7 +800,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            open_drawing, save_text, save_dwg, save_binary, quit_app, converter_status, choose_converter, recent_files, startup_file,
+            open_drawing, read_dropped, save_text, save_dwg, save_binary, quit_app, converter_status, choose_converter, recent_files, startup_file,
             set_dirty, ask_user, occ_resource_path, t2d_execute, ai_set_key, ai_key_status, ai_allow_host, ai_call, ai_request, mesh_boolean, backup_write, backup_delete, recover_list, recover_read, recover_discard,
             licence_status, licence_machine_id, licence_verify_key, licence_activate, licence_remove_key,
             fea_detect_tools, fea_choose_tool, fea_run_ccx, fea_mesh_3d, fea_cancel_job

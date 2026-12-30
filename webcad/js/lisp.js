@@ -494,13 +494,7 @@ const Lisp = (() => {
       document.body.appendChild(inp); inp.click();
     });
   }
-  function* waitFor(promise) {
-    let done = false, v, e0;
-    promise.then((x) => { done = true; v = x; W()._int.step('__ready'); }, (x) => { done = true; e0 = x; W()._int.step('__ready'); });
-    while (!done) yield req('keyword', 'Working…', { options: [] });
-    if (e0) throw e0;
-    return v;
-  }
+  const waitFor = (promise) => Commands.waitFor(promise);
   function* APPLOAD(apiObj) {
     const k = yield req('keyword', `Enter an option [Load/Startup suite/List] <Load>${suite().length ? ` (${suite().length} file(s) load at startup)` : ''}`, { options: ['Load', 'Startup suite', 'List'], default: { option: 'Load' } });
     const o = (k && k.option) || 'Load';

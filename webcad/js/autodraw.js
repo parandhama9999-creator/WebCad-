@@ -260,8 +260,9 @@
       const end = has('side') ? xS + S[0] * f + m('side', 'right') + 4 : 0, rest = w2 ? { x1: end, y1: by, x2: x1, y2: y1 } : free;
       return { paper, k, f, side, at, free: [free, rest], big: Math.max(F[0], F[1], Q[1], S[0]) * f };
     };
-    for (const paper of PAPERS) for (const k of SCALES) { const r = attempt(paper, k); if (r) { if (r.big >= 45 || paper === 'A0' || (paper !== 'A3' && r.big >= 30)) return r; break; } }
-    for (const k of SCALES) { const r = attempt('A0', k); if (r) return r; }
+    const papers = Commands.inches && Commands.inches() ? ['B', 'C', 'D', 'E'] : PAPERS, last = papers[papers.length - 1];
+    for (const paper of papers) for (const k of SCALES) { const r = attempt(paper, k); if (r) { if (r.big >= 45 || paper === last || (paper !== papers[0] && r.big >= 30)) return r; break; } }
+    for (const k of SCALES) { const r = attempt(last, k); if (r) return r; }
     throw new Error('the views do not fit on a sheet');
   }
 
@@ -377,8 +378,8 @@
     const doc = W().doc, first = api.S.projAngle !== 'third', gdt = AutoGDT.norm(api.S.gdtClass), r = make(api, solids, first, gdt), block = `TITLEBLOCK-${r.sheet.paper}`; let n = 1; while (doc.layouts.some((l) => l.name === `Drawing ${n}`)) n++;
     if (!api.blocks()[block]) api.defineBlock(block, Commands.titleBlockDef(r.sheet.paper));
     const title = (W().fileName || 'Part').replace(/\.[^.]+$/, ''), id = (e) => ({ ...e, id: doc.nextId++ });
-    doc.layouts.push({ ...W().newLayout(`Drawing ${n}`), paper: `ISO ${r.sheet.paper}`, orient: 'landscape', init: true, auto3d: { src: r.src, all: !chosen.length, first, gdt, made: r.ents.filter(isDim).map((e) => e.auto3d) }, ents: [id({ type: 'insert', name: block, x: 0, y: 0, sx: 1, sy: 1, rot: 0, layer: '0', attribs: { TITLE: title, DWGNO: `DWG-${String(n).padStart(3, '0')}`, SCALE: r.scale, SHEET: `${doc.layouts.length + 1} / ${doc.layouts.length + 1}`, DATE: new Date().toISOString().slice(0, 10) } }), ...r.ents.map(id)] });
-    api.markDirty(); tell(api, r, `Drawing ${n}: ${solids.length} solid(s), ISO ${r.sheet.paper}, ${r.scale}, ${r.dims} dimension(s).`); api.showLayout(doc.layouts.length - 1);
+    doc.layouts.push({ ...W().newLayout(`Drawing ${n}`), paper: Commands.paperName(r.sheet.paper), orient: 'landscape', init: true, auto3d: { src: r.src, all: !chosen.length, first, gdt, made: r.ents.filter(isDim).map((e) => e.auto3d) }, ents: [id({ type: 'insert', name: block, x: 0, y: 0, sx: 1, sy: 1, rot: 0, layer: '0', attribs: { TITLE: title, DWGNO: `DWG-${String(n).padStart(3, '0')}`, SCALE: r.scale, SHEET: `${doc.layouts.length + 1} / ${doc.layouts.length + 1}`, DATE: new Date().toISOString().slice(0, 10) } }), ...r.ents.map(id)] });
+    api.markDirty(); tell(api, r, `Drawing ${n}: ${solids.length} solid(s), ${Commands.paperName(r.sheet.paper)}, ${r.scale}, ${r.dims} dimension(s).`); api.showLayout(doc.layouts.length - 1);
   }
   function tell(api, r, text) {
     api.log(text); if (r.gd) api.log(`Datums and ${r.gd} geometrical tolerance(s) are proposals, values of ISO 2768-${r.cls}. Check them. GDTCLASS changes the class or leaves them out.`, 'hint'); else if (r.why) api.log(`No geometrical tolerances: ${r.why}.`, 'hint'); if (!r.exact) api.log('These solids are mesh solids: only the overall sizes could be dimensioned.', 'hint');
@@ -404,8 +405,8 @@
       const r = make(api, solids, L.auto3d.first, L.auto3d.gdt || 'none'), old = L.ents.filter((e) => e.auto3d), byKey = new Map(old.filter(isDim).map((e) => [e.auto3d, e])), changed = (e) => e.auto0 !== mark(e), erased = new Set((A.made || []).filter((k) => !byKey.has(k))), keys = new Set(r.ents.filter(isDim).map((e) => e.auto3d));
       const next = r.ents.filter((e) => (!isDim(e) || !erased.has(e.auto3d)) && !(/^ext gd/.test(e.auto3d) && erased.has(e.auto3d.slice(4)))).map((e) => { const o = isDim(e) && byKey.get(e.auto3d); return o && changed(o) && o.type === e.type ? carried(o, e) : { ...e, id: o ? o.id : doc.nextId++ }; }), lost = [...byKey.values()].filter((e) => changed(e) && !keys.has(e.auto3d)).length;
       const names = new Set(old.filter((e) => e.view).map((e) => e.name)), b = { ...doc.blocks }; for (const k of names) delete b[k]; doc.blocks = b;
-      const sheet = `TITLEBLOCK-${r.sheet.paper}`; if (!doc.blocks[sheet]) api.defineBlock(sheet, Commands.titleBlockDef(r.sheet.paper)); L.paper = `ISO ${r.sheet.paper}`; L.auto3d = { ...L.auto3d, src: r.src, made: [...keys, ...[...erased].filter((k) => !keys.has(k))] };
-      L.ents = [...L.ents.filter((e) => !e.auto3d).map((e) => (e.type === 'insert' && /^TITLEBLOCK-/.test(e.name) ? { ...e, name: sheet, attribs: { ...e.attribs, SCALE: r.scale } } : e)), ...next]; n++; tell(api, r, `${L.name} is up to date: ISO ${r.sheet.paper}, ${r.scale}.`); if (lost) api.log(`${lost} dimension(s) that you had changed measure something else now and were made anew.`, 'hint');
+      const sheet = `TITLEBLOCK-${r.sheet.paper}`; if (!doc.blocks[sheet]) api.defineBlock(sheet, Commands.titleBlockDef(r.sheet.paper)); L.paper = Commands.paperName(r.sheet.paper); delete L.unit; L.auto3d = { ...L.auto3d, src: r.src, made: [...keys, ...[...erased].filter((k) => !keys.has(k))] };
+      L.ents = [...L.ents.filter((e) => !e.auto3d).map((e) => (e.type === 'insert' && /^TITLEBLOCK-/.test(e.name) ? { ...e, name: sheet, attribs: { ...e.attribs, SCALE: r.scale } } : e)), ...next]; n++; tell(api, r, `${L.name} is up to date: ${Commands.paperName(r.sheet.paper)}, ${r.scale}.`); if (lost) api.log(`${lost} dimension(s) that you had changed measure something else now and were made anew.`, 'hint');
     }
     if (n) api.markDirty(); return n;
   }

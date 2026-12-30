@@ -556,7 +556,7 @@ const UI = (() => {
             .map(([c, h, n]) => `<button class="rb-ib rb-lk" data-cmd="${c}" data-name="${n}" data-tip="${n} for the selected texts and dimensions, or for the words marked in the text editor.">${h}</button>`).join('') +
           '<button class="rb-ib rb-lk" data-cmd="SYMBOL" data-name="Symbols" data-tip="Symbols for texts: drafting, tolerances, mathematics, Greek, arrows, units and more.">Ω</button></div>' +
           `<div class="rb-prow">${svg('textstyle')}<select id="rbTextStyle" class="dd" title="Text Style"></select></div>` +
-          `<div class="rb-prow">${svg('textheight')}<input id="rbTextH" class="dd" type="number" step="any" title="Text Height"></div></div>` },
+          `<div class="rb-prow">${svg('textheight')}<input id="rbTextH" class="dd" type="text" inputmode="decimal" autocomplete="off" title="Text Height"></div></div>` },
       ], drawer: [
         X('TEXT', 'Single Line', 'text', 'Creates single-line text.'),
         X('STYLE', 'Text Style', 'textstyle', 'Creates and modifies text styles.'),

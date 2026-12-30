@@ -102,8 +102,8 @@
       return o;
     };
 
-    const paperMM = (L) => {   // a layout's sheet size in its orientation
-      const [a, b] = (IO.PAPERS && IO.PAPERS[L && L.paper]) || [420, 297];
+    const paperMM = (L) => {   // a layout's sheet size in its orientation, in the unit of the sheet (mm, or inches for unit 'in')
+      const [a, b] = ((IO.PAPERS && IO.PAPERS[L && L.paper]) || [420, 297]).map((v) => v / (L && L.unit === 'in' ? 25.4 : 1));
       return L && L.orient === 'portrait' ? [Math.min(a, b), Math.max(a, b)] : [Math.max(a, b), Math.min(a, b)];
     };
     /* ---------- handles for tables / records ---------- */
@@ -219,8 +219,7 @@
         if (e._hidden) W(60, 1);
         if (e.lt) W(6, e.lt);
         if (e.ltScale != null && e.ltScale !== 1) W(48, num(e.ltScale));
-        if (e.color != null) W(62, e.color);
-        if (e.trueColor != null) W(420, e.trueColor);
+        colour(e);
         if (e.lw != null) W(370, lwRaw(e));
         if (sub) W(100, sub);
       };
@@ -237,8 +236,7 @@
       const textEnt = (pr, layerEnt, style) => {
         if (!pr || !pr.p) return;
         W(0, 'TEXT'); W(5, H()); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, layerEnt.layer || '0');
-        if (layerEnt.color != null) W(62, layerEnt.color);
-        if (layerEnt.trueColor != null) W(420, layerEnt.trueColor);
+        colour(layerEnt);
         W(100, 'AcDbText'); O3(10, pr.p); W(40, num(pr.h)); W(1, txt(pr.s)); W(50, deg((pr.rot || 0) + TURN));
         { const wf = pr.wf > 0 ? pr.wf : widthOf(style); if (wf !== 1) W(41, num(wf)); }
         W(7, styleFor({ style, bold: !!pr.bold, italic: !!pr.italic }) || (style && styles[style] ? style : 'Standard'));
@@ -257,13 +255,14 @@
         W(0, type); W(5, takeHandle(E._dxfHandle)); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, E.layer || '0'); if (E._hidden) W(60, 1);
         if (E.lt) W(6, E.lt);
         if (E.ltScale != null && E.ltScale !== 1) W(48, num(E.ltScale));
-        if (E.color != null) W(62, E.color);
-        if (E.trueColor != null) W(420, E.trueColor);
+        colour(E);
         if (E.lw != null) W(370, lwRaw(E));
         W(100, sub);
       }
+      /* a colour of its own is told twice: as red, green and blue, and as the nearest of the 255 colours for programs that know no others */
+      function colour(E) { const c = E.color != null ? E.color : E.trueColor != null ? IO.aciOf('#' + E.trueColor.toString(16).padStart(6, '0')) : null; if (c != null) W(62, c); if (E.trueColor != null) W(420, E.trueColor); }
       function hatchEnt(E) {
-        const at = SP && SP.m && !E.pat ? SP.m : [1, 0, 0, 1, 0, 0]; if (SP && SP.m) E = Ent.transform({ ...E, type: 'hatch', plane: undefined }, SP.m);      // at: the lines of the pattern go through the origin of its plane
+        if (SP && SP.m) E = Ent.transform({ ...E, type: 'hatch', plane: undefined }, SP.m);
         head2(E, 'HATCH', 'AcDbHatch');
         W(10, 0); W(20, 0); W(30, num(SP ? SP.z : 0)); if (SP && !SP.up) facing(); else { W(210, 0); W(220, 0); W(230, 1); }
         const solid = E.pattern === 'SOLID' && !E.pat;
@@ -281,7 +280,7 @@
         if (!solid) {
           const fams = E.pat || (HATCH_PATTERNS[E.pattern] || []).map((f) => {
             const s = E.scale || 1, ang = E.angle || 0, co = Math.cos(ang), si = Math.sin(ang);
-            return { a: f.a + G.deg(ang), ox: (f.ox * co - f.oy * si) * s + at[4], oy: (f.ox * si + f.oy * co) * s + at[5], dx: f.dx * s, dy: f.dy * s, dash: f.dash ? f.dash.map((d) => d * s) : null };
+            return { a: f.a + G.deg(ang), ox: (f.ox * co - f.oy * si) * s + (E.ox || 0), oy: (f.ox * si + f.oy * co) * s + (E.oy || 0), dx: f.dx * s, dy: f.dy * s, dash: f.dash ? f.dash.map((d) => d * s) : null };
           });
           W(52, deg(E.angle || 0)); W(41, num(E.scale || 1)); W(77, 0);
           W(78, fams.length);
@@ -311,8 +310,7 @@
         const ih = takeHandle(e._dxfHandle);
         W(0, 'INSERT'); W(5, ih); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, e.layer || '0'); if (e._hidden) W(60, 1);
         if (e.lt) W(6, e.lt);
-        if (e.color != null) W(62, e.color);
-        if (e.trueColor != null) W(420, e.trueColor);
+        colour(e);
         if (e.lw != null) W(370, lwRaw(e));
         W(100, 'AcDbBlockReference'); W(2, name); O3(10, { x: 0, y: 0 });
         W(41, 1); W(42, 1); W(43, 1); W(50, deg(TURN)); facing();
@@ -428,8 +426,7 @@
           const atts = def ? Ent.attribItems(e, def) : [];
           const insH = takeHandle(e._dxfHandle);
           W(0, 'INSERT'); W(5, insH); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, e.layer || '0'); if (e._hidden) W(60, 1);
-          if (e.color != null) W(62, e.color);
-          if (e.trueColor != null) W(420, e.trueColor);
+          colour(e);
           if (e.lt) W(6, e.lt);
           if (e.lw != null) W(370, lwRaw(e));
           W(100, 'AcDbBlockReference'); if (atts.length) W(66, 1);
@@ -451,7 +448,7 @@
               const al = a.align === 'center' ? 1 : a.align === 'right' ? 2 : 0;
               W(0, 'ATTRIB'); W(5, H()); W(330, insH); W(100, 'AcDbEntity'); W(8, a.layer === '0' || !a.layer ? (e.layer || '0') : a.layer);
               if (a.color != null) W(62, a.color);
-              W(100, 'AcDbText'); if (SP) O3(10, p); else { W(10, num(p.x)); W(20, num(p.y)); W(30, num(e.z || 0)); } W(40, num(a.h * Math.abs(sy))); W(1, txt(a.value)); W(50, deg(rot + TURN)); { const wf = a.wf != null ? a.wf : widthOf(a.style); if (wf !== 1) W(41, num(wf)); } W(7, a.style && styles[a.style] ? a.style : 'Standard');
+              W(100, 'AcDbText'); if (SP) O3(10, p); else { W(10, num(p.x)); W(20, num(p.y)); W(30, num(e.z || 0)); } const q = Ent.letterScale(m, a.rot); W(40, num(a.h * q.h)); W(1, txt(a.value)); W(50, deg(rot + TURN)); { const wf = (a.wf != null ? a.wf : widthOf(a.style)) * (Math.abs(q.w - 1) > 1e-9 ? q.w : 1); if (wf !== 1) W(41, num(wf)); } W(7, a.style && styles[a.style] ? a.style : 'Standard');
               if (al) { W(72, al); if (SP) O3(11, p); else { W(11, num(p.x)); W(21, num(p.y)); W(31, num(e.z || 0)); } }
               facing(); W(100, 'AcDbAttribute'); W(2, a.tag); W(70, a.inv ? 1 : 0);
             }
@@ -527,8 +524,10 @@
         case 'poly3d': {
           const plH = takeHandle(e._dxfHandle);
           W(0, 'POLYLINE'); W(5, plH); W(330, owner); W(100, 'AcDbEntity'); psCode(); W(8, e.layer || '0'); if (e._hidden) W(60, 1);
-          if (e.color != null) W(62, e.color);
-          if (e.trueColor != null) W(420, e.trueColor);
+          if (e.lt) W(6, e.lt);
+          if (e.ltScale != null && e.ltScale !== 1) W(48, num(e.ltScale));
+          colour(e);
+          if (e.lw != null) W(370, lwRaw(e));
           W(100, 'AcDb3dPolyline'); W(66, 1); W(10, 0); W(20, 0); W(30, 0); W(70, (e.closed ? 1 : 0) | 8);
           for (const p of (e.pts || [])) {
             W(0, 'VERTEX'); W(5, H()); W(330, plH); W(100, 'AcDbEntity'); W(8, e.layer || '0');
@@ -613,7 +612,7 @@
     /* Drawings with more than one layout in use keep every layout: layouts after the first are written
        as *Paper_Space0, *Paper_Space1 ... blocks with their own LAYOUT objects (names, tab order, paper). */
     const allLayouts = doc.layouts || [];
-    const multiLayout = (allLayouts.length > 1 && allLayouts.slice(1).some((L) => (L.ents || []).length || L.dxfRec)) || allLayouts.some((L, i) => L.name !== `Layout${i + 1}`);      // (names of the user's own are kept, too)
+    const multiLayout = (allLayouts.length > 1 && allLayouts.slice(1).some((L) => (L.ents || []).length || L.dxfRec)) || allLayouts.some((L, i) => L.name !== `Layout${i + 1}` || (L.unit === 'in' && (L.ents || []).length));      // (names of the user's own are kept, too)
     const extraLayouts = multiLayout ? allLayouts.slice(1).map((L, k) => ({ L, name: `*Paper_Space${k}`, rec: H(), blk: H(), end: H(), lay: H(), body: [] })) : [];
     if (multiLayout) { h.layModel = H(); h.layFirst = H(); h.layoutDict = H(); }
     if (psLayout && psLayout.dxfRec) ownerMap[String(psLayout.dxfRec).toUpperCase()] = h.psRec;
@@ -679,6 +678,7 @@
     putHV('$DWGCODEPAGE', [[3, 'ANSI_1252']]);
     putHV('$INSUNITS', [[70, String(units)]]);
     putHV('$MEASUREMENT', [[70, units === 1 || units === 2 ? '0' : '1']]);
+    if (doc.lunits || headerCodes.$LUNITS) { headerSet.add('$LUNITS').add('$LUPREC'); putHV('$LUNITS', [[70, String({ scientific: 1, engineering: 3, architectural: 4, fractional: 5 }[doc.lunits] || 2)]]); const old = doc.lunits ? null : (headerCodes.$LUPREC || [])[0]; putHV('$LUPREC', [[70, String(old ? old[1] : doc.lprec == null ? 4 : doc.lprec)]]); }
     putHV('$LTSCALE', [[40, String(num(doc.ltScale == null ? 1 : doc.ltScale))]]);
     if (doc.curLtScale != null && doc.curLtScale !== 1) putHV('$CELTSCALE', [[40, String(num(doc.curLtScale))]]);
     { const S = typeof WebCAD !== 'undefined' && WebCAD && WebCAD.S; if (S) { headerSet.add('$PDMODE').add('$PDSIZE'); putHV('$PDMODE', [[70, String(S.pdmode != null ? S.pdmode | 0 : 3)]]); putHV('$PDSIZE', [[40, String(num(S.pdsize > 0 ? S.pdsize : 2))]]); } }      // how points look
@@ -861,11 +861,11 @@
       w(0, 'DICTIONARY'); w(5, h.layoutDict); w(330, h.rootDict); w(100, 'AcDbDictionary'); w(281, 1);
       for (const l of lays) { w(3, l.name); w(350, l.hh); }
       for (const l of lays) {
-        const [pw, ph] = l.L ? paperMM(l.L) : [420, 297];
+        const [pw, ph] = l.L ? paperMM(l.L) : [420, 297], inch = !!l.L && l.L.unit === 'in', u = inch ? 25.4 : 1;      // the size of the paper stands in mm, limits in the unit of the sheet
         w(0, 'LAYOUT'); w(5, l.hh); w(330, h.layoutDict);
         w(100, 'AcDbPlotSettings'); w(1, ''); w(4, l.L ? String(l.L.paper || 'ISO A3').replace(/\s+/g, '_') : 'ISO_A3'); w(6, '');
-        w(40, 7.5); w(41, 20); w(42, 7.5); w(43, 20); w(44, num(pw)); w(45, num(ph)); w(46, 0); w(47, 0); w(48, 0); w(49, 0);
-        w(140, 0); w(141, 0); w(142, 1); w(143, 1); w(70, l.L ? 0 : 1024); w(72, 1); w(73, 0); w(74, 5); w(7, ''); w(75, 16); w(76, 0); w(77, 2); w(78, 300); w(147, 1); w(148, 0); w(149, 0);
+        w(40, 7.5); w(41, 20); w(42, 7.5); w(43, 20); w(44, num(pw * u)); w(45, num(ph * u)); w(46, 0); w(47, 0); w(48, 0); w(49, 0);
+        w(140, 0); w(141, 0); w(142, 1); w(143, 1); w(70, l.L ? 0 : 1024); w(72, inch ? 0 : 1); w(73, 0); w(74, 5); w(7, ''); w(75, 16); w(76, 0); w(77, 2); w(78, 300); w(147, 1); w(148, 0); w(149, 0);
         w(100, 'AcDbLayout'); w(1, l.name); w(70, 1); w(71, l.tab); w(10, 0); w(20, 0); w(11, num(pw)); w(21, num(ph)); w(12, 0); w(22, 0); w(32, 0);
         w(14, 1e20); w(24, 1e20); w(34, 1e20); w(15, -1e20); w(25, -1e20); w(35, -1e20); w(146, 0); w(13, 0); w(23, 0); w(33, 0);
         w(16, 1); w(26, 0); w(36, 0); w(17, 0); w(27, 1); w(37, 0); w(76, 1); w(330, l.rec);

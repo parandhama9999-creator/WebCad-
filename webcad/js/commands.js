@@ -688,7 +688,7 @@ const Commands = (() => {
   function* TEXT(api) {
     const p = yield req('point', 'Specify start point of text');
     if (!isPt(p)) return;
-    const h = yield req('distance', `Specify height <${Ent.fmt(api.S.textHeight)}>`, { base: p, default: api.S.textHeight });
+    const h = yield req('distance', `Specify height <${Ent.len(api.S.textHeight)}>`, { base: p, default: api.S.textHeight });
     if (typeof h !== 'number' || h <= 0) return;
     api.S.textHeight = h;
     const a = yield req('angle', 'Specify rotation angle of text <0>', { base: p, default: 0 });
@@ -1007,7 +1007,7 @@ const Commands = (() => {
     let through = false, eraseSrc = !!api.S.offsetErase, layerOpt = api.S.offsetLayer || 'Source';
     let d = api.S.offsetDist || 10;
     for (;;) {
-      const r = yield req('distance', `Specify offset distance or [Through/Erase/Layer] <${Ent.fmt(d)}>`, { default: d, options: ['Through', 'Erase', 'Layer'] });
+      const r = yield req('distance', `Specify offset distance or [Through/Erase/Layer] <${Ent.len(d)}>`, { default: d, options: ['Through', 'Erase', 'Layer'] });
       if (opt(r) === 'Through') { through = true; break; }
       if (opt(r) === 'Erase') {
         const ek = yield req('keyword', `Erase source object after offsetting? [Yes/No] <${eraseSrc ? 'Yes' : 'No'}>`, { options: ['Yes', 'No'], default: { option: eraseSrc ? 'Yes' : 'No' } });
@@ -1083,6 +1083,82 @@ const Commands = (() => {
     return out;
   }
 
+  /* A polyline, spline or ellipse as a path with one parameter: u counts its pieces (an ellipse: its angle). It can be
+     asked for a point, for the place nearest to a point, for its crossings with other objects, and for a piece of
+     itself, which keeps its kind, its arcs and its shape. */
+  function course(e) {
+    const strip = (o) => { const t = { ...o }; delete t.id; return t; };
+    const wrap = (o) => ({ ...o, crossings: (prims) => { const us = prims.flatMap(o.hits).map((u) => (o.closed && u > o.N - 1e-9 ? 0 : Math.min(o.N, Math.max(0, u)))).sort((a, b) => a - b), tol = 1e-7 * Math.max(1, o.N); return us.filter((u, i) => !i || u - us[i - 1] > tol); } });
+    /* a place where the curve goes through a piece of another object, found between two samples and then sharpened */
+    const cross = (at, N, n) => {
+      const pts = Array.from({ length: n + 1 }, (_, i) => at(N * i / n));
+      return (pr) => {
+        const seg = pr.k === 'seg', d = seg ? G.sub(pr.b, pr.a) : null, L = seg ? G.len(d) : 0; if (seg && L < 1e-12) return [];
+        const f = seg ? (p) => G.cross(d, G.sub(p, pr.a)) / L : (p) => G.dist(p, pr.c) - pr.r, out = [];
+        let a = f(pts[0]);
+        for (let i = 1; i <= n; i++) {
+          const b = f(pts[i]);
+          if (a === 0 || a * b < 0) {
+            let lo = N * (i - 1) / n, hi = N * i / n, fa = a; if (a !== 0) for (let k = 0; k < 60; k++) { const m = (lo + hi) / 2, fm = f(at(m)); if (fm === 0) { lo = hi = m; break; } if (fa * fm < 0) hi = m; else { lo = m; fa = fm; } } else hi = lo;
+            const u = (lo + hi) / 2, q = at(u), on = seg ? (() => { const t = G.projT(q, pr.a, pr.b); return t > -1e-9 && t < 1 + 1e-9; })() : pr.k === 'circ' || G.angInArc(G.angle(pr.c, q), pr.a1, pr.a2); if (on) out.push(u);
+          }
+          a = b;
+        }
+        return out;
+      };
+    };
+    const nearest = (at, N, n) => (p) => { let u = 0, bd = Infinity; for (let i = 0; i <= n; i++) { const d = G.dist(at(N * i / n), p); if (d < bd) { bd = d; u = N * i / n; } } let h = N / n; for (let k = 0; k < 50; k++) { h /= 1.6; for (const v of [Math.max(0, u - h), Math.min(N, u + h)]) { const d = G.dist(at(v), p); if (d < bd) { bd = d; u = v; } } } return u; };
+    if (e.type === 'pline' && e.pts && e.pts.length > 1) {
+      const n = e.pts.length, N = e.closed ? n : n - 1, V = e.pts.map((q) => (Array.isArray(q) ? P(q[0], q[1]) : P(q.x, q.y)));
+      const segs = Array.from({ length: N }, (_, i) => { const a = V[i], b = V[(i + 1) % n], bul = (e.bulges && e.bulges[i]) || 0; return Math.abs(bul) > 1e-12 && G.dist(a, b) > 1e-12 ? { a, b, bul, arc: Ent.bulgeArc(a, b, bul), th: 4 * Math.atan(bul) } : { a, b, bul: 0 }; });
+      const frac = (g, p) => { if (!g.arc) return G.projT(p, g.a, g.b); const w = Math.abs(g.th), s = G.normAng(g.bul > 0 ? G.angle(g.arc.c, p) - G.angle(g.arc.c, g.a) : G.angle(g.arc.c, g.a) - G.angle(g.arc.c, p)); return (s > (w + G.TAU) / 2 ? s - G.TAU : s) / w; };
+      const on = (g, t) => (g.arc ? G.polar(g.arc.c, G.angle(g.arc.c, g.a) + t * g.th, g.arc.r) : G.lerp(g.a, g.b, t));
+      const at = (u) => { const i = Math.min(N - 1, Math.max(0, Math.floor(u))), t = u - i; return t === 0 ? segs[i].a : t >= 1 ? segs[i].b : on(segs[i], t); };
+      return wrap({ N, closed: !!e.closed, at, segs,
+        near: (p) => { let u = 0, bd = Infinity; segs.forEach((g, i) => { const t = Math.max(0, Math.min(1, frac(g, p))), d = G.dist(p, on(g, t)); if (d < bd) { bd = d; u = i + t; } }); return u; },
+        hits: (pr) => segs.flatMap((g, i) => (g.arc ? Ent.circleVsPrim(g.arc.c, g.arc.r, pr).map((q) => frac(g, q)) : G.dist(g.a, g.b) < 1e-12 ? [] : Ent.lineVsPrim(g.a, g.b, pr)).filter((t) => t > -1e-9 && t < 1 + 1e-9).map((t) => i + Math.max(0, Math.min(1, t)))),
+        cut: (u0, u1) => {
+          const pts = [], bul = []; let u = u0;
+          while (u < u1 - 1e-9) {
+            const i = Math.floor(u + 1e-9), g = segs[i % N], t0 = Math.max(0, u - i), t1 = Math.min(1, u1 - i), a = t0 < 1e-9 ? g.a : on(g, t0); if (t1 - t0 < 1e-12) break;
+            pts.push(P(a.x, a.y)); bul.push(!g.arc ? 0 : t0 < 1e-9 && t1 > 1 - 1e-9 ? g.bul : Math.tan((t1 - t0) * g.th / 4)); u = i + t1; if (u >= u1 - 1e-9) { const b = t1 > 1 - 1e-9 ? g.b : on(g, t1); pts.push(P(b.x, b.y)); bul.push(0); }
+          }
+          const { bulges, ...rest } = strip(e); return pts.length < 2 ? null : { ...rest, closed: false, pts, ...(bul.some((b) => b) ? { bulges: bul } : {}) };
+        } });
+    }
+    if (e.type === 'ellipse') {
+      const closed = e.a1 == null, a0 = closed ? 0 : e.a1, N = closed ? G.TAU : G.normAng(e.a2 - e.a1) || G.TAU, co = Math.cos(e.rot || 0), si = Math.sin(e.rot || 0);
+      const at = (u) => { const x = e.ra * Math.cos(a0 + u), y = e.rb * Math.sin(a0 + u); return P(e.cx + x * co - y * si, e.cy + x * si + y * co); };
+      return wrap({ N, closed, at, near: nearest(at, N, 360), hits: cross(at, N, 360), cut: (u0, u1) => ({ ...strip(e), a1: G.normAng(a0 + u0), a2: G.normAng(a0 + u1) }) });
+    }
+    if (e.type === 'spline' && e.pts && e.pts.length > 1) {
+      const B = Ent.splineBeziers(e), N = B.length, bez = ([a, b, c, d], t) => { const w = 1 - t, k = [w * w * w, 3 * w * w * t, 3 * w * t * t, t * t * t]; return P(k[0] * a.x + k[1] * b.x + k[2] * c.x + k[3] * d.x, k[0] * a.y + k[1] * b.y + k[2] * c.y + k[3] * d.y); };
+      const at = (u) => { const v = e.closed ? u % N : u, i = Math.min(N - 1, Math.max(0, Math.floor(v))); return bez(B[i], v - i); };
+      return wrap({ N, closed: !!e.closed, at, near: nearest(at, N, N * 24), hits: cross(at, N, N * 24),
+        /* a spline is held by its points; as many are taken from the old curve as it needs to run where the old one ran */
+        cut: (u0, u1) => {
+          const knots = [u0]; for (let i = Math.floor(u0 + 1e-6) + 1; i < u1 - 1e-6; i++) knots.push(i); knots.push(u1);
+          const ref = Array.from({ length: 400 }, (_, i) => at(u0 + (u1 - u0) * i / 399)), box = ref.reduce((b, p) => [Math.min(b[0], p.x), Math.min(b[1], p.y), Math.max(b[2], p.x), Math.max(b[3], p.y)], [Infinity, Infinity, -Infinity, -Infinity]), tol = 2e-5 * Math.hypot(box[2] - box[0], box[3] - box[1]);
+          let best = null;
+          for (const m of [1, 2, 4, 8, 16]) {
+            const us = knots.flatMap((k, i) => (i ? Array.from({ length: m }, (_, j) => knots[i - 1] + (k - knots[i - 1]) * (j + 1) / m) : [k])); best = { ...strip(e), closed: false, pts: us.map((u) => { const p = at(u); return P(p.x, p.y); }) };
+            const q = course(best); if (ref.every((p) => G.dist(p, q.at(q.near(p))) <= tol)) break;
+          }
+          return best;
+        } });
+    }
+    return null;
+  }
+  /* what TRIM takes away at a point, and what stays: null when nothing crosses it */
+  function trimCourse(e, pick, prims, allowWhole) {
+    const c = course(e); if (!c) return undefined;
+    const eps = 1e-7 * Math.max(1, c.N), us = c.crossings(prims).filter((u) => c.closed || (u > eps && u < c.N - eps)), up = c.near(pick);
+    if (us.length < (c.closed ? 2 : 1)) return allowWhole ? { gone: e, keep: [] } : null;
+    if (c.closed) { let i = us.findIndex((u) => u > up); if (i < 0) i = 0; const hi = us[i], lo = us[(i - 1 + us.length) % us.length]; return { gone: c.cut(lo, hi > lo ? hi : hi + c.N), keep: [c.cut(hi, lo > hi ? lo : lo + c.N)] }; }
+    const lo = us.filter((u) => u <= up).pop() || 0, hi = us.find((u) => u > up) || c.N;
+    return { gone: c.cut(lo, hi), keep: [lo > eps ? c.cut(0, lo) : null, hi < c.N - eps ? c.cut(hi, c.N) : null].filter(Boolean) };
+  }
+
   function trimEntity(e, pick, prims, allowWhole = false) {
     const eps = 1e-7;
     if (e.type === 'line') {
@@ -1130,7 +1206,7 @@ const Commands = (() => {
       if (hi < span - eps) out.push({ ...e, a1: e.a1 + hi });
       return out;
     }
-    return undefined;
+    const t = trimCourse(e, pick, prims, allowWhole); return t && t.keep;
   }
 
   function trimCutSegments(e, pick, prims, allowWhole = false) {
@@ -1170,15 +1246,15 @@ const Commands = (() => {
         return [{ type: 'arc', cx: e.cx, cy: e.cy, r: e.r, a1: e.a1 + lo, a2: e.a1 + hi, ...style }];
       }
     }
-    return [];
+    const t = trimCourse(e, pick, prims, allowWhole); return t && t.gone ? [{ ...t.gone, ...style }] : [];
   }
 
   /* TRIM / EXTEND by a drag: the objects a fence (open path) crosses, with the exact crossing
      point on each, in order along the fence; or one point per object inside a crossing window */
-  const TRIMMABLE = ['line', 'circle', 'arc', 'pline'];
+  const TRIMMABLE = ['line', 'circle', 'arc', 'pline', 'spline', 'ellipse'];
   function fenceCandidates(api, x1, y1, x2, y2) {
     return api.visibleEntities().filter((e) => {
-      if (!TRIMMABLE.includes(Ent.openCurve(e).type) || !api.editable(e.id)) return false;
+      if (!TRIMMABLE.includes(e.type) || !api.editable(e.id)) return false;
       let b; try { b = Ent.bbox(e); } catch (x) { return false; }
       return b && !(b.x2 < x1 || b.x1 > x2 || b.y2 < y1 || b.y1 > y2);
     });
@@ -1270,7 +1346,7 @@ const Commands = (() => {
     let hatchNet = null;
     const hatchParts = (id, pt) => { const h = api.get(id), n = api.allEntities ? api.allEntities().length : -1; if (!hatchNet || hatchNet.h !== h || hatchNet.n !== n || hatchNet.edges !== edgeIds) hatchNet = { h, n, edges: edgeIds, net: HatchEdit.net(h.loops, cuttingPrims(api, edgeIds, id)) }; return HatchEdit.split(hatchNet.net, pt); };
     const trimAt = (id, pt, quiet) => {
-      let e = Ent.openCurve(api.get(id));
+      const e = api.get(id);
       if (!e) return null;
       if (!api.editable(e.id)) { if (!quiet) api.log('Object is on a locked layer.'); return null; }
       if (e.type !== 'hatch') hatchNet = null;
@@ -1281,20 +1357,11 @@ const Commands = (() => {
         if (c.whole) { if (!allowWhole) { if (!quiet) api.log('Object does not intersect a cutting edge.'); return null; } api.remove(id); undoLog.push({ removed: [origSnap], addedIds: [] }); return []; }
         const { assoc, ...rest } = origSnap; api.replace(id, { ...rest, loops: c.rest }); undoLog.push({ replaced: origSnap }); return [id];
       }
-      let extra = [];
-      if (e.type === 'pline') {
-        // explode polyline, trim the picked segment
-        const parts = Ent.explode(e);
-        let best = 0, bd = Infinity;
-        parts.forEach((q, i) => { const d = Ent.hitDist({ ...q, plane: undefined }, pt); if (d < bd) { bd = d; best = i; } });
-        extra = parts.filter((_, i) => i !== best);
-        e = { ...parts[best], id: e.id };
-      }
       const res = trimEntity(e, pt, cuttingPrims(api, edgeIds, id), allowWhole);
       if (res === undefined) { if (!quiet) api.log('Cannot trim that object.'); return null; }
       if (res === null) { if (!quiet) api.log('Object does not intersect a cutting edge.'); return null; }
       api.remove(id);
-      const made = [...extra, ...res].map((x) => { const t = { ...x }; delete t.id; const a = api.add(t); return a && a.id; }).filter(Boolean);
+      const made = res.map((x) => { const t = { ...x }; delete t.id; const a = api.add(t); return a && a.id; }).filter(Boolean);
       undoLog.push({ removed: [origSnap], addedIds: made });
       // a trimmed cutting edge stays a cutting edge: its pieces replace it
       if (edgeIds && edgeIds.includes(id)) { edgeIds = edgeIds.filter((x) => x !== id).concat(made); api.highlight = edgeIds; }
@@ -1329,15 +1396,9 @@ const Commands = (() => {
       for (const ent of entry.removed || []) { const t = { ...ent }; delete t.id; api.add(t); }
     };
     const piecesAt = (he, c, hid) => {
-      if (!he) return []; he = Ent.openCurve(he);
+      if (!he) return [];
       if (he.type === 'hatch') { const h = hatchParts(hid, c), l = h && (h.whole ? (allowWhole ? he.loops : []) : h.cut); return (l || []).map((pts) => ({ type: 'pline', closed: true, pts, _color: '#ff6b6b', _dash: [5, 3], _width: 2.5, ...(he.plane ? { plane: he.plane } : {}) })); }
-      if (he.type === 'pline') {
-        const parts = Ent.explode(he);
-        let best = 0, bd = Infinity;
-        parts.forEach((q, i) => { const d = Ent.hitDist({ ...q, plane: undefined }, c); if (d < bd) { bd = d; best = i; } });
-        he = parts[best];
-      }
-      return he ? trimCutSegments(he, c, cuttingPrims(api, edgeIds, hid), allowWhole) : [];
+      return trimCutSegments(he, c, cuttingPrims(api, edgeIds, hid), allowWhole);
     };
     try {
       for (;;) {
@@ -1409,6 +1470,23 @@ const Commands = (() => {
     return best == null ? null : { atEnd, p: G.lerp(a, b, best) };
   }
 
+  /* the end of an open polyline or of an elliptical arc, carried on to the next edge: the longer object and the part that is new */
+  function extendEnd(api, edgeIds, e, pt) {
+    if (e.type === 'pline' && !e.closed && e.pts.length > 1) {
+      const c = course(e), atEnd = c.near(pt) >= c.N / 2, g = c.segs[atEnd ? c.N - 1 : 0], tip = atEnd ? g.b : g.a, base = { id: e.id, ...(e.plane ? { plane: e.plane } : {}) }, t = Ent.clone(e), k = atEnd ? t.pts.length - 1 : 0;
+      if (!g.arc) { const x = extendLinePt(api, edgeIds, { ...base, type: 'line', x1: g.a.x, y1: g.a.y, x2: g.b.x, y2: g.b.y }, tip); if (!x) return null; t.pts[k] = P(x.p.x, x.p.y); return { e: t, add: { type: 'line', x1: tip.x, y1: tip.y, x2: x.p.x, y2: x.p.y } }; }
+      const x = extendArcPt(api, edgeIds, { ...base, type: 'arc', cx: g.arc.c.x, cy: g.arc.c.y, r: g.arc.r, a1: g.arc.a1, a2: g.arc.a2 }, tip); if (!x) return null;
+      const q = G.polar(g.arc.c, x.atEnd ? x.a2 : x.a1, g.arc.r); t.pts[k] = P(q.x, q.y); t.bulges = t.pts.map((_, i) => (e.bulges && e.bulges[i]) || 0); t.bulges[atEnd ? k - 1 : 0] = Math.sign(g.bul) * Math.tan(G.arcSpan(x.a1, x.a2) / 4);
+      return { e: t, add: { type: 'arc', cx: g.arc.c.x, cy: g.arc.c.y, r: g.arc.r, a1: x.atEnd ? g.arc.a2 : x.a1, a2: x.atEnd ? x.a2 : g.arc.a1 } };
+    }
+    if (e.type === 'ellipse' && e.a1 != null) {
+      const span = G.normAng(e.a2 - e.a1), atEnd = course(e).near(pt) >= span / 2, { a1, a2, ...whole } = e, us = course(whole).crossings(cuttingPrims(api, edgeIds, e.id)), gap = G.TAU - span;
+      const d = us.map((u) => G.normAng(atEnd ? u - e.a2 : e.a1 - u)).filter((v) => v > 1e-7 && v < gap - 1e-7).sort((a, b) => a - b)[0]; if (d == null) return null;
+      return atEnd ? { e: { ...e, a2: G.normAng(e.a2 + d) }, add: { ...whole, a1: e.a2, a2: G.normAng(e.a2 + d) } } : { e: { ...e, a1: G.normAng(e.a1 - d) }, add: { ...whole, a1: G.normAng(e.a1 - d), a2: e.a1 } };
+    }
+    return null;
+  }
+
   function* EXTEND(api) {
     const ids = yield req('select', 'Select boundary edges or <select all>');
     const edgeIds = ids && ids.length ? ids : null;
@@ -1430,7 +1508,8 @@ const Commands = (() => {
         api.replace(e.id, { ...e, a1: ext.a1, a2: ext.a2 });
         return true;
       }
-      return false;
+      const ext = extendEnd(api, edgeIds, e, pt); if (!ext) return false;
+      undoLog.push({ id: e.id, prev: api.get(e.id) }); api.replace(e.id, ext.e); return true;
     };
     try {
       for (;;) {
@@ -1447,7 +1526,7 @@ const Commands = (() => {
             if (!ext) return [];
             return [{ type: 'arc', cx: he.cx, cy: he.cy, r: he.r, a1: ext.atEnd ? he.a2 : ext.a1, a2: ext.atEnd ? ext.a2 : he.a1, ...(he.plane ? { plane: he.plane } : {}), _color: '#4fc3f7', _dash: [5, 3], _width: 2 }];
           }
-          return [];
+          const ext = extendEnd(api, edgeIds, he, c); return ext ? [{ ...ext.add, id: undefined, ...(he.plane ? { plane: he.plane } : {}), _color: '#4fc3f7', _dash: [5, 3], _width: 2 }] : [];
         };
         api.preview = (c) => {
           const dp = dragPicks(api);
@@ -1476,21 +1555,58 @@ const Commands = (() => {
             if (e && api.editable(id) && extendOne(e, pt)) n++;
           }
           if (undoLog.length > before + 1) { const ch = undoLog.splice(before); undoLog.push(ch); }
-          api.log(n ? `${n} line${n > 1 ? 's' : ''} extended.` : 'Nothing to extend there.');
+          api.log(n ? `${n} object${n > 1 ? 's' : ''} extended.` : 'Nothing to extend there.');
           continue;
         }
         if (!r.id) continue;
         const e = api.get(r.id);
-        if (e.type !== 'line' && e.type !== 'arc') { api.log('Only lines and arcs can be extended.'); continue; }
+        if (!['line', 'arc'].includes(e.type) && !(e.type === 'pline' && !e.closed) && !(e.type === 'ellipse' && e.a1 != null)) { api.log('Lines, arcs, open polylines and elliptical arcs can be extended.'); continue; }
         if (!extendOne(e, r.pt)) { api.log('No boundary found in that direction.'); continue; }
       }
     } finally { api.preview = null; api.highlight = []; }
   }
 
+  /* FILLET between lines, arcs and circles. A circle of the radius that touches both is looked for beside every pair of offset
+     curves; the one whose touching points are nearest to the two picks is taken. Lines and arcs are cut or carried on to it,
+     circles stay whole. */
+  function filletCurves(e1, pt1, e2, pt2, R) {
+    const E = [e1, e2], pk = [pt1, pt2], curve = (e) => (e.type === 'line' ? { a: P(e.x1, e.y1), u: G.norm(P(e.x2 - e.x1, e.y2 - e.y1)) } : { c: P(e.cx, e.cy), r: e.r }), K = E.map(curve);
+    const beside = (k, d) => (k.c ? [k.r + d, Math.abs(k.r - d)].filter((r, i, a) => r > 1e-9 && (!i || Math.abs(r - a[0]) > 1e-12)).map((r) => ({ c: k.c, r })) : d > 0 ? [1, -1].map((g) => ({ a: G.add(k.a, G.mul(G.perp(k.u), g * d)), u: k.u })) : [k]);
+    const meet = (p, q) => {
+      if (!p.c && !q.c) { const x = G.llInt(p.a, G.add(p.a, p.u), q.a, G.add(q.a, q.u)); return x ? [x.p] : []; }
+      if (p.c && q.c) { const d = G.dist(p.c, q.c); if (d < 1e-12) return []; const a = (d * d + p.r * p.r - q.r * q.r) / (2 * d), h2 = p.r * p.r - a * a; if (h2 < -1e-9 * p.r * p.r) return []; const h = Math.sqrt(Math.max(0, h2)), u = G.mul(G.sub(q.c, p.c), 1 / d), m = G.add(p.c, G.mul(u, a)); return h < 1e-9 ? [m] : [G.add(m, G.mul(G.perp(u), h)), G.sub(m, G.mul(G.perp(u), h))]; }
+      const l = p.c ? q : p, o = p.c ? p : q, t = G.dot(G.sub(o.c, l.a), l.u), f = G.add(l.a, G.mul(l.u, t)), h2 = o.r * o.r - G.dist(f, o.c) ** 2; if (h2 < -1e-9 * o.r * o.r) return []; const h = Math.sqrt(Math.max(0, h2)); return h < 1e-9 ? [f] : [G.add(f, G.mul(l.u, h)), G.sub(f, G.mul(l.u, h))];
+    };
+    const touch = (k, C) => { if (!k.c) return G.add(k.a, G.mul(k.u, G.dot(G.sub(C, k.a), k.u))); const d = G.dist(k.c, C); if (d < 1e-9) return null; const u = G.mul(G.sub(C, k.c), 1 / d), far = Math.abs(d - (R - k.r)) < 1e-6 * (1 + R) && R > k.r; return G.add(k.c, G.mul(u, far ? -k.r : k.r)); };
+    const all = [];
+    for (const p of beside(K[0], R)) for (const q of beside(K[1], R)) for (const C of meet(p, q)) {
+      const T = K.map((k) => (R > 0 ? touch(k, C) : C)); if (T.some((t) => !t) || (R > 0 && (T.some((t) => Math.abs(G.dist(t, C) - R) > 1e-6 * (1 + R)) || G.dist(T[0], T[1]) < 1e-9))) continue;
+      let join = null, into = null;
+      if (R > 0) { let a1 = G.angle(C, T[0]), a2 = G.angle(C, T[1]); const ccw = G.normAng(a2 - a1) <= Math.PI; into = [0, 1].map((i) => { const a = i ? a2 : a1, g = (i ? -1 : 1) * (ccw ? 1 : -1); return P(-Math.sin(a) * g, Math.cos(a) * g); }); if (!ccw) [a1, a2] = [a2, a1]; join = { type: 'arc', cx: C.x, cy: C.y, r: R, a1, a2 }; }
+      /* which side stays: away from the rounding; without one the side that was picked */
+      const keep = E.map((e, i) => {
+        if (e.type === 'circle') return { ok: true };
+        if (e.type === 'line') { const d = into ? G.mul(into[i], -1) : G.norm(G.sub(pk[i], T[i])), a = P(e.x1, e.y1), b = P(e.x2, e.y2), first = G.dot(G.sub(a, T[i]), d) >= G.dot(G.sub(b, T[i]), d), far = first ? a : b; return { ok: G.dot(G.sub(pk[i], T[i]), d) > -1e-9 && G.dot(G.sub(far, T[i]), d) > 1e-9, e: first ? { ...e, x2: T[i].x, y2: T[i].y } : { ...e, x1: T[i].x, y1: T[i].y } }; }
+        const a = G.angle(K[i].c, T[i]), up = into ? G.dot(into[i], P(-Math.sin(a), Math.cos(a))) < 0 : G.normAng(G.angle(K[i].c, pk[i]) - a) < Math.PI, o = up ? { ...e, a1: a } : { ...e, a2: a };
+        return { ok: G.angInArc(G.angle(K[i].c, pk[i]), o.a1, o.a2) && G.arcSpan(o.a1, o.a2) > 1e-9, e: o };
+      });
+      all.push({ keep, join, bad: keep.filter((k) => !k.ok).length, d: G.dist(T[0], pt1) + G.dist(T[1], pt2) });
+    }
+    const best = all.filter((a) => !a.bad).sort((a, b) => a.d - b.d)[0]; if (!best) return { err: R > 0 ? `No rounding of radius ${Ent.len(R)} fits between these objects there.` : 'These objects do not meet.' };
+    return { n1: best.keep[0].e, n2: best.keep[1].e, join: best.join };
+  }
+  /* two parallel lines are joined by a half circle at the end of the first one that is nearer to the pick */
+  function filletParallel(e1, pt1, e2) {
+    const a = P(e1.x1, e1.y1), b = P(e1.x2, e1.y2), start = G.dist(a, pt1) <= G.dist(b, pt1), T = start ? a : b, far = start ? b : a, c = P(e2.x1, e2.y1), d = P(e2.x2, e2.y2), Q = G.lerp(c, d, G.projT(T, c, d)), w = G.dist(T, Q); if (w < 1e-9) return { err: 'These lines lie on one another.' };
+    const u = G.norm(G.sub(far, T)), first = G.dot(G.sub(c, Q), u) >= G.dot(G.sub(d, Q), u), m = G.mid(T, Q), out = G.angle(m, G.sub(m, u)); let a1 = G.angle(m, T), a2 = G.angle(m, Q); if (!G.angInArc(out, a1, a2)) [a1, a2] = [a2, a1];
+    return { n1: e1, n2: first ? { ...e2, x2: Q.x, y2: Q.y } : { ...e2, x1: Q.x, y1: Q.y }, join: { type: 'arc', cx: m.x, cy: m.y, r: w / 2, a1, a2 } };
+  }
+  /* R: the radius, or for a chamfer [distance on the first, distance on the second] or { d, angle } from the first line */
   function cornerGeom(e1, pt1, e2, pt2, R, isF) {
+    if (isF && !(e1.type === 'line' && e2.type === 'line')) return filletCurves(e1, pt1, e2, pt2, R);
     const a1 = P(e1.x1, e1.y1), b1 = P(e1.x2, e1.y2), a2 = P(e2.x1, e2.y1), b2 = P(e2.x2, e2.y2);
     const X = G.llInt(a1, b1, a2, b2);
-    if (!X) return { err: 'Lines are parallel.' };
+    if (!X) return isF ? filletParallel(e1, pt1, e2) : { err: 'Lines are parallel.' };
     const x = X.p;
     const dirFrom = (a, b, pick) => {
       const pp = G.lerp(a, b, G.projT(pick, a, b));
@@ -1500,17 +1616,18 @@ const Commands = (() => {
       return { u, far };
     };
     const s1 = dirFrom(a1, b1, pt1), s2 = dirFrom(a2, b2, pt2);
-    if (R <= 1e-9) {
+    const th = Math.acos(Math.max(-1, Math.min(1, G.dot(s1.u, s2.u)))), size = isF ? [R, R] : chamferSides(R, th);
+    if (!size) return { err: 'This angle does not fit into this corner.' };
+    if (Math.max(...size) <= 1e-9) {
       return {
         l1: { x1: x.x, y1: x.y, x2: s1.far.x, y2: s1.far.y },
         l2: { x1: x.x, y1: x.y, x2: s2.far.x, y2: s2.far.y },
         join: null,
       };
     }
-    const th = Math.acos(Math.max(-1, Math.min(1, G.dot(s1.u, s2.u))));
     if (th < 1e-6 || th > Math.PI - 1e-6) return { err: 'Cannot process these lines.' };
-    const t = isF ? R / Math.tan(th / 2) : R;
-    const T1 = G.add(x, G.mul(s1.u, t)), T2 = G.add(x, G.mul(s2.u, t));
+    const t = isF ? R / Math.tan(th / 2) : 0;
+    const T1 = G.add(x, G.mul(s1.u, isF ? t : size[0])), T2 = G.add(x, G.mul(s2.u, isF ? t : size[1]));
     let join;
     if (isF) {
       const C = G.add(x, G.mul(G.norm(G.add(s1.u, s2.u)), R / Math.sin(th / 2)));
@@ -1527,46 +1644,62 @@ const Commands = (() => {
     };
   }
 
-  function cornerPolyline(e, R, isF) {
-    if (!e || e.type !== 'pline' || !e.pts || e.pts.length < 3 || R <= 1e-9) return null;
-    const pts = e.pts, n = pts.length, closed = !!e.closed;
-    const out = [], bul = [];
-    const cornerCount = closed ? n : n - 2;
-    if (!closed) { out.push(P(pts[0].x, pts[0].y)); bul.push(0); }
-    let changed = 0;
-    for (let k = 0; k < cornerCount; k++) {
-      const i = closed ? k : k + 1;
-      const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n];
-      const u1 = G.norm(G.sub(p0, p1)), u2 = G.norm(G.sub(p2, p1));
-      const th = Math.acos(Math.max(-1, Math.min(1, G.dot(u1, u2))));
-      const d1 = G.dist(p1, p0), d2 = G.dist(p1, p2);
-      const t = isF ? R / Math.tan(th / 2) : R;
-      if (th < 1e-6 || th > Math.PI - 1e-6 || t <= 1e-9 || t >= d1 - 1e-9 || t >= d2 - 1e-9) {
-        out.push(P(p1.x, p1.y)); bul.push(0);
-        continue;
-      }
-      const T1 = G.add(p1, G.mul(u1, t)), T2 = G.add(p1, G.mul(u2, t));
-      const b = isF ? Math.tan((Math.PI - th) / 4) * (G.cross(u1, u2) >= 0 ? -1 : 1) : 0;
-      out.push(T1); bul.push(b);
-      out.push(T2); bul.push(0);
-      changed++;
+  /* the two sides of a chamfer in a corner of angle th */
+  function chamferSides(R, th) {
+    if (Array.isArray(R)) return R;
+    const c = Math.PI - th - R.angle; return R.angle > 0 && c > 1e-6 ? [R.d, R.d * Math.sin(R.angle) / Math.sin(c)] : null;
+  }
+  /* the corners of a polyline between straight pieces (only: one corner); its arcs stay as they are. n: how many were made, short: how many had no room */
+  function cornerPolyline(e, R, isF, only = null) {
+    if (!e || e.type !== 'pline' || !e.pts || e.pts.length < 3) return null;
+    const n = e.pts.length, V = e.pts.map((q) => P(q.x, q.y)), closed = !!e.closed, bulge = (i) => (e.bulges && e.bulges[i]) || 0, left = V.map((p, i) => G.dist(p, V[(i + 1) % n])), at = new Map(); let short = 0;
+    for (let i = closed ? 0 : 1; i < (closed ? n : n - 1); i++) {
+      const h = (i - 1 + n) % n; if ((only != null && i !== only) || bulge(h) || bulge(i)) continue;
+      const u1 = G.norm(G.sub(V[h], V[i])), u2 = G.norm(G.sub(V[(i + 1) % n], V[i])), th = Math.acos(Math.max(-1, Math.min(1, G.dot(u1, u2)))); if (th < 1e-6 || th > Math.PI - 1e-6) continue;
+      const size = isF ? [R / Math.tan(th / 2), R / Math.tan(th / 2)] : chamferSides(R, th); if (!size || Math.max(...size) <= 1e-9) continue;
+      if (size[0] > left[h] + 1e-9 || size[1] > left[i] + 1e-9) { short++; continue; }
+      left[h] -= size[0]; left[i] -= size[1]; at.set(i, { T1: G.add(V[i], G.mul(u1, size[0])), T2: G.add(V[i], G.mul(u2, size[1])), b: isF ? Math.tan((Math.PI - th) / 4) * (G.cross(u1, u2) >= 0 ? -1 : 1) : 0 });
     }
-    if (!closed) { out.push(P(pts[n - 1].x, pts[n - 1].y)); bul.push(0); }
-    return changed ? { ...e, pts: out, bulges: isF ? bul : undefined } : null;
+    if (!at.size) return short ? { n: 0, short } : null;
+    const pts = [], bul = [], put = (p, b) => { if (pts.length && !bul[bul.length - 1] && G.dist(pts[pts.length - 1], p) < 1e-9) bul[bul.length - 1] = b; else { pts.push(P(p.x, p.y)); bul.push(b); } };
+    V.forEach((p, i) => { const c = at.get(i); if (c) { put(c.T1, c.b); put(c.T2, bulge(i)); } else put(p, bulge(i)); });
+    if (closed && pts.length > 2 && !bul[bul.length - 1] && G.dist(pts[0], pts[pts.length - 1]) < 1e-9) { pts.pop(); bul.pop(); }
+    const { bulges, ...rest } = e; return { n: at.size, short, e: { ...rest, pts, ...(bul.some((b) => b) ? { bulges: bul } : {}) } };
   }
 
   function* corner(api, mode) {
     const isF = mode === 'fillet';
-    const dimOpt = isF ? 'Radius' : 'Distance';
+    const dimOpt = isF ? 'Radius' : 'Distance', sizeOpts = isF ? ['Radius'] : ['Distance', 'Angle'];
     if (api.S.trimCorner === undefined) api.S.trimCorner = true;
-    const getR = () => (isF ? api.S.filletRadius : api.S.chamferDist);
-    const label = () => `Mode = ${api.S.trimCorner ? 'TRIM' : 'NOTRIM'}, ${isF ? 'Radius' : 'Distance'} = ${Ent.fmt(getR())}`;
+    const S = api.S, byAngle = () => !isF && S.chamferAngle > 0, second = () => (S.chamferDist2 == null ? S.chamferDist : S.chamferDist2);
+    const getR = () => (isF ? S.filletRadius : byAngle() ? { d: S.chamferDist, angle: G.rad(S.chamferAngle) } : [S.chamferDist, second()]);
+    const label = () => `Mode = ${S.trimCorner ? 'TRIM' : 'NOTRIM'}, ${isF ? `Radius = ${Ent.len(S.filletRadius)}` : byAngle() ? `Length = ${Ent.len(S.chamferDist)}, Angle = ${Ent.fmt(S.chamferAngle)}` : second() === S.chamferDist ? `Distance = ${Ent.len(S.chamferDist)}` : `Distances = ${Ent.len(S.chamferDist)}, ${Ent.len(second())}`}`;
+    function* askSize(o) {
+      if (isF) { const r = yield req('distance', `Specify fillet radius <${Ent.len(S.filletRadius)}>`, { default: S.filletRadius }); if (typeof r === 'number' && r >= 0) S.filletRadius = r; return; }
+      if (o === 'Angle') {
+        const d = yield req('distance', `Specify chamfer length on the first line <${Ent.len(S.chamferDist)}>`, { default: S.chamferDist }); if (typeof d !== 'number' || d < 0) return;
+        const a = yield req('number', `Specify chamfer angle from the first line <${Ent.fmt(S.chamferAngle || 45)}>`, { default: S.chamferAngle || 45 }); if (typeof a !== 'number' || !(a > 0 && a < 180)) { api.log('The angle lies between 0 and 180 degrees.', 'err'); return; }
+        S.chamferDist = d; S.chamferDist2 = null; S.chamferAngle = a; return;
+      }
+      const d1 = yield req('distance', `Specify first chamfer distance <${Ent.len(S.chamferDist)}>`, { default: S.chamferDist }); if (typeof d1 !== 'number' || d1 < 0) return;
+      S.chamferDist = d1; S.chamferDist2 = null; S.chamferAngle = null;
+      const d2 = yield req('distance', `Specify second chamfer distance <${Ent.len(d1)}>`, { default: d1 }); if (typeof d2 === 'number' && d2 >= 0 && d2 !== d1) S.chamferDist2 = d2;
+    }
     const undoLog = [];
+    const putCorners = (pe, res) => {
+      if (res && res.n) { undoLog.push({ replaced: [[pe.id, pe]], joinId: null }); api.replace(pe.id, res.e); }
+      if (!res) api.log('This polyline has no corner between straight lines that can take this size.'); else api.log(`${res.n} corner${res.n === 1 ? '' : 's'} ${isF ? 'rounded' : 'chamfered'}${res.short ? `, ${res.short} had no room` : ''}.`);
+    };
+    /* the piece of a polyline that was picked; two neighbours of one polyline share a corner */
+    const pieceOf = (e, pt) => (e && e.type === 'pline' ? Math.min(course(e).N - 1, Math.floor(course(e).near(pt))) : null);
+    const cornerOf = (e, i, k) => { const n = course(e).N; return i === k ? null : k === (i + 1) % n && (e.closed || k > i) ? k : i === (k + 1) % n && (e.closed || i > k) ? i : null; };
+    const shapes = (a, pa, b, pb) => { const g = cornerGeom(a, pa, b, pb, getR(), isF); return g.l1 ? { n1: { ...a, ...g.l1 }, n2: { ...b, ...g.l2 }, join: g.join } : g; };
+    const fits = (e) => e && (e.type === 'line' || (isF && ['arc', 'circle'].includes(e.type))), WORKS = isF ? 'FILLET works on lines, arcs, circles and the corners of a polyline.' : 'CHAMFER works on lines and the corners of a polyline.';
     let multi = false;
     for (;;) {
       let first;
       for (;;) {
-        first = yield req('entity', `Select first object or [Undo/Polyline/${dimOpt}/Trim/mUltiple] (${label()})`, { options: ['Undo', 'Polyline', dimOpt, 'Trim', 'mUltiple'] });
+        first = yield req('entity', `Select first object or [Undo/Polyline/${sizeOpts.join('/')}/Trim/mUltiple] (${label()})`, { options: ['Undo', 'Polyline', ...sizeOpts, 'Trim', 'mUltiple'] });
         if (opt(first) === 'Undo') {
           const u = undoLog.pop();
           if (!u) { api.log('Nothing to undo.'); continue; }
@@ -1574,11 +1707,7 @@ const Commands = (() => {
           for (const [id, prev] of u.replaced) api.replace(id, prev);
           continue;
         }
-        if (opt(first) === dimOpt) {
-          const r = yield req('distance', isF ? 'Specify fillet radius' : 'Specify chamfer distance', { default: getR() });
-          if (typeof r === 'number' && r >= 0) { if (isF) api.S.filletRadius = r; else api.S.chamferDist = r; }
-          continue;
-        }
+        if (sizeOpts.includes(opt(first))) { yield* askSize(opt(first)); continue; }
         if (opt(first) === 'Trim') {
           const tk = yield req('keyword', `Enter Trim mode option [Trim/No trim] <${api.S.trimCorner ? 'Trim' : 'No trim'}>`, { options: ['Trim', 'No trim'], default: { option: api.S.trimCorner ? 'Trim' : 'No trim' } });
           if (opt(tk)) api.S.trimCorner = opt(tk) === 'Trim';
@@ -1589,12 +1718,7 @@ const Commands = (() => {
           const pr = yield req('entity', 'Select 2D polyline');
           if (pr && pr.id) {
             const pe = api.get(pr.id);
-            const res = cornerPolyline(pe, getR(), isF);
-            if (!res) api.log('Cannot process that polyline with current settings.');
-            else {
-              undoLog.push({ replaced: [[pe.id, pe]], joinId: null });
-              api.replace(pe.id, res);
-            }
+            putCorners(pe, cornerPolyline(pe, getR(), isF));
           }
           if (!multi) return;
           continue;
@@ -1603,44 +1727,42 @@ const Commands = (() => {
       }
       if (!first || !first.id) return;
       const e1 = api.get(first.id);
-      if (e1.type !== 'line') { api.log(`${mode.toUpperCase()} works on lines or polylines.`); if (!multi) return; continue; }
+      const seg1 = pieceOf(e1, first.pt);
+      if (!fits(e1) && seg1 == null) { api.log(WORKS); if (!multi) return; continue; }
       api.highlight = [e1.id];
       api.preview = (c) => {
-        const hid = api.pickAt ? api.pickAt(c, true) : null;
-        if (!hid || hid === e1.id) return [];
+        const hid = api.pickAt ? api.pickAt(c, true) : null; if (!hid) return [];
         const e2 = api.get(hid);
-        if (!e2 || e2.type !== 'line') return [];
-        const g = cornerGeom(e1, first.pt, e2, c, getR(), isF);
+        if (seg1 != null) { const v = hid === e1.id ? cornerOf(e1, seg1, pieceOf(e1, onObject(e1, c))) : null, r = v == null ? null : cornerPolyline(e1, getR(), isF, v); return r && r.n ? [{ ...r.e, id: undefined, _color: '#f2c66d', _width: 2 }] : []; }
+        if (hid === e1.id || !fits(e2)) return [];
+        const g = shapes(e1, first.pt, e2, onObject(e2, c));
         if (g.err) return [];
-        const out = api.S.trimCorner ? [
-          { type: 'line', ...g.l1, ...(e1.plane ? { plane: e1.plane } : {}), _color: '#6ec6ff', _dash: [4, 3] },
-          { type: 'line', ...g.l2, ...(e1.plane ? { plane: e1.plane } : {}), _color: '#6ec6ff', _dash: [4, 3] },
-        ] : [];
+        const out = api.S.trimCorner ? [g.n1, g.n2].filter(Boolean).map((e) => ({ ...e, id: undefined, _color: '#6ec6ff', _dash: [4, 3] })) : [];
         if (g.join) out.push({ ...g.join, ...(e1.plane ? { plane: e1.plane } : {}), _color: '#f2c66d', _width: 2 });
         return out;
       };
-      let second;
+      let next;
       for (;;) {
-        second = yield req('entity', `Select second object or [${dimOpt}]`, { options: [dimOpt] });
-        if (opt(second) === dimOpt) {
-          const r = yield req('distance', isF ? 'Specify fillet radius' : 'Specify chamfer distance', { default: getR() });
-          if (typeof r === 'number' && r >= 0) { if (isF) api.S.filletRadius = r; else api.S.chamferDist = r; }
-          continue;
-        }
+        next = yield req('entity', `Select second object or [${sizeOpts.join('/')}]`, { options: sizeOpts });
+        if (sizeOpts.includes(opt(next))) { yield* askSize(opt(next)); continue; }
         break;
       }
       api.preview = null;
       api.highlight = [];
-      if (!second || !second.id || second.id === e1.id) { if (!multi) return; continue; }
-      const e2 = api.get(second.id);
-      if (e2.type !== 'line') { api.log(`${mode.toUpperCase()} works on lines.`); if (!multi) return; continue; }
-      const g = cornerGeom(e1, first.pt, e2, second.pt, getR(), isF);
+      if (!next || !next.id) { if (!multi) return; continue; }
+      const e2 = api.get(next.id);
+      if (seg1 != null || pieceOf(e2, next.pt) != null) {
+        const v = e2.id === e1.id ? cornerOf(e1, seg1, pieceOf(e1, next.pt)) : null;
+        if (v == null) api.log(e2.id === e1.id ? 'Pick two neighbouring pieces of the polyline.' : 'A polyline and another object: join them first (JOIN), or explode the polyline (EXPLODE).'); else putCorners(e1, cornerPolyline(e1, getR(), isF, v));
+        if (!multi) return; continue;
+      }
+      if (e2.id === e1.id) { if (!multi) return; continue; }
+      if (!fits(e2)) { api.log(WORKS); if (!multi) return; continue; }
+      const g = shapes(e1, first.pt, e2, next.pt);
       if (g.err) { api.log(g.err); if (!multi) return; continue; }
       const replaced = [];
       if (api.S.trimCorner) {
-        replaced.push([e1.id, e1], [e2.id, e2]);
-        api.replace(e1.id, { ...e1, ...g.l1 });
-        api.replace(e2.id, { ...e2, ...g.l2 });
+        for (const [e, n] of [[e1, g.n1], [e2, g.n2]]) if (n) { replaced.push([e.id, e]); api.replace(e.id, { ...n, id: e.id }); }
       }
       const added = g.join ? api.add({ ...g.join, ...(e1.plane ? { plane: Ent.clone(e1.plane) } : {}), layer: e1.layer }) : null;
       undoLog.push({ replaced, joinId: added && added.id });
@@ -1662,7 +1784,7 @@ const Commands = (() => {
     api.log(`${targets.length} found`);
     api.highlight = targets.map((e) => e.id);
     api.preview = null;
-    const base = yield req('point', 'Specify base point');
+    let base = yield req('point', 'Specify base point'); if (base == null) base = yield req('point', 'Specify base point');      // the first Enter ends the selection
     if (!isPt(base)) { api.highlight = []; return; }
     api.preview = (c) => targets.map((e) => Ent.stretch(e, rect, c.x - base.x, c.y - base.y));
     const p = yield req('point', 'Specify second point', { base });
@@ -1860,7 +1982,7 @@ const Commands = (() => {
   }
   function* ID(api) {
     const p = yield req('point', 'Specify point');
-    if (isPt(p)) api.log(`X = ${Ent.fmt(p.x)}     Y = ${Ent.fmt(p.y)}     Z = ${Ent.fmt(p.z || 0)}`);
+    if (isPt(p)) api.log(`X = ${Ent.len(p.x)}     Y = ${Ent.len(p.y)}     Z = ${Ent.len(p.z || 0)}`);
   }
 
   function* EXPLODE(api) {
@@ -1874,7 +1996,7 @@ const Commands = (() => {
       parts.forEach((p) => api.add(p));
       n++;
     }
-    api.log(n ? `${n} object(s) exploded.` : 'Nothing could be exploded (polylines and dimensions only).');
+    api.log(n ? `${n} object(s) exploded.` : 'Nothing could be exploded. EXPLODE takes blocks, polylines, dimensions, hatches, tables and other objects made of parts.');
   }
 
   /* ------------------------------------------------ Inquiry / view ------------------------------------------------ */
@@ -1884,30 +2006,46 @@ const Commands = (() => {
     api.preview = (c) => [{ type: 'line', x1: a.x, y1: a.y, x2: c.x, y2: c.y }];
     const b = yield req('point', 'Specify second point', { base: a });
     if (!isPt(b)) return;
-    const f = Ent.fmt, dx = b.x - a.x, dy = b.y - a.y, dz = (b.z || 0) - (a.z || 0), d3 = Math.hypot(dx, dy, dz);
+    const f = Ent.len, dx = b.x - a.x, dy = b.y - a.y, dz = (b.z || 0) - (a.z || 0), d3 = Math.hypot(dx, dy, dz);
     const zPart = Math.abs(dz) > 1e-9 ? `,  Delta Z = ${f(dz)}` : '';
-    api.log(`Distance = ${f(d3)},  Angle in XY plane = ${f(G.deg(G.normAng(G.angle(a, b))))}°,  Delta X = ${f(dx)},  Delta Y = ${f(dy)}${zPart}`);
+    api.log(`Distance = ${f(d3)},  Angle in XY plane = ${Ent.fmt(G.deg(G.normAng(G.angle(a, b))))}°,  Delta X = ${f(dx)},  Delta Y = ${f(dy)}${zPart}`);
   }
 
-  function* AREA(api) {
-    const pts = [];
-    for (;;) {
-      api.preview = pts.length ? (c) => [{ type: 'pline', pts: [...pts, c], closed: true }] : null;
-      const r = yield req('point', pts.length ? 'Specify next point or <total>' : 'Specify first corner point', { base: pts[pts.length - 1], options: pts.length ? [] : ['Object'] });
-      if (opt(r) === 'Object') {
-        const s = yield req('entity', 'Select object');
-        if (!s || !s.id) return;
-        const e = api.get(s.id);
-        if (e.type === 'circle') api.log(`Area = ${Ent.fmt(Math.PI * e.r * e.r)},  Circumference = ${Ent.fmt(G.TAU * e.r)}`);
-        else if (e.type === 'pline') api.log(`Area = ${Ent.fmt(Math.abs(G.polyArea(Ent.closedPolygon(e) || e.pts.map((p) => (Array.isArray(p) ? P(p[0], p[1]) : P(p.x, p.y))))))},  Perimeter = ${Ent.fmt(Ent.length({ ...e, closed: true }))}`);
-        else api.log('Select a circle or polyline.');
-        return;
-      }
-      if (!isPt(r)) break;
-      pts.push(r);
+  /* the area an object encloses (an open one: closed by a straight line) and its length round; null when it has none. Arcs and curves count exactly */
+  function areaOf(e) {
+    if (!e) return null; const TAU = G.TAU, seg = (r, th) => r * r * (th - Math.sin(th)) / 2;
+    if (e.type === 'circle') return { a: Math.PI * e.r * e.r, p: TAU * e.r, round: true };
+    if (e.type === 'arc') { const th = G.arcSpan(e.a1, e.a2); return { a: seg(e.r, th), p: e.r * th + 2 * e.r * Math.abs(Math.sin(th / 2)) }; }
+    if (e.type === 'ellipse') { const th = e.a1 == null ? TAU : G.normAng(e.a2 - e.a1) || TAU, c = course(e); return { a: Math.abs(e.ra * e.rb * (th - (e.a1 == null ? 0 : Math.sin(th))) / 2), p: Ent.length(e) + (e.a1 == null ? 0 : G.dist(c.at(0), c.at(c.N))) }; }
+    if (e.type === 'pline' && e.pts.length > 1) { const c = course({ ...e, closed: true }); if (e.pts.length < 3 && !c.segs.some((g) => g.arc)) return null; if (!e.closed) { const g = c.segs[c.N - 1]; g.arc = null; g.bul = 0; } return { a: Math.abs(c.segs.reduce((s, g) => s + G.cross(g.a, g.b) / 2 + (g.arc ? Math.sign(g.bul) * seg(g.arc.r, Math.abs(g.th)) : 0), 0)), p: c.segs.reduce((s, g) => s + (g.arc ? g.arc.r * Math.abs(g.th) : G.dist(g.a, g.b)), 0) }; }
+    if (e.type === 'spline' && e.pts.length > 2) {
+      const W = [[0.5 - Math.sqrt(0.15), 5 / 18], [0.5, 8 / 18], [0.5 + Math.sqrt(0.15), 5 / 18]]; let a = 0; const B = Ent.splineBeziers(e);
+      for (const [p, q, r, z] of B) for (const [t, w] of W) { const u = 1 - t, X = u * u * u * p.x + 3 * u * u * t * q.x + 3 * u * t * t * r.x + t * t * t * z.x, Y = u * u * u * p.y + 3 * u * u * t * q.y + 3 * u * t * t * r.y + t * t * t * z.y, dx = 3 * (u * u * (q.x - p.x) + 2 * u * t * (r.x - q.x) + t * t * (z.x - r.x)), dy = 3 * (u * u * (q.y - p.y) + 2 * u * t * (r.y - q.y) + t * t * (z.y - r.y)); a += w * (X * dy - Y * dx) / 2; }
+      const A = B[0][0], Z = B[B.length - 1][3]; return { a: Math.abs(a + (e.closed ? 0 : G.cross(Z, A) / 2)), p: Ent.length(e) + (e.closed ? 0 : G.dist(A, Z)) };
     }
-    if (pts.length < 3) return;
-    api.log(`Area = ${Ent.fmt(Math.abs(G.polyArea(pts)))},  Perimeter = ${Ent.fmt(Ent.length({ type: 'pline', pts, closed: true }))}`);
+    if ((e.type === 'hatch' || e.type === 'region') && e.loops) return { a: Math.abs(Ent.hatchArea(e.loops)), p: e.loops.reduce((s, l) => s + l.reduce((q, p, i) => q + G.dist(p, l[(i + 1) % l.length]), 0), 0) };
+    return null;
+  }
+  function* AREA(api) {
+    const area = (v) => (Ent.mm() === 1 ? Ent.fmt(v) : Ent.area(v));      // plain numbers in millimetres, as always
+    const tell = (r) => api.log(`Area = ${area(r.a)},  ${r.round ? 'Circumference' : 'Perimeter'} = ${Ent.len(r.p)}`);
+    let sign = 0, total = 0;
+    /* one area: { a, p }, an option, or null when it was ended without one */
+    function* one(pts) {
+      for (;;) {
+        api.preview = pts.length ? (c) => [{ type: 'pline', pts: [...pts, c], closed: true }] : null;
+        const options = pts.length ? [] : sign ? ['Object', sign > 0 ? 'Subtract area' : 'Add area'] : ['Object', 'Add area', 'Subtract area'];
+        const r = yield req('point', pts.length ? 'Specify next point or <total>' : `${sign ? (sign > 0 ? '(ADD mode) ' : '(SUBTRACT mode) ') : ''}Specify first corner point or [${options.join('/')}]${sign ? ' <done>' : ''}`, { base: pts[pts.length - 1], options });
+        if (opt(r) === 'Object') { const s = yield req('entity', 'Select object'); if (!s || !s.id) return null; const m = areaOf(api.get(s.id)); if (!m) { api.log('This object encloses no area. Select a circle, ellipse, arc, polyline, spline, region or hatch.'); if (sign) continue; return null; } return m; }
+        if (opt(r)) return opt(r); if (!isPt(r)) break; pts.push(r);
+      }
+      return pts.length < 3 ? null : { a: Math.abs(G.polyArea(pts)), p: Ent.length({ type: 'pline', pts, closed: true }) };
+    }
+    for (;;) {
+      const r = yield* one([]);
+      if (r === 'Add area') { sign = 1; continue; } if (r === 'Subtract area') { sign = -1; continue; }
+      if (!r) return; tell(r); if (!sign) return; total += sign * r.a; api.log(`Total area = ${area(total)}`);
+    }
   }
 
   const ZOOM_OPTS = ['All', 'Center', 'Dynamic', 'Extents', 'Previous', 'Scale', 'Window', 'Object'];
@@ -1930,7 +2068,7 @@ const Commands = (() => {
     }
     if (o === 'Center') {
       const c = yield req('point', 'Specify center point <middle of the view>', { default: z.middle() }); if (!isPt(c)) return;
-      const h0 = z.height(), h = yield req('distance', `Enter magnification (nX) or height <${Ent.fmt(h0)}>`, { acceptScale: true, default: h0 });
+      const h0 = z.height(), h = yield req('distance', `Enter magnification (nX) or height <${Ent.len(h0)}>`, { acceptScale: true, default: h0 });
       if (h && h.scale) z.center(c, h0 / h.scale); else if (typeof h === 'number' && h > 0) z.center(c, h);
       return;
     }
@@ -2245,7 +2383,7 @@ const Commands = (() => {
     for (;;) {
       api.preview = (c) => [{ type: 'pline', closed: true, pts: [a, P(c.x, a.y), c, P(a.x, c.y)] }, { type: 'mtext', x: Math.min(a.x, c.x), y: Math.max(a.y, c.y), w: Math.abs(c.x - a.x), h, text: 'abc', align }];
       b = yield req('point', `Specify opposite corner (text height ${Ent.fmt(h)})`, { base: a, options: ['Height', 'Justify'], noOrtho: true });
-      if (opt(b) === 'Height') { const v = yield req('distance', `Specify height <${Ent.fmt(h)}>`, { default: h }); if (typeof v === 'number' && v > 0) { h = v; api.S.textHeight = v; } continue; }
+      if (opt(b) === 'Height') { const v = yield req('distance', `Specify height <${Ent.len(h)}>`, { default: h }); if (typeof v === 'number' && v > 0) { h = v; api.S.textHeight = v; } continue; }
       if (opt(b) === 'Justify') { const k = yield req('keyword', 'Enter justification', { options: ['Left', 'Center', 'Right'] }); if (opt(k)) align = opt(k).toLowerCase(); continue; }
       break;
     }
@@ -2343,30 +2481,6 @@ const Commands = (() => {
   }
 
   /* ------------------------------------------------ Break / Join ------------------------------------------------ */
-  function plineParam(pts, closed, p) {
-    let best = 0, bd = Infinity, acc = 0;
-    const n = closed ? pts.length : pts.length - 1;
-    for (let i = 0; i < n; i++) {
-      const a = pts[i], b = pts[(i + 1) % pts.length], L = G.dist(a, b);
-      const t = Math.max(0, Math.min(1, G.projT(p, a, b)));
-      const d = G.dist(p, G.lerp(a, b, t));
-      if (d < bd) { bd = d; best = acc + t * L; }
-      acc += L;
-    }
-    return { s: best, L: acc };
-  }
-  function plineSub(pts, closed, s0, s1) {
-    const out = [];
-    const n = closed ? pts.length : pts.length - 1;
-    const segs = [];
-    let acc = 0;
-    for (let i = 0; i < n; i++) { const a = pts[i], b = pts[(i + 1) % pts.length], L = G.dist(a, b); segs.push({ a, b, s: acc, L }); acc += L; }
-    const at = (s) => { for (const g of segs) if (s <= g.s + g.L + 1e-12) return G.lerp(g.a, g.b, g.L ? (s - g.s) / g.L : 0); const l = segs[segs.length - 1]; return l.b; };
-    const walk = (a, b) => { out.push(at(a)); for (const g of segs) if (g.s > a + 1e-12 && g.s < b - 1e-12) out.push(g.a); out.push(at(b)); };
-    if (s1 >= s0) walk(s0, s1);
-    else { walk(s0, acc); out.pop(); walk(0, s1); }
-    return out.filter((p, i) => i === 0 || G.dist(p, out[i - 1]) > 1e-12);
-  }
   function breakEntity(e, p1, p2) {
     const strip = (o) => { const t = { ...o }; delete t.id; return t; };
     if (e.type === 'line') {
@@ -2394,17 +2508,12 @@ const Commands = (() => {
       if (span - s2 > 1e-9) out.push(strip({ ...e, a1: e.a1 + s2 }));
       return out;
     }
-    if (e.type === 'pline') {
-      const { s: sa, L } = plineParam(e.pts, e.closed, p1), { s: sb } = plineParam(e.pts, e.closed, p2);
-      if (e.closed) {
-        const pts = plineSub(e.pts, true, sb, Math.abs(sa - sb) < 1e-12 ? sa - 1e-12 : sa);
-        return pts.length >= 2 ? [strip({ ...e, closed: false, pts })] : null;
-      }
-      const s0 = Math.min(sa, sb), s1 = Math.max(sa, sb);
-      const out = [];
-      if (s0 > 1e-9) out.push(strip({ ...e, closed: false, pts: plineSub(e.pts, false, 0, s0) }));
-      if (L - s1 > 1e-9) out.push(strip({ ...e, closed: false, pts: plineSub(e.pts, false, s1, L) }));
-      return out.filter((o) => o.pts.length >= 2);
+    const c = course(e);
+    if (c) {
+      let ua = c.near(p1), ub = c.near(p2); const tol = 1e-9 * Math.max(1, c.N);
+      if (c.closed) { if (Math.abs(ua - ub) <= tol) return e.type === 'ellipse' ? null : [c.cut(ua, ua + c.N)]; const o = c.cut(ub, ua > ub ? ua : ua + c.N); return o ? [o] : null; }      // from the first point to the second goes
+      if (ua > ub) [ua, ub] = [ub, ua];
+      return [ua > tol ? c.cut(0, ua) : null, ub < c.N - tol ? c.cut(ub, c.N) : null].filter(Boolean);
     }
     return null;
   }
@@ -2412,14 +2521,14 @@ const Commands = (() => {
     const r = yield req('entity', 'Select object');
     if (!r || !r.id) return;
     if (!api.editable(r.id)) { api.log('Object is on a locked layer.'); return; }
-    const e = Ent.openCurve(api.get(r.id));
+    const e = api.get(r.id);
     let p1 = r.pt, p2;
     if (preset === 'AT') {
       const p = yield req('point', 'Specify break point');
       if (!isPt(p)) return;
       p1 = p2 = p;
     } else {
-      const s = yield req('point', 'Specify second break point or [First point]', { options: ['First'] });
+      const s = yield req('point', 'Specify second break point or [First point]', { options: ['First'], from: p1 });
       if (opt(s) === 'First') {
         p1 = yield req('point', 'Specify first break point');
         if (!isPt(p1)) return;
@@ -2428,7 +2537,7 @@ const Commands = (() => {
       } else if (isPt(s)) p2 = s; else return;
     }
     const res = breakEntity(e, p1, p2);
-    if (!res) { api.log(e.type === 'circle' ? 'A circle needs two different break points.' : 'Cannot break that object.'); return; }
+    if (!res) { api.log(['circle', 'ellipse'].includes(e.type) ? 'A circle or an ellipse needs two different break points.' : 'Cannot break that object.'); return; }
     api.remove(e.id);
     res.forEach((x) => api.add(x));
   }
@@ -2655,14 +2764,16 @@ const Commands = (() => {
     const def = yield req('string', 'Enter default value <>');
     const p = yield req('point', 'Specify start point');
     if (!isPt(p)) return;
-    const h = yield req('distance', `Specify text height <${Ent.fmt(api.S.textHeight)}>`, { base: p, default: api.S.textHeight });
+    const h = yield req('distance', `Specify text height <${Ent.len(api.S.textHeight)}>`, { base: p, default: api.S.textHeight });
     if (typeof h !== 'number' || h <= 0) return;
     api.add({ type: 'attdef', tag: tag.trim().toUpperCase().replace(/\s+/g, '_'), prompt: (prompt || tag).trim(), def: def || '', x: p.x, y: p.y, h, rot: 0, align: 'left', style: api.S.textStyle });
     api.log('Attribute definition created. Include it when you create a BLOCK.');
   }
 
   /* ---- title blocks (ISO frames in mm, scaled by the drawing scale) ---- */
-  const SHEETS = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594], A0: [1189, 841] };
+  const SHEETS = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594], A0: [1189, 841], A: [279.4, 215.9], B: [431.8, 279.4], C: [558.8, 431.8], D: [863.6, 558.8], E: [1117.6, 863.6] };
+  const inches = () => Math.abs(Ent.mm() % 25.4) < 1e-9 && Ent.mm() > 25, sheetNames = () => (inches() ? ['A', 'B', 'C', 'D', 'E'] : ['A4', 'A3', 'A2', 'A1', 'A0']);      // a drawing in inches or feet goes on American sheets
+  const paperName = (s) => ({ A: 'ANSI A (Letter)', B: 'ANSI B (Tabloid)' }[s] || (s.length > 1 ? `ISO ${s}` : `ANSI ${s}`));
   function titleBlockDef(sheet) {
     const [W, H] = SHEETS[sheet];
     const L = (x1, y1, x2, y2) => ({ type: 'line', x1, y1, x2, y2, layer: '0' });
@@ -2692,19 +2803,19 @@ const Commands = (() => {
     return { base: { x: 0, y: 0 }, ents };
   }
   function* TITLEBLOCK(api) {
-    const k = yield req('keyword', 'Sheet size <A3>', { options: ['A4', 'A3', 'A2', 'A1', 'A0'], default: { option: 'A3' } });
-    const sheet = opt(k) || 'A3';
+    const own = sheetNames(), k = yield req('keyword', `Sheet size <${own[1]}>`, { options: [...own, ...Object.keys(SHEETS).filter((s) => !own.includes(s))], default: { option: own[1] } });
+    const sheet = opt(k) || own[1], L = api.inLayout && api.inLayout() ? api.currentLayout() : null, u = L ? (L.unit === 'in' ? 25.4 : 1) : Ent.mm();      // millimetres of one unit where the frame goes
     const sc = yield req('number', 'Drawing scale 1:N, enter N <1> (frame is drawn at paper size × N)', { default: 1 });
     if (typeof sc !== 'number' || sc <= 0) return;
     const name = 'TITLEBLOCK-' + sheet;
     if (!api.blocks()[name]) api.defineBlock(name, titleBlockDef(sheet));
-    api.preview = (c) => [{ type: 'insert', name, x: c.x, y: c.y, sx: sc, sy: sc, rot: 0 }];
+    api.preview = (c) => [{ type: 'insert', name, x: c.x, y: c.y, sx: sc / u, sy: sc / u, rot: 0 }];
     const p = yield req('point', 'Specify insertion point (lower-left corner of the sheet) <0,0>', { default: P(0, 0) });
     const at = isPt(p) ? p : P(0, 0);
     api.preview = null;
     const vals = yield* askAttribs(api, name);
     if (!vals.SCALE || vals.SCALE === '1:1') vals.SCALE = `1:${sc}`;
-    api.add({ type: 'insert', name, x: at.x, y: at.y, sx: sc, sy: sc, rot: 0, attribs: vals });
+    api.add({ type: 'insert', name, x: at.x, y: at.y, sx: sc / u, sy: sc / u, rot: 0, attribs: vals });
     api.log(`${sheet} title block inserted at 1:${sc}. Double-click it to edit the fields.`);
   }
 
@@ -2980,8 +3091,8 @@ const Commands = (() => {
     const nr = yield req('number', 'Number of data rows <3>', { default: 3 }); if (typeof nr !== 'number') return;
     const tsName = api.S.tableStyle || 'Standard', tst = ((window.WebCAD && window.WebCAD.doc && window.WebCAD.doc.tableStyles) || {})[tsName];
     const th = tst ? tst.th : api.S.textHeight;
-    const cw = yield req('distance', `Column width <${Ent.fmt(th * 8)}>`, { default: th * 8 }); if (typeof cw !== 'number') return;
-    const rh = yield req('distance', `Row height <${Ent.fmt(th * 2)}>`, { default: th * 2 }); if (typeof rh !== 'number') return;
+    const cw = yield req('distance', `Column width <${Ent.len(th * 8)}>`, { default: th * 8 }); if (typeof cw !== 'number') return;
+    const rh = yield req('distance', `Row height <${Ent.len(th * 2)}>`, { default: th * 2 }); if (typeof rh !== 'number') return;
     const C = Math.max(1, Math.min(50, Math.round(nc))), R = Math.max(1, Math.min(200, Math.round(nr)));
     const cells = [['Title'], Array.from({ length: C }, (_, i) => `Header ${i + 1}`), ...Array.from({ length: R }, () => Array(C).fill(''))];
     const mk = (p) => ({ type: 'table', x: p.x, y: p.y, cols: Array(C).fill(cw), rows: [rh * 1.2, rh, ...Array(R).fill(rh)], cells, th, titleRow: true, style: api.S.textStyle, ...(tst ? { tstyle: tsName } : {}) });
@@ -3621,7 +3732,7 @@ const Commands = (() => {
   }
 
   function* SKETCH(api) {
-    const inc = yield req('distance', `Record increment <${Ent.fmt(api.S.sketchInc || 1)}>`, { default: api.S.sketchInc || 1 });
+    const inc = yield req('distance', `Record increment <${Ent.len(api.S.sketchInc || 1)}>`, { default: api.S.sketchInc || 1 });
     if (typeof inc !== 'number' || inc <= 0) return;
     api.S.sketchInc = inc;
     const pts = [];
@@ -3652,9 +3763,8 @@ const Commands = (() => {
     const rows = cells.map((row) => Array.from({ length: Array.isArray(e.cells) ? n : (row || []).length }, (_, i) => say((row || [])[i])));
     const csv = rows.map((row) => row.map(escCsv).join(',')).join('\n');
     const fname = `${String(e.title || (e.titleRow && rows[0] && rows[0][0]) || 'table').replace(/[^\w-]+/g, '_')}.csv`;
-    if (api.download) api.download(fname, '\ufeff' + csv, 'text/csv');      // the mark tells spreadsheets that Ø and ± are UTF-8
-    else if (typeof IO !== 'undefined' && IO.download) IO.download(fname, csv, 'text/csv');
-    api.log(`Exported ${rows.length} table row(s) to ${fname}.`);
+    const tell = () => api.log(`Exported ${rows.length} table row(s) to ${fname}.`), data = '\ufeff' + csv;      // the mark tells spreadsheets that Ø and ± are UTF-8
+    if (api.deliver) api.deliver(fname, data, 'text/csv', tell); else { if (api.download) api.download(fname, data, 'text/csv'); tell(); }
   }
 
   function* LAYWALK(api) {
@@ -3806,7 +3916,7 @@ const Commands = (() => {
     DIMARC: [DIMARC, 'Arc length dimension'],
     ATTDEF: [ATTDEF, 'Define a block attribute (editable field)'],
     EATTEDIT: [EATTEDIT, 'Edit the attribute values of a block'],
-    TITLEBLOCK: [TITLEBLOCK, 'Insert an ISO A4-A0 sheet frame with title block'],
+    TITLEBLOCK: [TITLEBLOCK, 'Insert a sheet frame with title block: A4 to A0, or ANSI A to E'],
     UCS: [function*(api,preset){ const o=(preset||'').toUpperCase(); if(o==='WORLD'||o==='W'){ api.log('UCS: World.'); return;} if(o==='Z'){ api.log('UCS: Z rotation (not yet interactive).'); return;} if(o==='VIEW'){ api.log('UCS: View.'); return;} api.log('UCS: World/Object/Z/Prev/View (basic support).'); }, 'Sets user coordinate system'],
     COUNTLIST: [function*(api){ const n=(api.allEntities ? api.allEntities() : []).filter(e=>e.type==='insert').length; api.log('Block references: '+n); }, 'Counts block references'],
     ACTIVITYINSIGHTS: [function*(api){ api.log('Activity Insights: command history is shown in the command line.'); }, 'Shows drawing activity history'],
@@ -3822,9 +3932,9 @@ const Commands = (() => {
     ERASE: [ERASE, 'Erase objects'],
     OFFSET: [OFFSET, 'Offset lines, circles, arcs, polylines'],
     TRIM: [TRIM, 'Trim objects at cutting edges'],
-    EXTEND: [EXTEND, 'Extend lines to boundary edges'],
-    FILLET: [FILLET, 'Fillet two lines with a radius'],
-    CHAMFER: [CHAMFER, 'Chamfer two lines'],
+    EXTEND: [EXTEND, 'Extend lines, arcs, open polylines and elliptical arcs to boundary edges'],
+    FILLET: [FILLET, 'Rounds the corner between lines, arcs, circles or the pieces of a polyline'],
+    CHAMFER: [CHAMFER, 'Bevels the corner of two lines or of a polyline, by two distances or a length and an angle'],
     STRETCH: [STRETCH, 'Stretch objects crossed by a window'],
     MATCHPROP: [MATCHPROP, 'Copy properties between objects'],
     LAYOFF: [LAYOFF, "Turn off an object's layer"],
@@ -3888,5 +3998,15 @@ const Commands = (() => {
   };
   for (const n of ['FILLET', 'CHAMFER', 'BREAK', 'BREAKATPOINT', 'JOIN', 'PEDIT', 'LENGTHEN', 'DIMANGULAR', 'DIMLINEAR', 'DIMALIGNED', 'CIRCLE', 'CENTERLINE']) defs[n][0] = inPlan(defs[n][0]);
 
-  return { defs, aliases, inPlan, rises, seenInPlan, GRIP, titleBlockDef, SHEETS, selectObjects, findBoundary, hoverBoundary };
+  /* wait for a promise inside a command: the command stays active until it settles */
+  function* waitFor(promise) {
+    /* the news goes to the command that waits, not to another one that was started after Esc. While 'ZOOM or 'PAN holds it, the news waits too */
+    let done = false, val, err; const I = window.WebCAD._int, mine = I.cmd && I.cmd(), held = (c) => !!c && (c === mine || held(c.held && c.held.cmd)), ready = () => { if (!mine) { I.step('__ready'); return; } const now = I.cmd(); if (now === mine) I.step('__ready'); else if (held(now)) setTimeout(ready, 100); };
+    promise.then((v) => { done = true; val = v; ready(); }, (e) => { done = true; err = e; ready(); });
+    while (!done) yield req('keyword', 'Working…', { options: [] });
+    if (err) throw err;
+    return val;
+  }
+
+  return { waitFor, defs, aliases, inPlan, rises, seenInPlan, GRIP, titleBlockDef, SHEETS, sheetNames, paperName, inches, selectObjects, findBoundary, hoverBoundary };
 })();

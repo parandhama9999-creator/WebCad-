@@ -9,7 +9,7 @@
 ## Table of Contents
 
 1. [Getting Started, Installation & Licensing](#1-getting-started-installation--licensing)
-2. [Workspace, AutoCAD-Style Interface & Navigation](#2-workspace-autocad-style-interface--navigation)
+2. [Workspace, Interface & Navigation](#2-workspace-interface--navigation)
 3. [Coordinates, Object Snaps & Selection](#3-coordinates-object-snaps--selection)
 4. [2D Drawing Commands](#4-2d-drawing-commands)
 5. [2D Editing & Modify Tools](#5-2d-editing--modify-tools)
@@ -55,9 +55,9 @@ With **Always start this way** the choice is kept and the question does not come
 
 ---
 
-## 2. Workspace, AutoCAD-Style Interface & Navigation
+## 2. Workspace, Interface & Navigation
 
-Cadora follows standard AutoCAD 2027 drafting ergonomics so existing CAD users feel at home immediately:
+Cadora works with a ribbon, a command line and short command names, as CAD users know them:
 
 - **Application Menu & Quick Access Toolbar:** Top-left **C** button opens New, Open, Save, Save As, Export, Plot, Drawing Utilities, and Converter setup. Quick Access holds New, Open, Save, Save As, Plot, Undo, Redo, and Help (`F1`).
 - **Workspace Switcher (Status Bar gear / Title Bar dropdown):**
@@ -98,6 +98,13 @@ Cadora follows standard AutoCAD 2027 drafting ergonomics so existing CAD users f
 - **Polar Relative:** `@50<45`
 - **Direct Distance Entry:** Move cursor in target direction (ideal with `ORTHO` or `POLAR`) and type `25` + `Enter`.
 
+### Units, Feet and Inches
+- **Unit of the drawing:** `UNITS`, or a click on the unit in the status bar. *One drawing unit is* millimetre, centimetre, metre, inch or foot; *Lengths are written as* decimals, fractions, feet and inches with fractions (`5'-6 1/2"`) or decimals, or scientific. *New drawings begin in* sets the unit of new drawings.
+- **Typing lengths:** `25` is in the unit of the drawing. With a mark it is turned into that unit: `25mm`, `1.5in`, `12'`, `5'6-1/2"`, `2-3/8"`. Fractions such as `3/4` work everywhere. Points as well: `1',6"` or `@2'6<45`.
+- **Typing angles:** `45`, `45d30'15"`, `N30d15'E`, `0.5r` (radians), `50g` (gradians).
+- **Changing the unit** of a drawing that has objects: with *scale what is drawn to keep its real size* a line of 25.4 mm becomes 1 inch long; without it only the meaning of the numbers changes (1000 mm become 1000 inches).
+- **Paper, weights, fasteners, threads and 3D files** follow the unit. When a file does not say its unit, or says a wrong one, set it here before you plot or export.
+
 ### Precision Snaps & Tracking
 - Toggle Object Snaps with `F3` or customize active modes via the `OSNAP` status bar arrow / `DSETTINGS` (`DS`):
   `Endpoint` (`END`), `Midpoint` (`MID`), `Center` (`CEN`), `Geometric Center` (`GCEN`), `Node` (`NOD`), `Quadrant` (`QUA`), `Intersection` (`INT`), `Insertion` (`INS`), `Perpendicular` (`PER`), `Tangent` (`TAN`), `Nearest` (`NEA`).
@@ -106,6 +113,11 @@ Cadora follows standard AutoCAD 2027 drafting ergonomics so existing CAD users f
 - **ISODRAFT / APERTURE:** Toggle isometric drafting planes (`Left`/`Top`/`Right`) or adjust pick/snap aperture size.
 - **CURSORSIZE:** Size of the crosshair in the 2D and 3D views, 1 to 100 percent of the window. The same setting is *Crosshair size (%)* in the settings window.
 - **CURSORSTYLE** (`CURSOR`), **CURSORCOLOR**, **PICKBOX:** Style of the cursor (box, plain, dot, axis colours, arrow), its line width and dashes, its colour, and the size of the pick box in pixels. A larger pick box also picks objects that are farther from the pointer. *Settings* in `CURSORSTYLE` opens the window with all of them.
+
+### Touch Screens
+- **One finger** works like the left mouse button: a tap clicks, a drag draws a selection window or moves a grip.
+- **Two fingers** zoom and pan together, **three fingers** turn the 3D view.
+- **A finger held still** is the right button: the menu, or *Enter* while a command asks for objects.
 
 ### Selection Methods
 - **Pick:** Left-click an object; `Shift+click` removes from selection.
@@ -124,9 +136,9 @@ Cadora follows standard AutoCAD 2027 drafting ergonomics so existing CAD users f
 - **`PLINE` (`PL`):** Connected line & arc polyline (`[Arc/Close/Halfwidth/Length/Undo/Width]`).
 - **`RECTANG` (`REC`):** Axis-aligned or rotated rectangles supporting `[Chamfer/Fillet/Width/Area/Dimensions/Rotation]`. Click two corners, or click the first corner, type the length, press Tab, type the width and press Enter; the pointer shows to which side the rectangle goes.
 - **`CIRCLE` (`C`):** Center-Radius, Center-Diameter, `[2P/3P/Ttr (tan-tan-radius)/TTT (tan-tan-tan)]`.
-- **`ARC` (`A`):** All 11 AutoCAD-style arc modes (3-Point, Start-Center-End/Angle/Length, Start-End-Angle/Direction/Radius, Center-Start-End/Angle/Length, Continue tangent from last line/arc).
+- **`ARC` (`A`):** All 11 arc modes (3-Point, Start-Center-End/Angle/Length, Start-End-Angle/Direction/Radius, Center-Start-End/Angle/Length, Continue tangent from last line/arc).
 - **`ELLIPSE` (`EL`), `POLYGON` (`POL`):** Inscribed / Circumscribed / Edge polygons with optional center marks.
-- **`SPLINE` (`SPL`), `XLINE` (`XL`), `RAY`, `POINT` (`PO`), `DONUT` (`DO`), `REVCLOUD`, `WIPEOUT`, `3DPOLY` (`3DP`), `SKETCH`, `SOLID`, `TRACE2D`, `BREAKLINE`:** Complete construction, spline, revision, and Express-style shapes.
+- **`SPLINE` (`SPL`), `XLINE` (`XL`), `RAY`, `POINT` (`PO`), `DONUT` (`DO`), `REVCLOUD`, `WIPEOUT`, `3DPOLY` (`3DP`), `SKETCH`, `SOLID`, `TRACE2D`, `BREAKLINE`:** Complete construction, spline, revision, and construction shapes.
 - **`HATCH` (`H`) & `BOUNDARY` (`BO`):** Patterns (`SOLID`, `ANSI31`–`ANSI37`, `BRICK`, `NET`, `DOTS`, `DASH`, `SQUARE`, custom gradients) with automatic closed-loop and **island detection**, `HATCHEDIT` (`HE`), `HATCHGENERATEBOUNDARY`, `HATCHSETBOUNDARY`, `HATCHSETORIGIN`, and `REGION`.
   - **Follow the boundary:** a new hatch remembers the objects around it and goes along when they are moved or changed. If one of them is erased, the hatch stays as it is.
   - **Adjust the outline:** click the hatch, then drag a square grip (corner) or a rhombic grip (edge, arc, radius). Rest on a grip for *Add Vertex*, *Remove Vertex*, *Convert to Arc* and *Convert to Line*. The square in the middle moves the whole hatch.
@@ -140,14 +152,15 @@ Cadora follows standard AutoCAD 2027 drafting ergonomics so existing CAD users f
 - **Transforms:** `MOVE` (`M` — includes Displacement & Enter-at-2nd-point), `COPY` (`CO`/`CP` — Displacement, Single/Multiple mode, Array/Fit, Undo), `ROTATE` (`RO` — Copy & Reference), `SCALE` (`SC` — Copy & Reference), `MIRROR` (`MI`), `STRETCH` (`S`), `ALIGN` (`AL`), `MOCORO` (interactive Move/Copy/Rotate/Scale), `3DSCALE`.
 - **Trim, Extend, Offset & Corners:**
   - `OFFSET` (`O` — Through, Erase source, Layer Current/Source, Undo).
-  - `TRIM` (`TR`) and `EXTEND` (`EX`): Drag **Fence** path, **Crossing** window, edge selection, `eRase`, `Undo`, and arc extension.
-  - `FILLET` (`F`) and `CHAMFER` (`CHA`): Trim / No-trim, Polyline (all corners), Multiple, Undo.
-  - `BREAK` (`BR`), `BREAKATPOINT`, `JOIN` (`J`), `LENGTHEN` (`LEN` — Delta, Percent, Total, Dynamic).
+  - `TRIM` (`TR`) and `EXTEND` (`EX`): Drag **Fence** path, **Crossing** window, edge selection, `eRase`, `Undo`. `TRIM` cuts lines, arcs, circles, ellipses, polylines, splines and hatches; `EXTEND` works on lines, arcs, open polylines and elliptical arcs.
+  - `FILLET` (`F`) and `CHAMFER` (`CHA`): Trim / No-trim, Polyline (all corners), Multiple, Undo. `FILLET` also rounds between lines, arcs and circles. `CHAMFER` takes one distance, two distances, or a distance and an angle (*Angle*).
+  - `BREAK` (`BR`; `@` as second point breaks at the first one), `BREAKATPOINT`, `JOIN` (`J`), `LENGTHEN` (`LEN` — Delta, Percent, Total, Dynamic).
 - **Arrays, Polyline/Spline Editing & Cleanup:**
   - `ARRAYRECT`, `ARRAYPOLAR`, `ARRAYPATH`, `-ARRAY`, `ARRAYCLOSE`.
   - `PEDIT` (`PE`), `MPEDIT`, `SPLINEDIT` (`SPE`), `MLEDIT` (join, cut, close, open or delete multilines), `EXPLODE` (`X`), `OVERKILL` (remove duplicates & merge collinear segments), `FLATTEN` (`Z=0`), `PURGE` (`PU`).
 - **Visibility & Draw Order:**
   - `DRAWORDER` (`DR`), `TEXTTOFRONT`, `HATCHTOBACK`, `HIDEOBJECTS`, `ISOLATEOBJECTS`, `UNISOLATEOBJECTS` (`UNHIDE`).
+- **Measuring:** `DIST` (`DI`) and `AREA` (`AA`). `AREA` takes corner points or *Object* (circle, ellipse, arc, closed or open polyline, spline, region, hatch), and sums with *Add* and *Subtract*.
 - **Grips & Hover Grip Menu:** Select any object to drag blue square/diamond grips directly (stretch endpoints, move center, resize radius, adjust dimension line/arrows cleanly); hover over a grip for a quick-action context menu.
 
 ---
@@ -161,8 +174,8 @@ Cadora follows standard AutoCAD 2027 drafting ergonomics so existing CAD users f
 
 ### Bidirectional Associative Dimensions (`object ↔ dim`)
 All newly placed `DIM`, `DIMLINEAR`, `DIMALIGNED`, `DIMRADIUS`, `DIMDIAMETER`, `DIMARC`, and `DIMJOGGED` dimensions automatically associate with their source geometry (use `DIMREASSOC` to link existing ones, or `DIMDISASSOCIATE` to detach):
-- **Object → Dimension:** Moving, stretching, scaling, or modifying a line, polyline vertex/arc, circle, or arc automatically keeps every linked dimension updated. (Moving a dimension alone detaches its association like AutoCAD.)
-- **Dimension → Object (Opt-In Setting):** By default (`Dimensions drive geometry` is **OFF** in **Drafting Settings (`DS`) → Dynamic Input**), editing a dimension changes only the dimension text (regular AutoCAD behavior). When you turn ON **Dimensions drive geometry** in `DSETTINGS` **or** turn ON **`AD`** in the status bar, editing a numeric measurement via:
+- **Object → Dimension:** Moving, stretching, scaling, or modifying a line, polyline vertex/arc, circle, or arc automatically keeps every linked dimension updated. (Moving a dimension alone detaches its association.)
+- **Dimension → Object (Opt-In Setting):** By default (`Dimensions drive geometry` is **OFF** in **Drafting Settings (`DS`) → Dynamic Input**), editing a dimension changes only the dimension text (the usual way). When you turn ON **Dimensions drive geometry** in `DSETTINGS` **or** turn ON **`AD`** in the status bar, editing a numeric measurement via:
   1. **Double-click** inline dimension editor (e.g., typing `120`, `R75`, `Ø150`),
   2. **`TEXTEDIT` (`ED`)** command, or
   3. **Properties Palette (`Ctrl+1`)** (`Measurement` or `Radius` fields)
@@ -219,12 +232,14 @@ Available on the **Parametric** ribbon tab and command line:
 
 ## 10. Paper Space Layouts, Viewports, Plotting & File Formats
 
-- **Paper Space & Viewports:** Model & Layout tabs (`LAYOUT`), `MVIEW` (`MV` — move/resize viewports via grips, lock display, set exact scale like `1:10`, `1:100`), `VPORTS`, `VPMAX` / `VPMIN`, `VPLAYER` (per-viewport freeze), `VPSYNC`, `CHSPACE` (move entities between Model Space and active Layout), `PAGESETUP`, `TITLEBLOCK` (ISO A4–A0 title frames with editable attributes), **Sheet Set Manager** (`SHEETSET`).
+- **Paper Space & Viewports:** Model & Layout tabs (`LAYOUT`), `MVIEW` (`MV` — move/resize viewports via grips, lock display, set exact scale like `1:10`, `1:100`), `VPORTS`, `VPLAYER` (per-viewport freeze), `VPSYNC`, `CHSPACE` (move entities between Model Space and active Layout), `PAGESETUP`, `TITLEBLOCK` (ISO A4–A0 title frames with editable attributes), **Sheet Set Manager** (`SHEETSET`).
 - **Plotting & Publishing:** `PLOT` (`Ctrl+P` — ISO A4–A0 & ANSI A–E, Extents/Display/Window, exact scale or Fit, Monochrome & Lineweight toggles, live preview to vector PDF or printer), `PLOTSTYLE` (`.ctb` color-dependent plot styles), `PLOTSTAMP`, `EXPORTPDF`, `PUBLISH` (multi-sheet PDF).
 - **File Formats & DWG Support:**
   - `.wcad.json`: Cadora native drawing project.
   - **DWG (`OPEN` / `SAVEDWG`):** Built-in `acad-ts` (MIT) DWG R2000–2018+ import & export works out of the box offline. Optional external converters (ODA File Converter or LibreDWG) can be configured via `DWGSETUP`.
-  - **DXF:** AutoCAD 2000 DXF (`DXFIN`/`DXFOUT`) + legacy `DXFOUTR12`, plus `RECOVER` / damaged DXF/JSON guard rails.
+  - **Save** writes a file in the version it had. *Save As* offers the others. Files in versions that Cadora cannot write become a newer one; the command line says which when you open the file.
+  - **Damaged files:** Cadora says when a file is empty, cut off or partly unreadable, and opens what it could read. Compare with the original before you save over it.
+  - **DXF:** DXF 2000 (`DXFIN`/`DXFOUT`) + legacy `DXFOUTR12`, plus `RECOVER` / damaged DXF/JSON guard rails.
   - **CAD / Vector / Image Export:** `STEPOUT` / `STEPIN`, `IGESOUT`, `STLOUT`, `OBJOUT`, `SVG`, `PNG`, `JPGOUT`, `PDF` vector import (`PDFIMPORT`), `PDF` to 2D and 3D in one click (`PDFTO3D`), a scan or photo to lines, arcs, circles and, where the views are clear, a solid (`TRACEIMAGE`), or read by an AI service of your choice (`AIDRAWING`).
 
 ---
@@ -316,7 +331,7 @@ Switch to the **3D Modeling** workspace (or choose a 3D view from the ViewCube /
 - **Text to Drawing (`TEXT2DWG` / `T2D`):** Generate geometry, dimensions, hatches, and multi-part assemblies from natural-language descriptions (powered by Cadora's deterministic T2D DSL + Rust engine on desktop) and refine interactively.
 - **AI Assistant (`AI`, `AISETUP`):** Local zero-token command help (`help-index`), BOM/entity queries, selection filters (`SELECT ...`), and optional BYOK / local Ollama/LM Studio assistance (`AI-SETUP.md`).
 - **Markup Import (`MARKUPIMPORT`):** Overlay photographed/scanned redlines onto layer `MARKUP`.
-- **AutoLISP & Scripting:** `APPLOAD`, `VLISP` (`vl-load-com` / `vlax` shims & startup suite), `SCRIPT`, `AUTOMATION` (`.scr` & JavaScript `cad.*` API), `ACTRECORD`/`ACTSTOP`, `ALIASEDIT`, and extensible plugin API (`PLUGINS.md`).
+- **LISP & Scripting:** `APPLOAD`, `VLISP` (`vl-load-com` / `vlax` shims & startup suite), `SCRIPT`, `AUTOMATION` (`.scr` & JavaScript `cad.*` API), `ACTRECORD`/`ACTSTOP`, `ALIASEDIT`, and extensible plugin API (`PLUGINS.md`).
 
 ---
 

@@ -46,8 +46,8 @@ function buildSimpleRoom(p) {
   const entities = [
     { type: 'line', layer: 'WALLS', x1: 0, y1: 0, x2: w, y2: 0 },
     { type: 'line', layer: 'WALLS', x1: w, y1: 0, x2: w, y2: d },
-    { type: 'line', layer: 'WALLS', x1: w, y2: d, x2: 0, y2: d },
-    { type: 'line', layer: 'WALLS', x1: 0, y2: d, x2: 0, y2: 0 },
+    { type: 'line', layer: 'WALLS', x1: w, y1: d, x2: 0, y2: d },
+    { type: 'line', layer: 'WALLS', x1: 0, y1: d, x2: 0, y2: 0 },
   ];
   return {
     units: 'mm',

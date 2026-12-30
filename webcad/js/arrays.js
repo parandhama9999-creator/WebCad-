@@ -83,16 +83,16 @@
           <div class="arr-group"><div class="arr-gt" id="arTypeL">Type</div><div class="arr-type" id="arType"></div></div>
           <div class="arr-group"><div class="arr-gt" id="arG1">Columns</div>
             <label><span id="arL1">Columns:</span><input id="arN1" type="number" step="1" min="1"></label>
-            <label><span>Between:</span><input id="arB1" type="number" step="any"></label>
-            <label><span>Total:</span><input id="arT1" type="number" step="any"></label></div>
+            <label><span>Between:</span><input id="arB1" type="text" inputmode="decimal" autocomplete="off"></label>
+            <label><span>Total:</span><input id="arT1" type="text" inputmode="decimal" autocomplete="off"></label></div>
           <div class="arr-group"><div class="arr-gt">Rows</div>
             <label><span>Rows:</span><input id="arN2" type="number" step="1" min="1"></label>
-            <label><span>Between:</span><input id="arB2" type="number" step="any"></label>
-            <label><span>Total:</span><input id="arT2" type="number" step="any"></label></div>
+            <label><span>Between:</span><input id="arB2" type="text" inputmode="decimal" autocomplete="off"></label>
+            <label><span>Total:</span><input id="arT2" type="text" inputmode="decimal" autocomplete="off"></label></div>
           <div class="arr-group"><div class="arr-gt">Levels</div>
             <label><span>Levels:</span><input id="arN3" type="number" step="1" min="1"></label>
-            <label><span>Between:</span><input id="arB3" type="number" step="any"></label>
-            <label><span>Total:</span><input id="arT3" type="number" step="any"></label></div>
+            <label><span>Between:</span><input id="arB3" type="text" inputmode="decimal" autocomplete="off"></label>
+            <label><span>Total:</span><input id="arT3" type="text" inputmode="decimal" autocomplete="off"></label></div>
           <div class="arr-group arr-props"><div class="arr-gt">Properties</div>
             <div class="arr-btns">
               <button id="arAssoc" class="arr-tog" title="One editable array object, or separate copies">Associative</button>
@@ -108,7 +108,7 @@
       document.body.appendChild(box);
       const send = (v) => { const I = W()._int; if (I && I.step) I.step(v); };
       const patch = (p) => send({ arrSet: p });
-      const val = (id) => parseFloat(box.querySelector('#' + id).value);
+      const val = (id) => Ent.read(box.querySelector('#' + id).value);
       const on = (id, fn) => box.querySelector('#' + id).addEventListener('change', () => { if (!state) return; const v = val(id); if (num(v)) fn(v, state.arr); else fill(); });
       // group 1: rect = columns; polar = items (between / fill in degrees); path = items
       on('arN1', (v, a) => patch(a.kind === 'rect' ? { cols: Math.max(1, Math.round(v)) } : { n: Math.max(1, Math.round(v)) }));

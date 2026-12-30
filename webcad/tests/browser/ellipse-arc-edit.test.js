@@ -19,10 +19,10 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   });
   const T = Math.PI, at = (t) => `${40 * Math.cos(t)},${20 * Math.sin(t)}`, run = (arcs, lines, words) => page.evaluate(([a, l, w]) => edit(a, l, w), [arcs, lines, words]), half = 96.884, clean = (r) => r.every((e) => !e.leftover);
   let r = await run([[0, T]], [], []); check('the arc comes in as an ellipse with its two ends', r.length === 1 && r[0].type === 'ellipse' && near(r[0].len, half), J(r));
-  r = await run([[0, T]], [], ['BREAK', at(0.6), at(1.2), '']); check('BREAK leaves two pieces', r.length === 2 && clean(r) && r.every((e) => e.type === 'pline') && near(r[0].len + r[1].len, 76.79, 0.5), J(r));
+  r = await run([[0, T]], [], ['BREAK', at(0.6), at(1.2), '']); check('BREAK leaves two pieces, still ellipses', r.length === 2 && clean(r) && r.every((e) => e.type === 'ellipse') && near(r[0].len + r[1].len, 76.79, 0.5), J(r));
   r = await run([[0, T]], [[40, 0, 60, 0]], ['JOIN', 'ALL', '']); check('JOIN with a line', r.length === 1 && clean(r) && r[0].type === 'pline' && near(r[0].len, half + 20), J(r));
   r = await run([[0, T]], [], ['OFFSET', '5', at(1), '0,60', '']); check('OFFSET outwards', r.length === 2 && clean(r) && r[0].type === 'ellipse' && r[1].type === 'pline' && near(r[1].box.y2, 25, 0.1), J(r));
-  r = await run([[0, T]], [[0, -5, 0, 40]], ['TRIM', '', 'F', '25,5', '25,30', '', '']); check('TRIM takes a picked piece away, as with a polyline', clean(r) && r.some((e) => near(e.len, 45, 0.01)) && r.length > 2 && near(r.filter((e) => !near(e.len, 45, 0.01)).reduce((n, e) => n + e.len, 0), half - 2, 1.5), J(r).slice(0, 600));
+  r = await run([[0, T]], [[0, -5, 0, 40]], ['TRIM', '', 'F', '25,5', '25,30', '', '']); check('TRIM takes the picked piece away up to the edge, the rest stays an ellipse', clean(r) && r.length === 2 && near(r[0].len, 45, 0.01) && r[1].type === 'ellipse' && near(r[1].len, half / 2, 0.01) && near(r[1].box.x2, 0, 1e-6), J(r).slice(0, 600));
   r = await run([[0, T / 2], [T, 1.5 * T]], [], ['OVERKILL', 'ALL', '', '', '']); check('OVERKILL keeps two different arcs of one ellipse', r.length === 2 && near(r[0].len, half / 2) && near(r[1].len, half / 2), J(r));
   await b.close(); console.log(fails ? `\n${fails} failed` : '\nAll passed'); process.exit(fails ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

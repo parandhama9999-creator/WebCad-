@@ -472,6 +472,11 @@ const FastLib = (() => {
   function ensureLayers(api) {
     for (const [n, [c, lt, lw]] of Object.entries(LAYERS)) if (!api.allLayers().some((l) => l.name === n)) api.allLayers().push({ ...W().newLayer(n, c), lt, lw });
   }
+  /* a part is made in millimetres; here it gets its real size in the unit of the drawing */
+  function real(q) {
+    const k = 1 / Ent.mm(); if (k === 1) return q; const b = q.bbox, u = { 10: 'cm', 1000: 'm', 25.4: 'in', 304.8: 'ft' }[Ent.mm()] || '';
+    return { ...q, ents: Ent.sized(q.ents), block: `${q.block} ${u}`, bbox: { x1: b.x1 * k, y1: b.y1 * k, x2: b.x2 * k, y2: b.y2 * k }, ...(q.dx != null ? { dx: q.dx * k, dy: q.dy * k } : {}) };
+  }
   const matrix = (at, rotDeg, s = 1) => { const a = G.rad(rotDeg || 0), c = Math.cos(a) * s, sn = Math.sin(a) * s; return [c, sn, -sn, c, at.x, at.y]; };
   /* add a made part at a point (as loose objects or as one block reference); returns the new ids */
   function addPart(api, part, at, rotDeg = 0, asBlock = false) {
@@ -486,13 +491,13 @@ const FastLib = (() => {
   }
   /* scripting: cad.part('hexBolt', {size:'M10', L:40}, x, y, rot, {block:true, dims:false}) */
   function scriptPart(api, type, params, x = 0, y = 0, rot = 0, opts = {}) {
-    const part = make(type, params, opts);
+    const part = real(make(type, params, opts));
     return addPart(api, part, P(x, y), rot, !!opts.block);
   }
 
   /* interactive placement with preview */
   function placeInteractive(parts, opts) {
-    const w = W();
+    const w = W(); parts = parts.map(real);
     w.runGen('FASTLIB', (function* () {
       const api = w.api;
       let rot = 0;
@@ -549,16 +554,16 @@ const FastLib = (() => {
   function sheetFor(bbox) {
     const S = Commands.SHEETS || { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594], A0: [1189, 841] };
     const w = bbox.x2 - bbox.x1, h = bbox.y2 - bbox.y1;
-    const scales = [1, 2, 5, 10, 20, 50, 100], up = [2, 5, 10];
-    for (const [name, [SW, SH]] of Object.entries(S)) {
+    const scales = [1, 2, 5, 10, 20, 50, 100], up = [2, 5, 10], names = Commands.sheetNames ? Commands.sheetNames() : Object.keys(S);
+    for (const [name, [SW, SH]] of names.map((n) => [n, S[n]])) {
       for (const k of up.slice().reverse()) if (w * k <= (SW - 30) * 0.8 && h * k <= (SH - 56) * 0.8) return { name, sc: 1 / k, label: `${k}:1` };
       for (const s of scales) if (w / s <= (SW - 30) * 0.8 && h / s <= (SH - 56) * 0.8) return { name, sc: s, label: `1:${s}` };
     }
-    return { name: 'A0', sc: 100, label: '1:100' };
+    return { name: names[names.length - 1], sc: 100, label: '1:100' };
   }
   function placeSheet(api, bbox, fields) {
     if (!Commands.titleBlockDef) throw new Error('Title blocks are not available in this version.');
-    const sh = fields.sheet && fields.sheet !== 'Auto' ? { name: fields.sheet, ...(() => { const r = sheetFor(bbox); return { sc: r.sc, label: r.label }; })() } : sheetFor(bbox);
+    const mm = Ent.mm(), fit = sheetFor({ x1: bbox.x1 * mm, y1: bbox.y1 * mm, x2: bbox.x2 * mm, y2: bbox.y2 * mm }), sh = { name: fields.sheet && fields.sheet !== 'Auto' ? fields.sheet : fit.name, sc: fit.sc / mm, label: fit.label };
     const [SW, SH] = Commands.SHEETS[sh.name];
     const name = 'TITLEBLOCK-' + sh.name;
     if (!api.blocks()[name]) api.defineBlock(name, Commands.titleBlockDef(sh.name));
@@ -719,17 +724,17 @@ const FastLib = (() => {
   const collectSheet = () => ({ sheet: q('#shSize').value, dwgno: q('#shNo').value, material: q('#shMat').value, drawn: q('#shDrawn').value, company: q('#shCo').value, rev: q('#shRev').value });
   function placeWithSheet(parts) {
     const w = W(), api = w.api;
-    const part = parts[0];
+    const part = real(parts[0]);
     const fields = { ...collectSheet(), title: part.title };
     if (!fields.material && part.params.mat) fields.material = part.params.mat;
     w.recordChange(() => {
       const ex = w.extents();
-      const at = ex ? P(ex.x2 + (part.bbox.x2 - part.bbox.x1) * 2 + 50 - part.bbox.x1, ex.y1 - part.bbox.y1) : P(0, 0);
+      const at = ex ? P(ex.x2 + (part.bbox.x2 - part.bbox.x1) * 2 + 50 / Ent.mm() - part.bbox.x1, ex.y1 - part.bbox.y1) : P(0, 0);
       addPart(api, part, at, 0, q('#flBlock').checked);
       const bb = { x1: part.bbox.x1 + at.x, y1: part.bbox.y1 + at.y, x2: part.bbox.x2 + at.x, y2: part.bbox.y2 + at.y };
       const r = placeSheet(api, bb, fields);
       msg(`Placed on an ${r.sheet} sheet at ${r.scale}. Double-click the title block to edit its fields.`);
-      const [SW, SH] = Commands.SHEETS[r.sheet], s = r.scale.startsWith('1:') ? +r.scale.slice(2) : 1 / +r.scale.split(':')[0];
+      const [SW, SH] = Commands.SHEETS[r.sheet], s = (r.scale.startsWith('1:') ? +r.scale.slice(2) : 1 / +r.scale.split(':')[0]) / Ent.mm();
       const cx = (bb.x1 + bb.x2) / 2, cy = (bb.y1 + bb.y2) / 2;
       api.zoomWindow(P(cx - SW * s * 0.6, cy - SH * s * 0.62), P(cx + SW * s * 0.6, cy + SH * s * 0.6));
     });

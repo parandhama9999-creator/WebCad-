@@ -168,8 +168,14 @@ const ThreadCut = (() => {
     return { r, lo, hi, end };
   }
   /* the shape with a thread on one of its round walls.
-     o: { t (size), left, inside, axis {p, d}, r, at (height of the click on the axis), L (0: the whole wall), chamfer } */
+     o: { t (size), left, inside, axis {p, d}, r, at (height of the click on the axis), L (0: the whole wall), chamfer }
+     It is made in millimetres and brought to the unit of the drawing: the tolerances of the kernel are lengths, and a thread told in inches takes ten times as long */
   function apply(shape, o) {
+    const k = Ent.mm(); if (k === 1) return made(shape, o); const S = (f) => [f, 0, 0, 0, 0, f, 0, 0, 0, 0, f, 0, 0, 0, 0, 1], v = (a) => a.map((q) => q * k), out = (q) => (q == null ? q : q / k);
+    const x = made(K().placed(shape, S(k)), { ...o, t: { ...o.t, d: o.t.d * k, P: o.t.P * k }, axis: { p: v(o.axis.p), d: o.axis.d }, r: o.r * k, at: o.at * k, L: (o.L || 0) * k });
+    return { ...x, shape: K().placed(x.shape, S(1 / k)), L: out(x.L), len: out(x.len), r: out(x.r), top: out(x.top), z: out(x.z), bore: out(x.bore), ...(x.p ? { p: x.p.map(out) } : {}), ...(x.m ? { m: x.m.map((q, i) => (i > 11 && i < 15 ? q / k : q)) } : {}) };
+  }
+  function made(shape, o) {
     const R = R3(), t = o.t, P = t.P, q = ThreadStd.dims(t), w = wallAt(shape, { axis: o.axis, r: o.r, inside: o.inside, t: o.at, P }), s = o.at - w.lo > w.hi - o.at ? 1 : -1;      // the end nearest to the click
     const near = w.end(s > 0 ? w.hi : w.lo, s), len = w.hi - w.lo, whole = !o.L || o.L >= len - 1e-6, far = whole ? w.end(s > 0 ? w.lo : w.hi, -s) : { ext: 0, cone: null, open: false };
     const depth = o.inside ? (t.d - q.D1) / 2 : (t.d - q.d3) / 2, top = o.inside ? (w.r > q.D1 / 2 + 1e-6 && w.r < q.D1 / 2 + 0.4 * depth ? w.r : undefined) : (w.r < t.d / 2 - 1e-6 && w.r > t.d / 2 - 0.3 * depth ? w.r : undefined);
@@ -292,13 +298,14 @@ const ThreadDraw = (() => {
 (() => {
   if (typeof window === 'undefined' || typeof Commands === 'undefined') return;
   const KEY = 'cadora-thread', T = { std: 'Metric', size: '', L: 0, left: false, kind: 'rod', teeth: false, chamfer: true, note: true }, S = ThreadStd, W = () => window.WebCAD, req = (type, prompt, o = {}) => ({ type, prompt, ...o }), isPt = (r) => r && typeof r.x === 'number', fmt = (v) => Ent.fmt(v);
-  try { Object.assign(T, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* first use */ }
+  let first = true, L0 = 0; Object.defineProperty(T, 'L', { enumerable: true, get: () => L0 / Ent.mm(), set: (v) => { L0 = (+v || 0) * Ent.mm(); } });      // the length keeps its real size from one drawing to the next
+  try { const o = JSON.parse(localStorage.getItem(KEY) || 'null'); if (o) { first = false; Object.assign(T, o); } } catch (e) { /* first use */ }
   if (!S.STDS.includes(T.std)) T.std = 'Metric';
-  const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(T)); } catch (e) { /* private window */ } };
-  const in3D = () => !!(window.View3D && View3D.active()), ready = () => !!(window.Kernel && Kernel.ok()), chosen = () => (T.size ? S.parse(T.size) : null), pt = (a) => ({ x: a[0], y: a[1], z: a[2] }), arr = (p) => [p.x, p.y, p.z || 0];
+  const keep = () => { first = false; try { localStorage.setItem(KEY, JSON.stringify({ ...T, L: L0 })); } catch (e) { /* private window */ } };
+  const in3D = () => !!(window.View3D && View3D.active()), ready = () => !!(window.Kernel && Kernel.ok()), real = (t) => (t && Ent.mm() !== 1 ? { ...t, d: t.d / Ent.mm(), P: t.P / Ent.mm() } : t), chosen = () => (T.size ? real(S.parse(T.size)) : null), pt = (a) => ({ x: a[0], y: a[1], z: a[2] }), arr = (p) => [p.x, p.y, p.z || 0];
   const callOf = (t) => t.call + (T.left ? (S.whit(t) ? ' LH' : '-LH') : '');
   /* the size for a rod or hole of diameter D: the one chosen, or the nearest of the standard */
-  const sizeFor = (D, hole) => chosen() || S.nearest(T.std, D, hole);
+  const sizeFor = (D, hole) => chosen() || real(S.nearest(T.std, D * Ent.mm(), hole));      // the tables are in millimetres
   const none = (D, hole) => `No ${T.std} thread belongs to a ${hole ? 'hole' : 'diameter'} of ${fmt(D)}. Choose the size in the THREAD window.`;
 
   /* ---- window ---- */
@@ -320,7 +327,7 @@ const ThreadDraw = (() => {
     box.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Escape' || (ev.key === 'Enter' && ev.target.tagName === 'INPUT')) { ev.preventDefault(); ev.target.blur(); if (ev.key === 'Escape') toggle(false); else document.getElementById('cmd')?.focus({ preventScroll: true }); } });
     $('#thStd').onchange = (ev) => { T.std = ev.target.value; T.size = ''; done(); }; $('#thSize').onchange = (ev) => { T.size = ev.target.value; done(); };
     $('#thOwn').onchange = (ev) => { const v = ev.target.value.trim(); if (v && !setSize(v)) W().api.log(`"${v}" is not a thread size. Examples: M10, M20x1, 1/2-13 UNC, 1/2 BSW.`, 'err'); if (!v) T.size = ''; done(); };
-    $('#thLen').onchange = (ev) => { const v = parseFloat(ev.target.value); T.L = v > 0 ? v : 0; done(); };
+    $('#thLen').onchange = (ev) => { const v = typeof Units !== 'undefined' ? Units.parse(ev.target.value) : parseFloat(ev.target.value); T.L = v > 0 ? v : 0; done(); };
     $('#thKind').onchange = (ev) => { T.kind = ev.target.value; done(); }; $('#thHand').onchange = (ev) => { T.left = !!ev.target.value; done(); }; $('#thLook').onchange = (ev) => { T.teeth = !!ev.target.value; done(); };
     $('#thCham').onchange = (ev) => { T.chamfer = ev.target.checked; done(); }; $('#thNote').onchange = (ev) => { T.note = ev.target.checked; done(); };
   }
@@ -435,7 +442,7 @@ const ThreadDraw = (() => {
       const l = sideEnts(api, t, p, b, end); if (!l.length) { api.log('The thread is shorter than half a turn.', 'err'); continue; } for (const x of l) api.add(x); api.log(`${callOf(t)} drawn from the side (${T.kind}).`);
     }
   }
-  function* THREAD(api) { const was = box && !box.hidden; toggle(true); try { yield* (in3D() ? THREAD3 : THREAD2)(api); } finally { api.preview = null; if (!was) toggle(false); } }
+  function* THREAD(api) { if (first && Commands.inches()) T.std = 'UNC'; const was = box && !box.hidden; toggle(true); try { yield* (in3D() ? THREAD3 : THREAD2)(api); } finally { api.preview = null; if (!was) toggle(false); } }
   Commands.defs.THREAD = [THREAD, 'Screw threads after the standard (metric, UNC, UNF, BSW, BSF): real threads on rods and in holes of solids, tapped holes, studs and threaded rods in 3D, end and side views in 2D'];
   Object.assign(Commands.aliases, { THREADS: 'THREAD', TAPPEDHOLE: 'THREAD', TAPHOLE: 'THREAD' });
   window.ThreadTool = { state: T, toggle, setSize };

@@ -326,7 +326,8 @@
   }
   function toEnts(made, at, rotDeg, layer) {
     const M = Solid3D.mmul(Solid3D.translate(at.x, at.y, at.z || 0), Solid3D.rotateAxis([0, 0, 0], [0, 0, 1], (rotDeg || 0) * Math.PI / 180));
-    return made.solids.map((s) => ({ ...Solid3D.solidEnt(s.mesh, 'Library part'), m: M, layer: s.layer || layer || undefined, ...(s.color ? { color: s.color } : {}), name: made.title }));
+    const K = Ent.sized([{ type: 'solid' }])[0].m;
+    return made.solids.map((s) => ({ ...Solid3D.solidEnt(s.mesh, 'Library part'), m: K ? Solid3D.mmul(M, K) : M, layer: s.layer || layer || undefined, ...(s.color ? { color: s.color } : {}), name: made.title }));
   }
   function ensureLayer(api, name, color) { if (!api.allLayers().some((l) => l.name === name)) api.allLayers().push(WebCAD.newLayer(name, color)); }
   function place3D(type, params) {

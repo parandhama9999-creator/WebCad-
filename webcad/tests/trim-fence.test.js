@@ -135,9 +135,9 @@ const RAILS = () => [L(1, 0, 0, 100, 0), L(2, 0, 10, 100, 10), L(3, 0, 20, 100, 
 {
   const box = { id: 1, type: 'pline', layer: '0', closed: true, pts: [P(0, 0), P(40, 0), P(40, 20), P(0, 20)] };
   const h = run('TRIM', [box, L(9, 20, -10, 20, 30)], [null, { fence: [P(30, -5), P(30, 25)] }, null]);
-  const segs = lines(h).filter((e) => e.id !== 9);
-  const tot = segs.reduce((s, e) => s + Math.hypot(e.x2 - e.x1, e.y2 - e.y1), 0);
-  ok(near(tot, 120 - 40), 'rectangle polyline: top and bottom right halves trimmed (fence crosses both)');
+  /* the piece between two crossings goes as one, round its corners, and what stays is still a polyline */
+  const left = h.ents.filter((e) => e.id !== 9);
+  ok(left.length === 1 && left[0].type === 'pline' && !left[0].closed && JSON.stringify(left[0].pts.map((p) => [p.x, p.y])) === '[[20,20],[0,20],[0,0],[20,0]]', 'rectangle polyline: the right half goes round its corners, the left half stays one polyline');
 }
 {
   const init = RAILS(); init[1].locked = true;
@@ -154,7 +154,7 @@ const RAILS = () => [L(1, 0, 0, 100, 0), L(2, 0, 10, 100, 10), L(3, 0, 20, 100, 
   const init = [L(1, 0, 0, 60, 0), L(2, 0, 10, 60, 10), L(3, 0, 20, 60, 20), L(9, 100, -10, 100, 30)];
   const h = run('EXTEND', init, [null, { fence: [P(55, -5), P(55, 25)] }, null]);
   ok(lines(h).filter((e) => e.id !== 9).every((e) => near(e.x2, 100)), 'EXTEND fence: all three lines reach the boundary');
-  ok(h.api.logs.includes('3 lines extended.'), 'EXTEND fence: reports the count');
+  ok(h.api.logs.includes('3 objects extended.'), 'EXTEND fence: reports the count');
   const h2 = run('EXTEND', init, [null, { rect: [P(50, 5), P(58, 25)] }, null]);
   ok(lines(h2).filter((e) => near(e.x2, 100) && e.id !== 9).length === 2, 'EXTEND window: the two lines inside reach the boundary');
   const h3 = run('EXTEND', init, [null, K('Fence'), null, null]);

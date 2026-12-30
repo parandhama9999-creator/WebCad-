@@ -832,7 +832,7 @@
   {
     "name": "CHAMFER",
     "aliases": [],
-    "description": "Chamfer two lines",
+    "description": "Bevels the corner of two lines or of a polyline, by two distances or a length and an angle",
     "options": []
   },
   {
@@ -1560,7 +1560,7 @@
     "aliases": [
       "EX"
     ],
-    "description": "Extend lines to boundary edges",
+    "description": "Extend lines, arcs, open polylines and elliptical arcs to boundary edges",
     "options": []
   },
   {
@@ -1617,7 +1617,7 @@
     "aliases": [
       "F"
     ],
-    "description": "Fillet two lines with a radius",
+    "description": "Rounds the corner between lines, arcs, circles or the pieces of a polyline",
     "options": []
   },
   {
@@ -3574,7 +3574,7 @@
     "aliases": [
       "TITLE"
     ],
-    "description": "Insert an ISO A4-A0 sheet frame with title block",
+    "description": "Insert a sheet frame with title block: A4 to A0, or ANSI A to E",
     "options": []
   },
   {

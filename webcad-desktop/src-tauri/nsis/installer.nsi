@@ -42,14 +42,11 @@
   !insertmacro CADORA_REMOVE_WEBCAD HKCU
   !insertmacro CADORA_REMOVE_WEBCAD HKLM
 
-  ; Firewall exception so AI features work without firewall popups.
-  ; Rules from versions named WebCAD are replaced by the Cadora ones.
+  ; Cadora waits for no connection from outside and needs no firewall rule. Rules that earlier versions made are taken away.
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="WebCAD"'
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="WebCAD Inbound"'
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Cadora"'
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Cadora Inbound"'
-  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="Cadora" dir=out action=allow program="$INSTDIR\${MAINBINARYNAME}.exe" enable=yes profile=any protocol=tcp'
-  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="Cadora Inbound" dir=in action=allow program="$INSTDIR\${MAINBINARYNAME}.exe" enable=yes profile=any protocol=tcp'
 
   ; Double-click and "Open with" for drawings (written again: removing WebCAD deletes them)
   !insertmacro CADORA_FILE_TYPE "dxf" "DXF drawing" "Drawing Exchange Format"

@@ -1511,9 +1511,9 @@ const FormingStudio = (() => {
         const shown = () => new Set(V().solidInfos().map((q) => String(q.id))), ready = () => { const on = shown(); return project.tooling.every((t) => !ROLE[t.role] || !drawn.has(String(t.id)) || on.has(String(t.id))); };
         if (!ready() && V().setView) { V().setView('SW Isometric'); for (let i = 0; i < 100 && !ready(); i++) await new Promise((done) => setTimeout(done, 100)); }
         if (!ready()) throw new Error('a solid with a role is not shown in the 3D view: turn its layer on');
-        const infos = new Map(V().solidInfos().map((q) => [String(q.id), q]));
+        const mm = Ent.mm(), infos = new Map(V().solidInfos().map((q) => [String(q.id), { ...q, center: q.center.map((v) => v * mm), size: q.size.map((v) => v * mm) }]));      // everything here is calculated in millimetres
         const solids = project.tooling.filter((t) => ROLE[t.role] && infos.has(String(t.id)) && drawn.has(String(t.id))).map((t) => ({ ...infos.get(String(t.id)), role: ROLE[t.role], name: t.name, ent: drawn.get(String(t.id)) }));
-        const parts = solids.map((s) => s.ent), K = window.Kernel, exact = K && K.ok() && parts.every((e) => K.hasBrep(e)) && K.attempt('STEP export', () => K.toSTEP(parts.map((e, i) => ({ shape: K.shapeOf(e), name: `Solid ${i + 1}` }))));
+        const parts = Solid3D.inMM(solids.map((s) => s.ent)), K = window.Kernel, exact = K && K.ok() && parts.every((e) => K.hasBrep(e)) && K.attempt('STEP export', () => K.toSTEP(parts.map((e, i) => ({ shape: K.shapeOf(e), name: `Solid ${i + 1}` }))));
         const step = exact ? (typeof exact === 'string' ? exact : await new Blob([exact]).text()) : window.Step.toSTEP(parts, 'Cadora');
         say(`Meshing ${solids.length} solids with gmsh...`);
         const geo = F3.meshGeo(solids, feaDensity), mesh = F3.readMesh(...await D.feaMesh3D(id, step, [geo.billet, geo.tools])), plan = F3.plan(mesh, solids), stroke = stroke3D || sp.l0 * sp.reduction;

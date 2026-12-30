@@ -65,7 +65,7 @@ const Kernel = (() => {
   }
   /* exact shape -> solid entity fields */
   function toEnt(shape, kind, extra = {}) {
-    const size = sizeOf(shape), tol = Math.max(1e-4, size * 5e-4);
+    const size = sizeOf(shape), tol = Math.max(1e-4 / Ent.mm(), size * 5e-4);
     const own = shape.faces.filter((f) => f.geomType === 'BSPLINE_SURFACE'), many = own.length > 12, brep = many ? shape.serialize() : null;      // screw threads: written before the triangles are made, which would come along in the file
     const angularTolerance = many ? 0.5 : 0.2, ms = shape.mesh({ tolerance: tol, angularTolerance });
     const me = shape.meshEdges({ tolerance: tol, angularTolerance });

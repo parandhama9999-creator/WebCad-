@@ -26,6 +26,10 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   const r = await page.evaluate(() => ({ blocks: Object.keys(WebCAD.doc.blocks), ents: WebCAD.doc.blocks.part ? WebCAD.doc.blocks.part.ents.map((e) => e.type).sort() : [], log: document.body.innerText.includes('DWG open requires') }));
   check('DWG content became a block (2 lines + 1 circle)', r.blocks.length > before && r.ents.join() === 'circle,line,line', JSON.stringify(r));
   check('old "requires the desktop app" message is gone', !r.log);
+  /* XOPEN: the attached drawing in a window of its own, with its blocks under their own names and its layers */
+  const wait = (n) => page.waitForTimeout(n); await page.evaluate(() => WebCAD.submit('0,0')); await wait(200);
+  const x = await page.evaluate(async () => { const d = WebCAD.doc, tabs = WebCAD.tabsInfo().length; WebCAD.recordChange(() => { d.layers.push(WebCAD.newLayer('PIPE', 3)); d.blocks['part|VALVE'] = { base: { x: 0, y: 0 }, ents: [{ type: 'circle', layer: 'PIPE', cx: 0, cy: 0, r: 2 }] }; d.blocks.part.ents.push({ type: 'insert', layer: 'PIPE', name: 'part|VALVE', x: 5, y: 5, sx: 1, sy: 1, rot: 0 }); }); WebCAD.submit('XOPEN'); await new Promise((f) => setTimeout(f, 300)); const n = WebCAD.doc; return { more: WebCAD.tabsInfo().length - tabs, types: n.entities.map((e) => e.type).sort().join(), ins: n.entities.filter((e) => e.type === 'insert').map((e) => e.name).join(), blocks: Object.keys(n.blocks).join(), layers: n.layers.map((l) => l.name).join(), title: WebCAD.fileName, old: Object.keys(d.blocks).includes('part'), said: document.querySelector('#cmdHistory').lastElementChild.textContent }; });
+  check('XOPEN opens the attached drawing', x.more === 1 && x.types === 'circle,insert,line,line' && x.ins === 'VALVE' && x.blocks === 'VALVE' && /PIPE/.test(x.layers) && /part/.test(x.title) && x.old && /open as a copy \(4 objects\)/.test(x.said), JSON.stringify(x));
   check('no page errors', errs.length === 0, errs.join('|'));
   await b.close();
   process.exit(fails ? 1 : 0);

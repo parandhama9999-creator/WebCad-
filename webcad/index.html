@@ -170,9 +170,9 @@
         <div class="stabpane" role="tabpanel" data-stabpane="0">
           <fieldset><legend>Snap and Grid</legend>
             <label class="chk"><input type="checkbox" data-set="snap"> Snap On (F9)</label>
-            <label>Snap spacing <input type="number" step="any" min="0" data-set="snapSize"></label>
+            <label>Snap spacing <input type="text" inputmode="decimal" autocomplete="off" data-set="snapSize"></label>
             <label class="chk"><input type="checkbox" data-set="grid"> Grid On (F7)</label>
-            <label>Grid spacing <input type="number" step="any" min="0" data-set="gridSize"></label>
+            <label>Grid spacing <input type="text" inputmode="decimal" autocomplete="off" data-set="gridSize"></label>
           </fieldset>
           <fieldset><legend>Polar Tracking</legend>
             <label class="chk"><input type="checkbox" data-set="polar"> Polar Tracking On (F10)</label>
@@ -223,11 +223,18 @@
           </fieldset>
         </div>
         <div class="stabpane" role="tabpanel" data-stabpane="4" hidden>
-          <fieldset><legend>Units &amp; Drawing Display</legend>
+          <fieldset><legend>Units of this drawing</legend>
+            <label>One drawing unit is <select id="duUnit"></select></label>
+            <label>Lengths are written as <select id="duFormat"></select></label>
+            <label id="duFracRow">Smallest fraction <select id="duFrac"></select></label>
+            <label class="chk"><input type="checkbox" id="duScale"> When the unit changes, scale what is drawn to keep its real size</label>
+            <label>New drawings begin in <select data-set="newUnit"></select></label>
+          </fieldset>
+          <fieldset><legend>Drawing display</legend>
             <label>Decimal places <input type="number" min="0" max="8" step="1" data-set="precision"></label>
             <label>Linetype scale <input type="number" step="any" min="0" data-set="ltScale"></label>
-            <label>Text height <input type="number" step="any" min="0" data-set="textHeight"></label>
-            <label>Dimension text height <input type="number" step="any" min="0" data-set="dimHeight"></label>
+            <label>Text height <input type="text" inputmode="decimal" autocomplete="off" data-set="textHeight"></label>
+            <label>Dimension text height <input type="text" inputmode="decimal" autocomplete="off" data-set="dimHeight"></label>
             <label class="chk"><input type="checkbox" data-set="lwt"> Display lineweight</label>
           </fieldset>
           <fieldset id="dsCursorSet"><legend>Cursor (2D and 3D)</legend>
@@ -320,8 +327,9 @@
           </fieldset>
           <fieldset class="model-only"><legend>Plot scale</legend>
             <label class="chk"><input type="checkbox" id="plFit"> Fit to paper</label>
-            <label>Scale (1 mm : units) <select id="plScale"></select></label>
-            <label id="plCustomRow" hidden>1 mm on paper = <input id="plCustom" type="number" step="any" min="0"> units</label>
+            <label>Drawing unit <select id="plUnit" title="What one unit of this drawing is"></select></label>
+            <label>Scale (paper : real) <select id="plScale"></select></label>
+            <label id="plCustomRow" hidden>Other scale, 1 : <input id="plCustom" type="text" autocomplete="off" spellcheck="false" title="A number (75 for 1:75) or a scale such as 3:4 or 1/4&quot;=1'-0&quot;"></label>
             <label class="chk"><input type="checkbox" id="plCenter"> Center the plot</label>
           </fieldset>
           <fieldset><legend>Plot options</legend>
@@ -422,7 +430,7 @@
       <button class="st-text st-btn" id="annoBtn" data-name="Annotation Scale" data-tip="Sets the annotation scale used for annotative text, dimensions and hatches in model space. Layout viewports use their own scale.">1:1</button>
       <button class="st-btn" id="viewsBtn" data-cmd="FOURVIEWS" data-name="4 Views / one view" data-tip="Shows Top, Front, Right and 3D together, or one large drawing area. Right-click for more: 2 or 3 views, views in line."><svg class="ico" viewBox="0 0 20 20"><rect x="2" y="2.5" width="16" height="15" rx="1"/><path d="M10 2.5v15M2 10h16"/><path class="a" d="M14 4.2l2.4 1.2v2L14 8.6l-2.4-1.2v-2z"/></svg></button>
       <button class="st-btn" id="wsBtn" data-name="Workspace Switching" data-tip="Switch between the Drafting &amp; Annotation (2D) and 3D Modeling workspaces."><svg class="ico" viewBox="0 0 20 20"><path d="M10 2.5l1.3 2.2 2.5-.6.6 2.5 2.2 1.3-1.3 2.1 1.3 2.1-2.2 1.3-.6 2.5-2.5-.6L10 17.5l-1.3-2.2-2.5.6-.6-2.5-2.2-1.3L4.7 10 3.4 7.9l2.2-1.3.6-2.5 2.5.6z"/><circle class="a" cx="10" cy="10" r="2.6"/></svg></button><button class="st-btn" data-cmd="DSETTINGS" data-name="Drafting Settings" data-tip="Grid, snap, polar, object snap and display settings."><svg class="ico" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.6"/><path d="M10 1.8v2.4M10 15.8v2.4M1.8 10h2.4M15.8 10h2.4M4.2 4.2l1.7 1.7M14.1 14.1l1.7 1.7M4.2 15.8l1.7-1.7M14.1 5.9l1.7-1.7"/><circle cx="10" cy="10" r="5.6"/></svg></button>
-      <span class="st-text" id="unitsLabel" title="Units">Decimal</span>
+      <button class="st-text" id="unitsLabel" type="button">mm</button>
       <button class="st-btn" data-cmd="PROPERTIES" data-name="Properties (Ctrl+1)" data-tip="Shows or hides the Properties palette."><svg class="ico" viewBox="0 0 20 20"><rect x="3" y="2.5" width="14" height="15" rx="1"/><path class="a" d="M6 6.5h8M6 10h8M6 13.5h5"/></svg></button>
       <button class="st-btn" data-cmd="CLEANSCREEN" data-name="Clean Screen (Ctrl+0)" data-tip="Maximizes the drawing area by hiding the ribbon and palettes."><svg class="ico" viewBox="0 0 20 20"><path d="M2 7V2h5M13 2h5v5M18 13v5h-5M7 18H2v-5"/></svg></button>
     </div>
@@ -458,7 +466,7 @@
         <div class="about-title" id="aboutTitle">Cadora</div>
         <div class="about-by">by Parandama Systems</div>
         <div class="about-tagline">Precision CAD for engineering and manufacturing</div>
-        <div class="about-sub" id="aboutSub">Version 1.2.189 · Commercial Edition</div>
+        <div class="about-sub" id="aboutSub">Version 1.2.190 · Commercial Edition</div>
       </div></div>
       <button class="about-x" data-about-close aria-label="Close">&times;</button>
     </div>
@@ -541,6 +549,7 @@
 <script src="js/textfmt.js"></script>
 <script src="js/shxfonts.js"></script>
 <script src="js/entities.js"></script>
+<script src="js/units.js"></script>
 <script src="js/hatchedit.js"></script>
 <script src="js/core.js"></script>
 <script src="js/io.js"></script>
@@ -572,6 +581,7 @@
 <script src="js/paste.js"></script>
 <script src="js/reverse.js"></script>
 <script src="js/view3d.js"></script>
+<script src="js/touch.js"></script>
 <script src="js/3d-dimensions-fix.js"></script>
 <script src="js/modelviews.js"></script>
 <script src="js/live3d.js"></script>

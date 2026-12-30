@@ -77,16 +77,21 @@ const Pdf3D = (() => {
     fuse(segs);
     return { w: page.w, h: page.h, segs, arrows, texts, dims, solid };
   }
-  /* a straight edge that was written in many short pieces, end to end, is one edge again */
+  /* A straight edge that was written in many short pieces, end to end, is one edge again. First the ends that are the same point, so that crumbs of a
+   * few hundredths of a millimetre (the edge of a round body seen from the side) are put together too, then the ends that only lie close to each other.
+   * Every point on the way has to lie on the straight line: a curve in fine steps stays a curve */
   function fuse(segs) {
-    const l = segs.filter((s) => s.role === 'line' && s.k === 'line'), key = (q) => `${Math.round(q.x * 25)},${Math.round(q.y * 25)}`, at = new Map(); for (const s of segs) if (s.role === 'line' && !whole(s)) for (const q of [s.a, s.b]) { const k = key(q); if (!at.has(k)) at.set(k, []); at.get(k).push(s); }
-    for (const s of l) {
-      if (s.role !== 'line') continue; for (const end of ['b', 'a']) for (;;) {
-        const n = at.get(key(s[end])) || [], t = n.length === 2 ? n.find((q) => q !== s) : null; if (!t || t.k !== 'line' || t.role !== 'line' || t.cls !== s.cls) break;
-        const far = key(t.a) === key(s[end]) ? t.b : t.a, fix = end === 'b' ? s.a : s.b; if (off({ a: fix, b: far }, s[end]) > 0.012 || (s[end].x - fix.x) * (far.x - s[end].x) + (s[end].y - fix.y) * (far.y - s[end].y) <= 0) break;
-        t.role = 'part'; const k = at.get(key(far)); if (k) k.splice(k.indexOf(t), 1, s); s[end] = far; s.box = [s.a, s.b];
+    for (const grid of [1e4, 25]) {
+      const l = segs.filter((s) => s.role === 'line' && s.k === 'line'), key = (q) => `${Math.round(q.x * grid)},${Math.round(q.y * grid)}`, at = new Map(); for (const s of segs) if (s.role === 'line' && !whole(s)) for (const q of [s.a, s.b]) { const k = key(q); if (!at.has(k)) at.set(k, []); at.get(k).push(s); }
+      for (const s of l) {
+        if (s.role !== 'line') continue; for (const end of ['b', 'a']) for (;;) {
+          const n = at.get(key(s[end])) || [], t = n.length === 2 ? n.find((q) => q !== s) : null; if (!t || t.k !== 'line' || t.role !== 'line' || t.cls !== s.cls) break;
+          const far = key(t.a) === key(s[end]) ? t.b : t.a, fix = end === 'b' ? s.a : s.b, via = [...(s.via || []), s[end], ...(t.via || [])]; if ((s[end].x - fix.x) * (far.x - s[end].x) + (s[end].y - fix.y) * (far.y - s[end].y) <= 0 || via.some((q) => off({ a: fix, b: far }, q) > 0.012)) break;
+          t.role = 'part'; const k = at.get(key(far)); if (k) k.splice(k.indexOf(t), 1, s); s[end] = far; s.via = via; s.box = [s.a, s.b];
+        }
       }
     }
+    for (const s of segs) delete s.via;
   }
   /* border, title block and tables: what hangs together with the long lines along the edge of the page */
   function sheet(page, segs, texts, arrows = []) {

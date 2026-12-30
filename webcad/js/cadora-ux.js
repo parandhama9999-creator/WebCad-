@@ -212,10 +212,12 @@ const CadoraUX = (() => {
 
   /* ================= Start Tab & Templates ================= */
   const TEMPLATES = [
-    { id: 'metric', name: 'Metric template (mm)', desc: 'ISO-25 dimensions, 10 mm grid, Layer 0 + DIMS', fn: (d, S) => { S.dimStyle = 'ISO-25'; S.gridSize = 10; S.snapSize = 10; S.precision = 2; } },
-    { id: 'imperial', name: 'Imperial template (inches)', desc: '0.25" text/dim scale, 0.5" grid, 3-decimal precision', fn: (d, S) => { S.dimStyle = 'Standard'; S.textHeight = 0.18; S.dimHeight = 0.18; S.gridSize = 0.5; S.snapSize = 0.5; S.precision = 3; } },
-    { id: 'arch', name: 'Architectural (mm)', desc: 'Architectural tick dimensions, 100 mm grid, Walls/Dims layers', fn: (d, S) => { S.dimStyle = 'Architectural'; S.gridSize = 100; S.snapSize = 50; S.precision = 0; d.layers.push({ name: 'WALLS', color: 7, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.35 }, { name: 'DIMS', color: 2, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.18 }); } },
-    { id: 'aero', name: 'Aerospace / Tooling Drawing', desc: '0.00 mm tolerance precision, Centerlines/Dims/Phantom layers', fn: (d, S) => { S.dimStyle = 'ISO-25'; S.precision = 2; d.layers.push({ name: 'DIMS', color: 2, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.18 }, { name: 'CENTER', color: 1, visible: true, locked: false, lt: 'CENTER', lw: 0.13 }, { name: 'HIDDEN', color: 4, visible: true, locked: false, lt: 'DASHED', lw: 0.18 }); } },
+    { id: 'metric', unit: 'mm', name: 'Metric template (mm)', desc: 'ISO-25 dimensions, 10 mm grid, Layer 0 + DIMS', fn: (d, S) => { S.dimStyle = 'ISO-25'; S.gridSize = 10; S.snapSize = 10; S.precision = 2; } },
+    { id: 'imperial', unit: 'in', name: 'Machine drawing in inches', desc: '1/8" text, 0.5" grid, 3 decimals, ANSI sheets' },
+    { id: 'ftin', unit: 'ftin', name: 'Building in feet and inches', desc: '5\'-6 1/2" lengths and dimensions, scales such as 1/4" = 1\'-0"' },
+    { id: 'site', unit: 'm', name: 'Site plan in metres', desc: 'Drawn in metres, plotted 1:100, 1:200, 1:500 …' },
+    { id: 'arch', unit: 'mm', name: 'Architectural (mm)', desc: 'Architectural tick dimensions, 100 mm grid, Walls/Dims layers', fn: (d, S) => { S.dimStyle = 'Architectural'; S.gridSize = 100; S.snapSize = 50; S.precision = 0; d.layers.push({ name: 'WALLS', color: 7, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.35 }, { name: 'DIMS', color: 2, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.18 }); } },
+    { id: 'aero', unit: 'mm', name: 'Aerospace / Tooling Drawing', desc: '0.00 mm tolerance precision, Centerlines/Dims/Phantom layers', fn: (d, S) => { S.dimStyle = 'ISO-25'; S.precision = 2; d.layers.push({ name: 'DIMS', color: 2, visible: true, locked: false, lt: 'CONTINUOUS', lw: 0.18 }, { name: 'CENTER', color: 1, visible: true, locked: false, lt: 'CENTER', lw: 0.13 }, { name: 'HIDDEN', color: 4, visible: true, locked: false, lt: 'DASHED', lw: 0.18 }); } },
     { id: '3d', name: '3D Modeling template', desc: 'Switches workspace to 3D Modeling & Right view', ws: '3d', view3d: 'Right' },
   ];
 
@@ -285,6 +287,7 @@ const CadoraUX = (() => {
             <button class="btn primary" id="stOpen">Open Drawing…</button>
             <button class="btn" id="stNewDef">+ New Drawing</button>
             <button class="btn" id="stBack">Return to Drawing</button>
+            <label class="st-unit">New drawings in <select id="stUnit">${Object.entries(Units.KINDS).map(([k, q]) => `<option value="${k}" ${k === W().S.newUnit ? 'selected' : ''}>${q.name}</option>`).join('')}</select></label>
           </div>
           <nav class="st-nav" aria-label="Start navigation">
             <button type="button" class="st-nav-item on" data-stscroll="stSecHow">How to Start</button>
@@ -335,6 +338,7 @@ const CadoraUX = (() => {
       </div>`;
     if (window.ModelViews) ModelViews.bindCards(el, closeStartTab);
     $('#stBack').onclick = closeStartTab;
+    $('#stUnit').onchange = (ev) => { W().S.newUnit = ev.target.value; I().saveSettings(); };
     $('#stNewDef').onclick = () => { closeStartTab(); W().newDrawing(); };
     $('#stOpen').onclick = () => { closeStartTab(); W().startCommand('OPEN'); };
     el.querySelectorAll('[data-stscroll]').forEach((b) => {
@@ -362,7 +366,7 @@ const CadoraUX = (() => {
     const t = TEMPLATES.find((x) => x.id === tplId);
     if (!t) return;
     closeStartTab();
-    W().newDrawing();
+    W().newDrawing(t.unit);
     if (t.fn) t.fn(W().doc, W().S);
     if (t.ws && I().setWorkspace) I().setWorkspace(t.ws);
     if (t.view3d && window.View3D) setTimeout(() => { if (View3D.split) { View3D.solidView(); View3D.fitViews(); return; } View3D.setView(t.view3d); View3D.setStyle('Shaded with edges'); W().zoomExtents(); }, 30);
@@ -639,9 +643,7 @@ const CadoraUX = (() => {
     if (ban) ban.hidden = !traceActive;
     if (traceActive) {
       prevTraceLayer = w.doc.currentLayer;
-      if (!w.api.layerExists('TRACE')) {
-        w.doc.layers.push(w.newLayer('TRACE', 4));
-      }
+      if (!w.api.layerExists('TRACE')) w.api.addLayer('TRACE', 4);      // (a change of the command: U takes the layer away again)
       w.doc.currentLayer = 'TRACE';
       w.log('Trace paper overlay active (drawing on layer TRACE).', 'muted');
     } else {

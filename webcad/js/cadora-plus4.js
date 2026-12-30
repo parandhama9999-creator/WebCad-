@@ -12,13 +12,7 @@
   const f = (v) => Ent.fmt(v);
   const sel = function* (api, prompt) { return yield* Commands.selectObjects(api, prompt); };
   const keep = (src) => { const o = {}; for (const k of ['layer', 'color', 'lt', 'lw', 'material', 'trueColor', 'name']) if (src && src[k] != null) o[k] = src[k]; return o; };
-  function* waitFor(promise) {
-    let done = false, val, err;
-    promise.then((v) => { done = true; val = v; W()._int.step('__ready'); }, (e) => { done = true; err = e; W()._int.step('__ready'); });
-    while (!done) yield req('keyword', 'Working…', { options: [] });
-    if (err) throw err;
-    return val;
-  }
+  const waitFor = (promise) => Commands.waitFor(promise);
   function* kernelReady(api) {
     if (!window.Kernel) { api.log('The 3D kernel is not available.'); return false; }
     if (!Kernel.ok()) { api.log('Loading the 3D kernel…', 'muted'); yield* waitFor(Kernel.load()); }

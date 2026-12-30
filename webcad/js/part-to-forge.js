@@ -415,17 +415,17 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       add.push({ type: 'text', layer, x: x - wide / 2, y: 6, h: 2.5, rot: 0, text: `${s.station}: ${s.name}` }, { type: 'text', layer, x: x - wide / 2, y: 2, h: 2.5, rot: 0, text: s.segs.map((g, n) => (s.cone && !n ? `%%c${s.cone.big}/${s.cone.small}x${s.cone.h}` : `%%c${g.d.toFixed(1)}x${g.l.toFixed(1)}`)).join(' + ') });
       x += Math.max(wide, 45) + 25;
     }
-    w.recordChange(() => { for (const e of add) w.api.add(e); });      // one step for undo
+    w.recordChange(() => { for (const e of Ent.sized(add)) w.api.add(e); });      // one step for undo
     if (w.log) w.log(`Drew ${lastRes.best.stages.length} optimized forging stages in 2D.`);
   }
 
   function drawTools() {
     const w = W(), FT = getFT(); if (!w || !w.doc || !lastRes || !lastRes.best || !FT || typeof Ent === 'undefined') return;
     let low = 0; for (const e of w.doc.entities) { const b = Ent.bbox(e); if (b && Number.isFinite(b.y1)) low = Math.min(low, b.y1); }
-    const list = FT.tools(lastRes), add = FT.draw(list, 0, low - 60);
+    const list = FT.tools(lastRes), k = 1 / Ent.mm(), add = Ent.sized(FT.draw(list, 0, low / k - 60));
     w.recordChange(() => {
       const doc = w.doc, need = (n, c, lt) => { if (!w.api.layerExists(n)) w.api.allLayers().push({ ...w.newLayer(n, c), ...(lt ? { lt } : {}) }); }; need('INSERT', 4); need('RING', 8); need('CENTER', 1, 'CENTER'); need('DIMS', 3);
-      if (!doc.dimStyles.FORGE) doc.dimStyles = { ...doc.dimStyles, FORGE: { ...(doc.dimStyles['ISO-25'] || doc.dimStyles.Standard), txt: 2.5, asz: 2.5, exo: 0.8, exe: 1.25, dec: 2, scale: 1, lfac: 1, zsup: 'trail', anno: false } };
+      if (!doc.dimStyles.FORGE) doc.dimStyles = { ...doc.dimStyles, FORGE: { ...(doc.dimStyles['ISO-25'] || doc.dimStyles.Standard), txt: 2.5 * k, asz: 2.5 * k, exo: 0.8 * k, exe: 1.25 * k, dec: k === 1 ? 2 : 4, scale: 1, lfac: 1, zsup: 'trail', anno: false } };
       for (const e of add) w.api.add(e);
     });
     if (w.log) w.log(`Drew ${list.length} tools with their sizes. They are start values by rules and formulas: check them before making a tool.`);
@@ -488,7 +488,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     body.appendChild(el('div', { class: 'fs-banner warn' }, lastRes.disclaimer));
     body.appendChild(el('div', { class: 'fs-row', style: 'margin-bottom:6px;' }, [
       el('button', { class: 'fs-pri', onclick: () => {
-        const infos = V() && typeof V().solidInfos === 'function' ? V().solidInfos() : [];
+        const infos = V() && typeof V().solidInfos === 'function' ? V().solidInfos().map((q) => ({ ...q, size: q.size.map((v) => v * Ent.mm()) })) : [];
         if (!infos.length) { W() && W().log && W().log('No 3D solids found in viewport.', 'err'); return; }
         const parsed = analyzeSolidInfo(infos[0]);
         if (parsed) { part = { ...part, ...parsed, matKey: part.matKey, maxPressKN: part.maxPressKN, friction: part.friction, processMode: part.processMode, tempC: part.tempC, reviewNote: `Only the outer size ${infos[0].size.map((q) => q.toFixed(1)).join(' × ')} was read${infos.length > 1 ? ' (first solid)' : ''}: head and shank are guesses, correct them. ${parsed.reviewNote}`.trim() }; render(); }
