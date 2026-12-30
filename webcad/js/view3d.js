@@ -1,4 +1,4 @@
-/* Cadora — 3D viewport (three.js): named views, visual styles, ViewCube, orbit/pan/zoom, 3D picking and snapping.
+/* Cadora — 3D viewport (three.js): named views, visual styles, Orientation Cube, orbit/pan/zoom, 3D picking and snapping.
  * The 2D canvas stays in charge in the Top view with the "2D Wireframe" style (AutoCAD's plan view);
  * any other view or visual style switches to this WebGL viewport. Commands keep running through the normal
  * command engine: clicks here are turned into 3D points / selections and fed to it. */
@@ -330,7 +330,7 @@ const View3D = (() => {
     win = null; hoverId = null; hoverEdge = dimTarget = null; snapHit = trackHit = polarHit = null; lastDynPlane = null; gizmoDrag = null; mouse.in = false;
     placeViews(); applyCubeSettings(); updateLabel(); I().render(); return true;
   }
-  /* the view that shows the solid: PDF to 3D, the 3D workspace and the view cube go there and leave Top, Front and Right as they are */
+  /* the view that shows the solid: PDF to 3D, the 3D workspace and the orientation cube go there and leave Top, Front and Right as they are */
   const solidIndex = () => { const l = split.panes.findIndex((p, i) => !isLevel(paneState(i).dir)); return l >= 0 ? l : split.act; };
   const cubeView = () => (split.big != null ? split.big : solidIndex());
   const onCubeView = (fn) => inView(cubeView(), fn);
@@ -1649,7 +1649,7 @@ const View3D = (() => {
     renderer.setScissorTest(false); renderer.autoClear = true;
   }
 
-  /* ---------------- ViewCube (top right) ---------------- */
+  /* ---------------- Orientation Cube (top right) ---------------- */
   function faceTex(label) {
     const cv = document.createElement('canvas'); cv.width = cv.height = 128; const x = cv.getContext('2d');
     x.fillStyle = '#d9dee5'; x.fillRect(0, 0, 128, 128); x.strokeStyle = '#8b96a5'; x.lineWidth = 6; x.strokeRect(3, 3, 122, 122);
@@ -1715,7 +1715,7 @@ const View3D = (() => {
       const d = W().doc, names = Object.keys((d && d.ucsNamed) || {}), cmd = (c) => () => W().submit(c);
       const items = [{ label: d && d.ucs ? 'World' : 'WCS (World)', on: !(d && d.ucs), fn: cmd('UCS:WORLD') }, ...(d && d.ucs ? [{ label: 'Current UCS', on: true, fn: () => {} }] : []), ...names.map((n) => ({ label: n, fn: cmd('UCS') })),
         '-', { label: 'New UCS…', fn: cmd('UCS') }, { label: 'Parallel', on: !st.persp, fn: () => setPersp(false) }, { label: 'Perspective', on: st.persp, fn: () => setPersp(true) },
-        '-', { label: 'ViewCube Settings…', fn: openCubeSettings }, { label: 'Set Current View as Home', fn: () => { vcHomeDir = st.dir.clone(); W().log('Home view set.', 'muted'); } }, { label: 'Reset to Default Home', fn: () => { vcHomeDir = null; } }];
+        '-', { label: 'Orientation Cube Settings…', fn: openCubeSettings }, { label: 'Set Current View as Home', fn: () => { vcHomeDir = st.dir.clone(); W().log('Home view set.', 'muted'); } }, { label: 'Reset to Default Home', fn: () => { vcHomeDir = null; } }];
       popAt(vcWcs, items);
     };
     let drag = null;
@@ -1764,14 +1764,14 @@ const View3D = (() => {
     const c = cubeSet();
     m = document.createElement('div'); m.id = 'dlgVcSet'; m.className = 'palette dialog';
     const sel = (id, opts, v) => `<select id="${id}">${opts.map(([k, n]) => `<option value="${k}"${k === v ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
-    m.innerHTML = `<div class="pal-head"><span>ViewCube Settings</span><button class="pal-close">×</button></div><div class="pal-body">
-      <label><input type="checkbox" id="vcsShow"${W().S.viewCube !== false ? ' checked' : ''}> Show the ViewCube</label>
+    m.innerHTML = `<div class="pal-head"><span>Orientation Cube Settings</span><button class="pal-close">×</button></div><div class="pal-body">
+      <label><input type="checkbox" id="vcsShow"${W().S.viewCube !== false ? ' checked' : ''}> Show the Orientation Cube</label>
       <label>On-screen position ${sel('vcsPos', [['tr', 'Top Right'], ['tl', 'Top Left'], ['br', 'Bottom Right'], ['bl', 'Bottom Left']], c.pos)}</label>
-      <label>ViewCube size ${sel('vcsSize', [['auto', 'Automatic'], ['tiny', 'Tiny'], ['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], c.size)}</label>
+      <label>Orientation Cube size ${sel('vcsSize', [['auto', 'Automatic'], ['tiny', 'Tiny'], ['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], c.size)}</label>
       <label>Inactive opacity <input type="range" id="vcsOp" min="0" max="100" value="${c.opacity}"> <span id="vcsOpV">${c.opacity}%</span></label>
       <label><input type="checkbox" id="vcsFit"${c.fit ? ' checked' : ''}> Fit to view on view change</label>
       <label><input type="checkbox" id="vcsSnap"${c.snap ? ' checked' : ''}> Snap to the closest view when dragging</label>
-      <label><input type="checkbox" id="vcsCompass"${c.compass ? ' checked' : ''}> Show the compass below the ViewCube</label>
+      <label><input type="checkbox" id="vcsCompass"${c.compass ? ' checked' : ''}> Show the compass below the Orientation Cube</label>
       <label><input type="checkbox" id="vcsWcs"${c.wcs ? ' checked' : ''}> Show the coordinate-system button</label>
       <div class="dlg-buttons"><button class="btn" id="vcsReset">Restore Defaults</button><button class="btn primary" id="vcsOk">OK</button></div></div>`;
     document.body.appendChild(m); m.hidden = false;
@@ -3136,8 +3136,8 @@ const View3D = (() => {
     sp[0].onclick = () => pop(sp[0], [
       { label: 'Parallel', on: !st.persp, fn: () => setPersp(false) }, { label: 'Perspective', on: st.persp, fn: () => setPersp(true) },
       '-',
-      { label: 'ViewCube', on: S().viewCube !== false, fn: toggleCube },
-      { label: 'ViewCube Settings…', fn: openCubeSettings },
+      { label: 'Orientation Cube', on: S().viewCube !== false, fn: toggleCube },
+      { label: 'Orientation Cube Settings…', fn: openCubeSettings },
       { label: 'Navigation Bar', on: S().navBar !== false, fn: cmd('NAVBAR') },
       { label: 'UCS Icon', on: S().ucsIcon !== false, fn: cmd('UCSICON') },
       '-',
@@ -3162,7 +3162,7 @@ const View3D = (() => {
       { label: 'Standard Quality', on: st.quality === 'standard', fn: () => setQuality('standard') },
     ]);
   }
-  /* programmatic navigation for the steering wheel (pixel deltas) */
+  /* programmatic navigation for the navigation wheel (pixel deltas) */
   function navPan(dx, dy) {
     if (!enter3D()) return; beginInteract();
     const k = 2 * st.halfH / Math.max(1, rects().cv.height);
@@ -3195,7 +3195,7 @@ const View3D = (() => {
   function setOrbit(on) { if (!enter3D()) return; if (on && !active()) setView(DEFAULT_VIEW); st.orbit = !!on; canvas.style.cursor = on ? 'grab' : ''; I().render(); }
   function toggleCube() {
     W().S.viewCube = W().S.viewCube === false;
-    W().log(`<ViewCube ${W().S.viewCube ? 'on' : 'off'}>`, 'muted');
+    W().log(`<Orientation Cube ${W().S.viewCube ? 'on' : 'off'}>`, 'muted');
     if (W()._int && W()._int.saveSettings) W()._int.saveSettings();
     syncVisibility();
   }

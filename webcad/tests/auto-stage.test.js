@@ -1,0 +1,29 @@
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
+/* AUTOSTAGE without the app (js/auto-stage.js): threads and materials found in the texts of a drawing, the right body out of several, refusals with a
+ * reason, and the whole way from a solid to a plan. Run with: node webcad/tests/auto-stage.test.js */
+'use strict';
+const fs = require('fs'), path = require('path'), vm = require('vm');
+vm.runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'csg.js'), 'utf8') + '\n;globalThis.__csg = CSG3;', { filename: 'csg.js' });
+const A = require('../js/auto-stage.js'), PTF = require('../js/part-to-forge.js'), SS = require('../js/stage-sheet.js');
+let bad = 0, n = 0; const eq = (name, a, b) => { n++; if (JSON.stringify(a) !== JSON.stringify(b)) { bad++; console.log(`FAIL ${name}: ${JSON.stringify(a)} instead of ${JSON.stringify(b)}`); } }, ok = (name, v, more = '') => { n++; if (!v) { bad++; console.log(`FAIL ${name}  ${more}`); } };
+/* threads in the texts of drawings */
+for (const [t, want] of [['M10', ['M10']], ['THREAD M8 x 1.25 - 6g', ['M8']], ['M10×1.25', ['M10x1.25']], ['M10X25', ['M10']], ['M12 X 80 LG', ['M12']], ['3/8-16 UNC-2A', ['3/8-16 UNC']], ['1/4" - 20 UNC', ['1/4-20 UNC']], ['5/8-18 UNF THREAD ROLLED', ['5/8-18 UNF']], ['M6 AND M8', ['M6', 'M8']], ['ITEM 10, SHEET 1/1', []], ['Ø10.5', []], ['M10.123', []], ['AM10', []], ['MATL M2 TOOL', ['M2']], ['', []]]) eq(`thread in "${t}"`, A.threadsIn([t]).map((q) => q.name), want);
+eq('the same thread twice counts once', A.threadsIn(['M10', 'M10 x 1.5']).length, 1);
+/* materials: only when one stands there */
+for (const [t, want] of [['MATL: SAE 1018', 'C1018'], ['MATERIAL - STAINLESS STEEL 304', 'SS304'], ['SS 316L', 'SS316L'], ['AISI 4140 STEEL', 'AISI4140'], ['MATERIAL: LOW CARBON STEEL 1010', 'C1010'], ['10B21 WIRE', '10B21'], ['SCM435', 'SCM435'], ['34CrMo4', 'SCM435'], ['Ti-6Al-4V', 'Ti6Al4V'], ['6061-T6', 'Al6061T6'], ['DRAWING NO 1018', ''], ['PART 304-22', ''], ['SAE 1018 OR SAE 1022', ''], ['', '']]) eq(`material in "${t}"`, A.materialIn([t]), want);
+ok('every material that can be found is known to the plan', ['C1006', 'C1010', 'C1018', 'C1022', 'C1035', 'C1045', 'AISI4140', 'AISI4135', 'AISI4340', 'AISI8620', '10B21', 'SCM435', 'SS304', 'SS316L', 'SS430', 'A286', 'Ti6Al4V', 'Al2024T4', 'Al6061T6', 'Al1100'].every((k) => PTF.sanitizePart({ matKey: k }).matKey === k));
+
+/* parts: head up, sizes made up for this test */
+const TAU = 2 * Math.PI, lathe = (pts, N = 96) => { const v = [], t = [], rows = pts.map(([r, z]) => { if (r < 1e-9) { v.push(0, 0, z); return [v.length / 3 - 1]; } const s = v.length / 3; for (let i = 0; i < N; i++) v.push(r * Math.cos((TAU * i) / N), r * Math.sin((TAU * i) / N), z); return Array.from({ length: N }, (_, i) => s + i); });
+  for (let k = 0; k < rows.length - 1; k++) for (let i = 0; i < N; i++) { const j = (i + 1) % N, a = rows[k], b = rows[k + 1]; if (a.length === 1 && b.length === 1) continue; if (a.length === 1) t.push(a[0], b[j], b[i]); else if (b.length === 1) t.push(a[i], a[j], b[0]); else t.push(a[i], a[j], b[j], a[i], b[j], b[i]); } return { v, t }; };
+const pin = (D, H, d, L) => lathe([[0, 0], [d / 2, 0], [d / 2, L], [D / 2, L], [D / 2, L + H], [0, L + H]]), move = (m, x) => ({ v: m.v.map((q, i) => (i % 3 ? q : q + x)), t: m.t }), f = Math.sin(TAU / 96) / (TAU / 96);
+{
+  const a = pin(15, 5, 8, 26), r = A.pick([{ mesh: a, name: 'Demo pin' }], ['M8', 'MATL SAE 1018', 'ALL OVER 0.8']); ok('pin is read', r.ok, r.why); eq('name, thread, material', [r.name, r.thread.name, r.thread.from, r.material], ['Demo pin', 'M8', 'text', 'C1018']); ok('it says that the material comes from a text', r.notes.some((q) => /material.*text.*check/i.test(q)));
+  const w = A.words(r.h); ok('sizes in words', /^Head: round Ø(15|14\.9\d), 5 high$/.test(w[0]) && /Ø(8|7\.9\d) × 26/.test(w[1]) && /Length 31 mm/.test(w[2]), w.join(' / ')); ok('volume of the words', Math.abs(r.h.volume - f * Math.PI * (7.5 ** 2 * 5 + 16 * 26)) < 0.5, String(r.h.volume));
+  const none = A.pick([{ mesh: a, name: 'q' }], []); eq('without a text a thread is only a question', [none.thread.name, none.thread.maybe], [undefined, 'M8']); const other = A.pick([{ mesh: a, name: 'q' }], ['M5']); ok('a thread that does not fit the shank is not taken', other.thread.name === undefined);
+  /* on to the plan and its sheets */
+  const plan = PTF.optimizeForging({ ...r.h.part, name: r.name, matKey: r.material, thread: '', maxPressKN: 1500 }), net = f * Math.PI * (7.5 ** 2 * 5 + 16 * 26), cut = (Math.PI / 4) * plan.best.dWire ** 2 * plan.best.lBlank; ok('the wire has the metal of the solid, with 2 % more for the head', Math.abs(cut / (net + 0.02 * f * Math.PI * 7.5 ** 2 * 5) - 1) < 0.004, `${cut} for ${net}`); ok('sheets can be drawn', [SS.sequence, SS.layout, SS.details].every((q) => q(plan).ents.length > 10));
+}
+{ const small = pin(9, 3, 5, 12), large = move(pin(18, 7, 10, 40), 60), ring = move(lathe([[12, 0], [30, 0], [30, 20], [12, 20], [12, 0]]), 200), r = A.pick([{ mesh: small, name: 'small' }, { mesh: ring, name: 'ring' }, { mesh: large, name: 'large' }], []); eq('of several solids the largest headed one', [r.ok, r.name], [true, 'large']); ok('and it says so', r.notes.some((q) => /^3 solids/.test(q))); const no = A.pick([{ mesh: ring, name: 'ring' }], []); ok('a ring is refused with a reason', no.ok === false && no.why.length > 20, no.why); }
+{ const none = A.pick([], []); ok('nothing to read', none.ok === false && !!none.why); const broken = A.pick([{ mesh: { v: [0, 0, 0, 1, 0, 0, 0, 1, 0], t: [0, 1, 2] }, name: 'x' }], []); ok('a single triangle is no part', broken.ok === false && !!broken.why, broken.why); ok('no crash without texts', A.pick([{ mesh: pin(12, 4, 6, 15), name: 'y' }]).ok); }
+console.log(bad ? `${bad} of ${n} FAILED` : `auto-stage: ${n} checks passed`); process.exit(bad ? 1 : 0);

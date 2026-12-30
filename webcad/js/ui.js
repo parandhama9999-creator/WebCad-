@@ -220,6 +220,7 @@ const UI = (() => {
     fpunch: '<path d="M5 2h10v4h-2v12H7V6H5z"/><path class="a" d="M8 15h4v3H8z"/>',
     fext: '<path d="M3 3h4v6l2 2v6H3zM17 3h-4v6l-2 2v6h6z"/><path class="a" d="M10 1v18"/>',
     fpin: '<path d="M6 2h8v3h-2v13H8V5H6z"/><path class="a" d="M10 1v18"/>',
+    fauto: '<path d="M1 20h22M3 20V7h2v13M9 20v-8H7.5V8h5v4H11v8M16 20v-9h-2.5V7h8v4H19v9"/><path class="a" d="M2 3h16M16 1l2.5 2L16 5"/>',
     fupset: '<path d="M2 18V6h3v12M8 18V9h3v9M14 18v-6h5v6"/><path class="a" d="M2 4h3M8 7h3M14 10h5"/>',
     fstudio: '<rect x="3" y="2" width="14" height="4" rx="1"/><path d="M5 18v-5h10v5M2 18h16"/><path class="a" d="M7 9h6l1.5 4h-9z"/><path class="a" d="M10 6v3"/>',
     flib: '<rect x="2" y="3" width="7" height="6" rx="1"/><rect x="11" y="3" width="7" height="6" rx="1"/><rect x="2" y="11" width="7" height="6" rx="1"/><path class="a" d="M14.5 11v6M11.5 14h6"/>',
@@ -613,7 +614,7 @@ const UI = (() => {
       ] },
       { name: 'Viewport Tools', items: [
         L('UCSICON', 'UCS\nIcon', 'ucs', 'Shows or hides the UCS icon.'),
-        L('NAVVCUBE', 'View\nCube', 'viewcube', 'Shows or hides the view cube.'),
+        L('NAVVCUBE', 'Orient.\nCube', 'viewcube', 'Shows or hides the orientation cube.'),
         L('NAVBAR', 'Navigation\nBar', 'navbar', 'Shows or hides the navigation bar.'),
       ] },
       { name: 'Model Viewports', items: [
@@ -683,7 +684,7 @@ const UI = (() => {
       ] },
       { name: 'Sketch & Features', items: [
         L('SKETCHMODE', 'Sketch', 'line', 'Starts a sketch on the Front, Top or Right plane. Draw with the 2D commands, then Finish Sketch.'),
-        { t: 'col', items: [S('FINISHSKETCH', 'Finish Sketch', 'region', 'Finishes the sketch and keeps it in the Feature Manager.'), S('EDITSKETCH', 'Edit Sketch', 'pedit', 'Reopens a finished sketch.'), S('DISCARDSKETCH', 'Discard', 'erase', 'Throws away the sketch in progress.')] },
+        { t: 'col', items: [S('FINISHSKETCH', 'Finish Sketch', 'region', 'Finishes the sketch and keeps it in the Feature Tree.'), S('EDITSKETCH', 'Edit Sketch', 'pedit', 'Reopens a finished sketch.'), S('DISCARDSKETCH', 'Discard', 'erase', 'Throws away the sketch in progress.')] },
         L('SKETCHFACE', 'Sketch on\nFace', 'rect', 'Starts a sketch on a flat face of a solid. Click the face in a 3D view.'),
         L('FEATUREMGR', 'Feature\nManager', 'props', 'Shows the tree of planes, sketches and solid bodies with their features. Change a value there and the solid is rebuilt.'),
         L('APPEARANCE', 'Appearance', 'm3mass', 'Opens the material library: pick a material, colour and finish for the selected solids.'),
@@ -728,7 +729,7 @@ const UI = (() => {
       { name: 'Fasteners', items: [L('THREAD', 'Thread', 'mthread', 'Screw threads after the standard: metric, UNC, UNF, BSW, BSF. In 3D click a rod, a hole or a flat face of a solid; in 2D click a circle, or the start and the end of the thread.'), L('FL_SCREWS', 'Bolts &\nScrews', 'fbolt', 'Screw / bolt builder (any head, drive, shank, point), hex bolts, cap screws, set screws, machine and tapping screws.'), L('FL_NUTS', 'Nuts', 'fnut', 'Hex, lock (nylon / all-metal), flange, castle, cap, square, weld, wheel, anchor and rivet nuts.'), L('FL_WASHERS', 'Washers', 'fwasher', 'Plain, spring, wave, tooth, disc spring, wedge-lock and tab washers.'), L('FL_RIVETS', 'Rivets', 'frivet', 'Solid rivets (MS20470, MS20426…), blind rivets and structural blind rivets.'), L('FL_PINS', 'Pins &\nRings', 'fpin', 'Dowel, spring, clevis and cotter pins; DIN 471 / 472 retaining rings.'), L('FL_INSERTS', 'Inserts &\nStuds', 'fcsk', 'Helical coil and key-locking inserts, studs and threaded rod.')] },
       { name: 'Industry', items: [L('FL_AERO', 'Aerospace', 'fshcs', 'MS solid rivets, threaded pins and frangible collars (Hi-Lok style), lockbolts, structural blind rivets, AN and NAS 12-point bolts, anchor nuts, inserts.'), L('FL_AUTO', 'Automotive', 'fbolt', 'Flange bolts, wheel bolts / nuts / studs, banjo bolts, U-bolts, weld nuts, lock nuts.')] },
       { name: 'Tooling', items: [L('HEADDIE', 'Heading\nDie', 'fdie', 'Heading die insert in half section.'), L('HEADPUNCH', 'Heading\nPunch', 'fpunch', 'Heading punch with head cavity.'), L('EXTDIE', 'Extrusion\nDie', 'fext', 'Forward extrusion die with reduction check.'), L('KOPIN', 'Knock-out\nPin', 'fpin', 'Knock-out / ejector pin.')] },
-      { name: 'Cold Forming', items: [L('UPSETPLAN', 'Upset\nPlanner', 'fupset', 'Blank length, upset ratio and number of blows for a headed part, drawn stage by stage.'), L('PARTTOFORGE', 'Part to\nForge', 'fdie', 'Optimizes wire Ø, cut blank length, preform sequence and shrink-fit die tooling from a final 3D part.'), L('FORMINGSTUDIO', 'Forming\nStudio', 'fstudio', 'Analytical cold-forming studio: billet & material curves, dies/punch mold setup, 2D forming view, press loads and reports.')] },
+      { name: 'Cold Forming', items: [L('AUTOSTAGE', 'Auto\nStages', 'fauto', 'From the finished part (STEP file, PDF drawing or a selected solid) to the forging sequence: wire, blows, stage drawings, tool drawings, and every blow pressed by calculation.'), L('UPSETPLAN', 'Upset\nPlanner', 'fupset', 'Blank length, upset ratio and number of blows for a headed part, drawn stage by stage.'), L('PARTTOFORGE', 'Part to\nForge', 'fdie', 'Proposes wire Ø, cut length, blows and shrink-fit dies for a headed part, draws the stages and tools, and presses every blow by calculation.'), L('FORMINGSTUDIO', 'Forming\nStudio', 'fstudio', 'Analytical cold-forming studio: billet & material curves, dies/punch mold setup, 2D forming view, press loads and reports.')] },
       { name: 'Library', items: [L('FASTLIB', 'Library &\nBatch', 'flib', 'All parts, batch size ranges, drawing sheets and editable size tables.'), L('AUTOMATION', 'Automation\nEditor', 'script', 'Use cad.part(...) in scripts to generate parts.')] },
     ] },
     { tab: 'Disciplines', panels: [
@@ -885,7 +886,7 @@ const UI = (() => {
     visualize.panels.splice(2, 0, { name: 'Lights', items: [{ t: 'col', items: [S('LIGHT', 'Point', 'm3sphere', 'Adds a point light.'), S('SPOTLIGHT', 'Spot', 'm3sphere', 'Adds a spot light with a cone.'), S('DISTANTLIGHT', 'Distant', 'm3sphere', 'Adds a distant (sun-like) light.')] }] },
       { name: 'Navigate', items: [{ t: 'col', items: [S('CONSTRAINEDORBIT', 'Constrained Orbit', 'v3orbit', 'Orbits keeping the vertical axis upright.'), S('CONTINUOUSORBIT', 'Continuous Orbit', 'v3orbit', 'Keeps the model spinning until you stop it.'), S('WALKFLY', 'Walk / Fly', 'v3orbit', 'Moves through the model step by step.')] },
         { t: 'col', items: [S('3DWALK', '3D Walk', 'v3orbit', 'Walk through the 3D scene.'), S('3DFLY', '3D Fly', 'v3orbit', 'Fly freely through the 3D scene.'), S('DVIEW', 'Dynamic View', 'v3iso', 'Dynamic camera/zoom/target view.')] },
-        { t: 'col', items: [S('STEERINGWHEEL', 'Steering Wheel', 'v3orbit', 'Opens the 3D navigation wheel.'), S('VIEWCUBESETTINGS', 'Cube Settings', 'gear', 'ViewCube appearance and behavior.'), S('VPOINT', 'View Point', 'v3iso', 'Sets the view direction from a point or angles.')] },
+        { t: 'col', items: [S('STEERINGWHEEL', 'Navigation Wheel', 'v3orbit', 'Opens the 3D navigation wheel.'), S('VIEWCUBESETTINGS', 'Cube Settings', 'gear', 'Orientation Cube appearance and behavior.'), S('VPOINT', 'View Point', 'v3iso', 'Sets the view direction from a point or angles.')] },
         { t: 'col', items: [S('SHADEMODE', 'Shade Mode', 'vsshade', 'Quickly picks a visual style.'), S('VISUALSTYLES', 'Visual Styles', 'vsshade', 'Manages visual styles.')] }] });
     const at = RIBBON.indexOf(solid);
     RIBBON.splice(at, 1);

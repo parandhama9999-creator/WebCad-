@@ -16,7 +16,7 @@ Cadora's screen follows AutoCAD's layout, so AutoCAD users will know where every
   - Hover over a button for a tooltip that shows the command name and alias.
   - Double-click a tab to minimize the ribbon. On narrow screens the small buttons shrink to icons.
 - **Layers and properties on the ribbon:** a layer drop-down with on/off and lock icons, plus Color, Linetype and Lineweight drop-downs. They change the selected objects, or the defaults for new objects when nothing is selected.
-- **Drawing area:** file tab, viewport label, ViewCube-style direction control, navigation bar (Pan, Zoom Extents/Window/In/Out), UCS icon and crosshair cursor.
+- **Drawing area:** file tab, viewport label, Orientation Cube-style direction control, navigation bar (Pan, Zoom Extents/Window/In/Out), UCS icon and crosshair cursor.
 - **Floating command line:** the prompt shows options as clickable keywords. Typing shows **autocomplete** suggestions, the recent-commands button lists what you used, and F2 shows the history.
 - **Dynamic input:** the prompt, length and angle appear next to the cursor.
 - **Palettes:** a **Properties** palette (Ctrl+1), a **Layer Properties Manager** (LA) and a **Drafting Settings** dialog (DS). You can drag them anywhere.

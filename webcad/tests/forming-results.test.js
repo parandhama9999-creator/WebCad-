@@ -24,7 +24,11 @@ for (const [d, l, red, mu] of [[4, 3.2, 0.8, 0.3], [10, 15, 0.4, 0.1], [10, 15, 
 FS.MATERIALS.TESTBAR = { ...FS.MATERIALS.C1018, key: 'TESTBAR', K: 415, n: 0.18, yieldMPa: 1 };
 const ex = (friction, f, o = {}) => FS.calcStep({ mode: 'extrude', matKey: 'TESTBAR', d0: 25, l0: 75, dExit: 12.5, pushFrac: 1, friction, ...o }, f);
 near('extrusion, sticking container, L 75', ex(0.5, 0.5).diePressureMPa, 3312, 0.005); near('extrusion, sticking container, L 25', ex(0.5, 2 / 3).avgPressureMPa, 1820, 0.005); near('extrusion without friction', ex(0, 0.5).avgPressureMPa, 1074, 0.005);
-say(ex(0.05, 0.5).diePressureMPa > 1074 && ex(0.05, 0.5).diePressureMPa < ex(0.1, 0.5).diePressureMPa && ex(0.1, 0.5).diePressureMPa < 3312, 'friction lies between', ''); near('work = force x way without friction', ex(0, 1).workKJ, 1074 * Math.PI * 156.25 * 75 / 1e6, 0.005); delete FS.MATERIALS.TESTBAR;
+say(ex(0.05, 0.5).diePressureMPa > 1074 && ex(0.05, 0.5).diePressureMPa < ex(0.1, 0.5).diePressureMPa && ex(0.1, 0.5).diePressureMPa < 3312, 'friction lies between', ''); near('work = force x way without friction', ex(0, 1).workKJ, 1074 * Math.PI * 156.25 * 75 / 1e6, 0.005);
+/* cold wire instead of a billet: its own formula, only when it is asked for */
+{ const w = (wire, o) => ex(0.1, 0.5, { d0: 10, l0: 40, dExit: 7, wire, ...o }), M = { K: 415, n: 0.18 }; near('free wire', w(0).diePressureMPa, FS.wirePressure(M, 0.1, 10, 7, 0), 1e-9); near('held wire: the load falls as less of it rubs', w(40).avgPressureMPa, FS.wirePressure(M, 0.1, 10, 7, 20), 1e-9); eq('held needs more than free, a billet stays as it was', [w(40).diePressureMPa > w(0).diePressureMPa, w(undefined).diePressureMPa === w(null).diePressureMPa, w(undefined).diePressureMPa > 2 * w(0).diePressureMPa], [true, true, true]);
+  const keep = FS.sanitizeProject({ stages: [{ mode: 'extrude', wire: 0 }, { mode: 'extrude', wire: '12' }, { mode: 'extrude' }, { mode: 'extrude', wire: '' }] }).stages.map((q) => q.wire); eq('a project keeps it', keep, [0, 12, undefined, undefined]); }
+delete FS.MATERIALS.TESTBAR;
 
 /* no metal gets lost, whatever the order of the stages */
 const E = FS.calcMultiStage(FS.defaultProject('extrude')); eq('extrusion: head and shank', E.stages.map((s) => [s.partIn, s.partOut]), [['Ø16.0×34.0', 'Ø16.0×17.0 + Ø12.0×30.2'], ['Ø16.0×17.0 + Ø12.0×30.2', 'Ø21.0×9.9 + Ø12.0×30.2']]);

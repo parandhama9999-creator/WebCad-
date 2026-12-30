@@ -108,14 +108,18 @@ const FeaHead = (() => {
     const R = d / 2, n = (nr + 1) * (nz + 1), P = fill(evenly([[0, 0], [R, 0]], nr), evenly([[R, 0], [R, h]], nz), evenly([[0, h], [R, h]], nr), nr, nz);
     return { nr, nz, planes: angles(layers).map(() => ({ p: P.map((q) => q.slice()), e: new Array(n).fill(eps) })) };
   }
-  /* new even elements in every plane. want: volume to keep; lines(t): faces of the tools at the angle t */
-  function renew(b, size, want, lines) {
+  /* new even elements in every plane. want: volume to keep; lines(t): faces of the tools at the angle t. tail: below this height an extruded shank hangs free:
+   * the small corrections of the volume change its length there. Its diameter was given by the die; made thicker it would rub again */
+  function renew(b, size, want, lines, steep = 1, tail) {
     /* every plane keeps its own share of the metal: there is more of it towards an edge than towards a flat */
     const layers = b.planes.length - 1, th = angles(layers), own = b.planes.map((pl) => ringVol(outline(b, pl))), part = (l) => l.reduce((q, x, j) => q + (j && j < layers ? x : x / 2), 0) / layers, all = want / part(own);
     const shaped = b.planes.map((pl, j) => {
       let o = outline(b, pl); const L = lines(th[j]), zt = o[o.length - 1][1];
       const fix = (q) => q.map((p, i) => { let r = p; for (const l of L) r = outOf(r, l); if (i === 0 || i === q.length - 1) r = [0, r[1]]; return [Math.max(0, r[0]), Math.max(0, r[1])]; }); o = fix(o);
       /* what the soft contact let into the tool goes back to where the surface is free */
+      const hang = tail === undefined ? 0 : (() => { const l = o.filter((q) => q[1] < tail), r = Math.max(0, ...l.map((q) => q[0])), deep = tail - Math.min(tail, ...l.map((q) => q[1])); return deep > 0.4 * r ? Math.PI * r * r * deep : 0; })();
+      if (hang) { const longer = (goal) => { for (let n = 0; n < 12; n++) { const v = ringVol(o), l = o.filter((q) => q[1] < tail), now = Math.max(1e-9, ringVol([...o.filter((q) => q[1] < tail), [0, tail]])), k = 1 + (goal - v) / now; if (!l.length || Math.abs(goal / v - 1) < 1e-6) break; o = o.map(([r, z]) => [r, z < tail ? Math.max(0, tail - (tail - z) * Math.max(0.8, Math.min(1.25, k))) : z]); } return ringVol(o); }; return { grow: longer, line: () => o, v: longer(own[j] * all) }; }
+      if (tail !== undefined) return { grow: () => ringVol(o), line: () => o, v: ringVol(o) };      // nothing hangs yet: the hundredths wait for the shank. A wire made thicker would rub on all of the bore, which it does not in truth
       const grow = (goal) => { for (let n = 0; n < 40; n++) { const v = ringVol(o), k = Math.sqrt(goal / v); if (Math.abs(k - 1) < 1e-5) break; const q = fix(o.map(([r, z]) => [r * k, z])); if ((ringVol(q) - v) * (goal - v) <= 1e-6 * v * Math.abs(goal - v)) break; o = q; } return ringVol(o); };
       return { grow, line: () => o, v: grow(own[j] * all) };
     });
@@ -123,8 +127,8 @@ const FeaHead = (() => {
     for (let n = 0; n < 12; n++) { const k = want / part(shaped.map((q) => q.v)); if (Math.abs(k - 1) < 1e-5) break; for (const q of shaped) { const f = Math.max(0.98, Math.min(1.02, 1 + (k - 1) * 1.5)); q.v = q.grow(q.v * (Math.abs(k - 1) < 1e-3 ? k : f)); } }
     const parts = shaped.map((q) => {
       const o = q.line();
-      /* the corners: where the outline, coming from the axis along the end faces, has turned by 45 degrees */
-      const turn = (i, d) => Math.abs(o[i + d][1] - o[i][1]) > Math.abs(o[i + d][0] - o[i][0]) || (o[i + d][0] - o[i][0]) < 0; let a = 1, c = o.length - 2; while (a < c - 3 && !turn(a, 1)) a++; while (c > a + 3 && !turn(c, -1)) c--;
+      /* the corners: where the outline, coming from the axis along the end faces, has turned by 45 degrees; by 60 in a shaped die, so that a conical seat stays one face */
+      const turn = (i, d) => Math.abs(o[i + d][1] - o[i][1]) > steep * Math.abs(o[i + d][0] - o[i][0]) || (o[i + d][0] - o[i][0]) < 0; let a = 1, c = o.length - 2; while (a < c - 3 && !turn(a, 1)) a++; while (c > a + 3 && !turn(c, -1)) c--;
       return [o.slice(0, a + 1), o.slice(a, c + 1), o.slice(c).reverse()];
     });
     const long = (l) => l.reduce((s, p, i) => (i ? s + Math.hypot(p[0] - l[i - 1][0], p[1] - l[i - 1][1]) : 0), 0), most = (k) => Math.max(...parts.map((q) => long(q[k])));
@@ -208,11 +212,11 @@ const FeaHead = (() => {
    * job: { matKey, friction, mesh, outer, die: outline of the die [r, z] from the axis outwards when it is not flat, own: the step of flow-solver.js in place of CalculiX }. Answers { body, force: [[way, kN]…], reached (0…1), steps } */
   const metal = (key) => { const row = Mats.get(key), base = Mats.flowRow(key); return { K: base.K, n: base.n, E: row.E, nu: row.nu }; };
   async function blow(body, punch, depth, gap, job, solve, say = () => {}) {
-    const J = { ...job, mat: job.mat || metal(job.matKey) }, G = MESH[job.mesh] || MESH.coarse, want = volume(body), top = firstTouch(body, punch) + depth, stroke = top - depth - gap, size = G.h * Math.cbrt(want) * 1.0, force = [], frames = [{ way: 0, body }];
+    const J = { ...job, mat: job.mat || metal(job.matKey) }, G = MESH[job.mesh] || MESH.coarse, want = volume(body), top = firstTouch(body, punch) + depth, stroke = top - depth - gap, size = job.size || G.h * Math.cbrt(want), force = [], frames = [{ way: 0, body }];
     const order = job.order || STIFF, used = []; let lead = 0, s = 0, b = body, step = job.own ? 0.03 : 0.05, fails = 0, n = 0, worst = 90; if (!(stroke > 0)) throw new Error('The punch does not touch the metal before it arrives.');
     while (s < stroke - 1e-6 && n < 120 && fails < 6) {
       n++; const z0 = top - depth - s, lines = (t) => [punch(t).map(([r, z]) => [r, z + z0]), job.die || [[0, 0], [job.outer, 0]]];
-      const now = renew(b, size * (fails % 2 ? 0.93 : 1), want, lines), high = Math.max(...now.planes[0].p.map((q) => q[1])), left = stroke - s, big = step * high, dz = left <= big * 1.3 ? left : left < 2 * big ? left / 2 : big;
+      const now = renew(b, size * (fails % 2 ? 0.93 : 1), want, lines, job.die ? 1.75 : 1, job.tail), high = Math.max(...now.planes[0].p.map((q) => q[1])), left = stroke - s, big = step * high, dz = left <= big * 1.3 ? left : left < 2 * big ? left / 2 : big;
       let D = null, res = null, done = 0, why = '';
       if (job.own) { const r = await job.own(now, punch, z0, dz, J); if (r && r.time === 1 && r.nodes && sane(r.nodes, high)) { done = 1; res = r; D = { id: numbers(now) }; used.push(J.stiff || 0); } else why = (r && r.why) || 'no result'; } else
       for (const [i, stiff] of order.entries()) {
@@ -226,7 +230,7 @@ const FeaHead = (() => {
       b = next; for (const [t, kN] of res.force) if (t <= done + 1e-6) force.push([s + t * dz, kN * COPIES]); s += done * dz; frames.push({ way: s, body: b }); worst = skew(b); fails = 0; step = done > 0.999 ? Math.min(job.own ? 0.035 : 0.06, step * 1.25) : Math.max(0.008, step * 0.6);
       say({ way: s / stroke, force: force.length ? force[force.length - 1][1] : 0, elements: now.nr * now.nz * (now.planes.length - 1), skew: worst, steps: n });
     }
-    const last = renew(b, size, want, (t) => [punch(t).map(([r, z]) => [r, z + top - depth - s]), job.die || [[0, 0], [job.outer, 0]]]);
+    const last = renew(b, size, want, (t) => [punch(t).map(([r, z]) => [r, z + top - depth - s]), job.die || [[0, 0], [job.outer, 0]]], job.die ? 1.75 : 1, job.tail);
     return { body: last, force, frames, reached: s / stroke, stroke, stiff: used, skew: worst, steps: n, volume: want, peak: force.reduce((m, q) => Math.max(m, q[1]), 0) };
   }
 

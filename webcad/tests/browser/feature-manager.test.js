@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
-/* Feature Manager, sketch mode and the Appearance panel, in a real browser:
+/* Feature Tree, sketch mode and the Appearance panel, in a real browser:
  * sketch on the Front plane (typed points and the mouse), finish, extrude a rectangle with a circle inside it
  * (the circle becomes a hole), edit the height in the tree and watch the solid rebuild, switch the feature off,
  * apply a material, edit and discard sketches, undo.
@@ -20,7 +20,7 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   const doc = () => ev(() => { const d = window.WebCAD.doc; const so = d.entities.find((x) => x.type === 'solid'); return { types: d.entities.map((e) => e.type), sk: (d.sketches || []).map((s) => ({ n: s.name, k: s.ents.length })), solid: so ? { h: so.feat && so.feat.h, holes: so.feat && so.feat.holes && so.feat.holes.length, src: !!so.srcSketch, mat: so.material, off: so.feat && so.feat.off } : null }; });
 
   await S('FEATUREMGR');
-  check('the Feature Manager opens', await ev(() => !document.getElementById('palFeat').hidden));
+  check('the Feature Tree opens', await ev(() => !document.getElementById('palFeat').hidden));
   check('it lists the three planes and the origin', (await page.locator('#palFeat .fm-row:has-text("Plane")').count()) === 3);
 
   await S('SKETCHMODE'); await S('Front'); await S('0');

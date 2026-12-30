@@ -326,7 +326,7 @@
           if (opt(d) === 'Total') { const t = yield req('distance', `Specify the distance between the first and last level <${f(d0 * (N - 1))}>`, { default: d0 * (N - 1) }); if (!num(t)) continue; dd = N > 1 ? t / (N - 1) : d0; }
           if (!num(dd)) continue;
           apply({ levels: N, dz: dd });
-          if (N > 1) api.log('Levels are stacked along Z: see them in a 3D view (View cube or VIEW → SE Isometric).');
+          if (N > 1) api.log('Levels are stacked along Z: see them in a 3D view (Orientation cube or VIEW → SE Isometric).');
           continue;
         }
         if (a.kind === 'polar') {

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
 /* The productivity module (cadora-ux.js) is live: Smart DIM, Quick Measure, Count palette, Activity
  * Insights, Trace, Start tab, selection cycling and the hover grip menu — without taking over
- * standard names (SC stays SCALE, COUNT stays the command-line count) or the ViewCube Home button.
+ * standard names (SC stays SCALE, COUNT stays the command-line count) or the Orientation Cube Home button.
  * Run with: node webcad/tests/browser/cadora-ux.test.js */
 'use strict';
 const { chromium } = require('playwright'); const fs = require('fs'); const path = require('path');
@@ -131,12 +131,12 @@ const near = (a, b, t = 1e-3) => Math.abs(a - b) < t;
     check('undo removes it again', await ev(() => window.WebCAD.doc.entities.find((x) => x.type === 'pline').pts.length === 3));
   }
 
-  /* ViewCube Home keeps zooming to extents in 2D */
+  /* Orientation Cube Home keeps zooming to extents in 2D */
   await page.keyboard.press('Escape');
   const home = await page.$('#viewcube .vc-home');
   if (home) {
     await home.click(); await page.waitForTimeout(200);
-    check('ViewCube Home in 2D stays in 2D', await ev(() => !(window.View3D && View3D.active && View3D.active())));
+    check('Orientation Cube Home in 2D stays in 2D', await ev(() => !(window.View3D && View3D.active && View3D.active())));
   }
 
   check('no page errors', errs.length === 0, errs.join(' | '));

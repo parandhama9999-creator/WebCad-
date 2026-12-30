@@ -237,7 +237,7 @@
     const o = opt(k); if (!o) return;
     if (o === 'List') { api.log(names.length ? names.join(', ') : 'No cameras saved.'); return; }
     const n = String((yield req('string', 'Camera name', { default: `Camera${names.length + 1}` })) || '').trim(); if (!n) return;
-    if (o === 'Save') { if (!window.View3D || !View3D.active()) { api.log('Switch to a 3D view first (VIEWSEISO, or the view cube).'); return; } d.cameras = { ...d.cameras, [n]: View3D.state }; api.markDirty(); api.log(`Camera "${n}" saved.`); return; }
+    if (o === 'Save') { if (!window.View3D || !View3D.active()) { api.log('Switch to a 3D view first (VIEWSEISO, or the orientation cube).'); return; } d.cameras = { ...d.cameras, [n]: View3D.state }; api.markDirty(); api.log(`Camera "${n}" saved.`); return; }
     const key = names.find((x) => x.toUpperCase() === n.toUpperCase()); if (!key) { api.log(`Camera "${n}" not found.`); return; }
     if (o === 'Delete') { const c = { ...d.cameras }; delete c[key]; d.cameras = c; api.markDirty(); api.log(`Camera "${key}" deleted.`); return; }
     const st = d.cameras[key];

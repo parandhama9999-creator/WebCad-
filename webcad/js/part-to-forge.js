@@ -73,12 +73,31 @@ const PartToForge = (() => {
     friction: 0.10,
   };
 
+  /* the shank from the head to the tip: [{ d, l }]. A thread takes its place at the tip with the diameter to roll it from; what grows
+   * thicker towards the tip cannot be pushed through a die, so it is planned in the larger size and cut afterwards (undercut) */
+  function shankSteps(r, d, l, tb) {
+    const read = Array.isArray(r.steps) ? r.steps.filter((q) => q && num(q.d, 0) > 0.5 && num(q.l, 0) > 0.05).slice(0, 8).map((q) => ({ d: clamp(num(q.d, 1), 1, 250), l: clamp(num(q.l, 1), 0.05, 800), ...(q.rolled ? { rolled: true } : {}) })) : [], given = read.length > 0;
+    let s = given ? read : [{ d, l }], on = null; const total = s.reduce((m, q) => m + q.l, 0), want = clamp(num(r.threadL, 0), 0, total);
+    if (tb) {
+      if (want > 0 && want < total - 0.05) { let rest = want; const tip = []; while (rest > 1e-6) { const q = s[s.length - 1], n = Math.min(rest, q.l); rest -= n; q.l -= n; if (q.l < 1e-6) s.pop(); tip.unshift(n); } if (!given && s.length) s[0].d = num(r.shankD, 0) > tb.blank ? clamp(num(r.shankD, tb.d), 1, 250) : tb.d; for (const q of s) delete q.rolled; s.push({ d: tb.blank, l: tip.reduce((m, q) => m + q, 0), rolled: true }); }
+      else if (want > 0 || !given) s = [{ d: tb.blank, l: total, rolled: true }];
+      else {      // drawn as a plain cylinder a thread has its outside diameter, that of its blank, or that of its core; a bolt with a grip has it at the tip
+        let i = s.findIndex((q) => q.rolled); const like = (q) => q.d < 1.04 * tb.d && q.d > tb.d - 1.3 * tb.P; if (i < 0) { i = s.map((q) => like(q) && q.l > 1.5 * tb.P).lastIndexOf(true); if (i < 0) i = s.map(like).lastIndexOf(true); if (i < 0) i = s.length - 1; }
+        for (const q of s) delete q.rolled; if (s.length > 1) on = { d: +s[i].d.toFixed(2), l: +s[i].l.toFixed(1), core: s[i].d < tb.d - 0.9 * tb.P }; s[i].d = tb.blank; s[i].rolled = true;
+      }
+    }
+    const under = []; for (let i = s.length - 2; i >= 0; i--) if (s[i].d < s[i + 1].d - 0.01) { under.push(`Ø${+s[i].d.toFixed(2)} × ${+s[i].l.toFixed(1)}`); s[i] = { ...s[i], d: s[i + 1].d }; }
+    const steps = []; for (const q of s) { const m = steps[steps.length - 1]; if (m && Math.abs(m.d - q.d) < 0.03 && !m.rolled === !q.rolled) m.l += q.l; else steps.push({ ...q }); } return { steps: steps.map((q) => ({ d: +q.d.toFixed(3), l: +q.l.toFixed(3), ...(q.rolled ? { rolled: true } : {}) })), undercut: under.reverse(), threadOn: on };
+  }
+  /* outline of a round head from the reader: [[r, z]...] from the seat to the top */
+  const headLine = (o) => (Array.isArray(o) && o.length > 1 && o.length < 400 && o.every((q) => Array.isArray(q) && q.length === 2 && q.every((x) => Number.isFinite(x) && x >= 0 && x < 500)) ? o.map((q) => q.slice()) : null);
+
   function sanitizePart(raw) {
     const r = raw || {};
     const processMode = ['closed', 'warm', 'open_flash'].includes(r.processMode) ? r.processMode : 'closed';
     const headShape = r.headShape === 'hex' ? 'hex' : 'round';
     const thread = String(r.thread || '').trim().slice(0, 24), tb = threadBlank(thread);
-    const shankD = clamp(tb ? tb.blank : num(r.shankD, 12), 1, 250);      // a thread says from which diameter it is rolled
+    const { steps, undercut, threadOn } = shankSteps(r, clamp(tb ? tb.blank : num(r.shankD, 12), 1, 250), clamp(num(r.shankL, 35), 0, 800), tb), shankD = steps[0].d;      // a thread says from which diameter it is rolled
     const headD = clamp(num(r.headD, Math.max(shankD * 1.4, 14)), shankD * 0.5, 400);
     const flangeD = clamp(num(r.flangeD, 0), 0, 500);
     const flangeH = flangeD > 0 ? clamp(num(r.flangeH, 0), 0, 120) : 0;
@@ -93,8 +112,12 @@ const PartToForge = (() => {
       flangeConeDeg: flangeD > headD ? clamp(num(r.flangeConeDeg, 0), 0, 45) : 0,
       thread,
       shankD,
-      shankL: clamp(num(r.shankL, 35), 0, 800),
+      shankL: +steps.reduce((m, q) => m + q.l, 0).toFixed(3),
+      steps, undercut, threadOn, threadL: tb ? clamp(num(r.threadL, 0), 0, 800) : 0,
+      headVolMm3: clamp(num(r.headVolMm3, 0), 0, 5e7),      // what was measured in the 3D solid; 0: from the sizes
+      outline: headShape === 'round' ? headLine(r.outline) : null,
       recessVolMm3: clamp(num(r.recessVolMm3, 0), 0, 5e6),
+      recess: r.recess && num(r.recessVolMm3, 0) > 0 ? { kind: ['hex', 'round', 'poly', 'wavy', 'bihex'].includes(r.recess.kind) ? r.recess.kind : 'other', n: clamp(Math.round(num(r.recess.n, 0)), 0, 60), af: clamp(num(r.recess.af, 0), 0, 250), d: clamp(num(r.recess.d, 1), 0.2, 250), depth: clamp(num(r.recess.depth, 1), 0.1, 400) } : null,
       processMode,
       tempC: processMode === 'warm' ? clamp(num(r.tempC, 650), 250, 1150) : clamp(num(r.tempC, 20), -40, 250),
       maxPressKN: clamp(num(r.maxPressKN, 1200), 20, 50000),
@@ -122,13 +145,12 @@ const PartToForge = (() => {
     const p = sanitizePart(spec);
     const hexArea = (Math.sqrt(3) / 2) * p.headD * p.headD;
     const cylArea = Math.PI * (p.headD * 0.5) ** 2;
-    const vHead = (p.headShape === 'hex' ? hexArea : cylArea) * p.headH;
     const vFlange = (p.flangeD > 0 ? Math.PI * (p.flangeD * 0.5) ** 2 * p.flangeH : 0) + coneOutside(p);
-    const vShank = Math.PI * (p.shankD * 0.5) ** 2 * p.shankL;
+    const vHead = p.headVolMm3 > 0 ? Math.max(1, p.headVolMm3 + p.recessVolMm3 - vFlange) : (p.headShape === 'hex' ? hexArea : cylArea) * p.headH;
+    const vShank = p.steps.reduce((m, q) => m + Math.PI * (q.d / 2) ** 2 * q.l, 0);
     const vNet = Math.max(10, vHead + vFlange + vShank - p.recessVolMm3);
     const flashPct = p.processMode === 'open_flash' ? 0.10 : p.processMode === 'warm' ? 0.04 : 0.02;
-    const vGross = vNet * (1 + flashPct);
-    const vHeadTotal = Math.max(1, vHead + vFlange - p.recessVolMm3 * 0.7);
+    const vHeadTotal = Math.max(1, vHead + vFlange - p.recessVolMm3), vGross = vNet + flashPct * (p.processMode === 'closed' ? vHeadTotal : vNet);      // in closed dies the surplus is for the head alone: 2 % of a long shank would be far too much for a small head
     const acrossCorners = p.headShape === 'hex' ? +(p.headD * 2 / Math.sqrt(3)).toFixed(2) : p.headD;
     const equivHeadD = p.headShape === 'hex' ? +Math.sqrt((4 * hexArea) / Math.PI).toFixed(2) : p.headD;
     return { vHead, vFlange, vShank, vNet, vHeadTotal, flashPct, vGross, acrossCorners, equivHeadD };
@@ -193,6 +215,9 @@ const PartToForge = (() => {
     return best;
   }
 
+  /* HSS_MPA: what a punch of high speed steel usually bears. Above a reduction of FREE the wire must be held in the die, or it would thicken before it goes in */
+  const HSS_MPA = 2200, FREE = 0.25;
+  const heldPressure = (mat, mu, from, to, long, eps0 = 0, held = true) => getFS().wirePressure(mat, mu, from, to, held ? long : 0, eps0);
   /* One wire diameter: the studio project that makes the part, and what it needs */
   function evaluateCandidate(part, vols, mat, dWire) {
     const FS = getFS(), aWire = Math.PI * (dWire * 0.5) ** 2, lBlank = vols.vGross / aWire, massG = (vols.vGross / 1000) * mat.density;
@@ -201,36 +226,44 @@ const PartToForge = (() => {
     const effHeadD = part.headShape === 'hex' ? vols.equivHeadD : part.headD;
     const headMaxD = Math.max(effHeadD, part.flangeD || 0), dieHeadBoreD = Math.max(vols.acrossCorners || headMaxD, part.flangeD || 0);
     const hEnd = (vols.vGross - vols.vShank) / (Math.PI * (headMaxD / 2) ** 2), headH = part.headH + part.flangeH;
-    const needExtrude = part.shankL > 0.5 && dWire > part.shankD + 0.05, totalExtRed = needExtrude ? 1 - (part.shankD / dWire) ** 2 : 0, extPasses = !needExtrude ? 0 : totalExtRed <= 0.65 ? 1 : 2;
+    /* every diameter of the shank that is thinner than the metal that arrives is pushed through a die, from the head end to the tip; more than 65 % in two dies */
+    const tipD = part.steps[part.steps.length - 1].d, passes = [], share = (i) => part.steps.slice(i).reduce((m, q) => m + q.d * q.d * q.l, 0); if (part.shankL > 0.5) { let cur = dWire, held = 0; part.steps.forEach((q, i) => { if (!(cur > q.d + (q.rolled ? 0.015 : 0.05))) return; const n = 1 - (q.d / cur) ** 2 <= 0.65 ? 1 : 2, from = cur; for (let k = 1; k <= n; k++) { passes.push({ to: from * Math.pow(q.d / from, k / n), red: 1 - Math.pow(q.d / from, 2 / n), push: share(i) / share(held) }); held = i; } cur = q.d; }); }
+    const totalExtRed = passes.length ? 1 - (tipD / dWire) ** 2 : 0, extPasses = passes.length, recess = part.recess ? 1 : 0;
     const minBlowsForHex = (part.headShape === 'hex' && (dieHeadBoreD / dWire > 1.38 || part.flangeD > 0)) ? 2 : 1;
-    const headBlows = Math.max(minBlowsForHex, upsetRatio <= 2.3 ? 1 : upsetRatio <= 4.5 ? 2 : 3), stations = 1 + extPasses + headBlows, press = { friction: part.friction, pressType: 'mechanical', capacityKN: part.maxPressKN, strokeMm: 75, spm: 95 };
+    const headBlows = Math.max(minBlowsForHex, upsetRatio <= 2.3 ? 1 : upsetRatio <= 4.5 ? 2 : 3), stations = 1 + extPasses + headBlows + recess, press = { friction: part.friction, pressType: 'mechanical', capacityKN: part.maxPressKN, strokeMm: 75, spm: 95 };
     /* heights after every blow: the last preform is a cone that goes into the finish punch; without room for one the strain is shared evenly */
     const headVol = vols.vGross - vols.vShank, coneEnd = headBlows > 1 ? coneFor(part, dWire, lHead, headVol) : null, highs = [lHead];
     for (let k = 1; k < headBlows; k++) highs.push(coneEnd ? lHead * Math.pow(coneEnd.h / lHead, k / (headBlows - 1)) : lHead * Math.pow(Math.min(1, hEnd / lHead), k / headBlows)); highs.push(Math.min(hEnd, highs[highs.length - 1]));
     const reds = highs.slice(1).map((h, k) => 1 - h / highs[k]), red = Math.max(...reds), plan = [];
     const coneAt = (h) => { const small = dWire * 1.03, q = (12 * headVol) / (Math.PI * h) - small * small; return { big: +((-small + Math.sqrt(small * small + 4 * q)) / 2).toFixed(2), small: +small.toFixed(2), h: +h.toFixed(2) }; };
-    for (let k = 1; k <= extPasses; k++) plan.push({ ...press, name: `Forward Extrude ${k}`, mode: 'extrude', kind: 'extrude', dExit: dWire * Math.pow(part.shankD / dWire, k / extPasses), pushFrac: 1 });      // the shank alone rubs in the die, the head end stands outside
+    /* length of the wire that rubs in the die: all of it at first, afterwards the piece that the die before has made */
+    let tip = lShank, from = dWire; for (const [k, q] of passes.entries()) { q.from = from; q.long = k ? tip : lBlank; tip *= q.push * (from / q.to) ** 2; from = q.to; }
+    passes.forEach((q, k) => plan.push({ ...press, name: `Forward Extrude ${k + 1}`, mode: 'extrude', kind: 'extrude', dExit: q.to, pushFrac: q.push, wire: q.red > FREE ? q.long : 0 }));      // the shank alone is pushed, the head end goes on filling the bore of a held wire
     for (let k = 1; k <= headBlows; k++) plan.push({ ...press, name: k === headBlows ? (part.headShape === 'hex' ? 'Finish Hex Heading' : 'Finish Heading') : (part.headShape === 'hex' && k === headBlows - 1 ? 'Button Preform (Hex)' : `Preform Cone ${k}`), mode: k === headBlows ? 'heading' : 'upset', kind: k === headBlows ? 'finish' : 'preform', reduction: reds[k - 1], cone: k < headBlows && coneEnd ? coneAt(highs[k]) : null });
     const project = { name: `${part.name} (proposal)`, template: headBlows >= 2 ? 'twoBlow' : 'heading', d0: dWire, l0: lBlank, heldMm: lShank, matKey: part.matKey, tempC: part.tempC, tooling: [], stages: plan.map(({ cone, ...q }) => q) };
     const sum = FS.calcMultiStage(project), stages = [{ station: 1, name: 'Cutoff Blank', kind: 'cutoff', d: +dWire.toFixed(2), h: +lBlank.toFixed(2), segs: [{ d: dWire, l: lBlank }], forceKN: 0, pressureMPa: 0 }];
-    sum.stages.forEach((q, i) => stages.push({ station: i + 2, name: q.name, kind: plan[i].kind, cone: plan[i].cone || null, d: +q.outD.toFixed(2), h: +q.outH.toFixed(2), segs: q.segs, reductionPct: +q.areaRedPct.toFixed(1), forceKN: +q.peakForceKN.toFixed(1), pressureMPa: +q.diePressureMPa.toFixed(1), meanMPa: +q.avgPressureMPa.toFixed(1) }));
+    sum.stages.forEach((q, i) => stages.push({ station: i + 2, name: q.name, kind: plan[i].kind, cone: plan[i].cone || null, d: +q.outD.toFixed(2), h: +q.outH.toFixed(2), segs: q.segs, reductionPct: +q.areaRedPct.toFixed(1), forceKN: +q.peakForceKN.toFixed(1), pressureMPa: +q.diePressureMPa.toFixed(1), meanMPa: +(plan[i].kind === 'extrude' ? q.diePressureMPa : q.avgPressureMPa).toFixed(1) }));
+    /* a recess gets a station of its own after the head: a pin goes in, the metal goes up round it. Pressure on the pin: three times the flow stress at a strain of 1, a rule of thumb */
+    if (recess) { const q = part.recess, a = Math.max(0.05, part.recessVolMm3 / q.depth), pr = 3 * mat.K, solid = hEnd * Math.PI * (headMaxD / 2) ** 2, last = stages[stages.length - 1]; stages.push({ station: stages.length + 1, name: 'Form Recess', kind: 'recess', recess: { ...q, area: +a.toFixed(2) }, cone: null, d: last.d, h: +((solid + part.recessVolMm3) / (Math.PI * (headMaxD / 2) ** 2)).toFixed(2), segs: last.segs, reductionPct: 0, forceKN: +((a * pr) / 1000).toFixed(1), pressureMPa: +pr.toFixed(1), meanMPa: +pr.toFixed(1) }); }
     const hexFill = part.headShape === 'hex' ? analyzeHexFill(part, dWire, sum.stages[sum.stages.length - 1].diePressureMPa, headBlows, coneEnd ? coneEnd.big : 0) : null;
-    const peakForceKN = Math.max(...sum.stages.map((q) => q.peakForceKN)) , peakPressureMPa = Math.max(...sum.stages.map((q) => q.diePressureMPa), hexFill ? hexFill.cornerFillPressureMPa : 0), strain = Math.max(...sum.stages.map((q) => q.maxStrain)), utilPct = (peakForceKN / part.maxPressKN) * 100;
+    const peakForceKN = Math.max(...stages.map((q) => q.forceKN)), peakPressureMPa = Math.max(...sum.stages.map((q) => q.diePressureMPa), hexFill ? hexFill.cornerFillPressureMPa : 0), strain = Math.max(...sum.stages.map((q) => q.maxStrain)), utilPct = (peakForceKN / part.maxPressKN) * 100;
 
     /* the die that is worked hardest: the container of the first extrusion, or the head cavity. The mean punch pressure is
      * taken as pressure on the wall, which is the upper limit */
-    const dies = [[dieHeadBoreD / 2, sum.stages[sum.stages.length - 1].avgPressureMPa * (hexFill ? hexFill.cornerFactor : 1)], ...(extPasses ? [[dWire / 2, sum.stages[0].avgPressureMPa]] : [])].map(([q, pr]) => optimizeShrinkFit(q, pr)), shrink = dies.reduce((m, q) => (q.safetyRing < m.safetyRing ? q : m));
-    const punchClearanceMm = +clamp(dWire * 0.004, 0.02, 0.12).toFixed(3), ejectorPinD = +clamp(Math.min(part.shankD, dWire) * 0.55, 2, 40).toFixed(1), ejectorStrokeMm = +clamp(part.shankL * 0.85, 6, 150).toFixed(1);
+    const dies = [[dieHeadBoreD / 2, sum.stages[sum.stages.length - 1].avgPressureMPa * (hexFill ? hexFill.cornerFactor : 1)], ...passes.map((q, i) => [sum.stages[i].inD / 2, sum.stages[i].diePressureMPa])].map(([q, pr]) => optimizeShrinkFit(q, pr)), shrink = dies.reduce((m, q) => (q.safetyRing < m.safetyRing ? q : m));
+    const punchClearanceMm = +clamp(dWire * 0.004, 0.02, 0.12).toFixed(3), ejectorPinD = +clamp(Math.min(tipD, dWire) * 0.55, 2, 40).toFixed(1), ejectorStrokeMm = +clamp(part.shankL * 0.85, 6, 150).toFixed(1);
 
     const violations = [];
     if (utilPct > 100) violations.push(`Press overload (${utilPct.toFixed(0)}%)`);
     if (totalExtRed > 0.85) violations.push(`Extrusion reduction ${(totalExtRed * 100).toFixed(0)}% > 85%`);
+    if (part.tempC <= 100) passes.forEach((q, i) => { const pr = sum.stages[i].diePressureMPa, long = q.long; if (q.red > FREE && pr > HSS_MPA) violations.push(`Extrusion ${i + 1}: about ${Math.round(pr / 50) * 50} MPa on the punch, because ${long.toFixed(0)} mm of wire rub in the die; ${HSS_MPA} MPa is usual at most. Less friction, a thinner wire or smaller steps help`); });
     if (upsetRatio > 6.5) violations.push(`Upset ratio ${upsetRatio.toFixed(2)} > 6.5`);
     if (red > 0.85) violations.push(`Height reduction ${(red * 100).toFixed(0)}% in one blow > 85%`);
     if (hEnd > lHead) violations.push('The wire is thicker than the head');
     if (hexFill ? hexFill.tooThick : headBlows > 1 && part.headD * 0.94 <= dWire) violations.push('The wire is too thick to go into the finish punch');
     if (shrink.status === 'RISK') violations.push(shrink.netBoreHoopMPa > 300 ? `Tension of ${shrink.netBoreHoopMPa.toFixed(0)} MPa in the carbide insert` : `Shrink ring: safety ${shrink.safetyRing} < 1.1`);
-    const matCost = (massG / 1000) * (mat.costKg || 1.15), score = violations.length * 10000 + stations * 120 + (utilPct > 85 ? (utilPct - 85) * 25 + 119 : utilPct * 1.4) + peakPressureMPa * 0.08 + upsetRatio * 18 + (shrink.status === 'WARN' ? 120 : 0) + (totalExtRed > 0.65 ? 150 : 0) + matCost * 20;      // two extrusions in a row: often annealed in between, so a second blow comes first
+    const matCost = (massG / 1000) * (mat.costKg || 1.15), score = violations.length * 10000 + stations * 120 + (utilPct > 85 ? (utilPct - 85) * 25 + 119 : utilPct * 1.4) + peakPressureMPa * 0.08 + upsetRatio * 18 + (shrink.status === 'WARN' ? 120 : 0) + (passes.some((q) => q.red > 0.55) || (extPasses > part.steps.length) ? 150 : 0) + matCost * 20;      // two extrusions in a row: often annealed in between, so a second blow comes first
+    if (recess && part.recess.depth > 2.5 * Math.sqrt((4 * part.recessVolMm3) / part.recess.depth / Math.PI)) violations.push('The recess is deeper than 2.5 times its width: the pin would bend or break');
     const status = violations.length ? 'RISK' : (utilPct > 85 || shrink.status === 'WARN' || part.symmetryScore < 0.75) ? 'WARN' : 'PASS';
     return {
       dWire, lBlank: +lBlank.toFixed(2), massG: +massG.toFixed(2), matCost: +matCost.toFixed(4), upsetRatio: +upsetRatio.toFixed(2), extPasses, totalExtRedPct: +(totalExtRed * 100).toFixed(1), headBlows, stations,
@@ -271,9 +304,11 @@ const PartToForge = (() => {
 
     const warnings = [];
     if (part.symmetryScore < 0.75) warnings.push('Part appears non-axisymmetric — manual 3D FEA & die engineer review required.');
+    if (part.undercut.length) warnings.push(`The shank grows thicker again below ${part.undercut.join(' and ')}: this undercut is not in the blows, it has to be cut afterwards.`);
+    if (part.recess) warnings.push('The recess is planned as a station of its own after the head. Its load is a rule of thumb, and the calculation of the blows does not know it.');
     if (feasibleCount === 0) warnings.push('No candidate met all constraints — increase press capacity or switch to warm forging.');
     if (part.reviewNote) warnings.push(part.reviewNote);
-    const tb = threadBlank(part.thread); if (tb) warnings.push(`${tb.name}: the shank is taken as Ø${tb.blank}, the diameter to roll the thread from (pitch diameter ${tb.d2}, metric tolerance 6g, without plating). A plain shank above the thread is not in the plan.`); else if (part.thread) warnings.push(`The thread "${part.thread}" was not understood: write for example M8, M8x1 or 1/4-20 UNC.`);
+    const tb = threadBlank(part.thread); if (tb) warnings.push(`${tb.name}: ${part.threadOn ? `it goes on the piece Ø${part.threadOn.d} × ${part.threadOn.l}${part.threadOn.core ? ', which is drawn at its core' : ''} (with another length, write it under Thread L). This piece` : part.steps.length > 1 ? 'the threaded end' : 'the shank'} is taken as Ø${tb.blank}, the diameter to roll the thread from (pitch diameter ${tb.d2}, metric tolerance 6g, without plating).${part.steps.length > 1 ? '' : ' If a part of the shank has no thread, give the length of the thread.'}`); else if (part.thread) warnings.push(`The thread "${part.thread}" was not understood: write for example M8, M8x1 or 1/4-20 UNC.`);
     const note = getFS().matNote(part.matKey); if (note) warnings.push(note);
 
     return {
@@ -286,30 +321,6 @@ const PartToForge = (() => {
       warnings,
       disclaimer: 'A proposal by rules and formulas, not verified by a solver or a trial. Loads are for open flat dies: filling a closed cavity needs more. Radii, angles and gaps of the tools are usual start values. The ring of the die is taken with a yield strength of 1200 MPa. Check the critical stage with the solver and prove the tools with a trial.',
     };
-  }
-
-  /* Extract approximate forging envelope from a Cadora 3D solid entity */
-  function analyzeSolidInfo(info) {
-    if (!info || !Array.isArray(info.size)) return null;
-    const [dx, dy, dz] = info.size.map((v) => Math.max(0.5, Math.abs(num(v, 10))));
-    const dims = [dx, dy, dz].sort((a, b) => a - b);
-    const maxXY = Math.max(dims[0], dims[1]);
-    const minXY = Math.min(dims[0], dims[1]);
-    const symmetryScore = clamp(minXY / Math.max(0.1, maxXY), 0, 1);
-    const totalL = dims[2];
-    const headD = +(maxXY).toFixed(2);
-    const shankD = +(clamp(maxXY * 0.62, 1, headD)).toFixed(2);
-    return sanitizePart({
-      name: info.name || 'Imported 3D Part',
-      headD,
-      headH: +(totalL * 0.22).toFixed(2),
-      flangeD: 0,
-      flangeH: 0,
-      shankD,
-      shankL: +(totalL * 0.78).toFixed(2),
-      symmetryScore: +symmetryScore.toFixed(2),
-      reviewNote: symmetryScore < 0.8 ? `Cross-section ratio ${symmetryScore.toFixed(2)} — verify dimensions & run 3D FEA.` : '',
-    });
   }
 
   const sizeOf = (s) => (s.cone ? `Ø${s.cone.big}/${s.cone.small} × ${s.cone.h} mm cone` : `Ø${s.d} × ${s.h} mm`);
@@ -359,7 +370,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
   const V = () => (typeof window !== 'undefined' ? window.View3D : null);
   let modal = null;
   let part = sanitizePart(DEFAULT_PART);
-  let lastRes = null, chosen = 0, sim = null, simNote = '', simMesh = 'coarse', simWith = 'own', run = null, look = {};
+  let lastRes = null, chosen = 0, sim = null, simNote = '', simMesh = 'coarse', simWith = 'own', run = null, look = {}, origin = null, made = null, auto = true, trouble = '';
 
   function el(tag, attrs, children) {
     const node = document.createElement(tag);
@@ -404,32 +415,34 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     ctx.textAlign = 'left';
   }
 
-  function draw2DToDrawing() {
-    const w = W();
-    if (!w || !w.doc || !lastRes || !lastRes.best) return;
-    const layer = w.doc.currentLayer || '0', add = [];
-    let x = 0;
-    for (const s of lastRes.best.stages) {
-      let y = 0; const wide = Math.max(...s.segs.map((g) => g.d));
-      s.segs.forEach((g, n) => { const c = s.cone && !n ? s.cone : { big: g.d, small: g.d, h: g.l }; add.push({ type: 'pline', layer, closed: true, pts: [{ x: x - c.small / 2, y }, { x: x + c.small / 2, y }, { x: x + c.big / 2, y: y - c.h }, { x: x - c.big / 2, y: y - c.h }] }); y -= c.h; });
-      add.push({ type: 'text', layer, x: x - wide / 2, y: 6, h: 2.5, rot: 0, text: `${s.station}: ${s.name}` }, { type: 'text', layer, x: x - wide / 2, y: 2, h: 2.5, rot: 0, text: s.segs.map((g, n) => (s.cone && !n ? `%%c${s.cone.big}/${s.cone.small}x${s.cone.h}` : `%%c${g.d.toFixed(1)}x${g.l.toFixed(1)}`)).join(' + ') });
-      x += Math.max(wide, 45) + 25;
-    }
-    w.recordChange(() => { for (const e of Ent.sized(add)) w.api.add(e); });      // one step for undo
-    if (w.log) w.log(`Drew ${lastRes.best.stages.length} optimized forging stages in 2D.`);
-  }
-
-  function drawTools() {
-    const w = W(), FT = getFT(); if (!w || !w.doc || !lastRes || !lastRes.best || !FT || typeof Ent === 'undefined') return;
-    let low = 0; for (const e of w.doc.entities) { const b = Ent.bbox(e); if (b && Number.isFinite(b.y1)) low = Math.min(low, b.y1); }
-    const list = FT.tools(lastRes), k = 1 / Ent.mm(), add = Ent.sized(FT.draw(list, 0, low / k - 60));
+  /* The drawings of the plan, below what the drawing holds already; one step for undo. which: sequence, layout, details. Made again they take the place of the old ones */
+  const getSS = () => (typeof window !== 'undefined' ? window.StageSheet : null), today = () => { const d = new Date(), z = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
+  function drawSheets(which) {
+    const w = W(), SS = getSS(); if (!w || !w.doc || !lastRes || !lastRes.best || !SS || typeof Ent === 'undefined') return null;
+    const doc = w.doc, k = 1 / Ent.mm(), gone = new Set(made && made.doc === doc ? which.flatMap((n) => made.ids[n] || []) : []), old = doc.entities.filter((e) => gone.has(e.id)); let low = 0; for (const e of doc.entities) { if (gone.has(e.id)) continue; const b = Ent.bbox(e); if (b && Number.isFinite(b.y1)) low = Math.min(low, b.y1); }
+    const notes = [...(k === 1 ? [] : ['DIMENSION LINES IN THE UNIT OF THIS DRAWING, TEXTS IN MILLIMETRES.']), ...lastRes.part.undercut.map((q) => `CUT AFTERWARDS: ${q}`), ...(origin ? origin.h.left.map((q) => `NOT IN THE PLAN: ${q.toUpperCase()}`) : [])], o = { sim: shownSim(), date: today(), notes, unit: k === 1 ? 'mm' : '' }; let top = low / k - (doc.entities.length > old.length ? 40 : 0); const out = { doc, key: getFT().keyOf(lastRes), ids: { ...(made && made.doc === doc ? made.ids : {}) }, calc: null, box: { ...(made && made.doc === doc ? made.box : {}) } };
     w.recordChange(() => {
-      const doc = w.doc, need = (n, c, lt) => { if (!w.api.layerExists(n)) w.api.allLayers().push({ ...w.newLayer(n, c), ...(lt ? { lt } : {}) }); }; need('INSERT', 4); need('RING', 8); need('CENTER', 1, 'CENTER'); need('DIMS', 3);
-      if (!doc.dimStyles.FORGE) doc.dimStyles = { ...doc.dimStyles, FORGE: { ...(doc.dimStyles['ISO-25'] || doc.dimStyles.Standard), txt: 2.5 * k, asz: 2.5 * k, exo: 0.8 * k, exe: 1.25 * k, dec: k === 1 ? 2 : 4, scale: 1, lfac: 1, zsup: 'trail', anno: false } };
-      for (const e of add) w.api.add(e);
+      if (gone.size) doc.entities = doc.entities.filter((e) => !gone.has(e.id)); for (const [n, [c, lt]] of Object.entries(SS.LAYERS)) if (!w.api.layerExists(n)) w.api.allLayers().push({ ...w.newLayer(n, c), ...(lt ? { lt } : {}) });
+      for (const n of which) {
+        const q = SS[n](lastRes, o), d = top - q.box[3]; if (!doc.dimStyles[q.style]) doc.dimStyles = { ...doc.dimStyles, [q.style]: { ...(doc.dimStyles['ISO-25'] || doc.dimStyles.Standard), txt: 2.5 * q.k * k, asz: 2.5 * q.k * k, exo: 0.8 * q.k * k, exe: 1.25 * q.k * k, dec: k === 1 ? 2 : 4, scale: 1, lfac: 1, zsup: 'trail', anno: false } };
+        const ids = Ent.sized(q.ents.map((e) => ({ ...SS.lift(e, d), color: null, lt: null, lw: null, ltScale: null, anno: false }))).map((e) => w.api.add(e).id); out.ids[n] = ids; out.box[n] = { x1: q.box[0] * k, y1: (q.box[1] + d) * k, x2: q.box[2] * k, y2: (q.box[3] + d) * k }; if (q.calc) out.calc = new Map([...q.calc].map(([s, e]) => [s, ids[q.ents.indexOf(e)]])); top = q.box[1] + d - 12 * q.k;
+      }
     });
-    if (w.log) w.log(`Drew ${list.length} tools with their sizes. They are start values by rules and formulas: check them before making a tool.`);
+    made = { ...out, calc: out.calc || (made && made.calc) }; const ids = which.flatMap((n) => out.ids[n]); w.api.zoom.along(() => { if (V() && V().active() && !V().split) w._int.setWorkspace('2d', true); w.api.zoom.objects(ids); });
+    if (w.log) w.log(`Drew ${which.map((n) => ({ sequence: 'the forging sequence', layout: 'the tools in the press', details: 'every tool with its sizes' })[n]).join(', ')}. They are start values by rules and formulas: check them before making a tool.`); return ids;
   }
+  const shownSim = () => (sim && lastRes && getFT() && sim.key === getFT().keyOf(lastRes) ? sim : null);
+  /* the calculated loads into the sequence sheet that was drawn before */
+  const objectOf = (id) => W().doc.entities.find((e) => e.id === id);
+  function writeLoads() {
+    const w = W(), s = shownSim(); if (w && w.busy) { setTimeout(writeLoads, 700); return; }      // a command that is running is not broken off for this
+    if (!made || !made.calc || !s || made.key !== s.key || !w || w.doc !== made.doc) return; const jobs = lastRes.best.stages.map((q) => [made.calc.get(q.station), getSS().calcText(q, s)]).filter(([id, t]) => { const e = objectOf(id); return t && e && e.text !== t; });
+    if (jobs.length) w.recordChange(() => { for (const [id, t] of jobs) { const e = objectOf(id); w.doc.entities[w.doc.entities.indexOf(e)] = { ...e, text: t }; } });
+  }
+  function savePDF() { if (!made || made.key !== getFT().keyOf(lastRes) || !made.ids.sequence || !made.ids.layout || !made.ids.details || made.doc !== W().doc) drawSheets(['sequence', 'layout', 'details']); const ids = new Set(Object.values(made.ids).flat()); W().areasPDF(['sequence', 'layout', 'details'].map((n) => made.box[n]), fileOf('forging'), ids); }
+  const fileOf = (kind) => `${String(lastRes.part.name || 'part').replace(/[^\p{L}\p{N}._-]+/gu, '-').slice(0, 60)}-${kind}`;
+  /* everything in one go: the drawings at once, then every blow; the loads are written into the drawing when they are there */
+  async function makeAll() { drawSheets(['sequence', 'layout', 'details']); if (!run && !getFT().headJob(lastRes).why) await runHead(); }
 
   /* the head pressed with Cadora's own solver, or with CalculiX on the user's own computer to compare */
   const bridge = () => { const D = typeof window !== 'undefined' ? window.WebCADDesktop : null; return D && D.feaRunCcx ? D : null; };
@@ -439,9 +452,9 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     const solve = async (text) => { if (me.stop) throw new Error('cancelled'); const ask = (t, s) => D.feaRunCcx(me.id, t, s); return FT.answer(await (window.FeaSolve ? window.FeaSolve.ask(ask, text, 600) : ask(text, 600))); };
     try {
       const say = (q) => { me.text = `${q.blow}: ${(100 * q.way).toFixed(0)}% of the stroke${q.force ? `, ${q.force.toFixed(1)} kN` : ''}${q.failed ? ' (a step did not converge, trying a shorter one)' : ''}`; const n = modal && modal.querySelector('#ptfRun'); if (n) n.textContent = me.text; };
-      if (own) { const a = FT.apart(job, simMesh, say); me.end = a.stop; sim = await a.result; } else sim = await FT.simulate(job, simMesh, solve, say);
+      if (own) { const a = FT.apart(job, simMesh, say); me.end = a.stop; const s = await a.result; if (run !== me) return; sim = s; } else { const s = await FT.simulate(job, simMesh, solve, say); if (run !== me) return; sim = s; }
       simNote = '';
-    } catch (e) { simNote = me.stop ? 'The calculation was cancelled.' : `The calculation failed: ${e && e.message ? e.message : e}`; } finally { run = null; render(); }
+    } catch (e) { if (run === me) simNote = me.stop ? 'The calculation was cancelled.' : `The calculation failed: ${e && e.message ? e.message : e}`; } finally { if (run === me) { run = null; render(); if (sim) writeLoads(); } }
   }
   /* 3D picture with all steps, and the load beside it; the step that is shown is marked in the load */
   function pictures(FT, job) {
@@ -468,6 +481,34 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     return el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [el('div', { class: 'fs-card-t' }, `Head pressed step by step: cone preform, then ${lastRes.part.headShape === 'hex' ? 'hexagon' : 'round head'}${lastRes.part.flangeD > lastRes.part.headD ? ' with flange' : ''} (3D)`), el('div', { class: 'fs-card-d' }, 'One twelfth of the head in stiff tools, cold. Nothing else has to be installed. The metal is taken as flowing without spring, so there is no springback. Folds, bending to one side and metal going into the shank are not seen.'), ...lines]);
   }
 
+  const getAS = () => (typeof window !== 'undefined' ? window.AutoStage : null);
+  /* a size changed by hand: what was measured in the solid for that piece no longer holds */
+  function setSize(key, v) {
+    if (key === 'shankL' && Array.isArray(part.steps) && part.steps.length > 1) { const s = part.steps.map((q) => ({ ...q })), d = v - s.reduce((m, q) => m + q.l, 0), e = s[s.length - 1]; if (e.l + d > 0.05) { e.l += d; part.steps = s; } else part.steps = null; } else if (key === 'shankL' || key === 'shankD') part.steps = null;
+    if (['headD', 'headH', 'headShape', 'flangeD', 'flangeH', 'flangeConeDeg'].includes(key)) { part.headVolMm3 = 0; part.outline = null; } part[key] = v; if (origin) origin.changed = true;
+  }
+  function takeSolid() {
+    const w = W(), all = w ? w.doc.entities.filter((e) => e.type === 'solid' && e.mesh) : [], own = all.filter((e) => w.selection.has(e.id)), list = own.length ? own : all; if (!list.length) { refuse('There is no 3D solid in this drawing. Open a STEP file, or a PDF with the drawing of the part.'); return; } refuse(''); getAS().open({ solids: list });
+  }
+  /* why nothing came of it, in the window too */
+  function refuse(why) { trouble = why; render(); }
+  /* a part that was read (auto-stage.js) */
+  function take(r) {
+    if (run) stopRun(); part = { ...sanitizePart(DEFAULT_PART), recess: null, outline: null, ...r.h.part, name: r.name || 'Forged Part', thread: r.thread.name || '', threadL: 0, matKey: r.material || part.matKey, maxPressKN: part.maxPressKN, friction: part.friction, processMode: 'closed', tempC: 20, reviewNote: '' };
+    origin = r; made = null; chosen = 0; sim = null; simNote = trouble = ''; openModal(); if (auto) makeAll();
+  }
+  /* what was read, what is not in the plan, what a solid cannot tell */
+  function readCard() {
+    const h = origin.h, ask = []; if (!origin.material) ask.push('The material is not in the file: choose it above. All loads follow from it.'); ask.push(`Press: ${lastRes.part.maxPressKN} kN is a start value, set the press that you have.`); if (origin.thread.odd) ask.push('Thread: the modelled one fits no standard size.'); const like = !part.thread && origin.thread.maybe;
+    return el('div', { class: 'fs-card', id: 'ptfRead', style: 'margin-bottom:8px;cursor:default;' }, [
+      el('div', { class: 'fs-card-t' }, `Read from ${origin.name || 'the solid'}${origin.changed ? ' (some sizes were changed by hand since)' : ''}`),
+      el('ul', { class: 'fs-checks', style: 'margin:4px 0;' }, [...getAS().words(h), ...h.note.map((q) => q[0].toUpperCase() + q.slice(1)), ...origin.notes].map((q) => el('li', {}, q))),
+      h.left.length ? el('div', { class: 'fs-banner risk', style: 'padding:4px 8px;margin:4px 0;' }, `Not in the plan: ${h.left.join('; ')}.`) : null,
+      el('div', { class: 'fs-card-d' }, `Please check: ${ask.join(' ')}`), like ? el('div', { class: 'fs-row', style: 'margin-top:4px;' }, [el('span', {}, `The shank Ø${+origin.thread.at.toFixed(2)} has the size of a thread ${like}. With a thread it is forged thinner and rolled afterwards.`), el('button', { id: 'ptfLike', onclick: () => { part.thread = like; if (auto) { render(); if (run) stopRun(); makeAll(); } else render(); } }, `Yes, thread ${like}`)]) : null,
+    ]);
+  }
+  function stopRun() { const me = run; if (!me) return; me.stop = true; run = null; if (me.end) { me.end(); return; } const D = bridge(); if (D) Promise.resolve(D.feaCancel(me.id)).catch(() => {}); }
+
   function render() {
     if (!modal) return;
     const fm = getFM();
@@ -481,21 +522,18 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       label,
       el('input', {
         type: 'number', step, value: String(part[key]), style: 'width:76px;',
-        onchange: (e) => { part[key] = num(e.target.value, part[key]); render(); },
+        onchange: (e) => { setSize(key, num(e.target.value, part[key])); render(); },
       }),
     ]);
 
-    body.appendChild(el('div', { class: 'fs-banner warn' }, lastRes.disclaimer));
+    body.appendChild(el('div', { class: 'fs-banner warn' }, lastRes.disclaimer)); if (trouble) body.appendChild(el('div', { class: 'fs-banner risk', id: 'ptfWhy' }, trouble));
     body.appendChild(el('div', { class: 'fs-row', style: 'margin-bottom:6px;' }, [
-      el('button', { class: 'fs-pri', onclick: () => {
-        const infos = V() && typeof V().solidInfos === 'function' ? V().solidInfos().map((q) => ({ ...q, size: q.size.map((v) => v * Ent.mm()) })) : [];
-        if (!infos.length) { W() && W().log && W().log('No 3D solids found in viewport.', 'err'); return; }
-        const parsed = analyzeSolidInfo(infos[0]);
-        if (parsed) { part = { ...part, ...parsed, matKey: part.matKey, maxPressKN: part.maxPressKN, friction: part.friction, processMode: part.processMode, tempC: part.tempC, reviewNote: `Only the outer size ${infos[0].size.map((q) => q.toFixed(1)).join(' × ')} was read${infos.length > 1 ? ' (first solid)' : ''}: head and shank are guesses, correct them. ${parsed.reviewNote}`.trim() }; render(); }
-      } }, '↓ Import 3D Solid'),
-      el('label', {}, ['Material ', el('select', { onchange: (e) => { part.matKey = e.target.value; render(); } },
+      el('button', { id: 'ptfFile', class: 'fs-pri', title: 'The finished part as a STEP file, or its drawing as a PDF', onclick: () => getAS().open({ pick: true }) }, 'Open STEP or PDF…'),
+      el('button', { id: 'ptfTake', title: 'Reads the solid that is selected in the drawing, or the only one there is', onclick: takeSolid }, 'Read 3D solid'),
+      el('label', { title: 'As soon as a part was read: all sheets are drawn and every blow is calculated' }, [el('input', { id: 'ptfAuto', type: 'checkbox', checked: auto, onchange: (e) => { auto = e.target.checked; } }), ' draw and press by itself']),
+      el('label', {}, ['Material ', el('select', { onchange: (e) => { part.matKey = e.target.value; if (origin) origin.material = part.matKey; render(); } },
         matKeys.map((k) => el('option', { value: k, selected: part.matKey === k }, fm.DB[k].name)))]),
-      el('label', {}, ['Head ', el('select', { onchange: (e) => { part.headShape = e.target.value; render(); } },
+      el('label', {}, ['Head ', el('select', { onchange: (e) => { setSize('headShape', e.target.value); render(); } },
         [['round', 'Round / Cylinder'], ['hex', 'Hexagon (AF)']].map(([v, l]) => el('option', { value: v, selected: part.headShape === v }, l)))]),
       el('label', {}, ['Mode ', el('select', { onchange: (e) => { part.processMode = e.target.value; render(); } },
         [['closed', 'Closed-Die Fastener'], ['warm', 'Warm Forging'], ['open_flash', 'Open Flash']].map(([v, l]) => el('option', { value: v, selected: part.processMode === v }, l)))]),
@@ -504,11 +542,12 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     body.appendChild(el('div', { class: 'fs-row', style: 'margin-bottom:6px;' }, [
       numIn('Head Ø ', 'headD'), numIn('Head H ', 'headH'),
       numIn('Flange Ø ', 'flangeD'), numIn('Flange H ', 'flangeH'), numIn('Flange cone ° ', 'flangeConeDeg', '5'),
-      el('label', { title: 'For example M8, M8x1 or 1/4-20 UNC. The shank then gets the diameter to roll the thread from.' }, ['Thread ', el('input', { id: 'ptfThread', value: part.thread || '', placeholder: 'none', style: 'width:84px;', onchange: (e) => { part.thread = e.target.value; render(); } })]),
-      threadBlank(part.thread) ? el('span', {}, `Shank Ø ${lastRes.part.shankD} (from the thread)`) : numIn('Shank Ø ', 'shankD'), numIn('Shank L ', 'shankL'),
+      el('label', { title: 'For example M8, M8x1 or 1/4-20 UNC. The shank then gets the diameter to roll the thread from.' }, ['Thread ', el('input', { id: 'ptfThread', type: 'text', value: part.thread || '', placeholder: 'none', style: 'width:84px;', onchange: (e) => { part.thread = e.target.value; render(); } })]),
+      threadBlank(part.thread) ? el('span', {}, `Shank Ø ${lastRes.part.shankD} (from the thread)`) : numIn('Shank Ø ', 'shankD'), numIn('Shank L ', 'shankL'), threadBlank(part.thread) ? numIn('Thread L ', 'threadL') : '',
       numIn('Press kN ', 'maxPressKN', '50'), numIn('Friction μ ', 'friction', '0.01'),
     ]));
 
+    if (origin) body.appendChild(readCard());
     for (const wmsg of lastRes.warnings) body.appendChild(el('div', { class: 'fs-banner risk', style: 'padding:4px 8px;' }, wmsg));
 
     body.appendChild(el('div', { class: `fs-banner ${b.status.toLowerCase()}` },
@@ -546,8 +585,11 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     ]));
 
     body.appendChild(el('div', { class: 'fs-row' }, [
-      el('button', { class: 'fs-pri', onclick: draw2DToDrawing }, 'Draw Stages in 2D'),
-      el('button', { class: 'fs-pri', onclick: drawTools }, 'Draw Tools in 2D'),
+      el('button', { id: 'ptfAll', class: 'fs-pri', disabled: Boolean(run), title: 'All three sheets, and then every blow calculated; the loads are written into the sheet', onclick: makeAll }, 'Draw all and press all'),
+      el('button', { onclick: () => drawSheets(['sequence']) }, 'Draw Stages in 2D'),
+      el('button', { onclick: () => drawSheets(['layout']) }, 'Draw Press Layout'),
+      el('button', { onclick: () => drawSheets(['details']) }, 'Draw Tools in 2D'),
+      el('button', { id: 'ptfPdf', title: 'The three sheets as one PDF', onclick: savePDF }, 'Save sheets as PDF'),
       el('button', { class: 'fs-pri', onclick: () => {
         if (typeof window !== 'undefined' && window.FormingStudio && window.FormingStudio.openModal && W() && W().doc) {
           W().doc.formingProject = window.FormingStudio.sanitizeProject(b.project);
@@ -562,7 +604,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     setTimeout(() => drawStageStrip(cv, lastRes), 0);
   }
 
-  function closeModal() { if (run) { run.stop = true; const D = bridge(); if (run.end) run.end(); else if (D) Promise.resolve(D.feaCancel(run.id)).catch(() => {}); } if (modal) { modal.remove(); modal = null; } }
+  function closeModal() { stopRun(); if (modal) { modal.remove(); modal = null; } }
   function openModal() {
     if (modal) { render(); return; }
     const hd = el('div', { class: 'fs-hd' }, [
@@ -586,7 +628,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     Object.assign(Commands.aliases, { AUTOFORGE: 'PARTTOFORGE', FORGEOPT: 'PARTTOFORGE', BLANKOPT: 'PARTTOFORGE' });
   }
 
-  return { DEFAULT_PART, STD_WIRES, threadBlank, coneFor, withWire, sanitizePart, partVolumes, analyzeHexFill, optimizeShrinkFit, optimizeForging, analyzeSolidInfo, reportCSV, reportHTML, openModal, closeModal };
+  return { DEFAULT_PART, STD_WIRES, HSS_MPA, heldPressure, shankSteps, threadBlank, coneFor, withWire, sanitizePart, partVolumes, analyzeHexFill, optimizeShrinkFit, optimizeForging, reportCSV, reportHTML, openModal, closeModal, take, refuse };
 })();
 
 if (typeof module !== 'undefined') module.exports = PartToForge;

@@ -41,9 +41,9 @@ partial; **partial** = some of the required behaviour exists; **missing** = not 
 | Status bar customisation | partial | `DEFAULT_TRUE_BOOL` list, no picker UI |
 | Viewport controls `[-] [view] [style]` | present | `#vpLabel`; `vp-label-menus.test.js` (3D) |
 | Navigation bar: Pan, Zoom, Orbit, Walk/Fly | present | `#navbar` |
-| Steering wheel | present | `STEERINGWHEEL` (v1.2.112): wheel with Zoom / Orbit / Pan / Rewind wedges |
-| View history "rewind" strip with thumbnails | partial | Rewind wedge of the steering wheel; no thumbnail strip |
-| View cube faces/edges/corners, home, compass, settings | done | `#viewcube`; `viewcube.test.js` |
+| Navigation wheel | present | `STEERINGWHEEL` (v1.2.112): wheel with Zoom / Orbit / Pan / Rewind wedges |
+| View history "rewind" strip with thumbnails | partial | Rewind wedge of the navigation wheel; no thumbnail strip |
+| Orientation cube faces/edges/corners, home, compass, settings | done | `#viewcube`; `viewcube.test.js` |
 | Palettes Properties, Layers | present | `#palProps`, `#palLayers` |
 | Block palette / Design centre / Xref palette | partial | block and xref commands exist; no dockable palette |
 | Tool palettes, Sheet set manager, Markup, QuickCalc | present | `TOOLPALETTES`, `SHEETSET`, `MARKUPIMPORT`, `QUICKCALC` |
@@ -92,7 +92,7 @@ partial; **partial** = some of the required behaviour exists; **missing** = not 
 
 1. Everyday 2D/utility gaps (SETVAR, VPCLIP, MESHSPLIT, 3DWALK/3DFLY, SOLIDCHECK) — done.
 2. Surface gaps — SURFTRIM/SURFUNTRIM/SURFEXTEND/SURFFILLET added (v1.2.126).
-3. UI depth (flyouts, pinning, minimise cycle, steering wheel, rewind, dynamic input fields) — still partial.
+3. UI depth (flyouts, pinning, minimise cycle, navigation wheel, rewind, dynamic input fields) — still partial.
 4. Analysis displays — ZEBRA added (v1.2.126, mesh display); curvature/draft remain mesh estimates.
 
 Note (v1.2.125): DWG import flattens drawings authored in an elevated model-space UCS into WCS so

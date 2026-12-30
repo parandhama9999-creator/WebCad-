@@ -14,7 +14,7 @@
 | Crash protection | Backs up every unsaved drawing each minute and offers recovery after a crash | Autosave and backup files (.sv$, .bak) |
 | 2D drafting tools | Most everyday tools (see `../webcad/README.md`) | Complete |
 | DWG | Built-in DWG ↔ DXF converter (DWG R2000–2018+, MIT); optional external converter fallback | Native |
-| 3D | **3D solids, surfaces & mesh:** primitives, extrude, revolve, sweep, loft, helix, Rust BSP booleans, slice, shell, fillet/chamfer edges, NURBS/mesh, views, visual styles, ViewCube, orbit, `VIEWBASE`/`FLATSHOT`, mass properties, STEP/IGES/STL/OBJ | Full ACIS solids, rendering, assemblies |
+| 3D | **3D solids, surfaces & mesh:** primitives, extrude, revolve, sweep, loft, helix, Rust BSP booleans, slice, shell, fillet/chamfer edges, NURBS/mesh, views, visual styles, Orientation Cube, orbit, `VIEWBASE`/`FLATSHOT`, mass properties, STEP/IGES/STL/OBJ | Full ACIS solids, rendering, assemblies |
 | Automation & Guide | **AutoLISP (`APPLOAD`/`VLISP`), JS `cad.*` scripts, `.scr`, Dynamic params (`BPARAMETER2`), AI/T2D, Packaged User Guide (`USERGUIDE`)** | Full ObjectARX / .NET / cloud |
 
 Cadora is a fast commercial alternative for 2D/3D CAD drafting and fastener engineering. Verify critical production and aerospace geometries against governing specifications.
@@ -48,7 +48,7 @@ The plan view (Top + *2D Wireframe*) is the normal 2D drafting canvas. Pick any 
 | **From 2D profiles** | `EXTRUDE` (height, Direction, Path, Taper angle), `REVOLVE` (axis by points, Object, X, Y; any angle), `SWEEP` (along line, arc, polyline, spline or helix), `HELIX` (turns, pitch, twist; springs and threads). Profiles are removed afterwards, as in AutoCAD (`DELOBJ`) |
 | **Solid editing** | `UNION`, `SUBTRACT`, `INTERSECT`, `SLICE` (XY/YZ/ZX/3 points, keep one or both sides). On the desktop the booleans run in **Rust** on a worker thread |
 | **3D modify** | `3DMOVE` (x,y,z), `3DROTATE` (X/Y/Z axis), `MIRROR3D` (XY/YZ/ZX). `MOVE`, `COPY`, `ROTATE`, `SCALE`, `MIRROR`, `ARRAY`, `ERASE`, grips, layers, colours and undo all work on solids |
-| **Views** | Top, Bottom, Left, Right, Front, Back, SW/SE/NE/NW Isometric (`-VIEW`, ribbon, viewport label menu, **ViewCube**: click faces, edges or corners, drag to orbit), `PLAN`, `PERSPECTIVE`, `3DORBIT` |
+| **Views** | Top, Bottom, Left, Right, Front, Back, SW/SE/NE/NW Isometric (`-VIEW`, ribbon, viewport label menu, **Orientation Cube**: click faces, edges or corners, drag to orbit), `PLAN`, `PERSPECTIVE`, `3DORBIT` |
 | **Navigation** | Wheel zooms at the cursor, middle button pans, **Shift + middle button orbits** (as in AutoCAD), double-click the middle button for zoom extents |
 | **Visual styles** | 2D Wireframe, Wireframe, Hidden, Shaded, Shaded with edges, Conceptual, Realistic, Shades of Gray, X-ray (`VSCURRENT`, ribbon, label menu) |
 | **Picking in 3D** | Click and window/crossing selection, roll-over highlight, object snaps to solid corners, edge midpoints and centres, points on faces. Typed `x,y,z` and `@dx,dy,dz` coordinates work everywhere |

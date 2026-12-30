@@ -1,5 +1,33 @@
 # Changelog
 
+## v1.2.191
+**From the finished part to the forging sequence: `AUTOSTAGE` reads a STEP file or a PDF drawing, draws the stages and the tools, and presses every blow by calculation.**
+
+*Auto stages*
+- **`AUTOSTAGE`** (*Auto Stages* in the *Cold Forming* panel; aliases `STAGEPLAN`, `AUTOSEQUENCE`): open the STEP file or the PDF drawing of a headed part, or select its solid. Head, flange, every diameter of the shank, undercut, recess and thread are read and shown on a card. Compare them with your drawing before you go on.
+- **Three sheets are drawn:** the forging sequence with the sizes of every station, the tools in the press, and the tool drawings. They can be saved as one PDF. Drawing them again replaces them, and one `U` takes a sheet back together with its view.
+- **Every blow is pressed by Cadora's own solver**, now extrusions, several cones and round or shaped heads too. No other program is needed. The loads are written on the sheets.
+- **What it does not plan yet:** nuts, sleeves and other hollow parts, washers, plain pins, twelve-point heads. It then says why. A recess gets a station with a load by rule of thumb; it is not pressed by calculation.
+- **These are proposals and estimates.** They were compared with formulas and among solvers, not with a press. Prove them by a trial.
+
+*Changes in `PARTTOFORGE`*
+- The size of head and shank is really read from a solid now. Before, *Import 3D Solid* only guessed them from the outer box of the part. **Please check plans that were made that way.**
+- Shanks with several diameters, thread lengths, undercuts and recesses. The surplus of metal in closed dies is counted for the head alone.
+- **A plain round head could not be calculated** (*the cavity is too small for the metal*). Corrected.
+- **Pressure on the extrusion punch:** a wire that is held in the die rubs on all of its length. Plans that need more than about 2200 MPa are marked as a risk, so another wire can be proposed than before.
+- **Load of small extrusions:** the formula for a billet in a container gave several times too much for a wire that stands free (90 kN instead of about 15). A formula for wire is used now, also in the Forming Studio when *Wire held in the die* is filled in.
+- **A thread drawn as a plain cylinder** goes on the right piece of the shank, also when that is drawn at the core of the thread. The window names the piece.
+- STEP export of the billet in the Forming Studio ended in an error. Corrected.
+
+*PDF to 3D*
+- **Hexagon heads of screws** become real hexagons, with chamfer and flange, from the view of the end or from the side view alone. Before, they became round or were lost.
+- **Sheets that were fitted to the paper:** a scale close to a usual one (such as 2.98 : 1) was taken for it, and sizes that are not written came out up to 0.8 % wrong. Corrected.
+- When the search for shapes ran out of time, a solid that fits the drawing worse could win over a better one. Corrected.
+- Dimensions with large arrows, as on small parts that are plotted large.
+
+*Words*
+- *Orientation Cube*, *Navigation Wheel*, *LISP Editor* and *Feature Tree* are the new names in menus and windows. The commands stay the same.
+
 ## v1.2.190
 **Drawings in inches, feet, centimetres and metres; typed feet, inches and fractions; and many faults of the last check repaired.**
 

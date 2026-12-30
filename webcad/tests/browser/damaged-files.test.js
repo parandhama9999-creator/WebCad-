@@ -32,7 +32,7 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   await ev((t) => window.WebCAD.loadText('solids.json', t), JSON.stringify({ layers: [{ name: '0', color: 7 }], currentLayer: '0', entities: sol, blocks: {} })); await page.waitForTimeout(300);
   check('damaged solids are left out', (await ev(() => window.WebCAD.doc.entities.length)) === 0);
   check('the 3D view opens on such a file', await ev(() => { try { window.View3D.setView('SW Isometric'); return true; } catch (e) { return false; } }));
-  /* damaged sketch records (wrong types) do not stop the Feature Manager or sketch commands */
+  /* damaged sketch records (wrong types) do not stop the Feature Tree or sketch commands */
   const msk = { layers: [{ name: '0', color: 7 }], currentLayer: '0', entities: [{ id: 1, type: 'line', layer: '0', x1: 0, y1: 0, x2: 5, y2: 5 }], blocks: {}, sketches: [null, 5, { id: 'a', ents: 'zz' }, { id: 'b', ents: [1, 'x'], name: { a: 1 }, planeName: 7, geom: 3 }] };
   await ev((t) => window.WebCAD.loadText('sk.json', t), JSON.stringify(msk)); await page.waitForTimeout(300);
   for (const c of ['FEATUREMGR', 'EDITSKETCH', '', 'APPEARANCE']) { await ev((c) => window.WebCAD.submit(c), c); await page.waitForTimeout(100); }

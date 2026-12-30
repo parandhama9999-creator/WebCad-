@@ -9,7 +9,7 @@
 
 ### A1. Installer download చేయడం
 
-GitHub release `webcad-v<version>` నుంచి (`<version>` = చివరి release సంఖ్య, ఉదా: 1.2.190) మీ OS కి సరిపోయే ఫైల్ download చేయండి:
+GitHub release `webcad-v<version>` నుంచి (`<version>` = చివరి release సంఖ్య, ఉదా: 1.2.191) మీ OS కి సరిపోయే ఫైల్ download చేయండి:
 
 | OS | File |
 |---|---|

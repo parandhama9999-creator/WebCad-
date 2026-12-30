@@ -601,7 +601,7 @@
     markView(); dropStale(undoStack);
     if (!undoStack.length) { log('Nothing to undo.'); return; }
     const top = undoStack[undoStack.length - 1], snap = top.view ? undoStack.pop() : UndoList.take(undoStack);
-    if (snap.view) { const now = viewNow(); if (showView(snap.view)) { redoStack.push({ view: now, length: 0 }); log('Undo: view.'); } return; }
+    if (snap.view) { const now = viewNow(); if (showView(snap.view)) { redoStack.push({ view: now, length: 0, joined: snap.joined }); if (!snap.joined) log('Undo: view.'); } if (snap.joined) undo(); return; }      // the view went along with a change of the drawing: both go back together
     UndoList.push(redoStack, serialize()); trimRedo();
     restore(snap);
     setModified(true); autosave(); log('Undo.');
@@ -610,11 +610,11 @@
     if (cmd) cancelCommand();
     markView(); dropStale(redoStack);
     if (!redoStack.length) { log('Nothing to redo.'); return; }
-    const top = redoStack[redoStack.length - 1], snap = top.view ? redoStack.pop() : UndoList.take(redoStack);
-    if (snap.view) { const now = viewNow(); if (showView(snap.view)) { undoStack.push({ view: now, length: 0 }); log('Redo: view.'); } return; }
+    const top = redoStack[redoStack.length - 1], snap = top.view ? redoStack.pop() : UndoList.take(redoStack), rest = () => { const t = redoStack[redoStack.length - 1]; if (t && t.view && t.joined) redo(); };
+    if (snap.view) { const now = viewNow(); if (showView(snap.view)) { undoStack.push({ view: now, length: 0, joined: snap.joined }); if (!snap.joined) log('Redo: view.'); } rest(); return; }
     UndoList.push(undoStack, serialize()); trimUndo();
     restore(snap);
-    setModified(true); autosave(); log('Redo.');
+    setModified(true); autosave(); log('Redo.'); rest();
   }
 
   /* what objects need besides themselves: blocks (with the blocks inside them), layers, linetypes, text styles and dimension styles */
@@ -847,7 +847,7 @@
     UCSICON: [() => toggle('ucsIcon'), 'Shows/hides the UCS icon'],
     DYNAMICUCS: [() => { S.dynamicUcs = S.dynamicUcs === false; log(`<Dynamic UCS ${S.dynamicUcs ? 'on' : 'off'}>`, 'muted'); autosave(); }, 'Turns dynamic UCS on or off (face-aligned UCS when available)'],
     DUCS: [() => IMMEDIATE.DYNAMICUCS[0](), 'Turns dynamic UCS on or off'],
-    NAVVCUBE: [() => { if (window.View3D && View3D.toggleCube) View3D.toggleCube(); else toggle('viewCube'); }, 'Shows/hides the ViewCube'],
+    NAVVCUBE: [() => { if (window.View3D && View3D.toggleCube) View3D.toggleCube(); else toggle('viewCube'); }, 'Shows/hides the Orientation Cube'],
     NAVBAR: [() => toggle('navBar'), 'Shows/hides the navigation bar'],
     COMMANDLINE: [() => toggle('cmdLine'), 'Shows/hides the command line (Ctrl+9)'],
     TOOLBAR: [() => { setMenuBar(!S.menuBar); log(`<Menu bar ${S.menuBar ? 'on' : 'off'}>`, 'muted'); }, 'Shows or hides the menu bar'],
@@ -1318,6 +1318,8 @@
   }
   const zoomCmd = {
     mark: markView, previous: zoomPrevious, in3D,
+    /* fn shows what has just been drawn: this view belongs to that change, one Undo takes both back */
+    along(fn) { markView(); const n = undoStack.length; fn(); markView(); if (n && !undoStack[n - 1].view) for (const s of undoStack.slice(n)) if (s.view) s.joined = true; },
     extents() { markView(); zoomExtents(); farApart(); },
     all() { markView(); farApart(); if (in3D() || space.mode === 'paper') { zoomExtents(); return; } const a = wholeArea(); if (a.x2 - a.x1 < 1e-9 && a.y2 - a.y1 < 1e-9) zoomExtents(); else zoomWindow(P(a.x1, a.y1), P(a.x2, a.y2)); },
     window(a, b) { markView(); if (in3D()) { if (!View3D.zoomer.window(a, b)) log('The window is too small.'); } else zoomWindow(a, b, 1); },
@@ -2790,7 +2792,7 @@
         c('Drawing Limits', 'LIMITS'), c('Rename...', 'RENAME')]],
       ['Tools', [c('Quick Select...', 'QSELECT'), c('Draw Order', 'DRAWORDER'), sub('Inquiry', [c('Distance', 'DIST'), c('Radius / Angle / Area', 'MEASUREGEOM'), c('Area', 'AREA'), c('Mass Properties', 'MASSPROP'),
           c('List', 'LIST'), c('ID Point', 'ID'), c('Time', 'TIME'), c('Status', 'STATUS'), c('Quick Measure', 'QUICKMEASURE')]), '-',
-        c('Load Application...', 'APPLOAD'), c('Run Script...', 'SCRIPT'), c('Visual LISP Editor', 'VLISP'), c('Plugins...', 'PLUGINS'), c('Action Recorder', 'ACTRECORD'), '-',
+        c('Load Application...', 'APPLOAD'), c('Run Script...', 'SCRIPT'), c('LISP Editor', 'VLISP'), c('Plugins...', 'PLUGINS'), c('Action Recorder', 'ACTRECORD'), '-',
         c('Data Extraction...', 'DATAEXTRACTION'), c('Count', 'COUNTLIST'), c('Compare Drawings', 'DWGCOMPARE'), c('Check Drawing...', 'DRAWCHECK'), c('Check Standards', 'STDCHECK'), c('Layer Translator', 'LAYERTRANSLATOR'), c('QuickCalc', 'QUICKCALC'), '-',
         c('2D Drawing from 3D Solids', '3DTO2D'), c('Geometrical Tolerances of the Drawing...', 'GDTCLASS'), c('Rebuild 3D from Views...', 'REBUILD'), '-',
         c('AI Assistant', 'ASSISTANT'), '-', c('Drafting Settings...', 'DSETTINGS'), c('Cursor Style', 'CURSORSTYLE'), c('Cursor Colour', 'CURSORCOLOR'), c('System Variables...', 'SYSVDLG'), c('Options...', 'OPTIONS')]],
@@ -4706,6 +4708,11 @@
     const say = `Saved ${fileName}.pdf — ${S.plot.paper} ${S.plot.orient}, scale ${space.mode !== 'model' ? '1:1' : S.plot.fit ? `fit (${plotRatio(geom.k)})` : S.plot.scale === 'custom' ? plotRatio(geom.k) : S.plot.scale}.`;
     IO.deliver(`${fileName}.pdf`, IO.toPDF(currentPlotItems(), geom, fileName), 'application/pdf', () => log(say));
   }
+  /* pieces of the model, each on a page of its own: [{ x1, y1, x2, y2 }], in black */
+  function areasPDF(areas, name, ids) {
+    const own = ids ? doc.entities.filter((e) => ids.has(e.id)) : doc.entities, pages = areas.map((a) => { const geom = { ...plotGeom({ ...S.plot, paper: 'ISO A3', orient: a.x2 - a.x1 < a.y2 - a.y1 ? 'portrait' : 'landscape', area: 'window', window: a, fit: true, center: true, mono: true, plotLw: true }) }; return { items: plotItems(own.filter((e) => { const b = Ent.bbox(e); return b && b.x1 < a.x2 && b.x2 > a.x1 && b.y1 < a.y2 && b.y2 > a.y1; })), geom }; });
+    IO.deliver(`${name}.pdf`, IO.toPDFPages(pages, name), 'application/pdf', () => log(`Saved ${name}.pdf: ${pages.length} page(s), fitted to A3, not to scale.`));
+  }
   /* the 3D view, or all views when there are several, as a picture: the drawing with its texts, without grid, UCS icon, cursor, frames and view names */
   async function picture3D() {
     const keep = { grid: S.grid, ucsIcon: S.ucsIcon }, src = $('#cv3d'), out = document.createElement('canvas'), sel = [...selection];
@@ -5769,7 +5776,7 @@
   sres.addEventListener('click', () => { search.value = ''; sres.style.display = 'none'; });
   search.addEventListener('blur', () => setTimeout(() => { sres.style.display = 'none'; }, 200));
 
-  /* ViewCube & nav bar */
+  /* Orientation Cube & nav bar */
   $('#viewcube').addEventListener('click', (ev) => { if (ev.target.closest('.vc-face, .vc-home')) zoomExtents(); });
   $('#cmdHistToggle').onclick = () => showHistory();
   $('#cmdBar').addEventListener('click', (ev) => {
@@ -6617,7 +6624,7 @@
     dirtyTabs: () => { stashTab(); return tabs.filter((t) => t.modified).map((t) => ({ id: t.id, name: t.fileName, json: cmd && t === tabs[activeTab] ? '{"app":"WebCAD","version":3,' + cmd.snapshot.slice(1) : JSON.stringify({ app: 'WebCAD', version: 3, ...t.doc }) })); },
     openRecovered: (name, json) => { try { const j = JSON.parse(json); openInNewTab(j, name + ' (recovered)', null, true); return true; } catch (e) { log('Could not recover ' + name + ': ' + e.message, 'err'); return false; } },
     newDrawing, switchTab, closeTab, saveAll, get tabCount() { return tabs.length; },
-    api, recordChange, refreshAll, runGen, cancelCommand, togglePalette, showHistory, listed,
+    api, recordChange, areasPDF, refreshAll, runGen, cancelCommand, togglePalette, showHistory, listed,
     isImmediate: (n) => Object.prototype.hasOwnProperty.call(IMMEDIATE, n),
     /* the text being written now */
     textEdit: { active: () => !!textEd, insert: (t) => { if (textEd && textEd.rich) { richEd.focus(); richEd.insert(t); } else if (textEd) { edTa.focus(); edTa.setRangeText(t, edTa.selectionStart, edTa.selectionEnd, 'end'); edTa.dispatchEvent(new Event('input')); } },

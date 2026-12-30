@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
-/* Steering wheel: Zoom, Pan, Orbit, Rewind in 2D and 3D. Run with: node webcad/tests/browser/navwheel.test.js */
+/* Navigation wheel: Zoom, Pan, Orbit, Rewind in 2D and 3D. Run with: node webcad/tests/browser/navwheel.test.js */
 'use strict';
 const { chromium } = require('playwright'); const fs = require('fs'); const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');

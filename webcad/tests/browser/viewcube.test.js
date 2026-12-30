@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
-/* ViewCube: hover highlight, Home button, WCS menu. Run with: node webcad/tests/browser/viewcube.test.js */
+/* Orientation Cube: hover highlight, Home button, WCS menu. Run with: node webcad/tests/browser/viewcube.test.js */
 'use strict';
 const { chromium } = require('playwright'); const fs = require('fs'); const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');

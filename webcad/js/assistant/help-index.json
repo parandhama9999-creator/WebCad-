@@ -578,6 +578,15 @@
     ]
   },
   {
+    "name": "AUTOSTAGE",
+    "aliases": [
+      "AUTOSEQUENCE",
+      "STAGEPLAN"
+    ],
+    "description": "Makes the forging sequence of a headed part by itself: from a STEP file, a PDF or a solid to wire, blows, stage and tool drawings, and presses every blow",
+    "options": []
+  },
+  {
     "name": "BALLOON",
     "aliases": [
       "BAL"
@@ -1593,7 +1602,7 @@
       "FEATURETREE",
       "FM"
     ],
-    "description": "Shows or hides the Feature Manager: planes, sketches and solid bodies with their features",
+    "description": "Shows or hides the Feature Tree: planes, sketches and solid bodies with their features",
     "options": []
   },
   {
@@ -1651,7 +1660,7 @@
       "ENDSKETCH",
       "EXITSKETCH"
     ],
-    "description": "Finishes the current sketch and keeps it in the Feature Manager",
+    "description": "Finishes the current sketch and keeps it in the Feature Tree",
     "options": []
   },
   {
@@ -3246,7 +3255,7 @@
       "NAVSWHEEL",
       "SW"
     ],
-    "description": "Shows or hides the full steering wheel (zoom, rewind, pan, orbit, center, walk, look, up/down)",
+    "description": "Shows or hides the full navigation wheel (zoom, rewind, pan, orbit, center, walk, look, up/down)",
     "options": [
       "zoom",
       "rewind",
@@ -3414,7 +3423,7 @@
   {
     "name": "SWBASIC",
     "aliases": [],
-    "description": "Shows the basic steering wheel (zoom, rewind, pan, orbit)",
+    "description": "Shows the basic navigation wheel (zoom, rewind, pan, orbit)",
     "options": [
       "zoom",
       "rewind",
@@ -3739,7 +3748,7 @@
   {
     "name": "VIEWCUBESETTINGS",
     "aliases": [],
-    "description": "Opens the ViewCube settings: position, size, opacity and behaviour",
+    "description": "Opens the Orientation Cube settings: position, size, opacity and behaviour",
     "options": []
   },
   {

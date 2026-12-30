@@ -134,7 +134,7 @@ Gaps: surface editing/trimming, CV editing (`CVEDIT` exists but is narrower), su
 
 ### 12. Visualisation & rendering — ◐
 Visual styles (`VSCURRENT`), materials, lights, `RENDERENVIRONMENT`, `CAMERA`, `RENDER` to PNG
-with soft shadows, image-based lighting and anti-aliasing, ViewCube, navigation bar, orbit,
+with soft shadows, image-based lighting and anti-aliasing, Orientation Cube, navigation bar, orbit,
 perspective, standard views.
 Gaps: photorealistic/ray-traced renderer, cloud rendering, render presets, animation, walk/fly.
 

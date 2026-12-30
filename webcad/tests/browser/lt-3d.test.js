@@ -43,7 +43,9 @@ const near = (a, b, t = 1e-6) => Math.abs(a - b) < t;
   await run('UCS', 'W');
 
   // ---- VPOINT / SHADEMODE
-  await run('VPOINT', '1,1,1'); await page.waitForTimeout(1500);
+  await run('VPOINT', '1,1,1');
+  /* the 3D view opens and turns by itself: a busy machine needs longer than any fixed pause, so wait until it stands still */
+  await page.waitForFunction(() => { const d = View3D.state.dir.join(), w = window, t = performance.now(); if (w.__dir !== d) { w.__dir = d; w.__since = t; } return t - w.__since > 1200 && /^0\.57/.test(d); }, null, { timeout: 20000, polling: 100 }).catch(() => {});
   const d = await page.evaluate(() => View3D.state.dir);
   check('VPOINT 1,1,1 looks from that direction', near(d[0], 1 / Math.sqrt(3), 0.02) && near(d[2], 1 / Math.sqrt(3), 0.02), JSON.stringify(d));
   await run('SHADEMODE', 'Hidden');

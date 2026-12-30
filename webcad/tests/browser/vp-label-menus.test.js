@@ -14,7 +14,7 @@ let fails = 0; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'F
   await page.evaluate(() => WebCAD._int.setWorkspace('3d', true)); await page.waitForTimeout(1500);
   const items = async (i) => { await page.evaluate((i) => document.querySelectorAll('#vpLabel span')[i].click(), i); await page.waitForTimeout(150); return page.$$eval('#vp3dMenu .mitem', (es) => es.map((e) => e.textContent.replace('✓', '').trim())); };
   const click = async (label) => { await page.evaluate((l) => [...document.querySelectorAll('#vp3dMenu .mitem')].find((e) => e.textContent.includes(l)).click(), label); await page.waitForTimeout(1300); };
-  let m = await items(0); check('[-] menu: ViewCube, Navigation Bar, UCS Icon, orbits', ['ViewCube', 'Navigation Bar', 'UCS Icon', 'Constrained Orbit', 'Continuous Orbit', 'Perspective'].every((x) => m.includes(x)), m.join('|'));
+  let m = await items(0); check('[-] menu: Orientation Cube, Navigation Bar, UCS Icon, orbits', ['Orientation Cube', 'Navigation Bar', 'UCS Icon', 'Constrained Orbit', 'Continuous Orbit', 'Perspective'].every((x) => m.includes(x)), m.join('|'));
   await click('Navigation Bar'); check('Navigation Bar toggles off', await page.evaluate(() => WebCAD.S.navBar === false));
   m = await items(0); await click('Navigation Bar');
   m = await items(1); check('View menu: 6 ortho + 4 iso + plan + manager', ['Top', 'Back', 'NW Isometric', 'Plan View (current UCS)', 'View Manager…'].every((x) => m.includes(x)), m.join('|'));

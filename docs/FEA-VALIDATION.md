@@ -103,6 +103,8 @@ Rigid-plastic flow in bricks with eight nodes and one mean volume change each. T
 | Flanged M10 hexagon (invented), finish blow at 30 / 50 / 70 / 90 / 95 / 100 % of the stroke, medium elements | 69 / 90 / 132 / 230 / 278 / 393 kN | CalculiX: 67 / 85 / 110 / 143 / 211 / 398 kN |
 | The same, coarse elements | 69 / 90 / 132 / 223 / 276 / 378 kN | CalculiX: 67 / 85 / 111 / 151 / 225 / 468 kN |
 | Cone preform of the same part, at half the stroke / at the end | 43 / 111 kN (101 medium) | CalculiX: 37 / 59 kN |
+| Extrusion of a wire held in the die, C1018, friction 0.1, highest load: Ø8.5 x 47.6 to 6 / Ø10 x 35.6 to 7 / Ø11 x 28.4 to 8.12 / Ø10 x 41.6 to 8 | 174 (206 medium) / 138 / 99 / 91 (86 medium) kN | formula (slab method): 204 / 138 / 96 / 83 kN. No comparison with another solver |
+| Extrusion of a free wire, 10B21, friction 0.1, Ø10 x 25 to 8.96 | 16 to 21 kN | the same formula without a held length: 16 kN |
 
 - The curves differ most between 70 and 95 % of the stroke. CalculiX dips after every new mesh there, which is not real; which of the two is nearer to a press is not known.
 - At the end of the cone preform the room in the punch (2265 mm3) is as large as the metal: the tool is closed and full, the load has no upper limit, and the figures depend on hundredths of a millimetre and on the stiffness of the contact (88 kN with 60000, 135 kN with 200000 N/mm3, twelve steps).

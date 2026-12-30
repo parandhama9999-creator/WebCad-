@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
-/* Steering wheel: a pointer-following wheel (own artwork and wording). Full wheel: Zoom, Rewind, Pan, Orbit,
+/* Navigation wheel: a pointer-following wheel (own artwork and wording). Full wheel: Zoom, Rewind, Pan, Orbit,
  * Center, Walk, Look, Up/Down. Basic wheel: the first four. Right-click the wheel to switch between them.
  * Commands: STEERINGWHEEL (full, alias SW, NAVSWHEEL), SWBASIC (basic). Esc or the centre button dismisses it.
  * Drag a wedge: Zoom = drag up/down, Pan = drag any way, Orbit = drag any way (a 2D view switches to a 3D view).
@@ -48,7 +48,7 @@
   function build() {
     el = document.createElement('div'); el.id = 'navWheel'; el.hidden = true; document.body.appendChild(el);
     render();
-    el.addEventListener('contextmenu', (ev) => { ev.preventDefault(); mode = mode === 'full' ? 'basic' : 'full'; render(); W().log(`Steering wheel: ${mode} wheel.`, 'muted'); });
+    el.addEventListener('contextmenu', (ev) => { ev.preventDefault(); mode = mode === 'full' ? 'basic' : 'full'; render(); W().log(`Navigation wheel: ${mode} wheel.`, 'muted'); });
     wire();
   }
   function render() {
@@ -111,13 +111,13 @@
     if (m) mode = m;
     if (!el) build(); else render();
     on = v === undefined ? !on : !!v; el.hidden = !on;
-    if (on) { const r = document.querySelector('#viewport').getBoundingClientRect(); place(r.left + r.width / 2, r.top + r.height / 2); W().log('Steering wheel on: drag a wedge to zoom, pan or orbit; Esc or ✕ closes it.', 'muted'); }
+    if (on) { const r = document.querySelector('#viewport').getBoundingClientRect(); place(r.left + r.width / 2, r.top + r.height / 2); W().log('Navigation wheel on: drag a wedge to zoom, pan or orbit; Esc or ✕ closes it.', 'muted'); }
     const b = document.querySelector('#navbar [data-cmd="STEERINGWHEEL"]'); if (b) b.classList.toggle('on', on);
   }
   window.NavWheel = { show, dirs: () => hist.map((h) => (h.s && h.s.dir) || null), thumbs: () => hist.map((h) => h.img), mode: () => mode, isOn: () => on, history: () => hist.length };
   if (typeof Commands !== 'undefined') {
-    Commands.defs.SWBASIC = [function* () { show(undefined, 'basic'); }, 'Shows the basic steering wheel (zoom, rewind, pan, orbit)'];
-    Commands.defs.STEERINGWHEEL = [function* () { show(undefined, 'full'); }, 'Shows or hides the full steering wheel (zoom, rewind, pan, orbit, center, walk, look, up/down)'];
+    Commands.defs.SWBASIC = [function* () { show(undefined, 'basic'); }, 'Shows the basic navigation wheel (zoom, rewind, pan, orbit)'];
+    Commands.defs.STEERINGWHEEL = [function* () { show(undefined, 'full'); }, 'Shows or hides the full navigation wheel (zoom, rewind, pan, orbit, center, walk, look, up/down)'];
     Commands.aliases = Commands.aliases || {}; Commands.aliases.SW = 'STEERINGWHEEL'; Commands.aliases.NAVSWHEEL = 'STEERINGWHEEL';
   }
 })();

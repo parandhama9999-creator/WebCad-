@@ -48,10 +48,10 @@ const Pdf3D = (() => {
     const segs = [], arrows = [], solid = [];
     for (const p of page.paths) {
       const own = p.segs.filter((s) => s.k !== 'line' || dist(s.a, s.b) > 1e-6);
-      if (p.fill) {
+      if (p.fill) {      // large slim arrows: a small part that was plotted to fill the paper
         const v = own.every((s) => s.k === 'line') ? own.map((s) => s.a) : []; if (v.length === 4 && dist(v[0], v[3]) < 0.02) v.pop();
         const L = v.length === 3 ? [dist(v[1], v[2]), dist(v[2], v[0]), dist(v[0], v[1])] : null, i = L ? L.indexOf(Math.min(...L)) : -1;      // the tip stands opposite the shortest side
-        if (L && Math.max(...L) > 0.6 && Math.max(...L) < 9 && L[i] < 0.75 * Math.max(...L) && Math.abs(L[(i + 1) % 3] - L[(i + 2) % 3]) < 0.12 * Math.max(...L)) { const m = P((v[(i + 1) % 3].x + v[(i + 2) % 3].x) / 2, (v[(i + 1) % 3].y + v[(i + 2) % 3].y) / 2), l = dist(m, v[i]); arrows.push({ loop: v, color: p.fill, tip: v[i], end: m, d: P((v[i].x - m.x) / l, (v[i].y - m.y) / l), l }); }
+        if (L && Math.max(...L) > 0.6 && Math.max(...L) < 18 && L[i] < (Math.max(...L) < 9 ? 0.75 : 0.45) * Math.max(...L) && Math.abs(L[(i + 1) % 3] - L[(i + 2) % 3]) < 0.12 * Math.max(...L)) { const m = P((v[(i + 1) % 3].x + v[(i + 2) % 3].x) / 2, (v[(i + 1) % 3].y + v[(i + 2) % 3].y) / 2), l = dist(m, v[i]); arrows.push({ loop: v, color: p.fill, tip: v[i], end: m, d: P((v[i].x - m.x) / l, (v[i].y - m.y) / l), l }); }
         else solid.push(p); if (!p.stroke || L) continue; if (p.stroke === p.fill && p.width < 0.05) continue;
       }
       if (p.stroke) for (const s of own) segs.push({ ...s, box: corners(s), cls: `${p.stroke}|${(Math.round(p.width * 20) / 20).toFixed(2)}|${p.layer || ''}`, dash: p.dash, color: p.stroke, width: p.width, layer: p.layer, path: p, role: '' });
@@ -170,7 +170,7 @@ const Pdf3D = (() => {
       const c = arrows.filter((b) => b !== a && a.d.x * b.d.x + a.d.y * b.d.y < -0.999 && Math.abs((b.tip.x - a.tip.x) * a.d.y - (b.tip.y - a.tip.y) * a.d.x) < 0.08 && dist(a.tip, b.tip) > 0.05).map((b) => { const l = (b.tip.x - a.tip.x) * a.d.x + (b.tip.y - a.tip.y) * a.d.y; return { b, l, out: l < 0 }; });
       a.mates = c;
     }
-    const lead = (a) => list.filter((s) => s.k === 'line' && !s.dash && (!a.lines.length || a.lines.some((l) => l.cls === s.cls)) && away(s, a.tip) < 0.06 && Math.abs((s.b.x - s.a.x) * a.d.x + (s.b.y - s.a.y) * a.d.y) < (a.arcs.length && !a.lines.length ? 0.14 : 0.02) * dist(s.a, s.b) + 0.01).filter((s) => { const e = [s.a, s.b].map((q) => dist(q, a.tip)); return Math.min(...e) > 0.06 && Math.min(...e) < 4 && Math.max(...e) > 0.6; });
+    const lead = (a) => list.filter((s) => s.k === 'line' && !s.dash && (!a.lines.length || a.lines.some((l) => l.cls === s.cls)) && away(s, a.tip) < 0.06 && Math.abs((s.b.x - s.a.x) * a.d.x + (s.b.y - s.a.y) * a.d.y) < (a.arcs.length && !a.lines.length ? 0.14 : 0.02) * dist(s.a, s.b) + 0.01).filter((s) => { const e = [s.a, s.b].map((q) => dist(q, a.tip)); return Math.min(...e) > 0.06 && Math.min(...e) < Math.max(4, 0.9 * a.l) && Math.max(...e) > 0.6; });
     for (const a of arrows) { a.leads = lead(a); a.foot = a.leads.reduce((f, s) => [s.a, s.b].reduce((g, q) => (dist(q, a.tip) > dist(g, a.tip) ? q : g), f), a.tip); }
     for (const t of numbers) {
       if (t.size.kind === 'ang' || t.size.kind === 'cham') continue; const u = P(Math.cos(t.rot), Math.sin(t.rot)); let best = null;
@@ -240,10 +240,12 @@ const Pdf3D = (() => {
   }
   function cross(s, t) { const d = (s.b.x - s.a.x) * (t.b.y - t.a.y) - (s.b.y - s.a.y) * (t.b.x - t.a.x); if (Math.abs(d) < 1e-9) return false; const u = ((t.a.x - s.a.x) * (t.b.y - t.a.y) - (t.a.y - s.a.y) * (t.b.x - t.a.x)) / d, v = ((t.a.x - s.a.x) * (s.b.y - s.a.y) - (t.a.y - s.a.y) * (s.b.x - s.a.x)) / d; return u >= 0 && u <= 1 && v >= 0 && v <= 1; }
   /* real size of a millimetre of paper: what most dimensions agree on, else the middle of them */
+  /* Real units for 1 mm of paper. A usual scale (1:1, 1:2, 2:1 …) is taken when the measured lengths allow it: the longest one is known to about 0.15 mm, and a sheet that
+   * was fitted to the paper has a scale close to a usual one only by chance */
   function scaleOf(dims) {
-    const l = dims.filter((d) => d.L && d.v > 0 && d.kind !== 'rad' && d.L > 1).map((d) => ({ r: d.v / d.L, w: Math.sqrt(d.L) * (d.loose ? 0.3 : 1) })); if (!l.length) return 0;
+    const l = dims.filter((d) => d.L && d.v > 0 && d.kind !== 'rad' && d.L > 1).map((d) => ({ L: d.L, r: d.v / d.L, w: Math.sqrt(d.L) * (d.loose ? 0.3 : 1) })); if (!l.length) return 0;
     const votes = l.map((a) => ({ r: a.r, same: l.filter((b) => Math.abs(b.r / a.r - 1) < 0.012) })).map((q) => ({ ...q, w: q.same.reduce((s, b) => s + b.w, 0) })).sort((a, b) => b.w - a.w)[0], total = l.reduce((s, b) => s + b.w, 0);
-    if (votes.same.length > 1 && votes.w > 0.4 * total) { const r = votes.same.reduce((s, b) => s + b.r * b.w, 0) / votes.w, nice = [1, 2, 5, 10, 20, 50, 100, 2.5, 4, 3].flatMap((n) => [n, 1 / n]).find((n) => Math.abs(r / n - 1) < 0.008); return nice || r; }
+    if (votes.same.length > 1 && votes.w > 0.4 * total) { const r = votes.same.reduce((s, b) => s + b.r * b.w, 0) / votes.w, near = Math.min(0.008, 0.0015 + 0.15 / Math.max(...votes.same.map((b) => b.L))), nice = [1, 2, 5, 10, 20, 50, 100, 2.5, 4, 3].flatMap((n) => [n, 1 / n]).find((n) => Math.abs(r / n - 1) < near); return nice || r; }
     const s = l.sort((a, b) => a.r - b.r); let w = 0; for (const a of s) { w += a.w; if (w >= total / 2) return a.r; } return s[0].r;
   }
 
@@ -265,26 +267,30 @@ const Pdf3D = (() => {
       /* the arc that carries the arrow of a radius can stick out on one side: then the outermost edge that is there on both sides counts */
       const level = lines.filter((s) => (lying ? flat(s) : upright(s)) && dist(s.a, s.b) > 0.5), true2 = Math.max(0, ...level.filter((s) => level.some((t) => Math.abs(s.a[n] + t.a[n] - 2 * c) < 0.15 && t !== s)).map((s) => Math.abs(s.a[n] - c))), level2 = (h) => mates.filter((o) => o !== v && Math.abs((lying ? o.box.y1 : o.box.x1) - (c - h)) < 0.35 && Math.abs((lying ? o.box.y2 : o.box.x2) - (c + h)) < 0.35);
       const lo2 = lying ? b.y1 : b.x1, hi2 = lying ? b.y2 : b.x2, same0 = mates.filter((o) => o !== v && Math.abs((lying ? o.box.y1 : o.box.x1) - lo2) < 0.35 && Math.abs((lying ? o.box.y2 : o.box.x2) - hi2) < 0.35), ends = same0.length || true2 < 0.6 * half ? same0 : level2(true2), steps = lines.filter((s) => (lying ? flat(s) : upright(s))).map((s) => Math.abs(s.a[n] - c));
-      const fits = ends.filter((o) => { const m = middle(o, c, lying); return m && m.radii.some((r) => steps.some((q) => Math.abs(q - r) < 0.12)); }), round = fits[0] || null, after = (o) => (lying ? o.box.x1 > b.x1 : o.box.y1 > b.y1), gapTo = (o) => (lying ? Math.max(o.box.x1 - b.x2, b.x1 - o.box.x2) : Math.max(o.box.y1 - b.y2, b.y1 - o.box.y2)), beside = [true, false].map((w) => fits.filter((o) => after(o) === w).sort((p, q) => gapTo(p) - gapTo(q))[0]).filter(Boolean), disc = lines.some((s) => whole(s) && Math.abs(s.r - half) < 0.2 && Math.abs(s.c[n] - c) < 0.2);
+      const fits = ends.filter((o) => { const m = middle(o, c, lying); return m && (m.radii.some((r) => steps.some((q) => Math.abs(q - r) < 0.12)) || hexesAbout(o, c, m.w, lying).some((h) => [h.d, (2 * h.d) / Math.sqrt(3)].some((r) => steps.some((q) => Math.abs(q - r) < 0.12)))); }), round = fits[0] || null, after = (o) => (lying ? o.box.x1 > b.x1 : o.box.y1 > b.y1), gapTo = (o) => (lying ? Math.max(o.box.x1 - b.x2, b.x1 - o.box.x2) : Math.max(o.box.y1 - b.y2, b.y1 - o.box.y2)), beside = [true, false].map((w) => fits.filter((o) => after(o) === w).sort((p, q) => gapTo(p) - gapTo(q))[0]).filter(Boolean), disc = lines.some((s) => whole(s) && Math.abs(s.r - half) < 0.2 && Math.abs(s.c[n] - c) < 0.2);
       out.push({ lying, c, half, trim: round && !same0.length ? true2 : 0, sym: same / total, dia: dia.length, along: along.length > 0, round, beside: beside.map((o) => ({ o, after: after(o) })), other: !round && ends.length > 0, disc, score: same / total + Math.min(dia.length, 3) * 0.3 + (along.length ? 0.2 : 0) + (round ? 1 : 0) - (ends.length && !round ? 1 : 0) - (disc ? 2 : 0) });
     }
     return out.sort((p, q) => q.score - p.score);
   }
   /* the middle of a view from the end, and the radii of the circles about it */
   function middle(o, c, lying) {
-    const m = lying ? 'x' : 'y', n = lying ? 'y' : 'x', round = o.segs.filter((s) => s.k === 'arc' && Math.abs(s.c[n] - c) < 0.25); if (!round.length) return null;
-    const mid = lying ? (o.box.x1 + o.box.x2) / 2 : (o.box.y1 + o.box.y2) / 2, at = median(round.filter((s) => whole(s) || Math.abs(s.c[m] - mid) < 0.3 * (o.box.x2 - o.box.x1)).map((s) => s.c[m])); if (!Number.isFinite(at)) return null;
+    const m = lying ? 'x' : 'y', n = lying ? 'y' : 'x', round = o.segs.filter((s) => s.k === 'arc' && Math.abs(s.c[n] - c) < 0.25), mid = lying ? (o.box.x1 + o.box.x2) / 2 : (o.box.y1 + o.box.y2) / 2;
+    if (!round.length) return hexesAbout(o, c, mid, lying).length ? { w: mid, radii: [], own: new Set() } : null;      // a hexagon alone has a middle too
+    const at = median(round.filter((s) => whole(s) || Math.abs(s.c[m] - mid) < 0.3 * (o.box.x2 - o.box.x1)).map((s) => s.c[m])); if (!Number.isFinite(at)) return null;
     const own = round.filter((s) => Math.abs(s.c[m] - at) < 0.25); return { w: at, radii: knots(own.map((s) => s.r), 0.06), own: new Set(own) };
   }
+  /* the hexagons of a view about a point: c across the axis, w to the side */
+  const hexesAbout = (o, c, w, lying) => hexagons(o.segs.filter((s) => s.k === 'line' && (s.role === 'line' || s.role === 'hidden')).map((s) => { const q = (p) => (lying ? P(p.y - c, p.x - w) : P(p.x - c, p.y - w)); return { k: 'line', a: q(s.a), b: q(s.b) }; }));
   /* what the view from the end adds: holes beside the axis, shapes that are not round, flats. In the coordinates t (that of the side view) and w */
   function fromEnd(v, ax) {
     const o = ax.round; if (!o) return null; const M = middle(o, ax.c, ax.lying), q = (p) => (ax.lying ? P(p.y - ax.c, p.x - M.w) : P(p.x - ax.c, p.y - M.w)), flip = -1, Q = (s) => ({ ...s, a: q(s.a), b: q(s.b), ...(s.k === 'arc' ? { c: q(s.c), sweep: s.sweep * (ax.lying ? flip : 1) } : {}), ...(s.k === 'curve' ? { pts: s.pts.map(q) } : {}), from: s });
     const all = o.segs.filter((s) => s.role === 'line' || s.role === 'hidden'), holes = [], loops = [], chords = [];
     for (const s of all) if (whole(s) && !M.own.has(s)) { const c = q(s.c); if (!holes.some((h) => dist(h.c, c) < 0.1 && Math.abs(h.r - s.r) < 0.05)) holes.push({ c, r: s.r }); }
     const rest = all.filter((s) => !whole(s) && s.k !== 'curve').map(Q), key = new Map(), ends = (e) => { for (const [k, l] of key) if (dist(k, e) < 0.12) return l; const l = []; key.set(e, l); return l; }; for (const s of rest) { s.ea = ends(s.a); s.ea.push(s); s.eb = ends(s.b); s.eb.push(s); }
+    const hexes = hexagons(rest), sides = new Set(hexes.flatMap((h) => h.lines));
     const used = new Set(); for (const s0 of rest) { if (used.has(s0)) continue; const run = [{ s: s0, on: true }], seen = new Set([s0]); let e = s0.eb, ok = true; while (e !== s0.ea) { const n = e.length === 2 ? e.find((s) => !seen.has(s)) : null; if (!n) { ok = false; break; } seen.add(n); const on = n.ea === e; run.push({ s: n, on }); e = on ? n.eb : n.ea; } if (!ok || run.length < 2) continue;
-      for (const r of run) used.add(r.s); loops.push(loopOf(run)); }
-    if (!loops.some((l) => l.around)) {
+      for (const r of run) used.add(r.s); if (run.every((r) => sides.has(r.s) || (r.s.k === 'arc' && M.own.has(r.s.from))) && run.some((r) => sides.has(r.s))) continue; loops.push(loopOf(run)); }      // what only lies between a hexagon and circles about the axis is no shape of its own
+    for (const s of sides) used.add(s); if (!loops.some((l) => l.around) && !sides.size) {
       const dir = (s, on) => { const p = on ? s.a : s.b; if (s.k === 'line') { const e = on ? s.b : s.a; return Math.atan2(e.y - p.y, e.x - p.x); } const w = Math.atan2(p.y - s.c.y, p.x - s.c.x); return w + (Math.sign(s.sweep) * (on ? 1 : -1)) * Math.PI / 2; };
       for (const s0 of rest) for (const on0 of [true, false]) {
         const run = []; let s = s0, on = on0; for (let i = 0; i < 40; i++) { run.push({ s, on }); const node = on ? s.eb : s.ea, back = dir(s, !on); let best = null; for (const n of node) for (const o of n === s ? [!on] : [true, false]) { if ((o ? n.ea : n.eb) !== node) continue; const w = ((back - dir(n, o)) % TAU + TAU) % TAU || TAU; if (!best || w < best.w) best = { n, o, w }; } if (!best) break; s = best.n; on = best.o; if (s === s0 && on === on0) break; }
@@ -294,7 +300,17 @@ const Pdf3D = (() => {
     }
     for (const s of rest) if (s.k === 'line' && !used.has(s)) { const A = Math.hypot(s.a.x, s.a.y), B = Math.hypot(s.b.x, s.b.y), R = M.radii.find((r) => Math.abs(r - A) < 0.15 && Math.abs(r - B) < 0.15), d = away(s, P(0, 0)); if (R && d > 0.05 * R && d < R - 0.1) chords.push({ a: s.a, b: s.b, d, r: R }); }
     const cuts = rest.filter((s) => s.k === 'line' && !used.has(s) && off(s, P(0, 0)) < 0.1 && Math.sign(s.a.x * s.b.x + s.a.y * s.b.y) > 0).map((s) => { const [a, b] = [s.a, s.b].sort((p, q) => Math.hypot(p.x, p.y) - Math.hypot(q.x, q.y)); return { w: Math.atan2(b.y, b.x), r: Math.hypot(b.x, b.y), in: Math.hypot(a.x, a.y) }; });
-    return { view: o, radii: M.radii, holes, loops, chords, cuts, q };
+    return { view: o, radii: M.radii, holes, loops, chords, cuts, hexes, q };
+  }
+  /* Regular hexagons about the axis. Their sides may be parted, or partly missing, where circles and chamfers meet them: lines that lie equally far out in six directions */
+  function hexagons(list) {
+    const L = list.filter((s) => s.k === 'line' && dist(s.a, s.b) > 0.15).map((s) => { const l = dist(s.a, s.b), x = (s.b.x - s.a.x) / l, y = (s.b.y - s.a.y) / l, c = s.a.x * y - s.a.y * x; return { s, d: Math.abs(c), w: Math.atan2(-x * c, y * c), u: [s.a.x * x + s.a.y * y, s.b.x * x + s.b.y * y].map((v) => v * Math.sign(c)).sort((p, q) => p - q) }; }).filter((q) => q.d > 0.6), out = [];
+    for (const d of knots(L.map((q) => q.d), 0.05)) {
+      const half = d / Math.sqrt(3), l = L.filter((q) => Math.abs(q.d - d) < 0.1 && q.u[0] > -half - 0.15 && q.u[1] < half + 0.15); if (l.length < 4 || out.some((h) => Math.abs(h.d - d) < 0.1)) continue; const S6 = Math.PI / 3, w0 = l.reduce((m, q) => (q.u[1] - q.u[0] > m.u[1] - m.u[0] ? q : m)).w, own = l.filter((q) => { const t = (q.w - w0) / S6; return Math.abs(t - Math.round(t)) * S6 < 0.03; });
+      const seen = [0, 1, 2, 3, 4, 5].map((i) => { const on = own.filter((q) => ((Math.round((q.w - w0) / S6) % 6) + 6) % 6 === i).map((q) => q.u).sort((p, q) => p[0] - q[0]); let n = 0, e = -Infinity; for (const [a, b] of on) { n += Math.max(0, b - Math.max(a, e)); e = Math.max(e, b); } return n / (2 * half); });
+      if (seen.filter((v) => v > 0.2).length < 5 || seen.reduce((n, v) => n + v, 0) < 2.7) continue; out.push({ d, w: w0, lines: own.map((q) => q.s), pts: [0, 1, 2, 3, 4, 5].map((i) => { const a = w0 + (i + 0.5) * S6; return P((2 * half) * Math.cos(a), (2 * half) * Math.sin(a)); }) });
+    }
+    return out;
   }
   function loopOf(run) { const pts = run.map((r) => (r.on ? r.s.a : r.s.b)), sweeps = run.map((r) => (r.s.k === 'arc' ? r.s.sweep * (r.on ? 1 : -1) : 0)), arcs = run.map((r) => (r.s.k === 'arc' ? r.s : null)); return { pts, sweeps, arcs, box: boxOf(run.map((r) => ({ box: corners(r.s) }))), around: Math.abs(turns(run.flatMap((r) => { const n = r.s.k === 'arc' ? 24 : 1, a0 = r.s.k === 'arc' ? Math.atan2(r.s.a.y - r.s.c.y, r.s.a.x - r.s.c.x) : 0, l = Array.from({ length: n }, (_, i) => { const t = r.on ? i / n : 1 - i / n; return r.s.k === 'arc' ? P(r.s.c.x + r.s.r * Math.cos(a0 + r.s.sweep * t), r.s.c.y + r.s.r * Math.sin(a0 + r.s.sweep * t)) : r.on ? r.s.a : r.s.b; }); return l; }))) > 0.5, near: Math.min(...run.map((r) => away(r.s, P(0, 0)))), far: Math.max(...run.flatMap((r) => corners(r.s)).map((p) => Math.hypot(p.x, p.y))) }; }
   const turns = (p) => p.reduce((n, a, i) => { const b = p[(i + 1) % p.length]; return n + Math.atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y); }, 0) / TAU;
@@ -521,11 +537,46 @@ const Pdf3D = (() => {
     return { op: 'slit', u: (uAt(o.u0) + uAt(o.u1)) / 2, t: Math.abs(o.t) < 0.15 ? 0 : nice(o.t * k, tol), w, wide: across ? across.v : nice(o.g * k, tol), through: at.includes(1) && at.includes(-1) };
   }
 
+  /* A hexagon without a view from the end. The side view shows three of its sides, with two edges half as far out as the outline; or two sides, with an edge on the axis, or a text that says that the width is across flats */
+  function flanks(v, sec, S, k, { along, join, longest, outer }) {
+    if (sec.cut) return []; const out = [], af = S.texts.filter((t) => /\bHEX|\bA\s?\/?\s?F\b|ACROSS\s+FLATS|\bSW\s?\d/i.test(t.s)).flatMap((t) => (t.s.match(/\d+(?:\.\d+)?/g) || []).map(Number)), says = (x) => af.some((a) => Math.abs(a / (x * k) - 1) < 0.012);
+    for (const W of knots(sec.col.map(outer), 0.05)) {
+      const run = join(sec.col.filter((c) => Math.abs(outer(c) - W) < 0.06).map((c) => [c.a, c.b])); if (!run.length || W < 1) continue; const [a, b] = longest(run), cover = (t) => join(along(t)).reduce((n, [p, q]) => n + Math.max(0, Math.min(q, b) - Math.max(p, a)), 0) / (b - a);
+      if (b - a > 0.5 && cover(W / 2) > 0.6 && cover(-W / 2) > 0.6) out.push({ d: (W * Math.sqrt(3)) / 2, w: Math.PI / 6, wide: W, alone: true }); else if (b - a > 0.5 && b - a < 1.6 * W && (says(2 * W) || (cover(0) > 0.8 && join(along(0)).reduce((n, [p, q]) => n + q - p, 0) < 1.1 * (b - a)))) out.push({ d: W, w: 0, wide: W, alone: true });      // an edge on the axis, on the head alone, stands between two of the sides
+    }
+    return out;
+  }
+  /* The hexagon h as a piece of the outside: where the outline of the side view is as wide as it. There the turned outline goes in to a core well inside the flats (a cylinder that only
+   * touches them is hard for the kernel), and the prism is added with the cone of its chamfer. null when no such place is there, or when lines inside a wider step show that it is a recess */
+  function headOf(h, z, sec, end, S, { along, join, longest, outer, uAt, whole0, whole1 }, k, tol, used, notes) {
+    const far = (2 * h.d) / Math.sqrt(3), t = h.pts ? h.pts.map((p) => p.x) : [], level = (c) => { const q = c.lines.filter((e) => e.s.role === 'line').pop(); return q && q.s.k === 'line' && Math.abs(q.s.a.y - q.s.b.y) < 0.05; };
+    let W = 0, span = null; for (const w of h.wide ? [h.wide] : [Math.max(...t), h.d, far]) { const run = join(sec.col.filter((c) => level(c) && Math.abs(outer(c) - w) < 0.12).map((c) => [c.a, c.b])); if (run.length && longest(run)[1] - longest(run)[0] > 0.3) { W = w; span = longest(run); break; } } if (!span) return null;
+    if (end && end.radii.some((r) => Math.abs(r - W) < 0.08)) { const wider = sec.col.filter((c) => outer(c) > W + 0.15), inside = (r) => wider.reduce((n, c) => n + Math.max(0, Math.min(c.b, r[1]) - Math.max(c.a, r[0])), 0) > 0.7 * (r[1] - r[0]); if ([...new Set(t.map((x) => +x.toFixed(1)))].filter((x) => Math.abs(x) > 0.3).some((x) => join(along(x)).some((r) => r[1] - r[0] > 0.4 && inside(r)))) return null; }
+    const say = S.dims.filter((d) => d.q && Math.abs(d.v / (2 * h.d * k) - 1) < 0.02 && (!end || d.view === end.view || Math.abs(W - h.d) < 0.1)).sort((p, q) => (q.view === (end && end.view)) - (p.view === (end && end.view)))[0], text = say ? null : S.texts.filter((e) => e.size && !e.sheet && Math.abs(e.size.v / (2 * h.d * k) - 1) < 0.008).sort((p, q) => Math.abs(p.size.v / (2 * h.d * k) - 1) - Math.abs(q.size.v / (2 * h.d * k) - 1))[0]; if (say) used.add(say); if (text) used.add({ t: text, text: text.size.text });
+    const D = say ? say.v / 2 : text ? text.size.v / 2 : Math.abs(W - h.d) < 0.1 ? z.radius(W, span[0]) : nice(h.d * k, tol), core = 0.8 * D, R = (2 * D) / Math.sqrt(3), real = z.radius(W, span[0]), a = uAt(span[0]), b = uAt(span[1]); if (h.alone) notes.push(`a hexagon ${+(2 * D).toFixed(2)} across flats was read from the side view alone: compare it with the drawing`);
+    const cap = end ? end.radii.filter((r) => r > 0.86 * h.d && r < 1.01 * h.d).pop() : 0, free = (x) => Math.abs(x - uAt(whole0)) < tol || Math.abs(x - uAt(whole1)) < tol;
+    return { make: (bodies) => {
+      const edge = [a, b].map((x) => ({ x, r: Infinity, to: x }));
+      for (const body of bodies) for (const l of body) { const p0 = l.pts.map((p) => ({ ...p })), on = (p) => p.x > a - 1.5 * tol && p.x < b + 1.5 * tol && Math.abs(p.y - real) < 2 * tol, n = p0.length; p0.forEach((p, i) => { if (!on(p)) return; const j = [(i + n - 1) % n, (i + 1) % n].find((q) => !on(p0[q])), e = edge[Math.abs(p.x - a) < Math.abs(p.x - b) ? 0 : 1]; if (j === undefined) { l.pts[i] = P(p.x, core); return; } const q = p0[j], dx = q.x - p.x, dy = q.y - p.y, bow = l.bulges[j === (i + 1) % n ? i : j], at = (y) => p.x + (dx * (y - p.y)) / dy;
+        if (dy > tol) {      // into the wider step beside it, that covers its end
+          const go = j === (i + 1) % n ? 1 : n - 1; let u = i, from = null, to = null; for (let c = 0; c < n && to === null; c++) { const w = (u + go) % n, s = p0[u], t = p0[w], cross = (s.y - R) * (t.y - R) < 0 ? s.x + ((t.x - s.x) * (R - s.y)) / (t.y - s.y) : t.y === R ? t.x : null; if (cross !== null) { if (from === null) from = cross; else to = cross; } if (t.y < tol && from === null) break; u = w; }
+          if (from !== null && to !== null && Math.abs(to - from) > tol) e.x = e.to = from + 0.3 * (to - from);
+        }
+        if (Math.abs(dx) < tol || Math.abs(dy) < tol || bow) { l.pts[i] = P(p.x, core); return; }
+        if (dy < 0) { e.x = q.x; e.r = q.y; e.to = at(1.02 * R); const m = p0[(2 * j - i + n) % n]; if (q.y < core - tol) l.pts[i] = P(at(core), core); else { l.pts[i] = P(q.x, core); if (Math.abs(m.x - q.x) < tol) l.pts[j] = P(q.x, core); } } else l.pts[i] = P(at(core), core); }); }
+      if (edge.every((e) => e.r === Infinity) && cap) { const e = edge.find((q) => free(q.x)); if (e) { const r = Math.min(D, cap > 0.985 * h.d ? 0.98 * D : nice(cap * k, tol)); e.r = r; e.to = e.x + (e === edge[0] ? 1 : -1) * (1.02 * R - r) * Math.tan(Math.PI / 6); notes.push('the view from the end shows a chamfer on the hexagon: it was made with 30°'); } }
+      const [p, q] = edge, top = 1.02 * R, line = [P(p.x, 0), P(p.x, Math.min(p.r, top)), P(p.to, top), P(q.to, top), P(q.x, Math.min(q.r, top)), P(q.x, 0)].filter((c, i, o) => !i || dist(c, o[i - 1]) > 1e-6).reverse();      // round the same way as the outlines
+      return { op: 'put', loop: { pts: [0, 1, 2, 3, 4, 5].map((i) => P(R * Math.cos(h.w + (i + 0.5) * Math.PI / 3), R * Math.sin(h.w + (i + 0.5) * Math.PI / 3))), bulges: [0, 0, 0, 0, 0, 0] }, a: p.x, b: q.x, cap: p.r < Infinity || q.r < Infinity ? { pts: line, bulges: line.map(() => 0) } : null };
+    } };
+  }
+
   /* A turned part, ready to be built: half outlines in real sizes, and what the view from the end adds:
    *   cut:  a prism (loop or circle, seen along the axis) taken away between two places; trim: only what lies inside the loop stays there */
   function turned(v, ax, V, S) {
     const end = fromEnd(v, ax), cuts = end ? slits(v, ax, end) : [], one = !cuts.length && (v.hatch.length > 3 || !end) ? onesided(v, ax) : { flats: [], odd: [] }, sec = section(end ? matched(v, ax, end, cuts) : v, ax, end, false, one.keep); if (sec) sec.more = one.flats.flatMap((f) => [f.a, f.b]); if (!sec || !sec.bodies.some((b) => b.length)) return null; const z = sized(v, ax, sec, V, S), notes = [...sec.notes], k = v.k, tol = 0.02 * k + 1e-6, ops = [], used = new Set(z.used);
     const L = sec.H.L, { uAt, along, join, longest, outer, written, whole0, whole1 } = measures(v, sec, z, S, used);
+    /* hexagons: the head of a screw, a nut or a collar when the outline of the side view has its width, otherwise a shape that is cut */
+    const heads = []; for (const h of end && end.hexes.length ? end.hexes : flanks(v, sec, S, k, { along, join, longest, outer })) { const o = headOf(h, z, sec, end, S, { along, join, longest, outer, uAt, whole0, whole1 }, k, tol, used, notes); if (o) heads.push(o); else if (end && h.pts) end.loops.push(loopOf(h.pts.map((p, i) => ({ s: { k: 'line', a: p, b: h.pts[(i + 1) % 6] }, on: true })))); }
     if (end) {
       /* holes beside the axis: equal ones on one circle stand on it exactly */
       const groups = []; for (const h of end.holes) { const d = Math.hypot(h.c.x, h.c.y), g = groups.find((q) => Math.abs(q.d - d) < 0.1 && Math.abs(q.r - h.r) < 0.05); if (g) g.l.push(h); else groups.push({ d, r: h.r, l: [h] }); }
@@ -566,6 +617,7 @@ const Pdf3D = (() => {
       ops.push({ op: 'split', body: b, at: l }); const t = S.texts.find((q) => q.size && q.size.kind === 'ang' && !q.sheet && Math.abs(q.size.v - 360 / l.length) < 0.5); if (t) used.add({ t, text: t.s });
     });
     for (const b of z.bodies) for (const l of b) l.raw = l.pts.slice();      // as the section shows it
+    for (const h of heads) ops.push(h.make(z.bodies));
     for (const x of ops) if (x.op === 'trim') for (const b of z.bodies) for (const l of b) l.pts.forEach((p, i) => { if (p.x > x.a - tol && p.x < x.b + tol && Math.abs(p.y - x.from) < 2 * tol) l.pts[i] = P(p.x, x.far); });
     /* a bore that the end view shows as a hexagon or a square is cut with that shape, not turned */
     for (const x of ops) if (x.op === 'cut' && x.around) for (const b of z.bodies) for (const l of b) { const was = l.pts.slice(); l.pts.forEach((p, i) => { if (p.y > 0 && p.x > x.a - tol && p.x < x.b + tol && x.r.some((r) => Math.abs(z.radius(r, 0) - p.y) < 3 * tol) && !end.radii.some((r) => Math.abs(z.radius(r, 0) - p.y) < 2 * tol)) l.pts[i] = P(p.x, x.near / 2); });
@@ -723,7 +775,7 @@ const Pdf3D = (() => {
       /* a hole with corners that gets wider: the skin between its two ends, drawn out a little beyond both */
       const funnel = (o) => { const w = o.b - o.a, at = (t) => K.placed(K.faceOf(loop({ pts: o.la.pts.map((p, i) => P(p.x + (o.lb.pts[i].x - p.x) * t, p.y + (o.lb.pts[i].y - p.y) * t)), bulges: o.la.bulges }, det)), [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, o.a + w * t, 1]), t0 = end(o.a, -1) < o.a ? -pad / w : 0, t1 = end(o.b, 1) > o.b ? 1 + pad / w : 1; return K.loftFaces([at(t0), at(t1)]); };
       /* round tools that do not touch each other are taken away in one go */
-      const sets = [], reach = (o) => Math.max(o.r || 0, o.r1 || 0, o.r2 || 0); for (const o of m.ops) { if (o.op === 'split') continue; const g = o.c && sets.find((l) => l.every((q) => q.c && dist(q.c, o.c) > reach(q) + reach(o) + 1e-3)); if (g) g.push(o); else sets.push([o]); }
+      const sets = [], reach = (o) => Math.max(o.r || 0, o.r1 || 0, o.r2 || 0); for (const o of m.ops) { if (o.op === 'split') continue; if (o.op === 'put') { const h = prism(o.loop, o.a, o.b); r = K.boolean('union', r, o.cap ? K.boolean('intersect', h, spin(o.cap)) : h); continue; } const g = o.c && sets.find((l) => l.every((q) => q.c && dist(q.c, o.c) > reach(q) + reach(o) + 1e-3)); if (g) g.push(o); else sets.push([o]); }
       for (const l of sets) r = K.boolean('subtract', r, l.length > 1 ? K.compound(l.map(toolOf)) : toolOf(l[0]));
       const cut = m.ops.find((o) => o.op === 'split' && o.body === b); if (!cut) return [r];
       return cut.at.map((w, i) => { const e = cut.at[(i + 1) % cut.at.length], d = ((e - w) % 360 + 360) % 360, n = Math.max(1, Math.ceil(d / 60)), at = (g) => P(far * Math.cos(g * Math.PI / 180), far * Math.sin(g * Math.PI / 180)); const pts = [P(0, 0), ...Array.from({ length: n + 1 }, (_, j) => at(w + d * j / n))]; return K.boolean('intersect', r, prism({ pts, bulges: pts.map(() => 0) }, lo - pad, hi + pad)); });
@@ -983,6 +1035,8 @@ const Pdf3D = (() => {
       /* first with the shapes that the views from the ends show, then turned as a whole */
       yield* tried(ways.flatMap(({ way, M }) => { try { const two = twoEnded(m.view, ends2, r.V, r.S, way); return two ? [[two, M], ...(two.doubt ? [[twoEnded(m.view, ends2, r.V, r.S, way, true), M]] : [])] : []; } catch (e) { return []; } }));
       if (!enough()) { const plain = turned(m.view, { ...m.axis, round: null }, r.V, r.S); yield* tried(ways.flatMap(({ M }) => [[m, M], [plain, M]])); }
+      /* the search ends when it is near enough or out of time: the part that was simply turned counts when the lines of all views fit it better */
+      if (best && !good() && out.solids.length === 1) { try { const { M } = ways[0], lo = out.solids[0].boundingBox.bounds[0], g = agree(Kernel.placed(out.solids[0], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...lo.map((x) => -x), 1]), M); if (g.seen >= best.seen && g.score > best.score + 0.002) return { ...out, seen: g.seen, score: g.score, notes: g.seen > 0.99 ? m.vague || [] : m.notes }; } catch (e) { /* not compared */ } }
       if (!best || best.seen < (out.solids.length > 1 ? 0.95 : 0.8)) { try { const { M } = ways[0], s1 = out.solids.length > 1 ? Kernel.compound(out.solids.map((q) => q.clone())) : out.solids[0], lo = s1.boundingBox.bounds[0], g = agree(Kernel.placed(s1, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...lo.map((x) => -x), 1]), M); if (out.solids.length < 2 || g.seen < 0.95) Object.assign(out, { seen: g.seen, score: g.score }); } catch (e) { /* not compared */ } return out; } return { ...out, solids: [best.shape], used: [...new Set([...best.q.used, ...best.M.used].map((d) => d.t))], bad: best.q.bad, seen: best.seen, score: best.score, steps: best.steps, notes: best.seen > 0.99 ? best.q.vague || [] : best.q.notes };
     };
     if (r.model && (r.score >= 2.2 || !t || r.model.hole)) return yield* round();
@@ -1055,8 +1109,9 @@ const Pdf3D = (() => {
     api.log('A size that is not written was taken from the lines of the drawing. Compare the part with the drawing before you make it.', 'hint');
   }
   function open(bytes, name) { waiting = { bytes, name }; W().startCommand('PDFTO3D'); }
+  function* run(api, bytes, name) { waiting = { bytes, name }; yield* PDFTO3D(api); }      // inside another command
   if (typeof Commands !== 'undefined') { Commands.defs.PDFTO3D = [PDFTO3D, 'Makes an editable 2D drawing and a 3D solid from the drawing in a PDF in one step']; Object.assign(Commands.aliases, { PDF3D: 'PDFTO3D', PDF2CAD: 'PDFTO3D', PDFTOCAD: 'PDFTO3D' }); }
-  return { scanned, unlike, unlikeSay, able, kernel, build, place, show3d, report, areas, angleOf, triple, aligned, candidates, solve, together, open, understand, model3d, drawing, sort, views, axisOf, fromEnd, turned, buildTurned, agree, bodyOf, section, sized, twoEnded, lookAt, holeNotes, area, sizeOf, scaleOf, away, whole, flat, upright, angle, boxOf, median };
+  return { run, scanned, unlike, unlikeSay, able, kernel, build, place, show3d, report, areas, angleOf, triple, aligned, candidates, solve, together, open, understand, model3d, drawing, sort, views, axisOf, fromEnd, turned, buildTurned, agree, bodyOf, section, sized, twoEnded, lookAt, holeNotes, area, sizeOf, scaleOf, away, whole, flat, upright, angle, boxOf, median };
 })();
 if (typeof window !== 'undefined') window.Pdf3D = Pdf3D;
 if (typeof module !== 'undefined') module.exports = Pdf3D;

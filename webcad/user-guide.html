@@ -206,7 +206,8 @@
     <section id="s12b">
       <h3>Cold Forming</h3>
       <ul>
-        <li><code>PARTTOFORGE</code> plans the stations for a headed part: wire, cone preform, finish blow, tools of every station. <i>Press the head</i> solves the preform and the finish blow step by step and shows the load.</li>
+        <li><code>AUTOSTAGE</code> takes the finished part (STEP file, PDF drawing or a selected solid), reads head, shank and thread, draws the forging sequence, the tools in the press and the tool drawings, and presses every blow by calculation. Compare the sizes on its card with your drawing first. Nuts, hollow parts and twelve-point heads are not planned yet.</li>
+        <li><code>PARTTOFORGE</code> is the same window with typed sizes. It plans the stations for a headed part: wire, cone preform, finish blow, tools of every station. <i>Press the head</i> solves every blow step by step and shows the load.</li>
         <li><code>FORMINGSTUDIO</code> calculates upsetting, extrusion and heading stage by stage, with materials, tools and a report.</li>
         <li><b>The results are estimates.</b> They were compared with formulas and with other solvers, not with presses. Prove tools and loads by a trial before production.</li>
       </ul>

@@ -86,6 +86,7 @@ const FormingStudio = (() => {
       reduction: clamp(num(s.reduction, 0.45), 0.05, 0.85),
       dExit: clamp(num(s.dExit, 8), 1, 500),
       pushFrac: clamp(num(s.pushFrac, 0.5), 0.05, 1),
+      ...(s.wire == null || s.wire === '' ? {} : { wire: clamp(num(s.wire, 0), 0, 1500) }),
       anneal: s.anneal === true,
       friction: clamp(num(s.friction, 0.10), 0.0, 0.50),
       pressType,
@@ -189,6 +190,16 @@ const FormingStudio = (() => {
     return L <= xs ? p0 * Math.exp((4 * mu * L) / D) : Math.max(p0, pLim) + ((L - xs) * 2 * yMean) / D;
   }
 
+  /* Highest punch pressure when cold wire is pushed through a cone of 15 degrees with a land of 0.15 of the exit diameter: work of the shape, friction in the
+   * cone and on the land, bending in and out. long: length of the wire that is held in the die (needed above 25 % reduction, or it would thicken before it goes
+   * in). It fills the bore after a strain of about 0.01 and rubs on all of its length, so the pressure grows with exp(4 mu L / D) (slab method). long = 0: a free
+   * wire that touches the cone and the land only. Compared with the own solver: see tests/part-to-forge.test.js */
+  function wirePressure(mat, mu, from, to, long, eps0 = 0) {
+    const eps = 2 * Math.log(from / to), up = (e) => (mat.K * Math.pow(e, 1 + mat.n)) / (1 + mat.n), mean = (up(eps0 + eps) - up(eps0)) / eps;
+    const out = mean * (eps * (1 + mu / Math.tan((15 * Math.PI) / 180)) + 0.2) + 0.6 * mu * mat.K * Math.pow(eps0 + eps, mat.n), first = mat.K * Math.pow(eps0 + 0.01, mat.n);
+    return out <= first || !(long > 0) ? out : first + (out - first) * Math.exp(Math.min(20, (4 * mu * long) / from));
+  }
+
   function calcBillet(d0, l0, matKey = 'C1018', heldMm = 0) {
     const mat = MATERIALS[matKey] || MATERIALS.C1018;
     const D = clamp(num(d0, 10), 0.5, 500);
@@ -229,11 +240,13 @@ const FormingStudio = (() => {
       const travelMm = push * f;
       const headLen = l0 - travelMm;
       const shankLen = travelMm * (area0 / area1);
-      const ram = ramPressure(yMean, epsFull, mu, headLen, d0);
+      /* wire: cold wire instead of a billet in a container, with the length of it that rubs (0: free) */
+      const wire = p.wire != null && tempC <= 100, held = wire ? Math.max(0, num(p.wire, 0)) : 0, pressure = (L) => (wire ? wirePressure(mat, mu, d0, d1, held > 0 ? Math.max(1e-3, held - (l0 - L)) : 0, eps0) : ramPressure(yMean, epsFull, mu, L, d0));
+      const ram = pressure(headLen);
       const forceKN = ((ram * area0) / 1000) * Math.min(1, f / 0.04);
       let workKJ = 0;
-      for (let i = 0; i < 24; i++) workKJ += (ramPressure(yMean, epsFull, mu, l0 - (travelMm * (i + 0.5)) / 24, d0) * area0 * travelMm) / 24 / 1e6;
-      const peakPressureMPa = ramPressure(yMean, epsFull, mu, l0, d0);
+      for (let i = 0; i < 24; i++) workKJ += (pressure(l0 - (travelMm * (i + 0.5)) / 24) * area0 * travelMm) / 24 / 1e6;
+      const peakPressureMPa = pressure(l0);
       return {
         mode, h: headLen, d: d1, headLen, shankLen, strokeMm: travelMm,
         eps: f > 0 ? epsFull : 0, totalEps: eps0 + (f > 0 ? epsFull : 0), sig: flowStress(eps0 + epsFull, mat, tempC),
@@ -316,6 +329,7 @@ const FormingStudio = (() => {
         reduction: st.reduction,
         dExit: extrude ? Math.min(st.dExit, seg.d * 0.98) : seg.d,
         pushFrac: st.pushFrac,
+        wire: st.wire,
         friction: st.friction,
       };
       const curve = calcForceCurve(stepParams, 32);
@@ -1176,6 +1190,9 @@ const FormingStudio = (() => {
           st.mode === 'extrude'
             ? el('label', {}, ['Length pushed through (%)', el('input', { id: 'fsPush', type: 'number', min: '5', max: '100', step: '5', value: String(Math.round(st.pushFrac * 100)), onchange: (e) => { st.pushFrac = clamp(num(e.target.value, 50) / 100, 0.05, 1); renderPage(); } })])
             : null,
+          st.mode === 'extrude'
+            ? el('label', { title: 'Empty: a billet pressed in a container (textbook formula). 0: cold wire that stands free and touches only the cone. More: cold wire held in the die over this length.' }, ['Wire held in the die (mm)', el('input', { id: 'fsWire', type: 'number', min: '0', step: '1', placeholder: 'billet in a container', value: st.wire == null ? '' : String(+st.wire.toFixed(2)), onchange: (e) => { if (e.target.value === '') delete st.wire; else st.wire = clamp(num(e.target.value, 0), 0, 1500); renderPage(); } })])
+            : null,
           activeStageIdx > 0
             ? el('label', {}, ['Annealed before this stage', el('input', { id: 'fsAnneal', type: 'checkbox', checked: st.anneal, onchange: (e) => { st.anneal = e.target.checked; renderPage(); } })])
             : null,
@@ -1514,7 +1531,7 @@ const FormingStudio = (() => {
         const mm = Ent.mm(), infos = new Map(V().solidInfos().map((q) => [String(q.id), { ...q, center: q.center.map((v) => v * mm), size: q.size.map((v) => v * mm) }]));      // everything here is calculated in millimetres
         const solids = project.tooling.filter((t) => ROLE[t.role] && infos.has(String(t.id)) && drawn.has(String(t.id))).map((t) => ({ ...infos.get(String(t.id)), role: ROLE[t.role], name: t.name, ent: drawn.get(String(t.id)) }));
         const parts = Solid3D.inMM(solids.map((s) => s.ent)), K = window.Kernel, exact = K && K.ok() && parts.every((e) => K.hasBrep(e)) && K.attempt('STEP export', () => K.toSTEP(parts.map((e, i) => ({ shape: K.shapeOf(e), name: `Solid ${i + 1}` }))));
-        const step = exact ? (typeof exact === 'string' ? exact : await new Blob([exact]).text()) : window.Step.toSTEP(parts, 'Cadora');
+        const step = exact ? (typeof exact === 'string' ? exact : await new Blob([exact]).text()) : StepExport.toSTEP(parts, 'Cadora');
         say(`Meshing ${solids.length} solids with gmsh...`);
         const geo = F3.meshGeo(solids, feaDensity), mesh = F3.readMesh(...await D.feaMesh3D(id, step, [geo.billet, geo.tools])), plan = F3.plan(mesh, solids), stroke = stroke3D || sp.l0 * sp.reduction;
         if (stroke > 0.75 * plan.height) throw new Error(`a stroke of ${stroke.toFixed(1)} mm is too much for a workpiece of ${plan.height.toFixed(1)} mm`);
@@ -1795,7 +1812,7 @@ disabled: feaBusy || !(feaTools && feaTools.ready_3d),
 
   return {
     MATERIALS, TOOLING_ROLES, TEMPLATES, MAX_STAGES, matNote,
-    defaultProject, sanitizeProject, calcBillet, calcStep, calcForceCurve, calcMultiStage,
+    defaultProject, sanitizeProject, calcBillet, calcStep, calcForceCurve, calcMultiStage, wirePressure,
     punchVelocity, reportCSV, reportHTML, openModal, closeModal,
   };
 })();

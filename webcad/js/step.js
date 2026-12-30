@@ -511,14 +511,18 @@ const StepExport = (() => {
     if (!/END-ISO-10303-21\s*;/.test(tail)) return 'the file ends too early: it was cut off when it was saved, copied or downloaded. Get it again from where it came';
     return null;
   }
+  /* the solids of a STEP file as objects in the unit of the drawing, not added yet */
+  async function readSTEP(file) {
+    const fault = await stepFault(file); if (fault) throw new Error(fault);
+    if (!window.Kernel || !(await Kernel.load())) throw new Error('the 3D kernel (OpenCascade) could not be loaded');
+    let shapes; try { shapes = await Kernel.fromSTEP(file); } catch (err) { console.error(err); throw new Error('its contents are damaged or of a kind that cannot be read. Ask for the part again as STEP AP214 or AP242, with solids'); }
+    return Ent.sized(shapes.map((s) => Kernel.toEnt(s, 'Imported')));      // the kernel gives millimetres
+  }
   async function importSTEPFile(file) {
     const W = window.WebCAD;
     W.log(`Importing ${file.name}…`, 'muted');
     try {
-      const fault = await stepFault(file); if (fault) throw new Error(fault);
-      if (!window.Kernel || !(await Kernel.load())) throw new Error('the 3D kernel (OpenCascade) could not be loaded');
-      let shapes; try { shapes = await Kernel.fromSTEP(file); } catch (err) { console.error(err); throw new Error('its contents are damaged or of a kind that cannot be read. Ask for the part again as STEP AP214 or AP242, with solids'); }
-      const ents = Ent.sized(shapes.map((s) => Kernel.toEnt(s, 'Imported')));      // the kernel gives millimetres
+      const ents = await readSTEP(file);
       W.recordChange(() => ents.forEach((e) => W.api.add(e)));
       W.log(`Imported ${ents.length} solid(s) from ${file.name}. Use -VIEW SEiso or 3DORBIT to look at them.`);
       W.zoomExtents();
@@ -541,6 +545,6 @@ const StepExport = (() => {
   Commands.aliases.STP = 'STEPOUT';
   Commands.aliases.IGS = 'IGESOUT';
 
-  return { toSTEP, toIGES };
+  return { toSTEP, toIGES, readSTEP };
 })();
 if (typeof module !== 'undefined') module.exports = StepExport;

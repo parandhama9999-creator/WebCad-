@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
-/* Cadora — Feature Manager, Sketch mode and Appearance panel.
+/* Cadora — Feature Tree, Sketch mode and Appearance panel.
  *
- *  Feature Manager   a docked tree: origin planes, sketches, solid bodies with their feature history.
+ *  Feature Tree   a docked tree: origin planes, sketches, solid bodies with their feature history.
  *                    Click to select, double-click a plane to sketch on it, change a feature value inline
  *                    (the solid is rebuilt from its history), switch features off, rename, delete.
  *  Sketch mode       pick a plane (Front / Top / Right, optionally offset), draw with the normal 2D
@@ -367,7 +367,7 @@ const FeatureMgr = (() => {
     if (pal) return pal;
     const vp = $('#viewport'); if (!vp) return null;
     pal = mk('div', 'palette'); pal.id = 'palFeat'; pal.hidden = true;
-    pal.innerHTML = '<div class="pal-head"><span>FEATURE MANAGER</span><button class="pal-close" title="Close">×</button></div>' +
+    pal.innerHTML = '<div class="pal-head"><span>FEATURE TREE</span><button class="pal-close" title="Close">×</button></div>' +
       '<div class="fm-tabs"><button data-t="features" class="on">Features</button><button data-t="appearance">Appearance</button></div>' +
       '<div class="pal-body fm-body"><div class="fm-tree"></div><div class="fm-app" hidden></div></div>';
     vp.appendChild(pal);
@@ -613,10 +613,10 @@ const FeatureMgr = (() => {
   function* APPEARANCE() { toggle(true); setTab('appearance'); }
   if (typeof Commands !== 'undefined') {
     Object.assign(Commands.defs, {
-      FEATUREMGR: [FEATUREMGR, 'Shows or hides the Feature Manager: planes, sketches and solid bodies with their features'],
+      FEATUREMGR: [FEATUREMGR, 'Shows or hides the Feature Tree: planes, sketches and solid bodies with their features'],
       SKETCHMODE: [SKETCHMODE, 'Starts a sketch on the Front, Top or Right plane (draw with the 2D commands, then FINISHSKETCH)'],
       SKETCHFACE: [SKETCHFACE, 'Starts a sketch on a flat face of a solid: click the face in a 3D view'],
-      FINISHSKETCH: [FINISHSKETCH, 'Finishes the current sketch and keeps it in the Feature Manager'],
+      FINISHSKETCH: [FINISHSKETCH, 'Finishes the current sketch and keeps it in the Feature Tree'],
       DISCARDSKETCH: [DISCARDSKETCH, 'Throws away the current sketch and everything drawn in it'],
       EDITSKETCH: [EDITSKETCH, 'Reopens a finished sketch for editing'],
       APPEARANCE: [APPEARANCE, 'Opens the Appearance panel: pick a material for the selected solids'],

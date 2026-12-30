@@ -97,19 +97,21 @@ A 3D job may run for up to four hours, then it is stopped. *Cancel* stops it at 
 ## What it cannot do
 
 - Filling of closed cavities with flash; recesses, sockets and threads.
-- Extrusion with the solver. The extrusion formula was only compared with one textbook example.
+- The formula for a billet in a container: it was only compared with one textbook example. For cold wire fill in *Wire held in the die*: 0 when the wire stands free (up to about 25 % reduction), otherwise the length that is held. That formula was compared with Cadora's own solver (cone of 15°, short land), not with a press.
 - Warm and hot forming: the effect of temperature is a rough estimate.
 - Stress in the tools from the 3D job: the tools are rigid there.
 - Cracks and damage as a forecast.
 
 ## The head from PARTTOFORGE
 
-*Press the head* solves the cone preform and the finish blow of a cold headed part in 3D: hexagon or round head, with or without flange. It runs with Cadora's own solver, in the desktop app and in the browser; nothing else has to be installed (one to four minutes). The metal is taken as rigid until it flows, so there is no springback. With the desktop app and CalculiX you can choose CalculiX under *Solver* to compare.
+*Press the head* solves every blow of a cold headed part: extrusions of the shank and round cone preforms as turned bodies, the finish blow in 3D, with a hexagon or round head, with or without flange. `AUTOSTAGE` starts it by itself after the drawings. It runs with Cadora's own solver, in the desktop app and in the browser; nothing else has to be installed (one to four minutes). The metal is taken as rigid until it flows, so there is no springback. With the desktop app and CalculiX you can choose CalculiX under *Solver* to compare.
 
 - Only one twelfth is solved (30 degrees, from the middle of a flat to an edge); the loads are given for the whole head. After every short step the head gets new, even elements.
 - The tools are stiff. The shank is held and takes no part. Folds, bending to one side, heat, springback and metal that flows into the shank are not seen.
 - **Read the load as a range.** It rises steeply in the last few hundredths of a millimetre, when the cavity closes. The page gives it at 95 % of the stroke and at its end. The end value depends on the mesh, on the contact stiffness and above all on how much metal there really is.
-- Plans with two cones in a row, warm forging, a recess or open flash are not in the model; the page says so.
+- **Extrusions:** the load rises while the wire fills the die and the metal flows into the land, then falls as less wire rubs on the wall. The page gives the usual load on the way and the highest one. With coarse elements single steps jump by some ten percent. The wire that goes on to the next station is taken with an even hardness that is worked out from its reduction.
+- **A long wire that is held in the die needs far more load,** because it rubs on all of its length. The plan estimates that pressure (slab method, compared with the highest load of the solver in `webcad/tests/part-to-forge.test.js`: within 20 %) and marks a wire that would need more than about 2200 MPa on the punch.
+- Warm forging, a recess and open flash are not in the model; the page says so. A recess station has a load by rule of thumb only.
 - The 3D picture shows the calculated twelfth put together to the whole head; the grey shank is only drawn. Drag to turn, wheel to zoom, *cut open* for the inside, *Step* for all steps of both blows. The load graph shows the raw loads: the dips come from the new meshes. *Load as CSV* gives them as a table.
 - If a blow stops early, the page says how far it came. Do not use that load.
 

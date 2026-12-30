@@ -19,9 +19,12 @@ ok('stations include cutoff + heading', res.best.stations >= 2 && res.best.stage
 ok('shrink-fit tooling dimensions are valid', res.best.tooling.insertOD > res.best.tooling.insertID && res.best.tooling.ringOD > res.best.tooling.insertOD);
 ok('M12 bolt finds feasible design under 1200 kN', res.feasibleCount >= 1 && res.best.violations.length === 0);
 
-/* 2. High upset ratio forces multi-blow preform */
-const longHead = PTF.optimizeForging({ name: 'Long Rivet', matKey: 'C1018', headD: 12, headH: 20, shankD: 6, shankL: 12, maxPressKN: 900 });
-ok('high upset ratio chooses >= 2 heading blows', longHead.best.headBlows >= 2 && longHead.best.stages.some((s) => s.kind === 'preform'));
+/* 2. A wire that is long against its diameter needs more than one blow; a thicker wire that is extruded may avoid it */
+const longHead = PTF.optimizeForging({ name: 'Long Rivet', matKey: 'C1018', headD: 11, headH: 17, shankD: 6, shankL: 14, maxPressKN: 900 });
+ok('high upset ratio chooses >= 2 heading blows', longHead.best.upsetRatio > 2.5 && longHead.best.headBlows >= 2 && longHead.best.stages.some((s) => s.kind === 'preform'));
+const veryLong = PTF.optimizeForging({ name: 'Longer Rivet', matKey: 'C1018', headD: 12, headH: 20, shankD: 6, shankL: 12, maxPressKN: 900 });
+ok('every wire over 2.5 diameters gets >= 2 heading blows', [...longHead.candidates, ...veryLong.candidates].every((c) => c.upsetRatio <= 2.5 || c.headBlows >= 2) && veryLong.candidates.some((c) => c.upsetRatio > 2.5));
+ok('a head hardly wider than a thick wire: that wire is extruded instead', veryLong.best.violations.length === 0 && veryLong.best.upsetRatio < 2.5 && veryLong.best.extPasses >= 1, JSON.stringify([veryLong.best.dWire, veryLong.best.upsetRatio]));
 
 /* 3. Under-sized press reports violation honestly (never fakes PASS) */
 const tinyPress = PTF.optimizeForging({ name: 'Heavy Bolt', matKey: 'SS304', headD: 30, headH: 14, shankD: 18, shankL: 50, maxPressKN: 100 });
@@ -31,11 +34,36 @@ ok('under-sized press reports RISK and warning', tinyPress.best.status === 'RISK
 const heavyExt = PTF.optimizeForging({ name: 'Thin Pin', matKey: 'Al6061', headD: 20, headH: 5, shankD: 6, shankL: 40, maxPressKN: 1000 }, { wires: [16] });
 ok('extrusion reduction > 65% splits into 2 passes', heavyExt.best.extPasses === 2 && heavyExt.best.totalExtRedPct > 80);
 
-/* 5. analyzeSolidInfo symmetry warning */
-const round = PTF.analyzeSolidInfo({ name: 'Bolt', size: [18, 18, 42] });
-ok('round solid has symmetryScore = 1', round.symmetryScore === 1 && !round.reviewNote);
-const bracket = PTF.analyzeSolidInfo({ name: 'Bracket', size: [20, 60, 100] });
-ok('non-symmetric bracket flags low symmetry warning', bracket.symmetryScore < 0.5 && bracket.reviewNote.length > 0);
+/* 5. The shank as it was read from a solid: steps, the length of a thread, a groove that cannot be forged, a recess. No metal is lost, whatever the shank looks like */
+{
+  const cyl = (d, l) => (Math.PI * d * d * l) / 4, of = (g) => g.reduce((v, q) => v + cyl(q.d, q.l), 0), base = { matKey: 'C1018', headD: 18, headH: 7, maxPressKN: 2000 };
+  const two = PTF.sanitizePart({ ...base, steps: [{ d: 11, l: 8 }, { d: 9, l: 20 }] }); ok('steps of the shank are kept', JSON.stringify(two.steps) === JSON.stringify([{ d: 11, l: 8 }, { d: 9, l: 20 }]) && two.shankD === 11);
+  const plan = PTF.optimizeForging({ ...base, steps: [{ d: 11, l: 8 }, { d: 9, l: 20 }] }), end = plan.best.stages[plan.best.stages.length - 1].segs;
+  ok('both steps come out of the last blow', end.length === 3 && Math.abs(end[1].d - 11) < 0.02 && Math.abs(end[2].d - 9) < 0.02 && Math.abs(end[2].l - 20) < 0.05);
+  ok('every blow has the metal of the part, with 2 % more for the head', plan.candidates.every((c) => c.stages.every((q) => Math.abs(of(q.segs) - (1.02 * cyl(18, 7) + cyl(11, 8) + cyl(9, 20))) < 0.002 * plan.volumes.vGross)));
+  const tb = PTF.threadBlank('M10'); ok('blank of a rolled thread lies between its core and its outside', tb.d === 10 && tb.blank > 8.6 && tb.blank < 9.3);
+  const part = PTF.sanitizePart({ ...base, thread: 'M10', shankL: 40, threadL: 26 }); ok('a thread on a part of the length: the rest keeps the full diameter', part.steps.length === 2 && part.steps[0].d === 10 && Math.abs(part.steps[0].l - 14) < 1e-6 && Math.abs(part.steps[1].d - tb.blank) < 0.001 && Math.abs(part.steps[1].l - 26) < 1e-6 && part.steps[1].rolled === true);
+  /* a thread drawn as a plain cylinder: on which piece of the shank it goes */
+  for (const [what, steps, at, core] of [['grip and an end drawn at the core of the thread', [[10, 11.4], [8.4, 17.2]], 1, true], ['grip and an end drawn at the outside', [[12, 11], [10, 20]], 1, false], ['grip, relief, thread', [[10, 12], [8, 2.5], [10, 18]], 2, false], ['thread and a point', [[10, 25], [7, 5]], 0, false], ['grip and an end drawn as the tap drill', [[10, 15], [8.5, 20]], 1, true]]) {
+    const q = PTF.sanitizePart({ ...base, thread: 'M10', steps: steps.map(([d, l]) => ({ d, l })) }), on = q.threadOn; ok(`thread: ${what}`, on.d === steps[at][0] && on.l === steps[at][1] && on.core === core && q.steps.some((g) => g.rolled && Math.abs(g.l - steps[at][1]) < 1e-6 && g.d === tb.blank), JSON.stringify([on, q.steps]));
+  }
+  const whole = PTF.sanitizePart({ ...base, thread: 'M10', shankL: 40 }); ok('a thread on all of it: one piece', whole.steps.length === 1 && Math.abs(whole.steps[0].d - tb.blank) < 0.001);
+  const nick = PTF.sanitizePart({ ...base, steps: [{ d: 7, l: 2 }, { d: 9, l: 20 }] }); ok('an undercut is filled for the blow and named', nick.steps.length === 1 && nick.steps[0].d === 9 && Math.abs(nick.steps[0].l - 22) < 1e-6 && nick.undercut.length === 1 && /7/.test(nick.undercut[0]));
+  const plain = PTF.optimizeForging({ ...base, headH: 10, shankD: 10, shankL: 30 }), hole = PTF.optimizeForging({ ...base, headH: 10, shankD: 10, shankL: 30, recess: { kind: 'hex', af: 8, depth: 5 }, recessVolMm3: (Math.sqrt(3) / 2) * 64 * 5 });
+  ok('a recess is a blow of its own', hole.best.stages.some((q) => q.kind === 'recess') && !plain.best.stages.some((q) => q.kind === 'recess')); ok('and its metal is not in the wire', Math.abs(plain.volumes.vGross - hole.volumes.vGross - (Math.sqrt(3) / 2) * 64 * 5) < 0.02 * plain.volumes.vGross);
+  ok('nothing guesses a part from the box of a solid any more', PTF.analyzeSolidInfo === undefined);
+}
+
+/* 5b. A long wire held in the extrusion die rubs on all of its length. The estimate against runs of the own solver (js/flow-solver.js, coarse and fine mesh), and a plan that keeps away from what breaks a punch */
+{
+  const m = (k) => PTF.optimizeForging({ matKey: k, headD: 15, headH: 6, shankD: 9, shankL: 30 }).material, steel = m('C1018'), alu = m('Al6061T6'), kN = (M, mu, from, to, long) => (PTF.heldPressure(M, mu, from, to, long) * Math.PI * from * from) / 4000;
+  for (const [M, mu, from, to, long, low, high] of [[steel, 0.1, 8.5, 6, 47.6, 174, 206], [steel, 0.04, 8.5, 6, 47.6, 49, 49], [steel, 0.1, 10, 7, 35.6, 138, 138], [steel, 0.1, 11, 8.12, 28.4, 99, 99], [steel, 0.1, 10, 8, 41.6, 86, 91], [alu, 0.1, 8.5, 6, 48.2, 118, 118]]) { const v = kN(M, mu, from, to, long); ok(`held wire Ø${from} to Ø${to}, friction ${mu}: ${v.toFixed(0)} kN, highest load of the solver ${low} to ${high}`, v > 0.8 * low && v < 1.1 * high); }
+  /* a free wire rubs in the cone and on the land only: runs of the solver 16 to 21 kN */
+  { const M = m('10B21'), v = (PTF.heldPressure(M, 0.1, 10, 8.96, 25, 0, false) * Math.PI * 100) / 4000; ok(`free wire Ø10 to Ø8.96: ${v.toFixed(1)} kN, solver 16 to 21`, v > 0.8 * 16 && v < 1.1 * 21 && PTF.heldPressure(M, 0.1, 10, 8.96, 90, 0, false) === PTF.heldPressure(M, 0.1, 10, 8.96, 25, 0, false)); }
+  ok('a wire hardened by the extrusion before needs more, by the ratio of the mean flow stress', (() => { const e = 2 * Math.log(8 / 6), up = (x) => x ** (1 + steel.n), r = PTF.heldPressure(steel, 0, 8, 6, 5, 0.6) / PTF.heldPressure(steel, 0, 8, 6, 5); return Math.abs(r / ((up(0.6 + e) - up(0.6)) / up(e)) - 1) < 0.01; })());
+  ok('more friction and a longer wire need more', kN(steel, 0.12, 8.5, 6, 47) > kN(steel, 0.1, 8.5, 6, 47) && kN(steel, 0.1, 8.5, 6, 60) > kN(steel, 0.1, 8.5, 6, 47));
+  const far = PTF.optimizeForging({ matKey: 'C1018', headD: 12, headH: 20, shankD: 6, shankL: 14, maxPressKN: 1500 }), hot = far.candidates.find((c) => c.dWire === 8.5); ok('the wire that would break the punch is named and not chosen', hot.status === 'RISK' && hot.violations.some((v) => /MPa on the punch.*2200/.test(v)) && far.best.dWire !== 8.5 && !far.best.violations.length);
+}
 
 /* 6. CSV & HTML reports */
 const csv = PTF.reportCSV(res);
