@@ -276,26 +276,32 @@ const Tet3DSolver = (() => {
       if (splitBudget <= 0) break;
       const pts = te.n.map((i) => nodes[i]);
       const q = tetQuality(pts[0], pts[1], pts[2], pts[3]);
-      if ((q < qThresh || te.peeq > 0.55) && q > 0.12) {
+      if ((q < qThresh || te.peeq > 0.42) && q > 0.14) {
         let bestL2 = 0, bestPair = null;
         for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) {
           const u = te.n[i], v = te.n[j];
           const l2 = (nodes[u].x - nodes[v].x) ** 2 + (nodes[u].y - nodes[v].y) ** 2 + (nodes[u].z - nodes[v].z) ** 2;
-          if (l2 > bestL2) { bestL2 = l2; bestPair = [u, v]; }
+          if (l2 > bestL2) { bestL2 = l2; bestPair = [i, j]; }
         }
         if (bestPair && bestL2 > 0.25) {
-          const k = pairKey(bestPair[0], bestPair[1]);
+          const [ia, ib] = bestPair, u = te.n[ia], v = te.n[ib];
+          const k = pairKey(u, v);
           if (!edgesToSplit.has(k)) {
-            const a = nodes[bestPair[0]], b = nodes[bestPair[1]], midIdx = nodes.length;
-            nodes.push({
+            const a = nodes[u], b = nodes[v];
+            const midNode = {
               x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5, z: (a.z + b.z) * 0.5,
               x0: (a.x0 + b.x0) * 0.5, y0: (a.y0 + b.y0) * 0.5, z0: (a.z0 + b.z0) * 0.5,
               peeq: (a.peeq + b.peeq) * 0.5, T: (a.T + b.T) * 0.5, cl: (a.cl + b.cl) * 0.5,
               cracked: (a.cracked || b.cracked) ? 1 : 0,
-              s6: a.s6.map((v, m) => 0.5 * (v + b.s6[m])),
-            });
-            edgesToSplit.set(k, midIdx);
-            splitBudget--;
+              s6: a.s6.map((val, m) => 0.5 * (val + b.s6[m])),
+            };
+            const others = [0, 1, 2, 3].filter((x) => x !== ia && x !== ib).map((x) => nodes[te.n[x]]);
+            if (tetQuality(a, midNode, others[0], others[1]) >= 0.08 && tetQuality(midNode, b, others[0], others[1]) >= 0.08) {
+              const midIdx = nodes.length;
+              nodes.push(midNode);
+              edgesToSplit.set(k, midIdx);
+              splitBudget--;
+            }
           }
         }
       }
@@ -330,11 +336,20 @@ const Tet3DSolver = (() => {
     for (const te of vol.tets) for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) if (i !== j) {
       deg[te.n[i]]++; sum[te.n[i]][0] += nodes[te.n[j]].x; sum[te.n[i]][1] += nodes[te.n[j]].y; sum[te.n[i]][2] += nodes[te.n[j]].z;
     }
+    /* Mild safe Laplacian relaxation: only accept move if all incident tets remain non-inverted */
+    const incTets = Array.from({ length: nodes.length }, () => []);
+    for (let ei = 0; ei < vol.tets.length; ei++) for (const q of vol.tets[ei].n) incTets[q].push(ei);
     for (let i = 0; i < nodes.length; i++) {
-      if (nodes[i].z <= zMin + 0.2 || nodes[i].z >= zMax - 0.2 || deg[i] < 6) continue;
-      nodes[i].x = 0.70 * nodes[i].x + 0.30 * (sum[i][0] / deg[i]);
-      nodes[i].y = 0.70 * nodes[i].y + 0.30 * (sum[i][1] / deg[i]);
-      nodes[i].z = 0.70 * nodes[i].z + 0.30 * (sum[i][2] / deg[i]);
+      if (nodes[i].z <= zMin + 0.2 || nodes[i].z >= zMax - 0.2 || deg[i] < 18) continue;
+      const ox = nodes[i].x, oy = nodes[i].y, oz = nodes[i].z;
+      nodes[i].x = 0.85 * ox + 0.15 * (sum[i][0] / deg[i]);
+      nodes[i].y = 0.85 * oy + 0.15 * (sum[i][1] / deg[i]);
+      nodes[i].z = 0.85 * oz + 0.15 * (sum[i][2] / deg[i]);
+      const bad = incTets[i].some((ei) => {
+        const tn = vol.tets[ei].n;
+        return tetSignedVol(nodes[tn[0]], nodes[tn[1]], nodes[tn[2]], nodes[tn[3]]) <= 1e-6;
+      });
+      if (bad) { nodes[i].x = ox; nodes[i].y = oy; nodes[i].z = oz; }
     }
 
     /* Conservative IDW tensor + scalar state remapping from old centroids to split tets */

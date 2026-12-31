@@ -378,7 +378,7 @@ fn adaptive_remesh_tets(nodes: &mut Vec<TetNode>, tets: &mut Vec<TetElem>, q_thr
             break;
         }
         let q = tet_quality(&nodes[te.n[0]], &nodes[te.n[1]], &nodes[te.n[2]], &nodes[te.n[3]]);
-        if (q < q_thresh || te.peeq > 0.55) && q > 0.12 {
+        if (q < q_thresh || te.peeq > 0.35) && q > 0.12 {
             let mut best_l2 = 0.0;
             let mut best_pair = None;
             for i in 0..4 {
@@ -741,8 +741,8 @@ pub fn solve_tet_3d(req: &TetSolveRequest) -> Result<TetSolveResult, String> {
         mean_sig /= tets.len().max(1) as f64;
 
         let min_q = tets.iter().map(|te| tet_quality(&nodes[te.n[0]], &nodes[te.n[1]], &nodes[te.n[2]], &nodes[te.n[3]])).fold(1.0_f64, f64::min);
-        if min_q < 0.34 || s % 3 == 0 {
-            let sp = adaptive_remesh_tets(&mut nodes, &mut tets, 0.34, 36);
+        if min_q < 0.44 || s % 3 == 0 {
+            let sp = adaptive_remesh_tets(&mut nodes, &mut tets, 0.44, 36);
             if sp > 0 {
                 total_splits += sp;
                 remesh_events += 1;
