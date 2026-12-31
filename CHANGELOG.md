@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.201
+**Stress and life of the punch and the die that you draw yourself.**
+
+- **New in Forming Studio, page 3D Preview, "Press any shape in 3D":** after the pressing Cadora also calculates the drawn punch and die, with bricks and with Tet 3D. It tells the highest tension in the carbide and where it is, the tension before the last 5 % of the stroke, the stress in the steel ring, how many blows until a crack, and how many until 0.05 mm is worn off. `Show in 3D` can colour the punch or the die.
+- **The ring:** draw only the carbide insert. Choose `Carbide in a steel ring` or `Carbide without a ring`; diameter and fit of the ring can be typed. A tool without a cavity is taken without a ring.
+- **An inner corner that is drawn sharp is named.** There the tension has no upper limit and no life is given. Draw a radius with FILLETEDGE.
+- **Checked against theory:** thick pipe, shrink ring and a round hollow in tension within 3 %. A hexagon punch against the calculation of Auto Stages: 2521 and 2511 MPa. With coarser pieces the two lie up to a fifth apart. **Not compared with real tools yet**, and the life stays a wide band until you enter a record of your own tools.
+- **Corrected in PARTTOFORGE and Auto Stages:** when a cone blow comes before the finishing blow, the heading die was calculated with the smaller load of the cone. It now takes the finishing blow. Its stress in earlier versions is too low in that case. Its wear is now shown too.
+- The value in the picture of the tool stress no longer covers the name of the tool, and the pitch of inch threads is no longer shown with 15 decimals.
+
 ## v1.2.200
 **Tet 3D: a real calculation with tetrahedra, for any closed solid.**
 

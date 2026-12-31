@@ -734,7 +734,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       body.appendChild(el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [
         el('div', { class: 'fs-card-t' }, 'Wire cutting and thread rolling, estimated by formula'),
         shearInfo ? el('div', { class: 'fs-card-d' }, `Moving-Knife Cutoff (8% clr): peak ${shearInfo.peakShearKN} kN · rollover ${shearInfo.rolloverMm} / burnish ${shearInfo.burnishMm} / burr ${shearInfo.burrMm} mm · cut angle ${shearInfo.squarenessDeg}° (${shearInfo.status})`) : null,
-        rollInfo ? el('div', { class: 'fs-card-d', style: 'margin-top:3px;' }, `Thread rolling (${tb.name}, pitch ${tb.P} mm, blank Ø${rollInfo.blankD} mm, ${+rollInfo.threadL.toFixed(1)} mm long): about ${Math.round(rollInfo.peakForceKN)} kN on the dies, a rough guide only`) : null,
+        rollInfo ? el('div', { class: 'fs-card-d', style: 'margin-top:3px;' }, `Thread rolling (${tb.name}, pitch ${+tb.P.toFixed(3)} mm, blank Ø${rollInfo.blankD} mm, ${+rollInfo.threadL.toFixed(1)} mm long): about ${Math.round(rollInfo.peakForceKN)} kN on the dies, a rough guide only`) : null,
       ]));
     }
 

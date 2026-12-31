@@ -140,7 +140,7 @@ const ForgeAfter = (() => {
       return { forces: [...forces], kN: kN(f), pRad };
     };
     const q1 = loadFor(hard), q2 = loadFor(early), ans = Elastic().solve(model, [[], q1.forces, q2.forces]), [rest, full, soon] = numbers(model, ans);
-    return { station: t.station, kind: t.kind, name: t.name, kN: q1.kN, kNearly: q2.kN, share: [1, 1], pressure: q1.pRad, rest, full, soon, cycle: cycle(model, ans[0], ans[1]), open: 0, corner: 0, ...(opt.keep ? { model, ans } : {}) };
+    return { station: t.station, kind: t.kind, name: t.name, kN: q1.kN, kNearly: q2.kN, share: [1, 1], pressure: q1.pRad, rest, full, soon, cycle: cycle(model, ans[0], ans[1]), slide: Life() ? Life().slide(run, 1) : null, open: 0, corner: 0, ...(opt.keep ? { model, ans } : {}) };
   }
 
   /* recess punch pin stress: axial compression + local bending/tip concentration + Euler/Johnson stability */
@@ -200,7 +200,7 @@ const ForgeAfter = (() => {
   const ASSUMED = { tension: 1000, ringYield: 1200, pinComp: 2400 };
   function all(sim, job, outlines, mat, say = () => {}) {
     const tools = [], fold = [], last = sim.runs.at(-1), list = job.tools || [];
-    const runFor = (t) => sim.runs.find((r) => r.station === t.station && r.kind === t.kind) || (t.kind === 'heading' ? sim.runs.find((r) => r.kind === 'finish' || r.kind === 'cone') : null);
+    const runFor = (t) => sim.runs.find((r) => r.station === t.station && r.kind === t.kind) || (t.kind === 'heading' ? sim.runs.find((r) => r.kind === 'finish') || sim.runs.find((r) => r.kind === 'cone') : null);
     for (const run of sim.runs) {
       const f = folds(run); if (f) fold.push({ name: run.name, ...f });
     }
@@ -279,13 +279,13 @@ const ForgeAfter = (() => {
       for (const s of [-1, 1]) { for (let j = 0; j < v.nz; j++) for (let i = 0; i < v.nr; i++) { const c = [i + j * N, i + 1 + j * N, i + 1 + (j + 1) * N, i + (j + 1) * N], val = i < v.joint ? v.insert : v.ring; g.fillStyle = g.strokeStyle = colour(Math.max(0, c.reduce((m, q) => m + val[q], 0) / 4) / max); g.lineWidth = 1; g.beginPath(); c.forEach((q, m) => (m ? g.lineTo(...P(q, s)) : g.moveTo(...P(q, s)))); g.closePath(); g.fill(); g.stroke(); }
         g.strokeStyle = '#111'; g.lineWidth = 1; g.beginPath(); for (let j = 0; j <= v.nz; j++) (j ? g.lineTo(...P(v.joint + j * N, s)) : g.moveTo(...P(v.joint + j * N, s))); g.stroke(); }
       /* the highest place is small: a mark and its value */
-      { const [r, z] = t.full.insert.at, x = cx + r * k, y = top + (z1 - z) * k; g.strokeStyle = '#e11d48'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 6, 0, 2 * Math.PI); g.stroke(); g.beginPath(); g.moveTo(x + 4, y - 4); g.lineTo(x + 16, y - 16); g.stroke(); const s = `${(Math.round(t.full.insert.tension / 10) * 10).toFixed(0)} MPa`; g.font = 'bold 11px system-ui'; g.textAlign = 'left'; const wd = g.measureText(s).width; g.fillStyle = '#fff'; g.fillRect(x + 14, y - 28, wd + 8, 15); g.fillStyle = '#111'; g.fillText(s, x + 18, y - 17); }
+      { const [r, z] = t.full.insert.at, x = cx + r * k, y = top + (z1 - z) * k; g.strokeStyle = '#e11d48'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 6, 0, 2 * Math.PI); g.stroke(); const up = y > 48 ? 0 : 38; g.beginPath(); g.moveTo(x + 4, y + (up ? 4 : -4)); g.lineTo(x + 16, y + (up ? 16 : -16)); g.stroke(); const s = `${(Math.round(t.full.insert.tension / 10) * 10).toFixed(0)} MPa`; g.font = 'bold 11px system-ui'; g.textAlign = 'left'; const wd = g.measureText(s).width; g.fillStyle = '#fff'; g.fillRect(x + 14, y - 28 + up, wd + 8, 15); g.fillStyle = '#111'; g.fillText(s, x + 18, y - 17 + up); }
       g.fillStyle = '#111'; g.font = 'bold 12px system-ui'; g.textAlign = 'center'; g.fillText(t.name, cx, 14, col - 6);
     });
     for (let i = 0; i < 120; i++) { g.fillStyle = colour(i / 120); g.fillRect(12 + i, h - 15, 1.5, 8); } g.fillStyle = '#111'; g.font = '11px system-ui'; g.textAlign = 'left'; g.fillText(`tension 0 to ${max} MPa at the highest load · black line: joint of insert and ring · circle: highest tension in the insert`, 140, h - 7);
   }
 
-  return { ASSUMED, all, state, told, paint, rounded, toolStress, springBack, folds, pressures, punchMesh, dieMesh, put, numbers, inTri };
+  return { ASSUMED, all, state, told, paint, rounded, toolStress, springBack, folds, pressures, punchMesh, dieMesh, put, numbers, inTri, direction };
 })();
 
 if (typeof module !== 'undefined') module.exports = ForgeAfter;

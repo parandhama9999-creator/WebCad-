@@ -4,8 +4,8 @@
 
 const SolidPressCard = (() => {
   const ROLE = { billet: 'Workpiece / Billet', punch: 'Upper Punch', die: 'Lower Die Insert' };
-  const FIELDS = { peeq: ['Plastic strain', '', 2], temp: ['Temperature', '°C', 0], damage: ['Damage (crack risk from 1)', '', 2], stays: ['Stress that stays', 'MPa', 0], tension: ['Tension that stays', 'MPa', 0], spring: ['Spring back', 'mm', 3] };
-  const S = { src: 'drawn', lx: 0, ly: 0, lz: 0, stroke: '', size: 'coarse', field: 'peeq', busy: false, said: '', error: '', out: null, stop: null, of: '' };
+  const FIELDS = { peeq: ['Plastic strain', '', 2], temp: ['Temperature', '°C', 0], damage: ['Damage (crack risk from 1)', '', 2], stays: ['Stress that stays', 'MPa', 0], tension: ['Tension that stays', 'MPa', 0], spring: ['Spring back', 'mm', 3] }, TOOL = { punch: 'Tension in the punch at the highest load, large pieces', die: 'Tension in the die at the highest load, large pieces' };
+  const S = { src: 'drawn', lx: 0, ly: 0, lz: 0, stroke: '', size: 'coarse', tools: 'ring', od: '', fit: '', field: 'peeq', busy: false, said: '', error: '', out: null, stop: null, of: '' };
   const num = (v) => { const x = parseFloat(v); return Number.isFinite(x) && x > 0 ? x : 0; };
 
   /* solids of the drawing by their role, in millimetres. One solid for each role: the calculation knows a workpiece, a punch and a die */
@@ -21,17 +21,18 @@ const SolidPressCard = (() => {
     const p = stage.params, plain = S.src !== 'drawn', part = plain ? null : drawn(project); let h = S.lz || p.l0;
     if (part) { let lo = Infinity, hi = -Infinity; for (let i = 2; i < part.billet.v.length; i += 3) { lo = Math.min(lo, part.billet.v[i]); hi = Math.max(hi, part.billet.v[i]); } h = hi - lo; }
     const bodies = plain ? { billet: { shape: S.src, lx: S.lx || p.d0, ly: S.src === 'cylinder' ? S.lx || p.d0 : S.ly || p.d0, lz: h }, punch: null, die: null } : { billet: { mesh: part.billet }, punch: part.punch || null, die: part.die || null };
-    return { ...bodies, matKey: p.matKey, tempC: p.tempC, friction: p.friction, size: { tet: 'coarse', tetfine: 'medium' }[S.size] || S.size, tet: /^tet/.test(S.size), stroke: num(S.stroke) || Math.min(0.75, p.reduction) * h };
+    const tools = plain || S.tools === 'none' ? null : { ring: S.tools === 'ring' ? { od: num(S.od), ...(num(S.fit) ? { fitDia: num(S.fit) } : {}) } : false };
+    return { ...bodies, tools, matKey: p.matKey, tempC: p.tempC, friction: p.friction, size: { tet: 'coarse', tetfine: 'medium' }[S.size] || S.size, tet: /^tet/.test(S.size), stroke: num(S.stroke) || Math.min(0.75, p.reduction) * h };
   }
   function run(project, stage, render) {
-    if (S.busy) return; S.error = ''; S.out = null; let spec; try { spec = specOf(project, stage); } catch (x) { S.error = x.message; render(); return; }
+    if (S.busy) return; S.error = ''; S.out = null; if (TOOL[S.field]) S.field = 'peeq'; let spec; try { spec = specOf(project, stage); } catch (x) { S.error = x.message; render(); return; }
     S.busy = true; S.said = `The workpiece is divided into ${spec.tet ? 'tetrahedra' : 'bricks'}…`; S.of = `${spec.punch || spec.die ? 'drawn tools' : 'flat plates'}, stroke ${spec.stroke.toFixed(2)} mm`; const w = new Worker(new URL('js/solid-press-worker.js', document.baseURI).href), end = (error, out) => { w.onmessage = w.onerror = null; w.terminate(); /* what comes late does not count any more */ S.busy = false; S.stop = null; S.error = error; S.out = out; render(); };
     S.stop = () => end('stopped by you', null); w.onerror = (e) => end(e.message || 'the background work did not start', null);
     w.onmessage = (e) => { if (e.data.say) { S.said = e.data.say; const q = document.getElementById('fsPressSay'); if (q) q.textContent = S.said; } else if (e.data.error) end(e.data.error, null); else end('', e.data.result); };
     w.postMessage({ spec, own: window.FeaMaterials && window.FeaMaterials.ownDef ? window.FeaMaterials.ownDef() : null }); render();
   }
   async function show() {
-    const V = window.View3D, r = S.out, f = S.field; if (!r || !r.values[f] || !V || !V.setFeaMesh) return; const s = window.SolidPress.surface(r, f, Ent.mm()), lo = f === 'temp' ? s.values.reduce((a, b) => Math.min(a, b), Infinity) : 0;
+    const V = window.View3D, f = S.field, tool = S.out && (S.out.tools || []).find((t) => t.view && t.kind === f), r = tool ? { X: tool.view.X, skin: tool.view.skin, values: { [f]: tool.view.tension }, max: { [f]: tool.view.tension.reduce((a, b) => Math.max(a, b), 1) }, yieldMPa: 0 } : S.out; if (!r || !r.values[f] || !V || !V.setFeaMesh) return; const s = window.SolidPress.surface(r, f, Ent.mm()), lo = f === 'temp' ? s.values.reduce((a, b) => Math.min(a, b), Infinity) : 0;
     const put = () => V.setFeaMesh(s, { values: s.values, lo, hi: Math.max(lo + 1e-6, r.max[f]), yieldMPa: r.yieldMPa }); let ok = put();
     if (!ok && V.setView) { V.setView('SW Isometric'); for (let i = 0; i < 100 && !ok; i++) { await new Promise((q) => setTimeout(q, 100)); ok = put(); } } if (ok && V.zoomFeaMesh) V.zoomFeaMesh();
   }
@@ -49,23 +50,30 @@ const SolidPressCard = (() => {
     l.push(`Checks: metal ${r.volumeOff >= 0 ? '+' : ''}${n(100 * r.volumeOff, 2)} %${Math.abs(r.meshOff) > 0.035 ? `, the ${r.tets ? 'tetrahedra' : 'bricks'} are a rough picture of this workpiece (${n(100 * Math.abs(r.meshOff), 0)} % of the metal had to be made up)` : ''}, metal in the tools ${n(Math.max(r.deep, r.overlap || 0), 2)} mm`);
     return l;
   }
+  /* stress and life of the drawn tools */
+  function toolLines(r) {
+    const T = window.ToolStress, L = window.ToolLife; if (!r.tools || !r.tools.length || !T) return []; const own = L ? L.mine() : null, l = r.tools.flatMap((t) => T.told(t, own)); if (r.reached <= 0.9999) l.unshift(['WARN', `The pressing stopped at ${Math.round(100 * r.reached)} % of the stroke: stress and wear below hold up to there only.`]); if (r.tools.some((t) => t.cycle) && L) l.push(['', L.note(own)]); return l;
+  }
   function card(el, project, stage, render) {
     const p = stage.params, plain = S.src !== 'drawn', field = (id, label, key, def) => el('label', {}, [label, el('input', { id, type: 'number', min: '0.1', step: '0.1', style: 'width:70px;', disabled: S.busy, value: String(S[key] || def), onchange: (e) => { S[key] = num(e.target.value); } })]), pick = (id, key, list, then) => el('select', { id, disabled: S.busy && key !== 'field', onchange: (e) => { S[key] = e.target.value; if (then) then(); } }, list.map(([k, t]) => el('option', { value: k, selected: S[key] === k }, t))), r = S.out;
     const cv = r ? el('canvas', { id: 'fsPressCv', width: 420, height: 170, class: 'fs-cv', style: 'margin-top:6px;' }) : null; if (r) curve(cv, r);
     return el('div', { class: 'fs-card', id: 'fsPress', style: 'margin-top:8px;cursor:default;' }, [
       el('div', { class: 'fs-card-t' }, 'Press any shape in 3D (Cadora\'s own element calculation)'),
-      el('div', { class: 'fs-card-d' }, 'The whole workpiece, without symmetry, between stiff tools; the punch goes down along Z. Material, temperature and friction come from the stage above. A role without a solid becomes a flat plate. Checked against theory, not yet against a press. Bricks need a full workpiece with flat ends and stay the same on the way. Tet 3D takes any closed solid, also with holes and undercuts, and divides the body anew on the way. Flash thinner than its pieces and very fine details stop both, and that is said.'),
+      el('div', { class: 'fs-card-d' }, 'The whole workpiece, without symmetry, between stiff tools; the punch goes down along Z. Material, temperature and friction come from the stage above. A role without a solid becomes a flat plate. Checked against theory, not yet against a press. Bricks need a full workpiece with flat ends and stay the same on the way. Tet 3D takes any closed solid, also with holes and undercuts, and divides the body anew on the way. After the pressing the drawn punch and die are calculated as elastic carbide: tension, ring, life. Flash thinner than its pieces and very fine details stop both, and that is said.'),
       el('div', { class: 'fs-row', style: 'margin-top:6px;flex-wrap:wrap;gap:6px;' }, [
         el('label', {}, ['Workpiece ', pick('fsPressSrc', 'src', [['drawn', 'Solids of the drawing, by role'], ['cylinder', 'Round billet, flat plates'], ['block', 'Block, flat plates'], ['ellipse', 'Oval billet, flat plates']], render)]),
         plain ? field('fsPressX', S.src === 'cylinder' ? 'Ø mm ' : 'X mm ', 'lx', p.d0) : null, plain && S.src !== 'cylinder' ? field('fsPressY', 'Y mm ', 'ly', p.d0) : null, plain ? field('fsPressZ', 'Height mm ', 'lz', p.l0) : null,
         el('label', {}, ['Stroke mm ', el('input', { id: 'fsPressStroke', type: 'number', min: '0.1', step: '0.1', style: 'width:110px;', disabled: S.busy, value: S.stroke, placeholder: `${Math.round(100 * Math.min(0.75, p.reduction))} % of height`, onchange: (e) => { S.stroke = e.target.value; } })]),
         el('label', {}, ['Calculation ', pick('fsPressSize', 'size', [['coarse', 'Bricks, quick (about a minute)'], ['medium', 'Bricks, fine (many minutes)'], ['tet', 'Tet 3D, quick (any shape, minutes)'], ['tetfine', 'Tet 3D, fine (any shape, long)']])]),
+        plain ? null : el('label', {}, ['Stress in the drawn tools ', pick('fsPressTools', 'tools', [['ring', 'Carbide in a steel ring'], ['alone', 'Carbide without a ring'], ['none', 'Not calculated']], render)]),
+        ...(!plain && S.tools === 'ring' ? [['fsPressOD', 'Ring Ø mm ', 'od', '2 × tool'], ['fsPressFit', 'Too small by, on Ø, mm ', 'fit', '0.45 % of Ø']].map(([id, label, key, hint]) => el('label', {}, [label, el('input', { id, type: 'number', min: '0', step: '0.01', style: 'width:115px;', disabled: S.busy, value: S[key], placeholder: hint, onchange: (e) => { S[key] = e.target.value; } })])) : []),
         S.busy ? el('button', { id: 'fsPressStop', onclick: () => S.stop && S.stop() }, 'Stop') : el('button', { id: 'fsPressRun', class: 'fs-pri', onclick: () => run(project, stage, render) }, 'Press it'),
         S.busy ? el('span', { id: 'fsPressSay', class: 'fs-stat' }, S.said) : null,
       ]),
       S.error ? el('div', { id: 'fsPressErr', class: 'fs-card-d', style: 'margin-top:6px;color:#b42318;' }, `Not pressed: ${S.error}`) : null,
       r ? el('div', { id: 'fsPressOut', class: 'fs-card-d', style: 'margin-top:6px;' }, told(r).map((t) => el('div', {}, t))) : null, cv,
-      r ? el('div', { class: 'fs-row', style: 'margin-top:6px;' }, [pick('fsPressField', 'field', Object.entries(FIELDS).filter(([k]) => r.values[k]).map(([k, [t, u, d]]) => [k, `${t}, up to ${r.max[k].toFixed(d)}${u ? ` ${u}` : ''}`]), () => { if (window.View3D && window.View3D.hasFeaMesh && window.View3D.hasFeaMesh()) show(); }), el('button', { id: 'fsPressShow', onclick: show }, 'Show in 3D')]) : null,
+      r && toolLines(r).length ? el('div', { id: 'fsPressTool', class: 'fs-card-d', style: 'margin-top:6px;' }, toolLines(r).map(([s, t]) => el('div', { style: 'margin-top:3px;' }, [s ? el('b', { style: `color:${{ PASS: '#166534', WARN: '#92400e', RISK: '#b42318' }[s] || '#444'};` }, `${s} · `) : null, t]))) : null,
+      r ? el('div', { class: 'fs-row', style: 'margin-top:6px;' }, [pick('fsPressField', 'field', Object.entries(FIELDS).filter(([k]) => r.values[k]).map(([k, [t, u, d]]) => [k, `${t}, up to ${r.max[k].toFixed(d)}${u ? ` ${u}` : ''}`]).concat((r.tools || []).filter((t) => t.view).map((t) => [t.kind, TOOL[t.kind]])), () => { if (window.View3D && window.View3D.hasFeaMesh && window.View3D.hasFeaMesh()) show(); }), el('button', { id: 'fsPressShow', onclick: show }, 'Show in 3D')]) : null,
     ]);
   }
   return { card, state: S };
