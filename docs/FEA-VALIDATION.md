@@ -167,7 +167,7 @@ Every published pair is also held against the tensile strength of a data sheet: 
 
 ### Solver upgrades and shop calibration (v1.2.194 – v1.2.199)
 
-- **Any shape pressed in 3D (`solid-press.js`, since v1.2.199):** the whole workpiece without symmetry, 8-node bricks, rigid-plastic flow with one mean volume change per brick, contact with the triangles of the drawn tools (also at edges and corners of a tool that lie between the nodes), Coulomb friction limited by the shear strength, heat from the pressing, and an elastic calculation after the tools are taken away. Held against theory in `solid-press.test.js` and `solid-press-shapes.test.js` (invented sizes, quick calculation with 384 bricks):
+- **Any shape pressed in 3D (`solid-press.js`, since v1.2.199):** the whole workpiece without symmetry, 8-node bricks, rigid-plastic flow with one mean volume change per brick, contact with the triangles of the drawn tools (also at edges and corners of a tool that lie between the nodes), Coulomb friction limited by the shear strength, heat from the pressing, and an elastic calculation after the tools are taken away. Held against theory in `solid-press.test.js` and `solid-press-shapes.test.js` (invented sizes, quick calculation with 384 bricks). A billet that just fits into the bore is let down to the bottom of it:
 
   | Case | Cadora | Expected |
   | --- | --- | --- |
@@ -180,6 +180,22 @@ Every published pair is also held against the tensile strength of a data sheet: 
   | drawn plates instead of ideal plates | 49.04 kN | 49.04 kN |
 
   With 1188 bricks the load of Ø10 × 12 to 8 mm stays 59.8 kN. In all cases less than 0.05 % of the metal is lost. **Limits:** stiff tools; the bricks are not made new on the way, so it stops, and says so, at very large changes of shape, thin flash and tool details finer than a brick; the workpiece must be full, with flat ends; beside a sharp tool edge the largest stress and strain depend on the size of the bricks. No comparison with a press yet.
+- **Tet 3D (`tet-press.js`, `tet-fill.js`, `sparse-ldl.js`, since v1.2.200):** any closed solid, also with holes and undercuts. Four-node tetrahedra with an inner bubble and a pressure at every node (the "MINI" element of Arnold, Brezzi and Fortin, 1984), so that the metal keeps its volume without false stiffness. The division is Cadora's own, after the published method of Labelle and Shewchuk (2007); so is the solver of the equations. The body is divided anew on the way, strain, temperature and damage are carried over. Tests: `tet-press.test.js`, `tet-press-shapes.test.js`, `tet-press-ui.test.js` (invented sizes, quick calculation):
+
+  | Case | Tet 3D | Expected |
+  | --- | --- | --- |
+  | Ø10 × 10 to 9 mm without friction, load | 30.3 kN | 30.8 kN, flow stress × area |
+  | the same, spring back of the height | 0.0160 mm | 0.0155 mm, stress / E × height |
+  | ring Ø14 / Ø6 × 8 to 6.4 mm without friction, load | 66.0 kN | 66.9 kN, flow stress × area |
+  | the same, bore and outer radius | 3.32 and 7.82 mm | 3.35 and 7.83 mm |
+  | Ø12 × 12 to 8 mm, friction 0.08, load | 86.5 kN | 88.0 kN, slab formula |
+  | cone cavity | 39.3 kN | 39.5 kN, bricks |
+  | bar with a groove in the side | 56.1 kN | 55.6 kN, bricks |
+  | Ø7 punch, 0.3 mm deep, billet in a snug bore | 57.2 kN | 54.0 kN, bricks fine |
+  | hexagon head with flange, 13 across flats, Tet 3D quick | 248 kN, flange 19.3 × 19.4 mm | 267 kN, 18.8 mm, bricks fine |
+  | the same, Tet 3D fine | 254 kN, flange 19.4 × 18.6 mm | 267 kN, 18.8 mm, bricks fine |
+
+  The last two were run once each and are not in the tests (3 and 11 minutes). The metal lost there is 0.01 %. **Limits:** where the punch goes deep (a cup was pressed as a trial: 17 times divided anew) the load jumps up and down, by up to a quarter from step to step: read the middle of the curve, not the last point. At the last filling of a die the load differs from the bricks by about 5 to 7 %, and which one is nearer to a press is not known. A round flange can come out some tenths of a millimetre out of round. Flash thinner than the pieces and very fine details stop it. Stiff tools, no heat into the tools. No comparison with a press yet.
 - **Tool life (`tool-life.js`, since v1.2.199), PARTTOFORGE and Auto Stages:** for the carbide of punch and die.
   - *Crack:* at every place of the insert the highest tension under the load of the blow and the stress in the same direction with the shrink fit only, from the elastic calculation of the tool. Both become one number, √(highest tension × half the range), and go into a straight line in logarithms through the bending strength at one blow and the strength at 10 million blows. Bending strength 2600 MPa and 1300 MPa at 10 million are typical of carbide with 15 % cobalt. Sources, read as abstracts and search extracts only, not as full papers: [carbides for cold forming tools, 10 to 22 % cobalt](https://dx.doi.org/10.2497/jjspm.54.260) (fatigue limit 45 to 55 % of the bending strength), [thesis with a table of endurance limits](https://digikogu.taltech.ee/en/Download/74b5b843-536d-4c5b-9fc0-9ac5a8c8f4c6/FatiguePerformanceandMechanicalReliabilityof.pdf) (about 1300 MPa for 15 % cobalt, stress ratio not stated there). The straight line itself is an assumption.
   - *Wear:* pressure × sliding way, added up over all steps of the blow at every place of the tool, divided by the hardness (1200 HV), times a factor of one in a million. A [study of hexagon flange nut tools](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC5455396/) uses the same factor and says that the true one cannot be predicted for cold forging. Limit 0.05 mm, no coating.

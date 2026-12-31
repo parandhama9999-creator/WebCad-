@@ -24,5 +24,10 @@ let fails = 0; const ok = (n, c, d) => { console.log(`${c ? 'PASS' : 'FAIL'} ${n
     ok('cone cavity: the same load as the calculation for round heads', Math.abs(off(here, kN)) < 5, `at ${way.toFixed(2)} mm ${here.toFixed(1)} and ${kN.toFixed(1)} kN`);
     ok('cone cavity: pressed to the end, the cavity is held', r.reached === 1 && r.deep < 0.02, `${r.endKN.toFixed(1)} kN, ${r.deep.toFixed(3)} mm in the tool`);
   });
+  await part('snug', async () => {      // a billet that just fits into the bore: it must stand on the bottom, not on the rim, and the wall holds it, so a narrow punch needs much more
+    const billet = { mesh: turned([[0, 0], [5, 0], [5, 9], [0, 9]], 64) }, punch = turned([[0, 20], [3, 20], [3, 40], [0, 40]], 48), die = turned([[0, -5], [12, -5], [12, 14], [5.04, 14], [5.04, 0], [0, 0]], 64), one = { billet, punch, stroke: 0.3, friction: 0.05, matKey: 'C1018' };
+    const a = await P.press({ ...one, die }), b = await P.press(one), c = await P.press({ ...one, die: moved(die, 0, 0, -8) }); ok('in a snug bore the billet stands on the bottom', a.touch[1] > 60 && Math.abs(a.shift[1]) < 0.01, `${a.touch[1]} nodes on the die, moved ${a.shift[1].toFixed(3)}`);
+    ok('the wall holds the metal: more load than without a die', a.endKN > 1.5 * b.endKN, `${a.endKN.toFixed(1)} and ${b.endKN.toFixed(1)} kN`); ok('a die drawn lower comes up to the metal', Math.abs(c.shift[1] - 8) < 0.02 && Math.abs(off(c.endKN, a.endKN)) < 3, `moved ${c.shift[1].toFixed(3)}, ${c.endKN.toFixed(1)} kN`);
+  });
   console.log(fails ? `${fails} FAILED` : 'solid-press-shapes: all passed'); process.exit(fails ? 1 : 0);
 })().catch((e) => { console.log('FAIL', e.stack); process.exit(1); });

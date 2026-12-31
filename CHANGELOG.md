@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.200
+**Tet 3D: a real calculation with tetrahedra, for any closed solid.**
+
+- **New in Forming Studio, page 3D Preview, "Press any shape in 3D":** the choice `Calculation` now has `Tet 3D, quick` and `Tet 3D, fine` beside the bricks. Rings, cups and other solids with holes or undercuts can be pressed, and the body is divided anew on the way, so that large changes of shape reach the end. All of it is Cadora's own: nothing else has to be installed. It has nothing in common with the "Tet 3D + Residual" tab of v1.2.198, which was taken out.
+- **Checked against theory** (upsetting with and without friction, a ring with its bore, spring back): within 4 %. **Against the bricks:** cone cavity and grooved bar within 1 %, a hexagon head with flange 254 kN against 267 kN. The figures are in `docs/FEA-VALIDATION.md`. **Not yet compared with a press.**
+- **Limits:** when a punch goes deep into the metal the load jumps up and down by up to a quarter: read the middle of the curve. Stiff tools. Thin flash and very fine details stop it, and it says so.
+
 ## v1.2.199
 **Any shape pressed in 3D with a real calculation. The 3D figures of v1.2.198 must not be used.**
 
@@ -7,6 +14,8 @@
 - **New, in Forming Studio, page 3D Preview: "Press any shape in 3D".** The solids of the drawing (workpiece, punch, die) or a plain round, oval or square billet are pressed as a whole body, without symmetry. It shows the load curve, strain, temperature, damage, spring back and the stress that stays in the part, also coloured in the 3D view. It runs beside the window and can be stopped.
 - **Checked against theory:** upsetting with and without friction, spring back, a cone cavity against the calculation for round heads, and a part turned round: all within 3 %. The figures are in `docs/FEA-VALIDATION.md`. **Not yet compared with a press.**
 - **Limits:** tools are stiff; the workpiece must be full with flat ends; with very large changes of shape, thin flash or fine tool details the calculation stops and says why.
+- **A billet that just fits into the bore of the die** now stands on the bottom of it. Before, the calculation set it on the rim and showed far too little load.
+- **Stop** pressed while the calculation was still being loaded could show an error of the loading. It now always says "stopped by you".
 - **Quick and Fine differ:** for a hexagon head with flange (13 across flats) Quick gave 306 kN and a flange of 19.3 mm, Fine 267 kN and 18.8 mm. Take Fine for figures, and Quick to see the shape.
 - **Import 3D Solids** finds the solids also when the 3D view has not been opened yet, and proposes the roles of three solids by their height, not by the order in which they were drawn.
 - **PARTTOFORGE, thread rolling:** the estimate was made for M10 × 1.5, whatever thread was typed. It now uses the typed thread and its blank. Torque, crest fill and root stress are no longer shown: they were not reliable.

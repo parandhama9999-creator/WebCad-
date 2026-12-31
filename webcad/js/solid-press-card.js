@@ -21,11 +21,11 @@ const SolidPressCard = (() => {
     const p = stage.params, plain = S.src !== 'drawn', part = plain ? null : drawn(project); let h = S.lz || p.l0;
     if (part) { let lo = Infinity, hi = -Infinity; for (let i = 2; i < part.billet.v.length; i += 3) { lo = Math.min(lo, part.billet.v[i]); hi = Math.max(hi, part.billet.v[i]); } h = hi - lo; }
     const bodies = plain ? { billet: { shape: S.src, lx: S.lx || p.d0, ly: S.src === 'cylinder' ? S.lx || p.d0 : S.ly || p.d0, lz: h }, punch: null, die: null } : { billet: { mesh: part.billet }, punch: part.punch || null, die: part.die || null };
-    return { ...bodies, matKey: p.matKey, tempC: p.tempC, friction: p.friction, size: S.size, stroke: num(S.stroke) || Math.min(0.75, p.reduction) * h };
+    return { ...bodies, matKey: p.matKey, tempC: p.tempC, friction: p.friction, size: { tet: 'coarse', tetfine: 'medium' }[S.size] || S.size, tet: /^tet/.test(S.size), stroke: num(S.stroke) || Math.min(0.75, p.reduction) * h };
   }
   function run(project, stage, render) {
     if (S.busy) return; S.error = ''; S.out = null; let spec; try { spec = specOf(project, stage); } catch (x) { S.error = x.message; render(); return; }
-    S.busy = true; S.said = 'The workpiece is divided into bricks…'; S.of = `${spec.punch || spec.die ? 'drawn tools' : 'flat plates'}, stroke ${spec.stroke.toFixed(2)} mm`; const w = new Worker(new URL('js/solid-press-worker.js', document.baseURI).href), end = (error, out) => { w.terminate(); S.busy = false; S.stop = null; S.error = error; S.out = out; render(); };
+    S.busy = true; S.said = `The workpiece is divided into ${spec.tet ? 'tetrahedra' : 'bricks'}…`; S.of = `${spec.punch || spec.die ? 'drawn tools' : 'flat plates'}, stroke ${spec.stroke.toFixed(2)} mm`; const w = new Worker(new URL('js/solid-press-worker.js', document.baseURI).href), end = (error, out) => { w.onmessage = w.onerror = null; w.terminate(); /* what comes late does not count any more */ S.busy = false; S.stop = null; S.error = error; S.out = out; render(); };
     S.stop = () => end('stopped by you', null); w.onerror = (e) => end(e.message || 'the background work did not start', null);
     w.onmessage = (e) => { if (e.data.say) { S.said = e.data.say; const q = document.getElementById('fsPressSay'); if (q) q.textContent = S.said; } else if (e.data.error) end(e.data.error, null); else end('', e.data.result); };
     w.postMessage({ spec, own: window.FeaMaterials && window.FeaMaterials.ownDef ? window.FeaMaterials.ownDef() : null }); render();
@@ -42,11 +42,11 @@ const SolidPressCard = (() => {
   }
   function told(r) {
     const n = (x, d) => x.toFixed(d), l = [];
-    l.push(`${r.reached > 0.9999 ? 'Pressed to the end' : `Stopped at ${Math.round(100 * r.reached)} % of the stroke: ${r.why}`} · ${S.of} · ${r.bricks} bricks · ${Math.round(r.seconds)} s`);
+    l.push(`${r.reached > 0.9999 ? 'Pressed to the end' : `Stopped at ${Math.round(100 * r.reached)} % of the stroke: ${r.why}`} · ${S.of} · ${r.bricks} ${r.tets ? 'tetrahedra' : 'bricks'}${r.news ? `, body divided anew ${r.news === 1 ? 'once' : `${r.news} times`}` : ''} · ${Math.round(r.seconds)} s`);
     l.push(`Load: ${n(r.endKN, 1)} kN at the end, highest ${n(r.peakKN, 1)} kN · part ${r.size.map((x) => n(x, 2)).join(' × ')} mm`);
     l.push(`Largest strain ${n(r.max.peeq, 2)} · ${n(r.max.temp, 0)} °C · damage ${n(r.max.damage, 2)}${r.max.damage >= 1 ? ' (a crack is likely)' : ''}`);
     if (r.springback) l.push(`Tools taken away: height ${r.springback.height >= 0 ? '+' : ''}${n(r.springback.height, 3)} mm, largest movement ${n(r.springback.far, 3)} mm · stress that stays up to ${n(r.max.stays, 0)} MPa, tension up to ${n(r.max.tension, 0)} MPa`);
-    l.push(`Checks: metal ${r.volumeOff >= 0 ? '+' : ''}${n(100 * r.volumeOff, 2)} %${Math.abs(r.meshOff) > 0.035 ? `, the bricks are a rough picture of this workpiece (${n(100 * Math.abs(r.meshOff), 0)} % of the metal had to be made up)` : ''}, metal in the tools ${n(Math.max(r.deep, r.overlap || 0), 2)} mm`);
+    l.push(`Checks: metal ${r.volumeOff >= 0 ? '+' : ''}${n(100 * r.volumeOff, 2)} %${Math.abs(r.meshOff) > 0.035 ? `, the ${r.tets ? 'tetrahedra' : 'bricks'} are a rough picture of this workpiece (${n(100 * Math.abs(r.meshOff), 0)} % of the metal had to be made up)` : ''}, metal in the tools ${n(Math.max(r.deep, r.overlap || 0), 2)} mm`);
     return l;
   }
   function card(el, project, stage, render) {
@@ -54,12 +54,12 @@ const SolidPressCard = (() => {
     const cv = r ? el('canvas', { id: 'fsPressCv', width: 420, height: 170, class: 'fs-cv', style: 'margin-top:6px;' }) : null; if (r) curve(cv, r);
     return el('div', { class: 'fs-card', id: 'fsPress', style: 'margin-top:8px;cursor:default;' }, [
       el('div', { class: 'fs-card-t' }, 'Press any shape in 3D (Cadora\'s own element calculation)'),
-      el('div', { class: 'fs-card-d' }, 'The whole workpiece, without symmetry, between stiff tools; the punch goes down along Z. Material, temperature and friction come from the stage above. A role without a solid becomes a flat plate. Checked against theory, not yet against a press. The bricks are not made new on the way: with very large changes of shape, thin flash or fine details it stops and says so.'),
+      el('div', { class: 'fs-card-d' }, 'The whole workpiece, without symmetry, between stiff tools; the punch goes down along Z. Material, temperature and friction come from the stage above. A role without a solid becomes a flat plate. Checked against theory, not yet against a press. Bricks need a full workpiece with flat ends and stay the same on the way. Tet 3D takes any closed solid, also with holes and undercuts, and divides the body anew on the way. Flash thinner than its pieces and very fine details stop both, and that is said.'),
       el('div', { class: 'fs-row', style: 'margin-top:6px;flex-wrap:wrap;gap:6px;' }, [
         el('label', {}, ['Workpiece ', pick('fsPressSrc', 'src', [['drawn', 'Solids of the drawing, by role'], ['cylinder', 'Round billet, flat plates'], ['block', 'Block, flat plates'], ['ellipse', 'Oval billet, flat plates']], render)]),
         plain ? field('fsPressX', S.src === 'cylinder' ? 'Ø mm ' : 'X mm ', 'lx', p.d0) : null, plain && S.src !== 'cylinder' ? field('fsPressY', 'Y mm ', 'ly', p.d0) : null, plain ? field('fsPressZ', 'Height mm ', 'lz', p.l0) : null,
         el('label', {}, ['Stroke mm ', el('input', { id: 'fsPressStroke', type: 'number', min: '0.1', step: '0.1', style: 'width:110px;', disabled: S.busy, value: S.stroke, placeholder: `${Math.round(100 * Math.min(0.75, p.reduction))} % of height`, onchange: (e) => { S.stroke = e.target.value; } })]),
-        el('label', {}, ['Calculation ', pick('fsPressSize', 'size', [['coarse', 'Quick (about a minute)'], ['medium', 'Fine (many minutes)']])]),
+        el('label', {}, ['Calculation ', pick('fsPressSize', 'size', [['coarse', 'Bricks, quick (about a minute)'], ['medium', 'Bricks, fine (many minutes)'], ['tet', 'Tet 3D, quick (any shape, minutes)'], ['tetfine', 'Tet 3D, fine (any shape, long)']])]),
         S.busy ? el('button', { id: 'fsPressStop', onclick: () => S.stop && S.stop() }, 'Stop') : el('button', { id: 'fsPressRun', class: 'fs-pri', onclick: () => run(project, stage, render) }, 'Press it'),
         S.busy ? el('span', { id: 'fsPressSay', class: 'fs-stat' }, S.said) : null,
       ]),

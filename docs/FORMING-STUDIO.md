@@ -87,7 +87,8 @@ The records hold for the same carbide, surface, coating and lubricant. A crack a
   3. Page `3D Preview`: choose the stage (material, temperature, friction), type the stroke, press `Press it`. Quick takes about a minute, Fine many minutes; `Stop` ends it.
   4. Read the load curve, strain, temperature, damage, spring back and the stress that stays; `Show in 3D` colours the pressed part.
   - Without solids choose a round, oval or square billet between flat plates.
-  - It stops and says why when a change of shape is too large, or a tool detail is finer than the bricks. Workpieces with a hole or a step inwards are refused.
+  - It stops and says why when a change of shape is too large, or a tool detail is finer than the bricks. The bricks refuse a workpiece with a hole.
+  - Under `Calculation` choose `Tet 3D` for a ring, a cup or any other closed solid, and for large changes of shape: the body is divided anew on the way. Quick takes one to several minutes, fine 10 minutes and more. When a punch goes deep the load curve jumps: read its middle.
 
 ### Stress in the tools, spring back, folds
 
