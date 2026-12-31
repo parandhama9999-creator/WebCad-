@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.202
+**Corrected: the stress of a drawn punch or die could be far too high beside a round wall.**
+
+- **What was wrong in v1.2.201:** the most loaded places of a drawn tool are calculated a second time with small pieces. Beside round walls, such as the mouth of a flange pocket, these small pieces were moved slightly wrongly. The calculation could then name a tension there that does not exist: at the mouth of one hexagon flange punch 510 MPa, where the corrected calculation finds 14. The crack life was wrong with it.
+- **Now:** the movement is taken over from the bent pieces exactly, and the outer rim of the small pieces is no longer read. The checks against theory (thick pipe, shrink ring, round hollow, hexagon punch against the calculation of Auto Stages) give the same values as before.
+- **Please press again** if v1.2.201 named a place at a round wall or at the mouth of the cavity. Load, strain, ring stress and wear are not concerned, nor are PARTTOFORGE and Auto Stages.
+- Still not compared with real tools.
+
 ## v1.2.201
 **Stress and life of the punch and the die that you draw yourself.**
 

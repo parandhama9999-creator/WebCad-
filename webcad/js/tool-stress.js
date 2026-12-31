@@ -101,6 +101,14 @@ const ToolStress = (() => {
     let best = null; for (const t of cells.values()) { let s = 0, m = 0; for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) { const q = cells.get([t.c[0] + a, t.c[1] + b, t.c[2] + c].join()); if (q) { s += q.w; m++; } } if (!best || s / m > best.work) best = { work: s / m, at: t.at }; } return best;
   }
 
+  /* shares of a place p in the tetrahedron i when its edges are bent; h: the shares with straight edges. Without this the pieces that are cut out would be moved wrongly beside round walls */
+  function within({ X, els }, i, p, h) {
+    const e = els[i]; let l = h.slice(); for (let turn = 0; turn < 8; turn++) {
+      const s = shape10(l), S = slope10(l), x = [0, 0, 0], J = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]; for (let a = 0; a < 10; a++) for (let d = 0; d < 3; d++) { const v = X[3 * e[a] + d]; x[d] += s[a] * v; for (let c = 0; c < 3; c++) J[c][d] += (S[a][c + 1] - S[a][0]) * v; }
+      const g = sub(p, x), [a, b, c] = J, V = dot(a, cross(b, c)); if (!(Math.abs(V) > 0)) return h; const k = [dot(g, cross(b, c)) / V, dot(g, cross(c, a)) / V, dot(g, cross(a, b)) / V]; l = [l[0] - k[0] - k[1] - k[2], l[1] + k[0], l[2] + k[1], l[3] + k[2]]; if (Math.max(...k.map(Math.abs)) < 1e-9) break;
+    } return Math.min(...l) > -0.25 && l.every(Number.isFinite) ? l : h;
+  }
+
   /* ---------------- one drawn tool ---------------- */
   /* inner edges of the solid that are drawn sharp (turn of more than 35 degrees): in them the stress has no upper limit.
    * small: answers instead the inner edges that belong to a radius below this size */
@@ -125,16 +133,16 @@ const ToolStress = (() => {
     const lines = creases(mesh), off = (p) => lines.reduce((m, l) => Math.min(m, toLine(p, l)), Infinity), cases = (b) => [null, ...M.map((m, i) => loads(b, m.pull, scale[i]).at)], G = solve(body, CARBIDE, cases(body).map((pull) => ({ pull })), { back, ring });
     /* highest tension at the free places of a body; keep: which places count */
     const top = (b, r, keep) => { let best = null; const skin = new Set(b.faces.flatMap((f) => f.slice(0, 3))); for (const a of skin) { if (b.held.has(a)) continue; const p = [b.X[3 * a], b.X[3 * a + 1], b.X[3 * a + 2]]; if (!keep(p)) continue; const v = El.main(r.s, 6 * a).top; if (!best || v > best.v) best = { v, a, at: p }; } return best; };
-    const find = Tet().finder(body.X.slice(0, 3 * body.corners), body.four, got.size), carry = (r, f, b) => (p) => { const [i, h] = f(p), s = shape10(h), e = b.els[i], u = [0, 0, 0]; for (let a = 0; a < 10; a++) for (let d = 0; d < 3; d++) u[d] += s[a] * r.u[3 * e[a] + d]; return u; };
+    const find = Tet().finder(body.X.slice(0, 3 * body.corners), body.four, got.size), carry = (r, f, b) => (p) => { const [i, h0] = f(p), s = shape10(within(b, i, p, h0)), e = b.els[i], u = [0, 0, 0]; for (let a = 0; a < 10; a++) for (let d = 0; d < 3; d++) u[d] += s[a] * r.u[3 * e[a] + d]; return u; };
     /* a piece round p: half width w, pieces of the size s; R0, f0, b0: answers, finder and body of the larger model */
     const cut = (p, w, s, R0, f0, b0) => { const g = divide(mesh, s, { lo: p.map((x) => x - w), hi: p.map((x) => x + w) }); if (!g || !g.held.size) return null; const b = ten(g, tr), pulls = cases(b); try { return { b, g, w, p, r: solve(b, CARBIDE, R0.map((q, i) => ({ pull: pulls[i], moved: carry(q, f0, b0) })), { back, ring }) }; } catch (e) { return null; } };
-    const fine = got.size / 3.3, inner = (z) => (p) => p.every((x, d) => Math.abs(x - z.p[d]) < z.w - 1.2 * z.g.size), clear = (p) => off(p) > fine, places = [], sharpAt = lines.length ? top(body, G[1], (p) => !(off(p) > 0.6 * got.size)) : null;
+    const fine = got.size / 3.3, inner = (z) => (p) => p.every((x, d) => Math.abs(x - z.p[d]) < z.w - (z.rim || 1.2) * z.g.size), clear = (p) => off(p) > fine, places = [], sharpAt = lines.length ? top(body, G[1], (p) => !(off(p) > 0.6 * got.size)) : null;
     for (let i = 0; i < 2; i++) { const b = top(body, G[1], (p) => clear(p) && places.every((q) => len(sub(p, q.at)) > 2.2 * got.size)); if (b && (!i || b.v > 0.6 * places[0].v)) places.push(b); }
     /* the pieces of the whole tool are larger than the small radii in it and do not show their stress: every such radius is looked at with small pieces, the ones in the most loaded parts first */
     { const l = [], room = 0.7 * got.size; for (const [p, q] of creases(mesh, 0.75 * got.size)) { const n = Math.max(1, Math.ceil(len(sub(q, p)) / (0.5 * room))); for (let i = 0; i < n; i++) { const x = p.map((v, d) => v + ((i + 0.5) / n) * (q[d] - v)); if (!clear(x)) continue; const [e, h] = find(x); let v = 0; for (let a = 0; a < 4; a++) v += Math.max(0, Math.min(1, h[a])) * El.main(G[1].s, 6 * body.els[e][a]).mises; l.push({ v, at: x }); } }
       l.sort((x, y) => y.v - x.v); let n = 0; for (const q of l) { if (n === (set.places || 10)) break; if (places.some((o) => o.at.every((x, d) => Math.abs(x - q.at[d]) < room))) continue; places.push(q); n++; } }
     let best = null, wider = null; for (const q of places) { say(); const z = cut(q.at, 1.1 * got.size, fine, G, find, body); if (!z) continue; const b = top(z.b, z.r[1], (p) => clear(p) && inner(z)(p)); if (b && (!best || b.v > best.v)) { best = b; wider = z; } } if (!best) best = places[0] && places[0].a != null ? { ...places[0], z: null } : null; if (!best) return { why: 'no place to look at' };
-    let z = wider, change = null; if (wider) { say(); const f1 = Tet().finder(wider.b.X.slice(0, 3 * wider.b.corners), wider.b.four, wider.g.size), y = cut(best.at, 1.9 * fine, fine / 3, wider.r, f1, wider.b); if (y) { const b = top(y.b, y.r[1], (p) => clear(p) && inner(y)(p)); if (b) { change = b.v / best.v; best = b; z = y; } } }
+    let z = wider, change = null; if (wider) { say(); const f1 = Tet().finder(wider.b.X.slice(0, 3 * wider.b.corners), wider.b.four, wider.g.size), y = cut(best.at, 1.9 * fine, fine / 3, wider.r, f1, wider.b); if (y) { y.rim = 2.5; const b = top(y.b, y.r[1], (p) => clear(p) && inner(y)(p)); if (b) { change = b.v / best.v; best = b; z = y; } } }
     let sharp = null; if (sharpAt) { say(); const s = cut(sharpAt.at, 1.1 * got.size, fine, G, find, body), b = s && top(s.b, s.r[1], (p) => !clear(p) && inner(s)(p)); sharp = b || sharpAt; sharp = { tension: sharp.v, at: sharp.at }; }
     /* the cycle at the places near the highest tension: rest (ring only) and full load */
     const L = Life(), src = z ? z.b : body, res = z ? z.r : G; let cycle = null; for (const a of new Set(src.faces.flatMap((f) => f.slice(0, 3)))) { if (src.held.has(a)) continue; const p = [src.X[3 * a], src.X[3 * a + 1], src.X[3 * a + 2]], v = El.main(res[1].s, 6 * a).top; if (!(v > 0.7 * best.v) || !clear(p) || (z && !inner(z)(p))) continue; const n = After().direction(res[1].s, 6 * a, v), q = res[0].s, o = 6 * a, low = n[0] * n[0] * q[o] + n[1] * n[1] * q[o + 1] + n[2] * n[2] * q[o + 2] + 2 * (n[0] * n[1] * q[o + 3] + n[1] * n[2] * q[o + 4] + n[2] * n[0] * q[o + 5]), eq = L.equal(v, low); if (!cycle || eq > cycle.eq) cycle = { top: v, low, eq, at: p }; }
@@ -157,7 +165,7 @@ const ToolStress = (() => {
     if (Life()) out.push(...Life().told({ name: t.name, kind: t.kind, cycle: open(t) && t.sharp.tension > 0.5 * t.tension ? null : t.cycle, slide: t.slide && { work: t.slide.work, at: [t.slide.place.wide / 2, t.slide.place.deep] } }, own)); return out;
   }
 
-  return { all, one, told, state, LIMIT, creases, metal, slide, loads, RING, divide, solve, ten, CARBIDE, STEEL, space, shape10, MID, sub, dot, cross, len };
+  return { within, all, one, told, state, LIMIT, creases, metal, slide, loads, RING, divide, solve, ten, CARBIDE, STEEL, space, shape10, MID, sub, dot, cross, len };
 })();
 
 if (typeof module !== 'undefined') module.exports = ToolStress;
