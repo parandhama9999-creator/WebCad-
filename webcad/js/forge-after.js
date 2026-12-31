@@ -8,7 +8,7 @@
 
 const ForgeAfter = (() => {
   const load = (g, f) => { if (typeof window !== 'undefined' && window[g]) return window[g]; try { if (typeof require !== 'undefined') return require(f); } catch (e) { /* not there */ } return null; };
-  const Head = () => load('FeaHead', './fea-head.js'), Elastic = () => load('ElasticSolver', './elastic-solver.js'), Coupled = () => load('CoupledToolFea', './coupled-tool-fea.js');
+  const Head = () => load('FeaHead', './fea-head.js'), Elastic = () => load('ElasticSolver', './elastic-solver.js'), Coupled = () => load('CoupledToolFea', './coupled-tool-fea.js'), Life = () => load('ToolLife', './tool-life.js');
   const CARBIDE = { E: 540000, nu: 0.22 }, STEEL = { E: 210000, nu: 0.3 }, SECTOR = Math.PI / 6, THIN = Math.PI / 90, lerp = (a, b, t) => a + (b - a) * t;
 
   /* ---------------- pressure of the metal on a tool ----------------
@@ -92,6 +92,21 @@ const ForgeAfter = (() => {
       return { insert: best(0), ring: best(1) };
     });
   }
+  /* the stress cycle that tires the insert most: at every place the highest tension under load, and what stands in the same direction with the fit only */
+  function cycle(model, rest, full) {
+    const E = Elastic(), L = Life(), S = (model.nr + 1) * (model.nz + 1), P = model.th.length, s = full.s[0], q = rest.s[0]; let best = null; if (!L) return null;
+    for (let a = 0; a < P * S; a++) {
+      if (!full.used[0][a]) continue; const o = 6 * a, top = E.main(s, o).top; if (!(top > 0) || (best && Math.sqrt(top * (top + 4000)) < best.eq)) continue;
+      const n = direction(s, o, top), low = n[0] * n[0] * q[o] + n[1] * n[1] * q[o + 1] + n[2] * n[2] * q[o + 2] + 2 * (n[0] * n[1] * q[o + 3] + n[1] * n[2] * q[o + 4] + n[2] * n[0] * q[o + 5]), eq = L.equal(top, low);
+      if (!best || eq > best.eq) { const [r, z] = model.planes[Math.floor(a / S)][a % S]; best = { top, low, eq, at: [r, z] }; }
+    } return best;
+  }
+  /* direction of the highest tension t: the longest cross product of two rows of (stress - t) */
+  function direction(s, o, t) {
+    const A = [[s[o] - t, s[o + 3], s[o + 5]], [s[o + 3], s[o + 1] - t, s[o + 4]], [s[o + 5], s[o + 4], s[o + 2] - t]]; let b = [1, 0, 0], l = 0;
+    for (const [i, k] of [[0, 1], [1, 2], [2, 0]]) { const u = A[i], v = A[k], c = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], m = Math.hypot(...c); if (m > l) { l = m; b = c; } }
+    if (l > 1e-9 * t * t) return b.map((v) => v / l); const row = A.reduce((m, v) => (Math.hypot(...v) > Math.hypot(...m) ? v : m)), h = Math.abs(row[0]) < 0.6 * Math.hypot(...row) ? [1, 0, 0] : [0, 1, 0], c = [row[1] * h[2] - row[2] * h[1], row[2] * h[0] - row[0] * h[2], row[0] * h[1] - row[1] * h[0]], m = Math.hypot(...c); return m > 0 ? c.map((v) => v / m) : [1, 0, 0];      // the same tension in two directions: any of them
+  }
   function toolStress(t, blow, T, run, opt = {}) {
     if (t.kind === 'heading') return headingDieStress(t, run, opt);
     if (t.kind === 'pin') return pinStress(t, run, opt);
@@ -103,7 +118,7 @@ const ForgeAfter = (() => {
     const ans = Elastic().solve(model, [[], ...scaled]), [rest, full, soon] = numbers(model, ans);
     /* how far the cavity opens where the metal leaves it: movement outwards of the wall from rest to load */
     let open = 0; if (punch) { const w = hex ? blow.size / 2 : null, z0 = blow.depth * 0.5; let near = Infinity; mesh.face.forEach(([i]) => { const [r, z] = mesh.planes[0][i]; if ((!w || Math.abs(r - w) < 0.02) && Math.abs(z - z0) < near && z > 0.02) { near = Math.abs(z - z0); open = ans[1].u[3 * i] - ans[0].u[3 * i]; } }); }
-    return { station: t.station, kind: t.kind, name: t.name, kN: put2[0].kN, kNearly: put2[1].kN, share: put2.map((q) => q.k), pressure: put2[0].top * put2[0].k, rest, full, soon, open, corner: punch ? R0 : 0, ...(opt.keep ? { model, ans } : {}) };
+    return { station: t.station, kind: t.kind, name: t.name, kN: put2[0].kN, kNearly: put2[1].kN, share: put2.map((q) => q.k), pressure: put2[0].top * put2[0].k, rest, full, soon, cycle: cycle(model, ans[0], ans[1]), slide: Life() ? Life().slide(run, punch ? 0 : 1) : null, open, corner: punch ? R0 : 0, ...(opt.keep ? { model, ans } : {}) };
   }
 
   /* heading die bore + under-head clamping pressure via shrink-fit carbide + steel sleeve elastic model */
@@ -125,7 +140,7 @@ const ForgeAfter = (() => {
       return { forces: [...forces], kN: kN(f), pRad };
     };
     const q1 = loadFor(hard), q2 = loadFor(early), ans = Elastic().solve(model, [[], q1.forces, q2.forces]), [rest, full, soon] = numbers(model, ans);
-    return { station: t.station, kind: t.kind, name: t.name, kN: q1.kN, kNearly: q2.kN, share: [1, 1], pressure: q1.pRad, rest, full, soon, open: 0, corner: 0, ...(opt.keep ? { model, ans } : {}) };
+    return { station: t.station, kind: t.kind, name: t.name, kN: q1.kN, kNearly: q2.kN, share: [1, 1], pressure: q1.pRad, rest, full, soon, cycle: cycle(model, ans[0], ans[1]), open: 0, corner: 0, ...(opt.keep ? { model, ans } : {}) };
   }
 
   /* recess punch pin stress: axial compression + local bending/tip concentration + Euler/Johnson stability */
@@ -231,7 +246,7 @@ const ForgeAfter = (() => {
   }
   const state = (t) => (t.why ? 'OPEN' : t.kind === 'heading' ? (t.full.insert.tension > ASSUMED.tension || t.full.ring.mises > ASSUMED.ringYield ? 'WARN' : '') : t.kind === 'pin' ? (t.compMPa > ASSUMED.pinComp || (t.sfBuckle && t.sfBuckle < 1.2) ? 'RISK' : t.compMPa > 1800 ? 'WARN' : 'PASS') : (t.full.insert.tension > ASSUMED.tension || t.full.ring.mises > ASSUMED.ringYield ? 'RISK' : t.full.insert.tension > 300 || t.full.ring.mises > ASSUMED.ringYield / 1.1 ? 'WARN' : 'PASS'));
   /* sentences for the page and the report: [status, text] */
-  function told(a, job) {
+  function told(a, job, own = Life() ? Life().mine() : null) {
     const out = [], R = (v) => (Math.round(v / 10) * 10).toFixed(0), near = (v) => (Math.abs(v) < 0.0005 ? '0.000' : v.toFixed(3));
     for (const t of a.tools) {
       if (t.why) { out.push(['OPEN', `${t.name}: stress not worked out (${t.why}).`]); continue; }
@@ -248,12 +263,13 @@ const ForgeAfter = (() => {
     if (a.buckling && a.buckling.ratio > 2.0) out.push([a.buckling.status, `Bending aside: ${a.buckling.ratio} diameters of the piece stand free; the usual limit is ${a.buckling.limit}${a.buckling.limit > 3 ? ' under a cone punch' : ' in one blow'}. Rule of thumb, not part of the calculation, which keeps the piece straight.`]);
     if (a.stack) {
       const k = a.stack;
-      out.push(['', `By formula with typical constants, not an element calculation and not checked against real tools: press frame, bolster and die together, load ${k.coupledForceKN} kN (axial stretch ${k.totalAxDeflectMm.toFixed(3)} mm, die bore +${k.dieBoreOpenMm.toFixed(3)} mm), life of the carbide about ${k.cyclesInsert.toLocaleString('en-US')} blows, of a high speed steel punch about ${k.cyclesPunch.toLocaleString('en-US')} blows.`]);
+      out.push(['', `By formula with typical constants, not an element calculation and not checked against real tools: press frame, bolster and die together, load ${k.coupledForceKN} kN (axial stretch ${k.totalAxDeflectMm.toFixed(3)} mm, die bore +${k.dieBoreOpenMm.toFixed(3)} mm).`]);
     }
+    if (Life()) { const l = a.tools.flatMap((t) => Life().told(t, own)); if (l.length) out.push(...l, ['', Life().note(own)]); }
     for (const f of a.folds) if (f.status !== 'PASS') out.push([f.status, f.gap ? `${f.name}: the surface closes on itself at Ø${(2 * f.gap.r).toFixed(1)}, ${f.gap.z.toFixed(1)} high, after ${((100 * f.gap.way) / f.stroke).toFixed(0)}% of the stroke: a fold.` : `${f.name}: a notch of ${f.deg.toFixed(0)}° forms in the free surface at Ø${(2 * f.notch.r).toFixed(1)}, ${f.notch.z.toFixed(1)} high, after ${((100 * f.notch.way) / f.stroke).toFixed(0)}% of the stroke: it can become a fold.`]);
     if (a.folds.length && a.folds.every((f) => f.status === 'PASS')) out.push(['PASS', `Folds: none seen. Folds smaller than an element (${Math.max(...a.folds.map((f) => f.size)).toFixed(1)} mm) are not seen.`]);
     const t = a.tools.find((q) => q.kind === 'finish' && !q.why); if (a.spring) { const h = job.head && job.head.hex, o = t ? 2 * t.open : 0; out.push(['', `Spring back of the head: ${near(a.spring.high)} mm higher${h ? `, ${near(a.spring.flats)} mm wider across the flats` : ''} than in the closed tools.${h && t ? ` The hexagon of the punch opens by ${near(o)} mm under the load. Together the part comes out about ${near(o + a.spring.flats)} mm larger across the flats than the cavity.` : ''}`]); }
-    out.push(['', 'Stress, damage, spring back and folds follow from the calculated load; wear uses analytical sliding distance.']); return out;
+    out.push(['', 'Stress, damage, spring back, folds and tool life follow from the calculated load.']); return out;
   }
   /* the tools cut through the edge of the hexagon, coloured by the highest tension */
   function paint(cv, a, colour) {

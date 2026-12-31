@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.2.199
+**Any shape pressed in 3D with a real calculation. The 3D figures of v1.2.198 must not be used.**
+
+- **Taken out:** the "Tet 3D + Residual" tab of v1.2.198. It was not an element calculation: the movement was spread by a fixed formula, and load, stress and spring back were made from fixed factors. The drawn solids never reached it. Do not use figures from it.
+- **New, in Forming Studio, page 3D Preview: "Press any shape in 3D".** The solids of the drawing (workpiece, punch, die) or a plain round, oval or square billet are pressed as a whole body, without symmetry. It shows the load curve, strain, temperature, damage, spring back and the stress that stays in the part, also coloured in the 3D view. It runs beside the window and can be stopped.
+- **Checked against theory:** upsetting with and without friction, spring back, a cone cavity against the calculation for round heads, and a part turned round: all within 3 %. The figures are in `docs/FEA-VALIDATION.md`. **Not yet compared with a press.**
+- **Limits:** tools are stiff; the workpiece must be full with flat ends; with very large changes of shape, thin flash or fine tool details the calculation stops and says why.
+- **Quick and Fine differ:** for a hexagon head with flange (13 across flats) Quick gave 306 kN and a flange of 19.3 mm, Fine 267 kN and 18.8 mm. Take Fine for figures, and Quick to see the shape.
+- **Import 3D Solids** finds the solids also when the 3D view has not been opened yet, and proposes the roles of three solids by their height, not by the order in which they were drawn.
+- **PARTTOFORGE, thread rolling:** the estimate was made for M10 × 1.5, whatever thread was typed. It now uses the typed thread and its blank. Torque, crest fill and root stress are no longer shown: they were not reliable.
+- The card with the formulas is called "Estimates by formula" again.
+- **59 aerospace and automotive materials more (109 in all):** nickel, cobalt and titanium alloys, precipitation hardening stainless steels, boron and cold heading steels, gear steels, sheet steels, aluminium. Their names are also read from drawings. The values are typical ones and marked "not confirmed": enter the certificate of your bar under *Own material* before you decide. For forging nickel and titanium hot the curves are not made.
+- **Life of the carbide tools, newly calculated** in PARTTOFORGE and Auto Stages: until a crack, from the stress in every blow, and until 0.05 mm is worn off, from pressure and sliding way. **Without your own records it is a very wide band, not a promise.** Enter how long one of your tools lasted and the band becomes narrow. Not compared with real tools yet.
+- The former life figures ("life of the carbide about 100 blows", "S-N cycles") are taken out: do not use them.
+
 ## v1.2.198
 **Pure Native Unstructured 3D Tetrahedral FEM, 1-to-2 Edge-Split Adaptive Remeshing, CAD-Triangle BVH Die Contact & Full-Tensor PCG Springback (`tet3d-solver.js`, `tet_forming_solver.rs`).**
 

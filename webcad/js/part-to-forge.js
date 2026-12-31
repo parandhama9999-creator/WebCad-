@@ -604,9 +604,17 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
   }
   /* stress in the tools, spring back and folds (forge-after.js) */
   function afterwards(job) {
-    const FA = getFA(), a = sim && sim.after; if (!FA || !a) return []; const out = [el('div', { class: 'fs-lbl', style: 'margin-top:8px;' }, 'Stress in the tools, spring back, folds')];
+    const FA = getFA(), a = sim && sim.after; if (!FA || !a) return []; const out = [el('div', { class: 'fs-lbl', style: 'margin-top:8px;' }, 'Stress and life of the tools, spring back, folds')];
     if (a.tools.some((t) => t.view)) { const cv = el('canvas', { id: 'ptfTools', width: 800, height: 280, class: 'fs-cv', style: 'margin:6px 0;max-width:100%;' }); out.push(cv); setTimeout(() => FA.paint(cv, a, getFT().colour), 0); }
-    out.push(el('div', { id: 'ptfAfter', class: 'fs-checklist' }, FA.told(a, job).map(([s, t]) => el('div', { style: 'display:flex;gap:8px;align-items:baseline;margin:3px 0;font-size:11.5px;' }, [el('span', { class: s ? `fs-badge ${s.toLowerCase()}` : '', style: 'flex:0 0 58px;box-sizing:border-box;text-align:center;' }, s), el('span', {}, t)])))); return out;
+    out.push(el('div', { id: 'ptfAfter', class: 'fs-checklist' }, FA.told(a, job).map(([s, t]) => el('div', { style: 'display:flex;gap:8px;align-items:baseline;margin:3px 0;font-size:11.5px;' }, [el('span', { class: s ? `fs-badge ${s.toLowerCase()}` : '', style: 'flex:0 0 58px;box-sizing:border-box;text-align:center;' }, s), el('span', {}, t)])))); out.push(...ownTools(a)); return out;
+  }
+  /* what a tool of the shop really lasted: it sets the calculated life (tool-life.js) */
+  function ownTools(a) {
+    const TL = window.ToolLife, list = a.tools.filter((t) => !t.why && t.cycle && t.kind !== 'heading'); if (!TL || !list.length) return []; const box = (id, w) => el('input', { id, type: 'text', inputmode: 'decimal', style: `width:${w}px;` }), kept = TL.records().length, say = el('span', { id: 'ptfLifeSay' }, kept ? `${kept} record(s) kept on this computer.` : '');
+    const which = el('select', { id: 'ptfLifeTool' }, list.map((t, i) => el('option', { value: i }, t.name))), crack = box('ptfLifeCrack', 80), worn = box('ptfLifeWorn', 56), after = box('ptfLifeAfter', 80), val = (e) => Number(String(e.value).trim().replace(',', '.'));
+    return [el('div', { class: 'fs-lbl', style: 'margin-top:8px;' }, 'Your own tool, made and used as calculated here'), el('div', { class: 'fs-row', style: 'flex-wrap:wrap;' }, [which, el('label', {}, ['cracked after ', crack, ' parts']), el('label', {}, ['or worn ', worn, ' mm']), el('label', {}, ['after ', after, ' parts']),
+      el('button', { id: 'ptfLifeAdd', onclick: () => { const t = list[Number(which.value)] || list[0], no = TL.record(t, { crackedAfter: val(crack), worn: val(worn), after: val(after) }); if (!no) { render(); return; } say.textContent = no === 'odd' ? `Not kept: with ${Math.round(t.cycle.top / 10) * 10} MPa in every blow this does not fit the strength of carbide. Look for another cause (sharp edge, spark eroded surface, setting), or the tool was not as calculated here.` : no === 'full' ? 'Not kept: this browser stores nothing.' : 'Enter the parts until the crack, or the wear in mm and the parts made until then.'; } }, 'Keep'),
+      kept ? el('button', { id: 'ptfLifeForget', onclick: () => { if (window.confirm('Delete all records of your tools on this computer?')) { TL.forget(); render(); } } }, 'Delete records') : '', say])];
   }
   function headCard(b) {
     const FT = getFT(), D = bridge(), job = FT.headJob(lastRes), shown = sim && sim.key === job.key, lines = [];
@@ -721,12 +729,12 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     const RS = typeof window !== 'undefined' ? window.RollingSolver : null;
     const shearInfo = FS && FS.simulateCutoffShear ? FS.simulateCutoffShear({ wireD: b.dWire, blankL: b.lBlank, matKey: lastRes.part.matKey, tempC: lastRes.part.tempC }) : null;
     const tb = threadBlank(lastRes.part.thread);
-    const rollInfo = tb && RS && RS.simulateThreadRoll ? RS.simulateThreadRoll({ matKey: lastRes.part.matKey, majorD: tb.major, pitch: tb.pitch, blankD: lastRes.part.shankD, threadL: lastRes.part.threadL || Math.min(25, b.lBlank * 0.6), friction: lastRes.part.friction, tempC: lastRes.part.tempC }) : null;
+    const rollInfo = tb && RS && RS.simulateThreadRoll ? RS.simulateThreadRoll({ matKey: lastRes.part.matKey, majorD: tb.d, pitch: tb.P, blankD: tb.blank, threadL: lastRes.part.threadL || Math.min(25, b.lBlank * 0.6), friction: lastRes.part.friction, tempC: lastRes.part.tempC }) : null;
     if (shearInfo || rollInfo) {
       body.appendChild(el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [
         el('div', { class: 'fs-card-t' }, 'Wire cutting and thread rolling, estimated by formula'),
         shearInfo ? el('div', { class: 'fs-card-d' }, `Moving-Knife Cutoff (8% clr): peak ${shearInfo.peakShearKN} kN · rollover ${shearInfo.rolloverMm} / burnish ${shearInfo.burnishMm} / burr ${shearInfo.burrMm} mm · cut angle ${shearInfo.squarenessDeg}° (${shearInfo.status})`) : null,
-        rollInfo ? el('div', { class: 'fs-card-d', style: 'margin-top:3px;' }, `Helical Thread Roll (${lastRes.part.thread}, blank Ø${rollInfo.blankD} mm): radial ${rollInfo.peakForceKN} kN · torque ${rollInfo.peakTorqueNm} N·m · crest fill ${rollInfo.crestFillPct}% · root comp. ${rollInfo.rootCompressiveResidualMPa} MPa (${rollInfo.lapRisk})`) : null,
+        rollInfo ? el('div', { class: 'fs-card-d', style: 'margin-top:3px;' }, `Thread rolling (${tb.name}, pitch ${tb.P} mm, blank Ø${rollInfo.blankD} mm, ${+rollInfo.threadL.toFixed(1)} mm long): about ${Math.round(rollInfo.peakForceKN)} kN on the dies, a rough guide only`) : null,
       ]));
     }
 

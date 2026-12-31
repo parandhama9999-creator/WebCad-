@@ -74,6 +74,76 @@ const FeaMaterials = (() => {
     WCCo:      { key: 'WCCo',      group: 'Tool',      name: 'Tungsten Carbide WC-15Co',  E: 540000, nu: 0.22, rho: 14.0, k: 75.0, cp: 240, alpha: 5.5e-6, K: 3500, n: 0.04, A: 2800,B: 200, jcn: 0.20, C: 0.005, m: 1.00, Tm: 2870, Ccrit: 0.10, hv: 1200,costKg: 65.0, color: '#334155' },
   };
 
+  /* Aerospace and automotive alloys, soft (annealed or solution treated) unless the name says otherwise: what a data sheet gives, yield and tensile strength, and the
+   * uniform strain n typical of the alloy. K follows from the tensile strength, K = Rm (e/n)^n. Typical values, none confirmed (published stays false): the certificate of the bar counts.
+   * [key, group, name, yield, tensile, n, E GPa, density, k, cp, alpha 1e-6, melting, critical damage, cost, use] */
+  const MORE = [
+    ['N06625', 'Superalloy', 'Nickel alloy 625, N06625 (annealed)', 460, 880, 0.37, 207, 8.44, 9.8, 410, 12.8, 1290, 0.5, 45, 'Aero'],
+    ['N06600', 'Superalloy', 'Nickel alloy 600, N06600 (annealed)', 280, 655, 0.33, 214, 8.47, 14.9, 444, 13.3, 1354, 0.55, 32, 'Aero'],
+    ['N07750', 'Superalloy', 'Nickel alloy X-750, N07750 (solution)', 350, 790, 0.34, 213, 8.28, 12, 431, 12.6, 1393, 0.5, 48, 'Aero'],
+    ['N06002', 'Superalloy', 'Nickel alloy X, N06002 (solution)', 360, 755, 0.35, 205, 8.22, 9.1, 486, 13.9, 1260, 0.5, 50, 'Aero'],
+    ['N10276', 'Superalloy', 'Nickel alloy C-276, N10276 (solution)', 355, 790, 0.40, 205, 8.89, 10.2, 427, 11.2, 1325, 0.5, 48, 'Aero'],
+    ['N07001', 'Superalloy', 'Nickel alloy N07001 (solution)', 500, 980, 0.30, 213, 8.19, 10.7, 418, 12.2, 1330, 0.45, 75, 'Aero'],
+    ['N07041', 'Superalloy', 'Nickel alloy 41, N07041 (solution)', 590, 1060, 0.28, 218, 8.25, 9, 452, 11.9, 1315, 0.42, 85, 'Aero'],
+    ['N07080', 'Superalloy', 'Nickel alloy 80A, N07080 (solution)', 400, 800, 0.32, 222, 8.19, 11.2, 448, 12.7, 1320, 0.48, 55, 'Aero'],
+    ['R30035', 'Superalloy', 'Co-Ni-Cr-Mo alloy R30035 (annealed)', 414, 1034, 0.47, 233, 8.43, 11.2, 410, 12.8, 1315, 0.5, 160, 'Aero'],
+    ['R30605', 'Superalloy', 'Cobalt alloy 605, R30605 (solution)', 450, 1000, 0.42, 225, 9.13, 9.4, 385, 12.3, 1330, 0.48, 110, 'Aero'],
+    ['N05500', 'Nickel', 'Nickel-copper alloy K-500, N05500 (annealed)', 310, 690, 0.30, 179, 8.44, 17.5, 419, 13.7, 1315, 0.55, 34, 'Aero'],
+    ['SS174PH', 'Stainless', 'Stainless 17-4 PH (solution, cond. A)', 760, 1030, 0.05, 197, 7.80, 18.4, 460, 10.8, 1404, 0.4, 6.5, 'Aero'],
+    ['SS155PH', 'Stainless', 'Stainless 15-5 PH (solution, cond. A)', 760, 1030, 0.05, 197, 7.80, 17.8, 420, 10.8, 1404, 0.42, 7, 'Aero'],
+    ['SS138Mo', 'Stainless', 'Stainless PH 13-8 Mo (solution)', 830, 1100, 0.05, 195, 7.76, 14, 460, 10.6, 1404, 0.4, 14, 'Aero'],
+    ['S45500', 'Stainless', 'Stainless S45500 (annealed)', 790, 1000, 0.04, 200, 7.78, 18, 460, 10.6, 1420, 0.4, 13, 'Aero'],
+    ['SS347', 'Stainless', 'Stainless 347 (annealed)', 240, 620, 0.42, 193, 8.00, 16.1, 500, 16.6, 1398, 0.62, 4.6, 'Aero'],
+    ['SS305', 'Stainless', 'Stainless 305 (CHQ)', 230, 580, 0.41, 193, 8.00, 16.3, 500, 17.3, 1400, 0.72, 3.8, 'Aero'],
+    ['SS384', 'Stainless', 'Stainless 384 (CHQ)', 210, 510, 0.38, 193, 8.00, 16.2, 500, 17.3, 1400, 0.76, 4.4, 'Auto'],
+    ['SS431', 'Stainless', 'Stainless 431 (annealed)', 655, 860, 0.09, 200, 7.80, 20.2, 460, 10.2, 1427, 0.4, 3.9, 'Aero'],
+    ['S21800', 'Stainless', 'Stainless S21800 (annealed)', 415, 710, 0.34, 180, 7.62, 15, 500, 15.8, 1375, 0.5, 9, 'Aero'],
+    ['Duplex2205', 'Stainless', 'Duplex 2205 (annealed)', 550, 780, 0.20, 200, 7.80, 19, 450, 13.7, 1385, 0.5, 6.2, 'Auto'],
+    ['Maraging250', 'Alloy', 'Maraging 250 (solution)', 660, 965, 0.06, 186, 8.00, 25.3, 460, 10.1, 1413, 0.45, 18, 'Aero'],
+    ['AISI300M', 'Alloy', 'Steel 300M (annealed)', 450, 760, 0.15, 205, 7.83, 38, 475, 11.4, 1430, 0.44, 6, 'Aero'],
+    ['AISI9310', 'Alloy', 'Gear steel 9310 (annealed)', 440, 700, 0.15, 205, 7.85, 40, 475, 11.5, 1450, 0.5, 4.2, 'Aero'],
+    ['AISI8740', 'Alloy', 'Steel 8740 (annealed)', 415, 695, 0.16, 205, 7.85, 42.7, 477, 12.3, 1427, 0.5, 2.6, 'Aero'],
+    ['AISI4130', 'Alloy', 'Steel 4130 (annealed)', 360, 560, 0.18, 205, 7.85, 42.7, 477, 12.2, 1432, 0.55, 2.0, 'Aero'],
+    ['20MnB4', 'Alloy', 'Boron steel 20MnB4 (CHQ)', 280, 480, 0.21, 206, 7.85, 47, 480, 12, 1500, 0.66, 1.45, 'Auto'],
+    ['23MnB4', 'Alloy', 'Boron steel 23MnB4 (CHQ)', 290, 495, 0.21, 206, 7.85, 47, 480, 12, 1498, 0.64, 1.5, 'Auto'],
+    ['30MnB4', 'Alloy', 'Boron steel 30MnB4 (CHQ)', 310, 520, 0.20, 206, 7.85, 46.5, 480, 12, 1495, 0.6, 1.5, 'Auto'],
+    ['36MnB4', 'Alloy', 'Boron steel 36MnB4 (CHQ)', 325, 545, 0.19, 206, 7.85, 46, 480, 12, 1492, 0.55, 1.55, 'Auto'],
+    ['34CrMo4', 'Alloy', 'Cr-Mo steel 34CrMo4 (CHQ)', 340, 560, 0.18, 206, 7.85, 42.5, 473, 12.2, 1425, 0.54, 2.2, 'Auto'],
+    ['41Cr4', 'Alloy', 'Cr steel 41Cr4 (CHQ)', 345, 570, 0.18, 206, 7.85, 44, 475, 12, 1450, 0.52, 1.9, 'Auto'],
+    ['18CrNiMo76', 'Alloy', 'Gear steel 18CrNiMo7-6 (annealed)', 400, 650, 0.16, 206, 7.85, 40, 475, 11.5, 1450, 0.52, 3.2, 'Auto'],
+    ['AISI4320', 'Alloy', 'Gear steel 4320 (annealed)', 425, 580, 0.16, 205, 7.85, 44.5, 475, 11.4, 1460, 0.54, 2.6, 'Auto'],
+    ['C10C', 'Carbon', 'Steel C10C (CHQ)', 210, 370, 0.24, 206, 7.87, 52, 480, 12, 1515, 0.8, 1.1, 'Auto'],
+    ['C20C', 'Carbon', 'Steel C20C (CHQ)', 245, 430, 0.22, 206, 7.86, 51, 486, 12, 1505, 0.7, 1.2, 'Auto'],
+    ['C35EC', 'Carbon', 'Steel C35EC (CHQ)', 300, 520, 0.19, 206, 7.85, 49, 486, 11.5, 1495, 0.58, 1.3, 'Auto'],
+    ['DC04', 'Carbon', 'Deep drawing steel DC04', 175, 310, 0.22, 206, 7.87, 54, 480, 12, 1520, 0.9, 1.0, 'Auto'],
+    ['HSLA340', 'Carbon', 'Fine grain steel HSLA 340', 370, 450, 0.14, 206, 7.85, 48, 480, 12, 1510, 0.6, 1.1, 'Auto'],
+    ['DP600', 'Carbon', 'Dual phase steel DP600', 370, 630, 0.17, 206, 7.85, 44, 480, 12, 1500, 0.5, 1.2, 'Auto'],
+    ['DP800', 'Carbon', 'Dual phase steel DP800', 480, 820, 0.13, 206, 7.85, 43, 480, 12, 1500, 0.42, 1.3, 'Auto'],
+    ['CPTi1', 'Titanium', 'Titanium grade 1', 220, 330, 0.16, 103, 4.51, 16, 520, 8.6, 1670, 0.6, 22, 'Aero'],
+    ['CPTi4', 'Titanium', 'Titanium grade 4', 530, 640, 0.09, 105, 4.51, 17.2, 540, 8.6, 1660, 0.45, 24, 'Aero'],
+    ['Ti3Al25V', 'Titanium', 'Titanium Ti-3Al-2.5V (annealed)', 550, 650, 0.08, 100, 4.48, 8.3, 525, 9.6, 1700, 0.45, 32, 'Aero'],
+    ['Ti64ELI', 'Titanium', 'Titanium Ti-6Al-4V ELI (annealed)', 830, 900, 0.05, 114, 4.43, 6.7, 526, 8.6, 1604, 0.4, 32, 'Aero'],
+    ['Ti6242', 'Titanium', 'Titanium Ti-6Al-2Sn-4Zr-2Mo (annealed)', 900, 980, 0.05, 114, 4.54, 7, 460, 7.7, 1595, 0.36, 45, 'Aero'],
+    ['Ti1023', 'Titanium', 'Titanium Ti-10V-2Fe-3Al (annealed)', 900, 970, 0.04, 107, 4.65, 7.8, 527, 8.6, 1605, 0.36, 50, 'Aero'],
+    ['Ti38644', 'Titanium', 'Titanium Beta C (solution)', 830, 880, 0.04, 95, 4.82, 6.2, 515, 8.7, 1555, 0.45, 60, 'Aero'],
+    ['Ti45Nb', 'Titanium', 'Titanium-niobium Ti-45Nb (rivet)', 450, 520, 0.06, 62, 5.70, 10, 427, 9, 1900, 0.8, 95, 'Aero'],
+    ['Al2117T4', 'Aluminium', 'Aluminium 2117-T4 (rivet)', 165, 295, 0.24, 71, 2.75, 154, 880, 23.8, 554, 0.6, 5.4, 'Aero'],
+    ['Al2219O', 'Aluminium', 'Aluminium 2219-O', 75, 175, 0.20, 73, 2.84, 171, 864, 22.3, 543, 0.65, 6, 'Aero'],
+    ['Al2014O', 'Aluminium', 'Aluminium 2014-O', 95, 185, 0.18, 72.4, 2.80, 193, 880, 23, 507, 0.6, 5.2, 'Aero'],
+    ['Al7050T74', 'Aluminium', 'Aluminium 7050-T74', 450, 510, 0.07, 71.7, 2.83, 157, 860, 23.5, 490, 0.38, 6.8, 'Aero'],
+    ['Al7075T6', 'Aluminium', 'Aluminium 7075-T6', 505, 570, 0.07, 71.7, 2.81, 130, 960, 23.4, 477, 0.32, 5.6, 'Aero'],
+    ['Al6082O', 'Aluminium', 'Aluminium 6082-O', 60, 130, 0.21, 70, 2.70, 180, 896, 23.4, 575, 0.78, 3.2, 'Auto'],
+    ['Al3003O', 'Aluminium', 'Aluminium 3003-O', 42, 110, 0.23, 68.9, 2.73, 193, 893, 23.2, 643, 0.9, 2.9, 'Auto'],
+    ['Al5083O', 'Aluminium', 'Aluminium 5083-O', 145, 290, 0.24, 71, 2.66, 117, 900, 23.8, 574, 0.6, 3.6, 'Auto'],
+    ['Al5754O', 'Aluminium', 'Aluminium 5754-O', 100, 215, 0.25, 70, 2.67, 132, 900, 23.8, 595, 0.7, 3.5, 'Auto'],
+    ['CuBe2', 'Copper', 'Beryllium copper C17200 (solution)', 220, 470, 0.35, 128, 8.25, 105, 420, 16.7, 865, 0.7, 28, 'Aero'],
+  ];
+  for (const [key, group, name, yieldMPa, uts, n, E, rho, k, cp, al, Tm, Ccrit, costKg, use] of MORE) {
+    /* the rate and heat law of Johnson and Cook with the same curve: yield, K at a strain of 1, and one point between them */
+    const K = +(uts * Math.pow(Math.E / n, n)).toFixed(0), A = yieldMPa, B = Math.max(20, K - A), at = Math.max(0.05 * B, K * Math.pow(0.15, n) - A), like = Object.values(DB).find((q) => q.group === group);
+    DB[key] = { key, group, name, E: E * 1000, nu: like.nu, rho, k, cp, alpha: al * 1e-6, K, n, yieldMPa, uts, A, B, jcn: +Math.min(0.9, Math.max(0.05, Math.log(at / B) / Math.log(0.15))).toFixed(3), C: like.C, m: like.m, Tm, Ccrit, hv: Math.round(uts / 3.2), costKg, color: like.color, use };
+  }
+
   /* Parse custom tensile/compression stress-strain CSV: "strain,stress" per line */
   function parseMaterialCSV(csvText) {
     const pts = [];

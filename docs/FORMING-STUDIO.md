@@ -32,6 +32,16 @@ Use this for every alloy that is not in the list, and for every decision: open *
 
 *Kind* sets stiffness, density and heat values. The formulas, both solvers and `PARTTOFORGE` then use this material, it is saved with the study in the drawing, and the report says where K and n came from. Damage and the Johnson–Cook curve are not shown for it, because nothing is known about them.
 
+## Life of the tools, set to your shop
+
+After `Press the head` in `PARTTOFORGE` or Auto Stages the list *Stress and life of the tools* says for every carbide tool how many blows it may last until a crack, and until 0.05 mm is worn off. Without your own records this is a very wide band and not a promise.
+
+1. Take a part you already make, with the tools you really use, and press it in Cadora.
+2. Under *Your own tool* choose the tool. Type after how many parts it cracked, or how much it wore (mm) after how many parts. `Keep`.
+3. From then on every part is calculated with your records, and the band is narrow. More records make it better. They stay on this computer; `Delete records` takes them away.
+
+The records hold for the same carbide, surface, coating and lubricant. A crack at a stress that carbide bears for ever is refused: it has another cause (sharp edge, spark eroded surface, setting).
+
 ## Defects and tool life
 
 | Sign | Meaning |
@@ -71,7 +81,13 @@ Use this for every alloy that is not in the list, and for every decision: open *
   - *Rotary & Helical Processes:* Thread rolling (`flat`, `cylindrical`, `planetary`), radial-axial ring rolling, and orbital/rotary swaging.
   - *2-Way Coupled Tool Stack & S-N Fatigue:* Combined punch, WC-Co insert, H13 ring, bolster, and press frame compliance with Coffin–Manson / Basquin cycle estimation.
   - *Metallurgy & Cutoff Shear:* DRX/SRX grain size (`ASTM G`), TTT/CCT quench phase/HRC/warpage, multi-temperature/rate tabular flow curves, and moving-knife wire cutoff shearing with separated slug/stock profiles.
-  - *True Unstructured 3D Tetrahedral FEM + BVH Die Contact + PCG Residual Stress (`tet3d-solver.js`, `tet_forming_solver.rs`):* Kuhn 6-tet discretization of STEP/STL CAD solids, conformal 1-to-2 edge-split refinement, AABB/BVH CAD-triangle die contact (`Upper Punch`, `Lower Die Insert`), and unloaded multi-threaded PCG elastic springback with 6-component residual stress tensors.
+- **Press any shape in 3D (page `3D Preview`):** Cadora's own element calculation for parts and tools without symmetry.
+  1. Draw or import the workpiece, the punch and the die as solids, over each other along Z. They may stand apart: the tools are first moved along Z until they touch.
+  2. Page `Dies`: `Import 3D Solids`, then check the roles `Upper Punch`, `Workpiece / Billet`, `Lower Die Insert`. One solid for each role. A missing punch or die becomes a flat plate.
+  3. Page `3D Preview`: choose the stage (material, temperature, friction), type the stroke, press `Press it`. Quick takes about a minute, Fine many minutes; `Stop` ends it.
+  4. Read the load curve, strain, temperature, damage, spring back and the stress that stays; `Show in 3D` colours the pressed part.
+  - Without solids choose a round, oval or square billet between flat plates.
+  - It stops and says why when a change of shape is too large, or a tool detail is finer than the bricks. Workpieces with a hole or a step inwards are refused.
 
 ### Stress in the tools, spring back, folds
 

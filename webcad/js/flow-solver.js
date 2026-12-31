@@ -98,7 +98,7 @@ const FlowSolver = (() => {
       mFlat = job.mandrel ? (typeof job.mandrel === 'function' ? job.mandrel : [[-1, -100], ...(Array.isArray(job.mandrel) ? job.mandrel : [[job.mandrel, -100], [job.mandrel, 500]]), [-1, 500]]) : null,
       mLine = mFlat ? (typeof mFlat === 'function' ? mFlat : () => mFlat) : null,
       contactIds = mLine ? [0, 1, 2] : [0, 1],
-      touch = [...skin].map(([a, ar]) => ({ a, ar, j: Math.floor(a / S), p: [0, 0, 0], def: [0, 0, 0], lam: [0, 0, 0], f: [null, null, null] }));
+      touch = [...skin].map(([a, ar]) => ({ a, ar, j: Math.floor(a / S), p: [0, 0, 0], def: [0, 0, 0], lam: [0, 0, 0], f: [null, null, null], slip: [0, 0, 0] }));
     const at = (v, a, d) => { const j = Math.floor(a / S), r = eq[3 * a] < 0 ? 0 : v[eq[3 * a]], t = eq[3 * a + 1] < 0 ? 0 : v[eq[3 * a + 1]]; return d === 2 ? v[eq[3 * a + 2]] : d === 0 ? r * cs[j] - t * sn[j] : r * sn[j] + t * cs[j]; };
     const Ug = new Float64Array(P * S * 3), Un = new Float64Array(P * S * 3), ke = new Float64Array(576), re = new Float64Array(24), dN = new Float64Array(24), all = new Float64Array(192), wt = new Float64Array(8), mean = new Float64Array(24), hv = new Float64Array(24); let force = [0, 0, 0], freeze = false, keep = false, exact = 0;      // exact 0: chord stiffness; 1: full tangent
     /* v: displacements; build: also the equations. Answers the sum that is to become smallest, or Infinity for a turned over brick */
@@ -130,7 +130,7 @@ const FlowSolver = (() => {
           const line = k === 0 ? pLine : k === 1 ? dLine : mLine, [gRaw, a, b, d] = gap(line, r, t, z, k !== 1), g = gRaw + c.def[k], lam = c.lam[k], eff = lam - kn * g, active = eff > 0;
           const Fn = active ? eff * c.ar : 0, P0 = freeze ? c.p[k] : (c.p[k] = Fn);
           if (active) W += (lam * -g + 0.5 * kn * g * g) * c.ar; else if (lam > 0) W -= (lam * lam * c.ar) / (2 * kn);
-          const nx = a * ca - b * sa, ny = a * sa + b * ca, vz = Un[o + 2] + (k === 0 ? dz : 0), dot = nx * Un[o] + ny * Un[o + 1] + d * vz, sx = Un[o] - dot * nx, sy = Un[o + 1] - dot * ny, sz = vz - dot * d, F = job.friction * P0, slip = Math.max(1e-5, F / ((job.stick || 6000) * c.ar)), l = Math.sqrt(sx * sx + sy * sy + sz * sz + slip * slip); W += F * l;
+          const nx = a * ca - b * sa, ny = a * sa + b * ca, vz = Un[o + 2] + (k === 0 ? dz : 0), dot = nx * Un[o] + ny * Un[o + 1] + d * vz, sx = Un[o] - dot * nx, sy = Un[o + 1] - dot * ny, sz = vz - dot * d, F = job.friction * P0, slip = Math.max(1e-5, F / ((job.stick || 6000) * c.ar)), l = Math.sqrt(sx * sx + sy * sy + sz * sz + slip * slip); W += F * l; c.slip[k] = active ? Math.hypot(sx, sy, sz) : 0;
           force[k] += Fn * d + (F * -sz) / l; if (keep) c.f[k] = [Fn * nx - (F * sx) / l, Fn * ny - (F * sy) / l, Fn * d - (F * sz) / l]; if (!build || (!active && !F)) continue;
           const nn = [nx, ny, d], ss = [sx, sy, sz], q = active ? kn * c.ar : 0, f3 = nn.map((v, i) => -Fn * v + (F * ss[i]) / l), K3 = [0, 1, 2].map((i) => [0, 1, 2].map((h) => q * nn[i] * nn[h] + (F / l) * ((i === h ? 1 : 0) - nn[i] * nn[h] - (exact * ss[i] * ss[h]) / (l * l)))), C = [[cs[c.j], sn[c.j], 0], [-sn[c.j], cs[c.j], 0], [0, 0, 1]];
           for (let i = 0; i < 3; i++) { const I = eq[o + i]; if (I < 0) continue; R[I] += C[i][0] * f3[0] + C[i][1] * f3[1] + C[i][2] * f3[2]; for (let h = 0; h < 3; h++) { const H = eq[o + h]; if (H < 0 || H > I) continue; let s = 0; for (let p = 0; p < 3; p++) for (let e = 0; e < 3; e++) s += C[i][p] * K3[p][e] * C[h][e]; A[I * (w + 1) + w - I + H] += s; } }
@@ -237,7 +237,7 @@ const FlowSolver = (() => {
       hvMap.set(id, Mats && Mats.hardnessHV ? Mats.hardnessHV(m, E0[a] + peeq, Tn) : 140);
       if (Tn > maxTemp) maxTemp = Tn; if (cl > maxCL) maxCL = cl; if (oy > maxOy) maxOy = oy; if (s1 > maxS1) maxS1 = s1;
     }
-    return { time: why ? 0 : 1, nodes: why ? null : nodes, temp: why ? null : temp, damageCL: why ? null : damageCL, damageOy: why ? null : damageOy, sig1: why ? null : sig1, sigM: why ? null : sigM, hv: why ? null : hvMap, cracked: why ? null : cracked, summary: { maxTemp, maxCL, maxOy, maxS1, killedCount, maxDieDeflectMm }, force: why ? [] : [[1, Math.abs(force[0]) / 1000]], die: Math.abs(force[1]) / 1000, why, rounds, unknowns: n, band: w, contact: touch.map((c) => ({ a: c.a, p: c.p.slice(), f: c.f, area: c.ar })) };
+    return { time: why ? 0 : 1, nodes: why ? null : nodes, temp: why ? null : temp, damageCL: why ? null : damageCL, damageOy: why ? null : damageOy, sig1: why ? null : sig1, sigM: why ? null : sigM, hv: why ? null : hvMap, cracked: why ? null : cracked, summary: { maxTemp, maxCL, maxOy, maxS1, killedCount, maxDieDeflectMm }, force: why ? [] : [[1, Math.abs(force[0]) / 1000]], die: Math.abs(force[1]) / 1000, why, rounds, unknowns: n, band: w, contact: touch.map((c) => ({ a: c.a, p: c.p.slice(), f: c.f, area: c.ar, slip: c.slip.slice() })) };
   }
 
   /* Heat of the piece on its way to the next station: conduction in every plane as a body of revolution (triangles, heat kept in the nodes),
