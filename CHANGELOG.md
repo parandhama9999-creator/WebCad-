@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.198
+**Pure Native Unstructured 3D Tetrahedral FEM, 1-to-2 Edge-Split Adaptive Remeshing, CAD-Triangle BVH Die Contact & Full-Tensor PCG Springback (`tet3d-solver.js`, `tet_forming_solver.rs`).**
+
+- **Unstructured 3D Tetrahedral Solver (`tet3d-solver.js`, `tet_forming_solver.rs`, `forming_solve_tet3d`):** Zero-external-dependency native Rust (`std::thread::scope`) and offline pure-JS 3D P1 tetrahedral solver supporting imported STEP/STL CAD solids via ray-cast voxelization plus parametric dies (`conrod`, `bevel_gear`, `l_bracket`, `cylinder`).
+- **Topology-Adaptive 1-to-2 Edge-Split Remesher:** Monitors Liu–Joe normalized tetrahedral quality, performs conformal longest-edge bisection, relaxes interior vertices, and preserves volume via conservative IDW 6-component tensor and scalar state remapping.
+- **Arbitrary 3D CAD-Triangle BVH Contact:** Accelerates closest-point-on-triangle die contact (`buildDieBVH` / `closestPtOnTri`) against `Upper Punch` and `Lower Die Insert` 3D CAD triangle solids from `View3D`.
+- **Full 6-Component Residual Stress Tensor & PCG Elastic Springback:** Solves multi-threaded Jacobi-Preconditioned Conjugate Gradient elastic unloading equilibrium (`solveElasticSpringback`) immediately after forming, reporting unloaded `maxSpringbackMm`, `dzSpringbackMm`, residual von Mises, max principal tensile stress, and compressive peak directly in `FORMINGSTUDIO` (`Tet 3D + Residual` tab) and `View3D`.
+
 ## v1.2.197
 **Pressed heads: faults since v1.2.194 repaired.**
 

@@ -73,6 +73,8 @@
     feaRunCcx(jobId, inpText, timeoutSecs) { return invoke('fea_run_ccx', { jobId: String(jobId), inpText: String(inpText), timeoutSecs: timeoutSecs || 300 }); },
     feaMesh3D(jobId, stepText, geoTexts) { return invoke('fea_mesh_3d', { jobId: String(jobId), stepText: String(stepText), geoTexts: geoTexts.map(String) }); },
     feaCancel(jobId) { return invoke('fea_cancel_job', { jobId: String(jobId) }); },
+    formingSolveNative(req) { return invoke('forming_solve_native', { req }); },
+    formingSolveTet3D(req) { return invoke('forming_solve_tet3d', { req }); },
     discardBackup(id) { invoke('backup_delete', { id }).catch(() => {}); },
   };
 

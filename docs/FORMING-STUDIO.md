@@ -71,6 +71,7 @@ Use this for every alloy that is not in the list, and for every decision: open *
   - *Rotary & Helical Processes:* Thread rolling (`flat`, `cylindrical`, `planetary`), radial-axial ring rolling, and orbital/rotary swaging.
   - *2-Way Coupled Tool Stack & S-N Fatigue:* Combined punch, WC-Co insert, H13 ring, bolster, and press frame compliance with Coffin–Manson / Basquin cycle estimation.
   - *Metallurgy & Cutoff Shear:* DRX/SRX grain size (`ASTM G`), TTT/CCT quench phase/HRC/warpage, multi-temperature/rate tabular flow curves, and moving-knife wire cutoff shearing with separated slug/stock profiles.
+  - *True Unstructured 3D Tetrahedral FEM + BVH Die Contact + PCG Residual Stress (`tet3d-solver.js`, `tet_forming_solver.rs`):* Kuhn 6-tet discretization of STEP/STL CAD solids, conformal 1-to-2 edge-split refinement, AABB/BVH CAD-triangle die contact (`Upper Punch`, `Lower Die Insert`), and unloaded multi-threaded PCG elastic springback with 6-component residual stress tensors.
 
 ### Stress in the tools, spring back, folds
 

@@ -17,6 +17,7 @@ const RS = at('rolling-solver.js');
 const CTF = at('coupled-tool-fea.js');
 const MET = at('metallurgy.js');
 const FSH = at('fracture-shear.js');
+const T3D = at('tet3d-solver.js');
 const BP = at('bench-pack.js');
 const SC = at('shop-cal.js');
 const FA = at('forge-after.js');
@@ -138,6 +139,28 @@ function ok(name, cond, detail = '') {
     benchTrials.length === 24 && benchTrials.every((t) => t.notes.includes('not a shop trial')) &&
     cal.count === 24 && Math.abs(cal.avgLoadErrPct) < 5,
     JSON.stringify({ sumPack, calCount: cal.count, avgErr: cal.avgLoadErrPct }));
+
+  /* ---------------- Item 7: True Unstructured 3D Tet FEM + Edge-Split Remesher + BVH Die Contact + Residual/Springback ---------------- */
+  const tetRes = T3D.forgeTet3D({ shape: 'bevel_gear', lx: 18, ly: 18, lz: 20, nx: 4, ny: 4, nz: 4, reduction: 0.45, friction: 0.12, matKey: 'AISI4140', tempC: 20 });
+  ok('Item 7A: Unstructured 3D tet FEM runs adaptive edge-split remeshing, BVH die contact & preserves volume',
+    tetRes.tetCount > 384 && tetRes.totalSplits > 0 && tetRes.dieContacts > 0 && tetRes.invertedTets === 0 && Math.abs(tetRes.volumeErrPct) < 4 && tetRes.minTetQuality > 0.05,
+    JSON.stringify({ tets: tetRes.tetCount, splits: tetRes.totalSplits, contacts: tetRes.dieContacts, inv: tetRes.invertedTets, volErr: tetRes.volumeErrPct, minQ: tetRes.minTetQuality }));
+
+  ok('Item 7B: Unloaded PCG elastic springback computes 6-tensor residual stresses & physical deflection',
+    tetRes.springback && tetRes.springback.maxSpringbackMm > 0 && tetRes.springback.residualMisesMaxMPa > 10 && Number.isFinite(tetRes.springback.residualMaxPrincipalMPa),
+    JSON.stringify(tetRes.springback && { maxSB: tetRes.springback.maxSpringbackMm, resVM: tetRes.springback.residualMisesMaxMPa, maxP: tetRes.springback.residualMaxPrincipalMPa }));
+
+  const tetCadRes = T3D.forgeTet3D({ workpieceMesh: triBox, upperDieMesh: T3D.parametricDieMesh('hex_cavity', 7, 7, 10, 14), lowerDieMesh: T3D.parametricDieMesh('bevel_gear', 8, 8, -4, 0.2), nx: 3, ny: 3, nz: 3, steps: 6, reduction: 0.4 });
+  const tetSurf = tetCadRes.toView3DSurface('residual_mises');
+  ok('Item 7C: Arbitrary imported CAD triangle mesh & View3D surface export work end-to-end',
+    tetCadRes.shape === 'step_solid' && tetCadRes.tetCount > 0 && tetSurf.positions.length > 0 && tetSurf.indices.length > 0 && !tetSurf.values.some(Number.isNaN),
+    JSON.stringify({ shape: tetCadRes.shape, tets: tetCadRes.tetCount, pos: tetSurf.positions.length }));
+
+  const tetRustSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'webcad-desktop', 'src-tauri', 'src', 'tet_forming_solver.rs'), 'utf8');
+  const libRsSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'webcad-desktop', 'src-tauri', 'src', 'lib.rs'), 'utf8');
+  const deskJsSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'desktop.js'), 'utf8');
+  ok('Item 7D: Native Rust tet_forming_solver + forming_solve_tet3d Tauri command wired cleanly',
+    tetRustSrc.includes('solve_tet_3d') && tetRustSrc.includes('parallel_matvec_k') && libRsSrc.includes('forming_solve_tet3d') && deskJsSrc.includes('formingSolveTet3D'));
 
   console.log(fails ? `${fails} FAILED` : 'phase4-forming: All passed');
   process.exit(fails ? 1 : 0);

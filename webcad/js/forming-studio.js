@@ -1646,16 +1646,68 @@ const FormingStudio = (() => {
       ]) : null,
       (() => {
         const F3D = typeof window !== 'undefined' ? window.Free3DSolver : null;
+        const T3D = typeof window !== 'undefined' ? window.Tet3DSolver : null;
         const RS = typeof window !== 'undefined' ? window.RollingSolver : null;
         const MET = typeof window !== 'undefined' ? window.Metallurgy : null;
         const FSH = typeof window !== 'undefined' ? window.FractureShear : null;
         const CTF = typeof window !== 'undefined' ? window.CoupledToolFea : null;
-        if (!F3D && !RS && !MET && !FSH) return null;
-        const runAdv = () => {
+        if (!F3D && !T3D && !RS && !MET && !FSH) return null;
+        const runAdv = async () => {
           const spNow = stageSum.params;
-          if (advTab === 'free3d' && F3D) {
+          if (advTab === 'tet3d' && (T3D || (D && typeof D.formingSolveTet3D === 'function'))) {
+            const solids = (V() && typeof V().solidInfos === 'function') ? V().solidInfos() : [];
+            const findRole = (role) => {
+              const tItem = project.tooling.find((q) => q.role === role);
+              const s = tItem && solids.find((z) => z.id === tItem.id);
+              return s && s.mesh && s.mesh.v && s.mesh.t ? s.mesh : null;
+            };
+            const wp = findRole('Workpiece / Billet'), up = findRole('Upper Punch'), lo = findRole('Lower Die Insert');
+            const mRow = MATERIALS[spNow.matKey] || { K: 620, n: 0.25, E: 210000, nu: 0.3, Tm: 1500, Ccrit: 0.72, yieldMPa: 300 };
+            let out = null;
+            if (D && typeof D.formingSolveTet3D === 'function') {
+              try {
+                const nat = await D.formingSolveTet3D({
+                  shape: advShape, lx_mm: spNow.d0 * 1.15, ly_mm: spNow.d0 * 0.78, lz_mm: spNow.l0,
+                  reduction: spNow.reduction, friction: spNow.friction, k_mpa: mRow.K || 620, n_exp: mRow.n || 0.25,
+                  e_mpa: mRow.E || 210000, nu: mRow.nu || 0.3, temp_c: spNow.tempC, tm_c: mRow.Tm || 1500, c_crit: mRow.Ccrit || 0.72,
+                  workpiece_v: wp ? Array.from(wp.v) : null, workpiece_t: wp ? Array.from(wp.t) : null,
+                  upper_die_v: up ? Array.from(up.v) : null, upper_die_t: up ? Array.from(up.t) : null,
+                  lower_die_v: lo ? Array.from(lo.v) : null, lower_die_t: lo ? Array.from(lo.t) : null,
+                });
+                out = {
+                  engine: `Native Rust (${nat.threads_used} threads)`,
+                  shape: wp ? 'step_solid' : advShape,
+                  tetCount: nat.tet_count, nodeCount: nat.node_count, totalSplits: nat.total_splits,
+                  remeshEvents: nat.remesh_events, dieContacts: nat.die_contacts, peakForceKN: nat.peak_force_kn,
+                  minTetQuality: nat.min_tet_quality, invertedTets: nat.inverted_tets, volumeErrPct: nat.volume_err_pct,
+                  springback: {
+                    maxSpringbackMm: nat.max_springback_mm, dzSpringbackMm: nat.dz_springback_mm,
+                    residualMisesMaxMPa: nat.residual_mises_max_mpa,
+                    residualMaxPrincipalMPa: nat.residual_max_principal_mpa,
+                    residualMinCompMPa: nat.residual_min_comp_mpa,
+                  },
+                  surface: {
+                    positions: nat.surface_positions, displacements: nat.surface_positions.map(() => 0),
+                    mises: nat.surface_mises, peeq: nat.surface_peeq, temp: nat.surface_mises.map(() => spNow.tempC),
+                    damage: nat.surface_peeq.map((p) => Math.min(1, p * 0.4)), hv: nat.surface_peeq.map(() => 180),
+                    cracked: nat.surface_peeq.map(() => 0), disp_mag: nat.surface_disp_mag,
+                    indices: nat.surface_indices, values: nat.surface_mises, yieldMPa: mRow.yieldMPa || 300,
+                  },
+                };
+              } catch (e) { out = null; }
+            }
+            if (!out && T3D) {
+              const rJs = T3D.forgeTet3D({
+                shape: advShape, lx: spNow.d0 * 1.15, ly: spNow.d0 * 0.78, lz: spNow.l0,
+                reduction: spNow.reduction, friction: spNow.friction, matKey: spNow.matKey, tempC: spNow.tempC,
+                workpieceMesh: wp, upperDieMesh: up, lowerDieMesh: lo,
+              });
+              out = { ...rJs, engine: 'Cadora Tet3D Engine', surface: rJs.toView3DSurface('residual_mises') };
+            }
+            if (out) advRes = { tab: 'tet3d', out, surface: out.surface, lo: 0, hi: Math.max(200, out.springback.residualMisesMaxMPa) };
+          } else if (advTab === 'free3d' && F3D) {
             const out = F3D.forge3D({ shape: advShape, lx: spNow.d0 * 1.15, ly: spNow.d0 * 0.78, lz: spNow.l0, reduction: spNow.reduction, friction: spNow.friction, matKey: spNow.matKey, tempC: spNow.tempC, cavityX: spNow.d0 * 1.45, cavityY: spNow.d0 * 1.1, flashGapMm: 0.8 });
-            advRes = { tab: 'free3d', out, surface: out.toView3DSurface(out.frames.length - 1, 'peeq') };
+            advRes = { tab: 'free3d', out, surface: out.toView3DSurface(out.frames.length - 1, 'peeq'), lo: 0, hi: 2.0 };
           } else if (advTab === 'rolling' && RS) {
             const thr = RS.simulateThreadRoll({ matKey: spNow.matKey, majorD: spNow.d0, pitch: 1.5, blankD: spNow.d0 - 0.6495 * 1.5, friction: spNow.friction, tempC: spNow.tempC });
             const ring = RS.simulateRingRoll({ matKey: spNow.matKey, od0: spNow.d0 * 4, id0: spNow.d0 * 2, h0: spNow.l0, od1: spNow.d0 * 6, tempC: Math.max(750, spNow.tempC) });
@@ -1674,20 +1726,24 @@ const FormingStudio = (() => {
           }
           renderPage();
         };
-        const tabs = [['free3d', 'Free 3D Asymmetric'], ['rolling', 'Thread / Ring / Orbital'], ['met', 'Metallurgy & Stack'], ['shear', 'Cutoff Shear']];
+        const tabs = [['free3d', 'Free 3D Asymmetric'], ['tet3d', 'Tet 3D + Residual'], ['rolling', 'Thread / Ring / Orbital'], ['met', 'Metallurgy & Stack'], ['shear', 'Cutoff Shear']];
         return el('div', { class: 'fs-card', style: 'margin-top:8px;cursor:default;' }, [
-          el('div', { class: 'fs-card-t' }, 'Estimates by formula: free 3D, rolling, grain and quench, wire cutting. No element calculation, not compared with a press'),
+          el('div', { class: 'fs-card-t' }, 'Estimates by formula & 3D Tet Springback (free 3D, tet3D residual, rolling, grain/quench, cutoff; not press-proven)'),
           el('div', { class: 'fs-row', style: 'margin-top:6px;flex-wrap:wrap;gap:6px;' }, [
             ...tabs.map(([k, lbl]) => el('button', { class: advTab === k ? 'fs-tab on' : '', onclick: () => { advTab = k; advRes = null; renderPage(); } }, lbl)),
-            advTab === 'free3d' ? el('select', { onchange: (e) => { advShape = e.target.value; } }, [['conrod', 'Conrod Preform'], ['l_bracket', 'L-Bracket'], ['ellipse', 'Elliptic Bar'], ['rect', 'Rect Block']].map(([k, lbl]) => el('option', { value: k, selected: advShape === k }, lbl))) : null,
+            (advTab === 'free3d' || advTab === 'tet3d') ? el('select', { onchange: (e) => { advShape = e.target.value; } }, [['conrod', 'Conrod Preform'], ['bevel_gear', 'Bevel Gear Cavity'], ['l_bracket', 'L-Bracket'], ['cylinder', 'Cylinder']].map(([k, lbl]) => el('option', { value: k, selected: advShape === k }, lbl))) : null,
             el('button', { id: 'fsRunAdv', class: 'fs-pri', onclick: runAdv }, 'Run Preview'),
             advRes && advRes.surface ? el('button', { onclick: () => {
               if (V() && V().setFeaMesh) {
-                V().setFeaMesh(advRes.surface, { values: advRes.surface.values, lo: 0, hi: 2.0, yieldMPa: advRes.surface.yieldMPa, clipAxis: feaClipAxis, clipFrac: feaClipFrac });
+                V().setFeaMesh(advRes.surface, { values: advRes.surface.values, lo: advRes.lo || 0, hi: advRes.hi || 2.0, yieldMPa: advRes.surface.yieldMPa, clipAxis: feaClipAxis, clipFrac: feaClipFrac });
                 if (V().zoomFeaMesh) V().zoomFeaMesh();
               }
-            } }, 'Show Free-3D in 3D') : null,
+            } }, 'Show 3D Field in 3D') : null,
           ]),
+          advRes && advRes.tab === 'tet3d' ? el('div', { class: 'fs-card-d', style: 'margin-top:6px;' }, [
+            el('div', {}, `${advRes.out.engine}: ${advRes.out.tetCount} tets (${advRes.out.totalSplits} adaptive splits, minQ ${advRes.out.minTetQuality}, inv ${advRes.out.invertedTets}) · BVH die contacts ${advRes.out.dieContacts} · peak ${advRes.out.peakForceKN} kN · vol err ${advRes.out.volumeErrPct}%`),
+            el('div', {}, `Unloaded PCG Springback: max ${advRes.out.springback.maxSpringbackMm} mm (ΔZ ${advRes.out.springback.dzSpringbackMm} mm) · 6-Tensor Residual VM ${advRes.out.springback.residualMisesMaxMPa} MPa (MaxPrin +${advRes.out.springback.residualMaxPrincipalMPa} / MinComp ${advRes.out.springback.residualMinCompMPa} MPa)`),
+          ]) : null,
           advRes && advRes.tab === 'free3d' ? el('div', { class: 'fs-card-d', style: 'margin-top:6px;' },
             `3D ${advRes.out.shape} (${advRes.out.elements} bricks, adaptive refines ${advRes.out.remeshed}): peak ${advRes.out.peakForceKN} kN · X×Y ${advRes.out.xSpanMm}×${advRes.out.ySpanMm} mm (asym ${advRes.out.asymmetryRatio}×) · flash ${(advRes.out.flashFraction * 100).toFixed(1)}% · vol drift ${advRes.out.volumeErrPct}% · cracked ${advRes.out.killedCount}`) : null,
           advRes && advRes.tab === 'rolling' ? el('div', { class: 'fs-card-d', style: 'margin-top:6px;' }, [
