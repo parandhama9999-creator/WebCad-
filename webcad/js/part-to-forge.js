@@ -610,7 +610,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
   }
   function pictures(FT, job) {
     const s = sim, count = FT.steps(s).length, big = Math.min(2, Math.max(1, (typeof window !== 'undefined' && window.devicePixelRatio) || 1)), W = Math.round(420 * big), H = Math.round(330 * big), css = 'width:420px;height:330px;max-width:100%;border:1px solid #cbd5e1;border-radius:4px;';
-    if (look.of !== s) look = { of: s, step: count - 1, turn: 0.55, tilt: 0.45, open: true, zoom: 1, field: look.field || 'strain', clipAxis: 'off', clipFrac: 0.5, cutFrac: 0, pathPts: [] };
+    if (look.of !== s) look = { of: s, step: count - 1, turn: 0.55, tilt: 0.45, open: true, zoom: 1, field: look.field || 'strain', clipAxis: 'off', clipFrac: 0.5, cutFrac: 0, pathPts: [], look: look.look || 'metal', tools: false };
     const solid = el('canvas', { id: 'ptfSolid', width: W, height: H, title: 'Drag to turn, wheel to zoom', style: `${css}cursor:grab;touch-action:none;` });
     const load = el('canvas', { id: 'ptfLoad', width: W, height: H, style: css });
     const slide = el('input', { id: 'ptfStep', type: 'range', min: 0, max: count - 1, value: look.step, style: 'width:190px;', 'aria-label': 'Step of the blows' });
@@ -653,6 +653,8 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
         el('label', {}, ['Step ', slide]),
         stepLbl,
         el('label', {}, [el('input', { id: 'ptfOpen', type: 'checkbox', checked: look.open, onchange: (e) => { look.open = e.target.checked; show(); } }), ' cut open']),
+        el('label', {}, ['Look ', el('select', { id: 'ptfLook', onchange: (e) => { look.look = e.target.value; show(); } }, [['metal', 'steel, result on the cut'], ['plain', 'steel only'], ['result', 'result all over'], ['simple', 'simple']].map(([v, t]) => el('option', { value: v, selected: (look.look || 'metal') === v }, t)))]),
+        el('label', {}, [el('input', { id: 'ptfWithTools', type: 'checkbox', checked: Boolean(look.tools), onchange: (e) => { look.tools = e.target.checked; show(); } }), ' with punch and die']),
         el('label', {}, ['Cut ', el('input', { type: 'range', min: 0, max: 95, value: String(Math.round((look.cutFrac || 0) * 100)), style: 'width:76px;', title: 'Isosurface cutoff', oninput: (e) => { look.cutFrac = +e.target.value / 100; show(); } })]),
         el('label', {}, ['Slice ', el('select', { onchange: (e) => { look.clipAxis = e.target.value; show(); } }, ['off', 'x', 'y', 'z'].map((ax) => el('option', { value: ax, selected: (look.clipAxis || 'off') === ax }, ax.toUpperCase())))]),
         el('input', { type: 'range', min: 0, max: 100, value: String(Math.round((look.clipFrac == null ? 0.5 : look.clipFrac) * 100)), style: 'width:68px;', oninput: (e) => { look.clipFrac = +e.target.value / 100; show(); } }),

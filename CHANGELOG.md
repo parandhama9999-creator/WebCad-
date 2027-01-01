@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.207
+**The pressed part looks like a part, and the corners of the hexagon are checked over their whole height.**
+
+- **Real picture of every step** in Auto Stages, `FASTENERSTAGE` and `PARTTOFORGE`: steel with light and shadow, round edges instead of blocks, the shank in its real length. The result is shown on the cut.
+- **New list `Look`:** steel with the result on the cut, steel only, result all over, or the simple picture as before. Computers without 3D graphics get the simple picture by themselves.
+- **New box `with punch and die`:** the tools stand round the part, cut open by a quarter, where they stood in the calculation at that step.
+- `Show in 3D` uses the same smooth surface and the real shank. The surface is rounded between the points of the calculation for the eye only; loads, stresses and sizes do not change.
+- **New limit in `Check the limits`:** the corners of a hexagon must have their width over at least 95 % of the height of the edge. Where the elements are too large to be certain about the top of the edge, it is a warning and both figures are given. Until now only the widest place was looked at, so a head with unfilled corners at the top could pass. The report names where most is missing. Plans released before should be checked again.
+- **Corrected:** in the pictures the punch stood at the wrong height when a head wider than its pocket was pressed. The calculation itself was right.
+- Not checked this way yet: twelve-point heads and hexagons with a recess.
+
 ## v1.2.206
 **Cadora looks for the plan that holds.**
 

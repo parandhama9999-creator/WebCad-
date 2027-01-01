@@ -223,7 +223,7 @@ const ForgeTools = (() => {
     const cone = blows.filter((b) => b.kind === 'cone').pop() || null, head = blows.find((b) => b.kind === 'finish'), rIn = part.boreD ? part.boreD / 2 : (part.rIn || 0);
     const spm = Number.isFinite(part.spm) ? part.spm : 90, tempC = Number.isFinite(part.tempC) ? part.tempC : 20, areaNet = Math.max(0.5, Math.PI * ((c.dWire / 2) ** 2 - rIn ** 2));
     const dwellSec = Number.isFinite(part.dwellSec) ? part.dwellSec : (tempC > 100 ? 0.8 : 0.4), reheatC = Number(part.reheatC) || 0, flashRadiusMm = q.flashLand ? r2(Math.max(q.corner, q.flangeD) / 2) : 0;
-    return { d: c.dWire, rIn, shank: part.shankD, h: c.headVol / areaNet, volume: c.headVol, matKey: part.matKey, processMode: part.processMode || 'closed', tempC, dwellSec, reheatC, ...(part.kFactor && part.kFactor !== 1 ? { kFactor: part.kFactor } : {}), dieCompliance: part.coupledDie === false ? 0 : 1.8e-5, elementKill: part.elementKill !== false, flashRadiusMm, spm, ramSpeed: Math.max(20, spm * 1.2), coupled: tempC > 40 || Boolean(part.coupled), friction: part.friction, outer, blows, tools: list.filter((t) => ['extrude', 'cone', 'finish', 'heading', 'pin'].includes(t.kind)), cone, head, recess: !!part.recess, press: part.maxPressKN, key: keyOf(res) };
+    return { d: c.dWire, rIn, shank: part.shankD, h: c.headVol / areaNet, volume: c.headVol, matKey: part.matKey, processMode: part.processMode || 'closed', tempC, dwellSec, reheatC, ...(part.kFactor && part.kFactor !== 1 ? { kFactor: part.kFactor } : {}), dieCompliance: part.coupledDie === false ? 0 : 1.8e-5, elementKill: part.elementKill !== false, flashRadiusMm, spm, ramSpeed: Math.max(20, spm * 1.2), coupled: tempC > 40 || Boolean(part.coupled), friction: part.friction, outer, under: last(S.filter((s) => s.kind === 'finish').concat(S.slice(-1)).slice(0, 1)).segs.slice(1).map((q) => ({ d: q.d, l: q.l })), blows, tools: list.filter((t) => ['extrude', 'cone', 'finish', 'heading', 'pin'].includes(t.kind)), cone, head, recess: !!part.recess, press: part.maxPressKN, key: keyOf(res) };
   }
   const keyOf = (res) => JSON.stringify([res.part, res.best.dWire]);
   /* outlines of the tools of one blow, at the height where they stand at the end; z = 0 is the lower end of the calculated metal */
@@ -308,7 +308,7 @@ const ForgeTools = (() => {
     if (!sim.head) { out.push('The blows after this one were not calculated.'); return out; }
     out.push(`Finish blow: ${sim.done ? `${Math.max(0, ...share(sim.head)).toFixed(0)} kN at 95% of the stroke, ${sim.head.peak.toFixed(0)} kN at its end` : `STOPPED at ${(100 * sim.head.reached).toFixed(0)}% of the stroke (${sim.head.peak.toFixed(0)} kN so far): no statement about the finished head`}.`); if (!sim.done) return out;
     if (sim.recess) out.push(`Recess punch blow: ${sim.recess.reached > 0.999 ? `${Math.max(0, ...share(sim.recess)).toFixed(0)} kN at 95% of the stroke, ${sim.recess.peak.toFixed(0)} kN at its end, where the load shoots up because the die is full: stop the press a little earlier` : `${sim.recess.peak.toFixed(0)} kN`}${sim.recess.reached > 0.999 ? '' : `, STOPPED at ${(100 * sim.recess.reached).toFixed(0)}%`}.`);
-    const s = sim.size, F = s.flange, q = job.head; if (q.hex) out.push(`Width over the edges ${s.corners.toFixed(2)} of ${s.cavity.toFixed(2)} mm at the widest place.`); if (q.shaped) out.push(`${q.pre ? 'Head before the socket:' : 'Head'} Ø${F[0].toFixed(2)} at its widest place, ${q.domed ? `at most Ø${q.size}: the pin drives it out to its full size` : `wanted Ø${q.size}`}.${q.more > 0.02 ? ` The wire brings a little more metal than the head needs, so it gets about ${q.more.toFixed(2)} mm thicker: shorten the wire in the trial until it fits.` : ''}`); else if (q.more > 0.02) out.push(`Chamfer and rounded edges leave less room than the wire brings, so the head gets about ${q.more.toFixed(2)} mm higher: shorten the wire in the trial until it fits.`); if (!q.shaped && q.flangeD) out.push(`Flange Ø${F[0].toFixed(1)} in the middle of a flat, Ø${F.at(-1).toFixed(1)} at the edge (pocket Ø${q.flangeD}).${F[0] - F.at(-1) > 0.03 * F[0] ? ' It is not round: the metal goes out over the flats first.' : ''}`);
+    const s = sim.size, F = s.flange, q = job.head; if (q.hex) out.push(`Width over the edges ${s.corners.toFixed(2)} of ${s.cavity.toFixed(2)} mm at the widest place.`); const edge = q.hex && cornerFill(sim, job, 1.106 * q.size); if (edge) out.push(`Corners: ${(1.106 * q.size).toFixed(2)} mm or more over ${edge.full.toFixed(2)} of the ${edge.high.toFixed(2)} mm of their height${edge.gap > 0.05 ? `; most is missing ${edge.at.toFixed(1)} mm above the die, ${edge.gap.toFixed(2)} mm on a side` : ''}.`); if (q.shaped) out.push(`${q.pre ? 'Head before the socket:' : 'Head'} Ø${F[0].toFixed(2)} at its widest place, ${q.domed ? `at most Ø${q.size}: the pin drives it out to its full size` : `wanted Ø${q.size}`}.${q.more > 0.02 ? ` The wire brings a little more metal than the head needs, so it gets about ${q.more.toFixed(2)} mm thicker: shorten the wire in the trial until it fits.` : ''}`); else if (q.more > 0.02) out.push(`Chamfer and rounded edges leave less room than the wire brings, so the head gets about ${q.more.toFixed(2)} mm higher: shorten the wire in the trial until it fits.`); if (!q.shaped && q.flangeD) out.push(`Flange Ø${F[0].toFixed(1)} in the middle of a flat, Ø${F.at(-1).toFixed(1)} at the edge (pocket Ø${q.flangeD}).${F[0] - F.at(-1) > 0.03 * F[0] ? ' It is not round: the metal goes out over the flats first.' : ''}`);
     if (job.recess && !sim.recess) out.push('The recess is not in the calculation: this is the head before the pin goes in.');
     if (sim.flashWidthMm > 0) out.push(`Open-flash gutter overflow: radial flash width ${sim.flashWidthMm.toFixed(2)} mm, trim volume ~${sim.flashVolMm3.toFixed(1)} mm³.`);
     const killMax = Math.max(0, ...sim.runs.map((r) => (r.damage && r.damage.killedCount) || 0)), defMax = Math.max(0, ...sim.runs.map((r) => r.maxDieDeflectMm || 0));
@@ -330,7 +330,7 @@ const ForgeTools = (() => {
     const fVal = (pl, idx) => (mode === 'temp' ? ((pl.T ? pl.T[idx] : tLo) - tLo) / (tHi - tLo) : mode === 'damage' ? ((pl.cl ? pl.cl[idx] : 0) / cCrit) : mode === 'hv' ? (((pl.hv ? pl.hv[idx] : hvLo) - hvLo) / (hvHi - hvLo)) : pl.e[idx] / 2);
     g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
     shots.forEach(([name, f, q, all], n) => {
-      const cx = col * (n + 0.5), ex = q.kind === 'extrude', k = K[ex ? 1 : 0], P = ([r, z], s) => [cx + s * r * k, base - z * k], T = outlines(q), wide = ex ? T.outer : job.outer, rim = tall(all) - T.depth - f.way, clip = 24; g.lineWidth = 1; g.save(); g.beginPath(); g.rect(col * n + 2, 0, col - 4, h); g.clip();
+      const cx = col * (n + 0.5), ex = q.kind === 'extrude', k = K[ex ? 1 : 0], P = ([r, z], s) => [cx + s * r * k, base - z * k], T = outlines(q), wide = ex ? T.outer : job.outer, rim = rimOf(sim.runs.find((r) => r.frames === all) || { frames: all }, T, f.way), clip = 24; g.lineWidth = 1; g.save(); g.beginPath(); g.rect(col * n + 2, 0, col - 4, h); g.clip();
       for (const s of [-1, 1]) {
         const o = T.punch(s > 0 ? H.SECTOR : 0).map(([r, z]) => P([r, z + rim], s)); g.strokeStyle = '#475569'; g.fillStyle = '#c3ccd6'; g.beginPath(); o.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.lineTo(cx, clip); g.lineTo(o[0][0], clip); g.closePath(); g.fill(); g.stroke();
         const D = T.die || [[0, 0], [wide, 0]], e = D.map((p) => P(p, s)); g.fillStyle = '#94a3b8'; g.beginPath(); e.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.lineTo(cx + s * wide * k, base + 8); g.lineTo(e[0][0], base + 8); g.closePath(); g.fill();
@@ -365,19 +365,12 @@ const ForgeTools = (() => {
   function toView3DSurface(sim, job, opts = {}) {
     const all = steps(sim); if (!all.length) return null;
     const f = all[Math.max(0, Math.min(all.length - 1, opts.step == null ? all.length - 1 : opts.step))];
-    const long = f.kind === 'extrude' ? 0 : (job.d || 0), list = faces(f.body, opts.open !== false, job.shank || job.d, long, job);
-    const positions = [], displacements = [], mises = [], peeq = [], temp = [], damage = [], hv = [], cracked = [], disp_mag = [], indices = [];
-    const r0 = (job.d || 10) / 2, defT = Number.isFinite(job.tempC) ? job.tempC : 20, defHv = matOf(job).hv || 140;
-    for (const q of list) {
-      const base = positions.length / 3;
-      const eVal = q.e == null ? 0 : q.e, mVal = q.mises == null ? 0 : q.mises, tVal = q.T == null ? defT : q.T, dVal = q.cl == null ? 0 : q.cl, hvVal = q.hv == null ? defHv : q.hv, crVal = q.cr || 0;
-      for (let i = 0; i < 4; i++) {
-        const pt = q.p[i], dMag = q.e == null ? 0 : Math.max(0, Math.hypot(pt[0], pt[1]) - r0);
-        positions.push(pt[0], pt[1], pt[2]); displacements.push(0, 0, 0);
-        mises.push(mVal); peeq.push(eVal); temp.push(tVal); damage.push(dVal); hv.push(hvVal); cracked.push(crVal); disp_mag.push(dMag);
-      }
-      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    }
+    const RV = load('RealView', './real-view.js'), low = RV.under(job, f), part = RV.shape(f.body, job, { open: opts.open !== false, below: low }), m = matOf(job), crit = Math.max(0.1, m.Ccrit || 0.65);
+    const positions = [], mises = [], peeq = [], temp = [], damage = [], hv = [], cracked = [], disp_mag = [], indices = [], r0 = (job.d || 10) / 2, defT = Number.isFinite(job.tempC) ? job.tempC : 20, defHv = m.hv || 140;
+    const add = (p, own) => { const base = positions.length / 3, n = p.pos.length / 3, V = (key, none) => (own ? RV.values(f.body, p, key, none) : Array(n).fill(none)), e = V('e', 0); for (const v of p.pos) positions.push(v); for (const q of p.idx) indices.push(base + q); const T = V('T', defT), c = V('cl', 0), H = V('hv', defHv), x = V('cracked', 0); for (let i = 0; i < n; i++) { peeq.push(e[i]); mises.push(own ? m.K * Math.pow(Math.max(0.004, e[i]), m.n) : 0); temp.push(T[i]); damage.push(c[i] / crit); hv.push(H[i]); cracked.push(x[i]); disp_mag.push(own ? Math.max(0, Math.hypot(p.pos[3 * i], p.pos[3 * i + 1]) - r0) : 0); } };
+    add(part.skin, true); if (part.cut) add(part.cut, true); if (part.stem) add(part.stem, false);
+    for (const c of part.stemCut) { let z = 0; const pos = [], idx = []; for (const q of low) { const b = pos.length / 3, r = q.d / 2; for (const [x, y] of [[0, z], [r, z], [r, z - q.l], [0, z - q.l]]) pos.push(x * Math.cos(c.a), x * Math.sin(c.a), y); idx.push(b, b + 1, b + 2, b, b + 2, b + 3); z -= q.l; } add({ pos, idx }, false); }
+    const displacements = Array(positions.length).fill(0);
     const field = opts.field || 'strain';
     const values = field === 'temp' ? temp : field === 'damage' ? damage : field === 'hv' ? hv : field === 'disp' ? disp_mag : peeq;
     return { positions, displacements, mises, peeq, temp, damage, hv, cracked, disp_mag, indices, values, yieldMPa: matOf(job).yieldMPa || 310, frameName: f.name, way: f.way, forceKN: loadAt(sim, f) };
@@ -401,12 +394,40 @@ const ForgeTools = (() => {
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
     return Array.from({ length: n + 1 }, (_, i) => ({ s: (L * i) / n, at: sampleSection(sim, job, stepIdx, a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n) }));
   }
-  /* depth by point, not by face: a small canvas of its own, so that nothing lies in front of what covers it */
+  /* height of the face of the punch over the die at a way: it ends at its gap. (The punch may touch the side of a wide head first, not its top) */
+  const rimOf = (run, T, way) => (Number.isFinite(run.gap) && Number.isFinite(run.stroke) ? run.gap + run.stroke : Math.max(...run.frames[0].body.planes[0].p.map((p) => p[1])) - T.depth) - way;
+  /* Are the corners of the hexagon full over their whole height? The metal in the plane of the corners is compared with the cavity, height by height, between the
+   * flange and the chamfer. least: width over the corners that the part needs. Answers { high: height of the straight edge, full: how much of it in one piece has that
+   * width, sure: the same only up to the last calculated point that lies at the wall (above it the line between two points may hide or invent a small gap), gap: the most that is missing on one side, at: the height of that place }; null where there is no such edge (round head, twelve corners, recess) */
+  function cornerFill(sim, job, least) {
+    const q = job.head, run = (sim.runs || []).filter((r) => r.kind === 'finish').pop(); if (!q || !q.hex || q.bihex || job.recess || !run || !run.frames || !run.frames.length) return null;
+    const f = run.frames[run.frames.length - 1], T = outlines(job.blows.find((b) => b.station === run.station) || q), rim = rimOf(run, T, f.way), cav = T.punch(Head().SECTOR).map(([r, z]) => [r, z + rim]); let lo = 0, hi = 0, R = 0;
+    for (let i = 1; i < cav.length; i++) { const a = cav[i - 1], b = cav[i]; if (Math.abs(a[0] - b[0]) < 0.02 && b[1] - a[1] > hi - lo && a[0] < q.corner / 2 + 0.05) { lo = a[1]; hi = b[1]; R = a[0]; } } if (!(hi - lo > 0.2)) return null;
+    const b = f.body, N = b.nr + 1, P = b.planes[b.planes.length - 1].p, line = Array.from({ length: b.nz + 1 }, (_, k) => P[k * N + b.nr]).concat(Array.from({ length: b.nr }, (_, i) => P[b.nz * N + b.nr - 1 - i]));
+    const wide = (z) => { let m = 0; for (let i = 1; i < line.length; i++) { const [a, c] = [line[i - 1], line[i]]; if ((a[1] - z) * (c[1] - z) <= 0) m = Math.max(m, Math.abs(c[1] - a[1]) < 1e-9 ? Math.max(a[0], c[0]) : a[0] + ((c[0] - a[0]) * (z - a[1])) / (c[1] - a[1])); } return m; };
+    const n = 200, need = Math.min((least || 2 * R) / 2, R); let now = 0, full = 0, gap = 0, at = lo; for (let i = 0; i < n; i++) { const z = lo + ((i + 0.5) * (hi - lo)) / n, r = wide(z); now = r >= need - 1e-3 ? now + 1 : 0; full = Math.max(full, now); if (R - r > gap) { gap = R - r; at = z; } }
+    const touch = line.filter((p) => p[1] > lo && p[1] < hi + 1e-6 && R - p[0] < 0.03).map((p) => p[1]), whole = (full * (hi - lo)) / n; return { high: hi - lo, full: whole, sure: Math.min(whole, touch.length ? Math.max(...touch) - lo : 0), gap, at };
+  }
+  /* the colours of a picture: key of the value in the planes, norm its place from 0 to 1, of the same for a face of faces() */
+  function scaleOf(sim, job, view = {}) {
+    const field = view.field || 'strain', tLo = Math.max(20, (job.tempC || 20) - 20), tHi = Math.max(tLo + 80, ...sim.runs.map((r) => r.maxTempC || 100)), [hvLo, hvHi] = hvRange(sim, job), max = field === 'temp' ? tHi : field === 'damage' ? 1.0 : field === 'hv' ? hvHi : 2, crit = Math.max(0.1, matOf(job).Ccrit || 0.65);
+    const norm = field === 'temp' ? (v) => (v - tLo) / (tHi - tLo) : field === 'damage' ? (v) => v / crit : field === 'hv' ? (v) => (v - hvLo) / (hvHi - hvLo) : (v) => v / 2, key = { temp: 'T', damage: 'cl', hv: 'hv' }[field] || 'e';
+    return { field, tLo, tHi, hvLo, hvHi, max, key, norm, none: key === 'T' ? job.tempC || 20 : key === 'hv' ? hvLo : 0, cut: Number.isFinite(view.cutFrac) ? view.cutFrac : 0, of: (q) => (q.e == null ? null : key === 'cl' ? q.cl : norm(q[key]))};
+  }
+  /* the picture: real light where the computer can (real-view.js), otherwise the plain one below */
   function paint3D(cv, sim, job, view = {}) {
+    const RV = load('RealView', './real-view.js'), done = view.look !== 'simple' && RV && RV.paint(cv, sim, job, view); if (!done) return plain3D(cv, sim, job, view); const f = steps(sim)[done.step]; label3D(cv.getContext('2d'), cv.width, cv.height, sim, job, f, view, (view.look || 'metal') !== 'plain' && (view.look === 'result' || view.open !== false)); return done;
+  }
+  function label3D(g, w, h, sim, job, f, view, scale = true, note = '') {
+    const { field, tLo, tHi, hvLo, hvHi, max } = scaleOf(sim, job, view), kN = loadAt(sim, f), k = w / 420;
+    g.fillStyle = '#111'; g.font = `bold ${12 * k}px system-ui`; g.textAlign = 'left'; g.fillText(`${f.first ? (f.kind === 'extrude' ? 'Wire' : 'Wire for the head') : f.name}${f.first ? '' : ` · ${f.way.toFixed(2)} mm · ${kN.toFixed(0)} kN`}${sim.done ? '' : ' · NOT COMPLETE'}`, 8 * k, 16 * k); if (!scale) return;
+    for (let i = 0; i < 100; i++) { g.fillStyle = colour(i / 100); g.fillRect((8 + i) * k, h - 14 * k, 1.5 * k, 8 * k); } g.fillStyle = '#111'; g.font = `${11 * k}px system-ui`; const t = field === 'temp' ? `${Math.round(tLo)}..${Math.round(tHi)} °C` : field === 'damage' ? 'damage 0..1.0' : field === 'hv' ? `${Math.round(hvLo)}..${Math.round(hvHi)} HV` : `plastic strain 0 to ${max}`; g.fillText(`${t}${note}`, 114 * k, h - 6 * k);
+  }
+  /* depth by point, not by face: a small canvas of its own, so that nothing lies in front of what covers it */
+  function plain3D(cv, sim, job, view = {}) {
     const all = steps(sim), f = all[Math.max(0, Math.min(all.length - 1, view.step == null ? all.length - 1 : view.step))], long = f.kind === 'extrude' ? 0 : job.d, list = faces(f.body, view.open !== false, job.shank || job.d, long, job), a = view.turn == null ? 0.55 : view.turn, b = view.tilt == null ? 0.45 : view.tilt, w = cv.width, h = cv.height, g = cv.getContext('2d');
     const flat = f.body.planes.flatMap((q) => q.p), low = Math.min(...flat.map((q) => q[1])), high = Math.max(...flat.map((q) => q[1])), wide = Math.max(...flat.map((q) => q[0])), scale = Math.min(w / (2.4 * wide), (h - 0.18 * h) / ((high - low + long) * Math.cos(b) + 2 * wide * Math.abs(Math.sin(b)))) * (view.zoom || 1), ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), mid = (high + low - long) / 2;
-    const field = view.field || 'strain', tLo = Math.max(20, (job.tempC || 20) - 20), tHi = Math.max(tLo + 80, ...sim.runs.map((r) => r.maxTempC || 100)), [hvLo, hvHi] = hvRange(sim, job), max = field === 'temp' ? tHi : field === 'damage' ? 1.0 : field === 'hv' ? hvHi : 2;
-    const cutFrac = Number.isFinite(view.cutFrac) ? view.cutFrac : 0, norm = (q) => (q.e == null ? null : field === 'temp' ? (q.T - tLo) / (tHi - tLo) : field === 'damage' ? q.cl : field === 'hv' ? (q.hv - hvLo) / (hvHi - hvLo) : q.e / 2);
+    const { field, tLo, tHi, hvLo, hvHi, max, cut: cutFrac, of: norm } = scaleOf(sim, job, view);
     /* screen x, screen y, towards the eye */
     const P = ([x, y, z]) => { const u = x * ca - y * sa, v = x * sa + y * ca, q = z - mid; return [w / 2 + u * scale, h / 2 - (q * cb - v * sb) * scale, v * cb + q * sb]; };
     const img = g.createImageData(w, h), D = img.data, Z = new Float32Array(w * h).fill(-Infinity); for (let i = 0; i < D.length; i++) D[i] = 255;
@@ -420,8 +441,7 @@ const ForgeTools = (() => {
         for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const u = ((x - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (y - A[1])) / d, v = ((B[0] - A[0]) * (y - A[1]) - (x - A[0]) * (B[1] - A[1])) / d; if (u < -1e-3 || v < -1e-3 || u + v > 1.001) continue; const z = A[2] + u * (B[2] - A[2]) + v * (C[2] - A[2]), i = y * w + x; if (z > Z[i]) { Z[i] = z; D[4 * i] = c[0]; D[4 * i + 1] = c[1]; D[4 * i + 2] = c[2]; } }
       }
     }
-    g.putImageData(img, 0, 0); const kN = loadAt(sim, f), k = w / 420; g.fillStyle = '#111'; g.font = `bold ${12 * k}px system-ui`; g.textAlign = 'left'; g.fillText(`${f.first ? (f.kind === 'extrude' ? 'Wire' : 'Wire for the head') : f.name}${f.first ? '' : ` · ${f.way.toFixed(2)} mm · ${kN.toFixed(0)} kN`}${sim.done ? '' : ' · NOT COMPLETE'}`, 8 * k, 16 * k);
-    for (let i = 0; i < 100; i++) { g.fillStyle = colour(i / 100); g.fillRect((8 + i) * k, h - 14 * k, 1.5 * k, 8 * k); } g.fillStyle = '#111'; g.font = `${11 * k}px system-ui`; const fLbl = field === 'temp' ? `${Math.round(tLo)}..${Math.round(tHi)} °C` : field === 'damage' ? 'damage 0..1.0' : field === 'hv' ? `${Math.round(hvLo)}..${Math.round(hvHi)} HV` : `plastic strain 0 to ${max}`; g.fillText(`${fLbl}${long ? ', grey: shank' : ''}`, 114 * k, h - 6 * k);
+    g.putImageData(img, 0, 0); label3D(g, w, h, sim, job, f, view, true, long ? ', grey: shank' : '');
     return { step: all.indexOf(f), count: all.length, faces: list.length };
   }
   const loadAt = (sim, f) => { const F = sim.runs[f.blow].force; let m = null; for (const p of F) if (p[0] <= f.way + 1e-6) m = p; return m ? m[1] : 0; };
@@ -448,7 +468,7 @@ const ForgeTools = (() => {
 
   const loadCSV = (sim) => ['blow,way mm,load kN', ...sim.runs.flatMap((r) => r.force.map((p) => `${r.name},${p[0].toFixed(4)},${p[1].toFixed(2)}`))].join('\n') + '\n';
 
-  return { cavity, preHead, preSunk, preDome, socketed, sunkSocket, punchOf, outlines, tools, words, half, draw, headJob, keyOf, simulate, apart, answer, told, colour, paint, steps, faces, toView3DSurface, sampleSection, sectionPath, paint3D, paintLoad, loadCSV };
+  return { cavity, preHead, preSunk, preDome, socketed, sunkSocket, punchOf, outlines, tools, words, half, draw, headJob, keyOf, simulate, apart, answer, told, colour, paint, steps, rimOf, cornerFill, scaleOf, faces, toView3DSurface, sampleSection, sectionPath, paint3D, paintLoad, loadCSV };
 })();
 
 if (typeof module !== 'undefined') module.exports = ForgeTools;
