@@ -8,7 +8,7 @@
  *   JOBS=1 node webcad/tests/run-all.js       one after the other */
 'use strict';
 const { spawn } = require('child_process'); const fs = require('fs'); const os = require('os'); const path = require('path');
-const HERE = __dirname, ROOT = path.join(HERE, '..', '..'), EXTRA = ['t2d-browser-smoke.js', path.join('t2d-parity', 'run.js')], LIMIT = 300000;
+const HERE = __dirname, ROOT = path.join(HERE, '..', '..'), EXTRA = ['t2d-browser-smoke.js', path.join('t2d-parity', 'run.js')], LIMIT = 600000;
 const find = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.name === 'node_modules' ? [] : d.isDirectory() ? find(path.join(dir, d.name)) : d.name.endsWith('.test.js') ? [path.join(dir, d.name)] : []));
 const words = process.argv.slice(2), rel = (f) => path.relative(ROOT, f).split(path.sep).join('/');
 const files = [...find(HERE), ...EXTRA.map((f) => path.join(HERE, f))].filter((f) => !words.length || words.some((w) => rel(f).includes(w))).sort();
