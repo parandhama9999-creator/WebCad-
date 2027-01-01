@@ -19,7 +19,7 @@ let n = 0, fails = 0; const ok = (name, c, info = '') => { n++; if (!c) { fails+
    * pressed here too, whichever wire the plan likes best */
   ok('the thick wire is pressed', near(job.d, 12.5, 1e-9), job.d);
   const at = (x) => sim.head.force.filter((p) => p[0] / sim.head.stroke <= x).at(-1)[1]; ok('flanged hexagon is finished', sim.done && sim.solver === 'Cadora'); ok('load at half the stroke like the other solver', near(at(0.5), 85, 10), at(0.5)); ok('load at the end like the other solver', near(sim.head.peak, 398, 40), sim.head.peak); ok('hexagon is filled', near(sim.size.corners, sim.size.cavity, 0.06), sim.size.corners); ok('no metal is lost', near(sim.lost, 0, 0.003), sim.lost); ok('it tells how far it is', said.length > 10);
-  ok('a full cone punch is told', sim.full > 0.995 && T.told(sim, job).some((l) => /stop a little earlier/.test(l)), sim.full);
+  const early = (s) => T.told(s, job).some((l) => /stop a little earlier/.test(l)); ok('the cone punch has room left for more metal', sim.full > 0.9 && sim.full < 0.98 && !early(sim), sim.full); ok('a full cone punch is told', early({ ...sim, full: 0.999 }));
   ok('room of a plain cylinder', near(H.room(() => [[5, 0], [5, 3], [0, 3]], 1, 5), Math.PI * 25 * 4, 0.6), H.room(() => [[5, 0], [5, 3], [0, 3]], 1, 5));
   console.log(fails ? `flow-solver: ${fails} of ${n} FAILED` : `flow-solver: ${n} checks passed`); process.exit(fails ? 1 : 0);
 })();

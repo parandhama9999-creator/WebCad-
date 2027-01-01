@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.206
+**Cadora looks for the plan that holds.**
+
+- **New button `Find a plan that holds`**, next to `Check the limits` in Auto Stages, `FASTENERSTAGE` and `PARTTOFORGE`. Cadora presses the plan with hard and soft wire, sees which limits break, changes the plan or the tools, and presses again, up to eight times. Every change is listed with its reason.
+- **What it may change:** wire diameter (not when you gave your own), number of extrusion steps, wire held in the extrusion die, metal in the head, the kind of insert, outer diameter of the rings, interference. **Never** the part, its tolerances, the material or the press.
+- **Your plan stays** until you click `Use this plan`; `Back to my plan before the search` brings it back. When nothing holds in all five cases, Cadora says so and lists what is still open.
+- **New tools it can choose:** a round flat head in a pocket of the punch, which holds its diameter; an insert split at the bottom of its cavity, closed by a pin of its own, which takes the crack tension out of the corner. Drawing, tool list, stress and report follow.
+- **Cone punches are a little deeper than the cone of metal (4.5 %).** They were exactly full, so a slightly thicker wire overfilled them and the stress shot up. Loads and stresses of plans with a cone differ from before.
+- **Corrected:** wire standing free in front of an open extrusion die was judged by the rule for heading blows and called a risk too early. It is judged as a column now.
+- It takes several minutes to half an hour. It is a calculation: a trial on the press is still needed.
+
 ## v1.2.205
 **First time right: do the limits hold?**
 

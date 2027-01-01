@@ -338,7 +338,13 @@ Switch to the **3D Modeling** workspace (or choose a 3D view from the Orientatio
   2. Type the lowest and the highest tensile strength from your wire certificates, in MPa. Without them the answer is always *NOT RELEASED*.
   3. Set friction from and to, wire Ø, cut length and head tolerance if you know them; grey figures are usual values.
   4. Click `Check the limits` and wait some minutes. The same tools are pressed five times.
-  5. *NOT RELEASED*: read *What stands against it*, change the plan (more steps, another wire, angle, radius, better coating) and check again. *READY FOR A TRIAL*: make one trial, measure the loads and sizes and compare them. The sheets carry the same words.
+  5. *NOT RELEASED*: read *What stands against it*, change the plan (more steps, another wire, angle, radius, better coating) and check again, or let Cadora look (next point). *READY FOR A TRIAL*: make one trial, measure the loads and sizes and compare them. The sheets carry the same words.
+- **Let Cadora look for a plan (`Find a plan that holds`, beside `Check the limits`):**
+  1. Fill in the range of your wire as above and click `Find a plan that holds`. It takes several minutes, for a hexagon with flange up to half an hour or more; `Cancel` stops it.
+  2. Cadora presses three cases, changes what did not hold, and presses again. The list shows every change. When three cases hold, the other two are pressed too.
+  3. *Found*: click `Use this plan`. The tools, sheets and the check follow. `Back to my plan before the search` undoes it, `Back to the rules` removes only the special settings.
+  4. *No plan was found*: the best one is offered with what is still open. What usually helps then is a closer tolerance of wire Ø and cut length, softer wire, or a wider tolerance of the head.
+  - Give your wire under *Own wire Ø* when it must stay. The part, its material and the press are never changed.
 
 - **Part to forge (`PARTTOFORGE`):** the same window with sizes typed by hand. Type a thread such as M8 to get the diameter for rolling, click a row to take another wire, *Draw Tools in 2D* for the tools of every station, *Press the head* (no other program needed) to see how the head fills. A wire that would need more than about 2200 MPa on an extrusion punch is marked as a risk. It proposes wire, blank length, stages and die ring for a headed part, worked out with the same formulas as Forming Studio. It is a proposal to start from, not a checked design: open it in Forming Studio and prove it with a trial.
 - **Gear Generator (`GEAR`):** Spur, helical, internal, rack, gear pair, bevel, worm, and sprocket profiles.

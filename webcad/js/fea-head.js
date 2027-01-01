@@ -306,12 +306,18 @@ const FeaHead = (() => {
   /* Does the piece bend aside? The usual rule of cold heading: the length that no wall holds may be 2.3 diameters in one flat blow and 4.5 under a
    * cone punch. Held is what stands close to the wall of the die (one tenth of the diameter). sf: load at which a straight column bends (tangent
    * modulus) over the load at which it begins to flow; for information, the rule decides */
-  function bucklingCheck(body, job) {
+  /* In an open extrusion the wire is pushed, not upset: below its flow stress it bends aside like a column. push: the stress in it. The limit is the free length at which the
+   * column formula (elastic modulus well below the flow stress, tangent modulus near it) leaves 1.5 times the load, 10 diameters at most */
+  function bucklingCheck(body, job, push = 0) {
     const p0 = body.planes[0].p, N = body.nr + 1, side = Array.from({ length: body.nz + 1 }, (_, k) => p0[k * N + body.nr]), zs = p0.map((q) => q[1]), zMin = Math.min(...zs), all = Math.max(...zs) - zMin;
     const rOut = side.reduce((a, q) => a + q[0], 0) / side.length, rIn = body.rIn || 0, wall = (z) => { let r = Infinity; const l = job.die || []; for (let i = 1; i < l.length; i++) { const [a, b] = [l[i - 1], l[i]]; if (Math.abs(b[1] - a[1]) > 1e-6 && z >= Math.min(a[1], b[1]) && z <= Math.max(a[1], b[1])) r = Math.min(r, lerp(a[0], b[0], (z - a[1]) / (b[1] - a[1]))); } return r; };
     let free = 0; for (let i = 0; i < 60; i++) if (!(wall(zMin + (all * (i + 0.5)) / 60) - rOut < 0.2 * rOut)) free += all / 60;
     const L = Math.max(0, free - (job.held || 0)), ratio = L / (2 * rOut), limit = job.cone ? 4.5 : 2.3, m = job.mat || metal(job.matKey), eps = Math.max(0.01, body.planes[0].e.reduce((a, b) => a + b, 0) / body.planes[0].e.length);
     const Et = m.K * m.n * Math.pow(eps, m.n - 1), rGyr = Math.sqrt((rOut * rOut + rIn * rIn) / 4), sig = m.K * Math.pow(eps, m.n), sf = L > 0 ? Math.min(99, (Math.PI * Math.PI * Et) / Math.pow((0.85 * L) / rGyr, 2) / sig) : 99;
+    if (job.column && push > 0) {
+      const flow = m.K * Math.pow(Math.max(0.002, eps - 0.008), m.n), bend = (Math.PI * Math.PI * (push < 0.8 * flow ? m.E : Et)) / Math.pow((0.85 * Math.max(L, 1e-6)) / rGyr, 2), most = Math.min(10, ratio * Math.sqrt(bend / (1.5 * push)));
+      return { status: ratio <= most ? 'PASS' : ratio <= 1.15 * most ? 'WARN' : 'RISK', ratio: +ratio.toFixed(2), limit: +most.toFixed(1), sf: +Math.min(99, bend / push).toFixed(2), column: true };
+    }
     return { status: ratio <= limit ? 'PASS' : ratio <= 1.15 * limit ? 'WARN' : 'RISK', ratio: +ratio.toFixed(2), limit, sf: +sf.toFixed(2) };
   }
 
@@ -342,7 +348,7 @@ const FeaHead = (() => {
     }
     const last = renew(b, size, want, (t) => [punch(t).map(([r, z]) => [r, z + top - depth - s]), job.die || [[0, 0], [job.outer, 0]]], job.die ? 1.75 : 1, job.tail, job.corners);
     const maxCL = Math.max(0, ...last.planes.flatMap((pl) => pl.cl || [0])), maxOy = Math.max(0, ...last.planes.flatMap((pl) => pl.oy || [0])), maxTemp = Math.max(20, ...last.planes.flatMap((pl) => pl.T || [job.tempC || 20]));
-    const buckling = bucklingCheck(body, J);
+    const buckling = bucklingCheck(body, J, (1000 * force.reduce((m, q) => Math.max(m, q[1]), 0)) / (Math.PI * Math.max(...body.planes[0].p.map((q) => q[0])) ** 2));
     return { body: last, force, frames, reached: s / stroke, stroke, stiff: used, skew: worst, steps: n, volume: want, peak: force.reduce((m, q) => Math.max(m, q[1]), 0), damage: { cl: maxCL, oyane: maxOy, killedCount }, maxTempC: maxTemp, maxDieDeflectMm: +maxDeflectMm.toFixed(4), buckling };
   }
 

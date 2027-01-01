@@ -134,6 +134,9 @@ const PartToForge = (() => {
       ...(r.slideCone ? { slideCone: true } : {}),
       /* the extrusion die: half angle of the cone, land, relief on each side, radius from the bore to the cone and from the cone to the land. Left out: Cadora chooses */
       ...Object.fromEntries([['wireD', 1, 400], ['dieAngle', 5, 45], ['dieLand', 0.1, 50], ['dieRelief', 0.02, 5], ['dieR', 0.1, 50], ['dieLandR', 0.1, 50]].filter(([k]) => num(r[k], 0) > 0).map(([k, lo, hi]) => [k, clamp(num(r[k], lo), lo, hi)])),
+      /* what the search for a plan that holds may change (plan-search.js): round flat head in a pocket of the punch instead of under a flat face; hexagon insert split at the bottom of its cavity (a pin of its own closes it), outer diameter of the ring to that of the insert, metal over the net volume of the head in %,
+       * a tighter or a looser fit of a kind of tool, radius of the edges in the hexagon */
+      ...(r.headPocket ? { headPocket: true } : {}), ...(r.splitInsert ? { splitInsert: true } : {}), ...(num(r.ringRatio, 0) > 0 ? { ringRatio: clamp(num(r.ringRatio, 2), 1.6, 3.5) } : {}), ...(r.moreMetal != null && r.moreMetal !== '' && Number.isFinite(Number(r.moreMetal)) ? { moreMetal: clamp(Number(r.moreMetal), -12, 8) } : {}), ...(r.fitMore && typeof r.fitMore === 'object' ? { fitMore: Object.fromEntries(['extrude', 'cone', 'finish', 'heading'].filter((k) => num(r.fitMore[k], 0) > 0).map((k) => [k, clamp(num(r.fitMore[k], 1), 0.5, 1.6)])) } : {}), ...(num(r.edgeR, 0) > 0 ? { edgeR: clamp(num(r.edgeR, 0.3), 0.1, 10) } : {}),
       ...(['open', 'trap'].includes(r.extrudeHold) ? { extrudeHold: r.extrudeHold } : {}), ...([1, 2, 3].includes(+r.extrudeSteps) ? { extrudeSteps: +r.extrudeSteps } : {}),
       coupledDie: r.coupledDie !== false,
       elementKill: r.elementKill !== false,
@@ -170,7 +173,7 @@ const PartToForge = (() => {
     const vHead = p.headVolMm3 > 0 ? Math.max(1, p.headVolMm3 + p.recessVolMm3 - vFlange) : headSec * p.headH;
     const vShank = p.steps.reduce((m, q) => m + Math.PI * (q.d / 2) ** 2 * q.l, 0);
     const vNet = Math.max(10, vHead + vFlange + vShank - p.recessVolMm3 - (p.headVolMm3 > 0 ? 0 : vBore));
-    const flashPct = p.processMode === 'open_flash' ? 0.10 : p.processMode === 'warm' ? 0.04 : 0.02;
+    const flashPct = p.moreMetal != null && p.processMode !== 'open_flash' ? p.moreMetal / 100 : p.processMode === 'open_flash' ? 0.10 : p.processMode === 'warm' ? 0.04 : 0.02;
     const vHeadTotal = Math.max(1, vHead + vFlange - p.recessVolMm3 - (p.headVolMm3 > 0 ? 0 : vBore)), vGross = vNet + flashPct * (p.processMode === 'open_flash' ? vNet : vHeadTotal);      // in closed tools the shank has its size already: what is added there would all go into the head
     const acrossCorners = ['hex', 'bihex'].includes(p.headShape) ? +(p.headD * 2 / Math.sqrt(3)).toFixed(2) : p.headD;
     const equivHeadD = ['hex', 'bihex'].includes(p.headShape) ? +Math.sqrt((4 * headSec) / Math.PI).toFixed(2) : p.headD;
@@ -223,8 +226,8 @@ const PartToForge = (() => {
    * formulas for both parts. The pressure in the bore stretches the insert against the ring as well. interferenceMm is measured on the RADIUS
    * (as in Lame's formula and in the Forming Studio), interferenceDiaMm is the difference of the two diameters. leastR: the insert is
    * at least this big */
-  function optimizeShrinkFit(boreR, borePressureMPa, leastR = 0) {
-    const fp = getFP(), rIn = Math.max(1, boreR), rInt = +Math.max(rIn * 2.4, leastR).toFixed(2), rOut = +(rInt * 2).toFixed(2), a = rIn * rIn, c = rInt * rInt, o = rOut * rOut;
+  function optimizeShrinkFit(boreR, borePressureMPa, leastR = 0, ringRatio = 2) {
+    const fp = getFP(), rIn = Math.max(1, boreR), rInt = +Math.max(rIn * 2.4, leastR).toFixed(2), rOut = +(rInt * ringRatio).toFixed(2), a = rIn * rIn, c = rInt * rInt, o = rOut * rOut;
     const E1 = 540000, E2 = 210000, k1 = ((c + a) / (c - a) - 0.22) / E1, k2 = ((o + c) / (o - c) + 0.30) / E2, pWork = (2 * borePressureMPa * a) / ((c - a) * E1 * (k1 + k2));
     let best = null;
     for (let i = 1; i <= 60; i++) {
@@ -274,7 +277,7 @@ const PartToForge = (() => {
 
     /* the die that is worked hardest: the container of the first extrusion, or the head cavity. The mean punch pressure is
      * taken as pressure on the wall, which is the upper limit */
-    const dies = [[dieHeadBoreD / 2, sum.stages[sum.stages.length - 1].avgPressureMPa * (hexFill ? hexFill.cornerFactor : 1)], ...passes.map((q, i) => [sum.stages[i].inD / 2, sum.stages[i].diePressureMPa])].map(([q, pr]) => optimizeShrinkFit(q, pr)), shrink = dies.reduce((m, q) => (q.safetyRing < m.safetyRing ? q : m));
+    const dies = [[dieHeadBoreD / 2, sum.stages[sum.stages.length - 1].avgPressureMPa * (hexFill ? hexFill.cornerFactor : 1)], ...passes.map((q, i) => [sum.stages[i].inD / 2, sum.stages[i].diePressureMPa])].map(([q, pr]) => optimizeShrinkFit(q, pr, 0, part.ringRatio)), shrink = dies.reduce((m, q) => (q.safetyRing < m.safetyRing ? q : m));
     const punchClearanceMm = +clamp(dWire * 0.004, 0.02, 0.12).toFixed(3), ejectorPinD = +clamp(Math.min(tipD, dWire) * 0.55, 2, 40).toFixed(1), ejectorStrokeMm = +clamp(part.shankL * 0.85, 6, 150).toFixed(1);
 
     const violations = [];
@@ -462,17 +465,43 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
   }
   const shownSim = () => (sim && lastRes && getFT() && sim.key === getFT().keyOf(lastRes) ? sim : null);
   /* ---------------- do the limits hold with another wire and other rubbing? (robust-check.js) ---------------- */
-  const getRC = () => (typeof window !== 'undefined' ? window.RobustCheck : null); let check = null, checking = null, checkNote = '', give = {};
+  const getRC = () => (typeof window !== 'undefined' ? window.RobustCheck : null); const getPS = () => (typeof window !== 'undefined' ? window.PlanSearch : null); let check = null, checking = null, checkNote = '', give = {}, found = null, before = null;
   const checkKey = () => JSON.stringify([getFT().keyOf(lastRes), give]), shownCheck = () => (check && lastRes && getFT() && check.key === checkKey() ? check.gate : null);
   function stopCheck() { const me = checking; if (!me) return; checking = null; me.stop = true; for (const end of me.ends) end(); }
   async function runCheck() {
     const RC = getRC(), FT = getFT(), res = lastRes, job = FT.headJob(res); if (checking || job.why || !RC) return; const me = checking = { stop: false, ends: new Set(), say: {}, done: 0 }, key = checkKey(), had = shownSim(); check = null; checkNote = '';
-    const s = RC.spread(job, give), list = RC.cases(job, s, { length: res.best.lBlank, d: res.best.dWire }), want = { part: res.part, head: s.head }, out = []; render();
-    const tell = () => { if (checking !== me) return; const n = modal && modal.querySelector('#ptfCheckRun'); if (n) n.textContent = `${me.done} of ${list.length} cases done. ${Object.values(me.say).join(' · ')}`; };
-    const one = async (c, i) => { let end = null; try { let r; if (i === 0 && had && had.solver === 'Cadora' && had.after) r = had; else { const a = FT.apart(c.job, 'coarse', (q) => { me.say[c.id] = `${c.name}: ${q.blow}${q.after ? '' : ` ${(100 * q.way).toFixed(0)}%`}`; tell(); }); end = a.stop; me.ends.add(end); r = await a.result; } out[i] = { id: c.id, name: c.name, rows: RC.judge(r, c.job, want) }; if (i === 0 && r !== had && !me.stop && lastRes && FT.keyOf(lastRes) === r.key) { sim = r; simNote = ''; } } catch (e) { out[i] = { id: c.id, name: c.name, error: e && e.message ? e.message : String(e) }; } if (end) me.ends.delete(end); delete me.say[c.id]; me.done++; tell(); };
-    let next = 0; const line = async () => { while (next < list.length && !me.stop) { const i = next++; await one(list[i], i); } }, many = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)); await Promise.all(Array.from({ length: many }, line));
-    if (me.stop || checking !== me) return; checking = null; const undercut = res.part.undercut || [], slack = job.blows.filter((b) => b.slack).map((b) => `station ${b.station}: ${b.slack} mm of wire stand without a wall and may thicken; measure this first in the trial`);
-    check = { key, list: out, spread: s, gate: RC.gate(out, { cert: s.cert, left: origin ? origin.h.left : [], slack: [...slack, ...undercut.map((q) => `cut afterwards: ${q}`), ...(res.best.violations || []).map((q) => `rule: ${q}`)] }) }; render(); writeLoads(); writeStamp();
+    const s = RC.spread(job, give); found = null; render(); const out = await pressCases(me, res, null, () => `${me.done} of 5 cases done. `, had);
+    if (me.stop || checking !== me) return; checking = null; check = { key, list: out, spread: s, gate: gateOf(res, out, s) }; render(); writeLoads(); writeStamp();
+  }
+  const gateOf = (res, out, s) => { const undercut = res.part.undercut || [], slack = getFT().headJob(res).blows.filter((b) => b.slack).map((b) => `station ${b.station}: ${b.slack} mm of wire stand without a wall and may thicken; measure this first in the trial`); return getRC().gate(out, { cert: s.cert, left: origin ? origin.h.left : [], slack: [...slack, ...undercut.map((q) => `cut afterwards: ${q}`), ...(res.best.violations || []).map((q) => `rule: ${q}`)] }); };
+  /* presses cases of a plan, three at a time. ids: which of them, null for all. had: a result of the plan itself that is there already */
+  async function pressCases(me, res, ids, head, had = null) {
+    const RC = getRC(), FT = getFT(), job = FT.headJob(res), s = RC.spread(job, give), list = RC.cases(job, s, { length: res.best.lBlank, d: res.best.dWire }).filter((c) => !ids || ids.includes(c.id)), want = { part: res.part, head: s.head }, out = [];
+    const tell = () => { if (checking !== me) return; const n = modal && modal.querySelector('#ptfCheckRun'); if (n) n.textContent = `${head()}${Object.values(me.say).join(' · ')}`; };
+    const one = async (c, i) => { let end = null; try { let r; if (c.id === 'plan' && had && had.solver === 'Cadora' && had.after) r = had; else { const a = FT.apart(c.job, 'coarse', (q) => { me.say[c.id] = `${c.name}: ${q.blow}${q.after ? '' : ` ${(100 * q.way).toFixed(0)}%`}`; tell(); }); end = a.stop; me.ends.add(end); r = await a.result; } out[i] = { id: c.id, name: c.name, rows: RC.judge(r, c.job, want) }; if (c.id === 'plan' && r !== had && !me.stop) { me.plan = r; if (lastRes && FT.keyOf(lastRes) === r.key) { sim = r; simNote = ''; } } } catch (e) { out[i] = { id: c.id, name: c.name, error: e && e.message ? e.message : String(e) }; } if (end) me.ends.delete(end); delete me.say[c.id]; me.done++; tell(); };
+    let next = 0; const line = async () => { while (next < list.length && !me.stop) { const i = next++; await one(list[i], i); } }, many = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)); tell(); await Promise.all(Array.from({ length: many }, line));
+    return out;
+  }
+  /* looks for a plan that holds (plan-search.js). The plan on the screen stays until the user takes the one that was found */
+  async function runFind() {
+    const PS = getPS(), FT = getFT(), res = lastRes, job = FT.headJob(res); if (checking || job.why || !PS) return; const me = checking = { find: true, stop: false, ends: new Set(), say: {}, done: 0 }, s = getRC().spread(job, give); const start = chosen ? { ...res.part, wireD: res.best.dWire } : res.part; let round = 1; found = null; checkNote = ''; render();
+    const key = checkKey(), press = async (p, ids) => { if (me.stop) throw new Error('cancelled'); me.done = 0; const l = await pressCases(me, optimizeForging(p), ids, () => `Plan ${round}: ${me.done} of ${ids.length} cases done. `); if (me.stop) throw new Error('cancelled'); return l; };
+    let r; try { r = await PS.search(start, press, { mu: s.mu[1], ownWire: Boolean(part.wireD), say: (n, log) => { round = n; me.log = log.slice(); const ol = modal && modal.querySelector('#ptfFindLog'); if (ol) { ol.innerHTML = ''; for (const q of log) ol.appendChild(el('li', {}, q.said.join('; '))); } } }); } catch (e) { if (me.stop || checking !== me) return; checking = null; checkNote = `The search failed: ${e && e.message ? e.message : e}`; render(); return; }
+    if (me.stop || checking !== me) return; checking = null; const plan = optimizeForging(r.part), spread = getRC().spread(FT.headJob(plan), give); found = { ...r, key, same: PS.keyOf(r.part) === PS.keyOf(start), sim: me.plan && me.plan.key === FT.keyOf(plan) ? me.plan : null, spread, gate: gateOf(plan, r.cases, spread), plan }; render();
+  }
+  function takeFound() { const f = found; if (!f || checking) return; before = { ...part }; part = { ...part }; for (const k of getPS().KEYS) { if (f.part[k] === undefined) delete part[k]; else part[k] = f.part[k]; } found = null; chosen = 0; lastRes = optimizeForging(part); check = { key: checkKey(), list: f.cases, spread: f.spread, gate: f.gate }; if (f.sim) { sim = f.sim; simNote = ''; } render(); }
+  /* what the search changed and no field shows */
+  const special = (p) => [p.headPocket && 'head in a pocket of the punch', p.splitInsert && 'hexagon insert split at the bottom', p.moreMetal !== undefined && `metal in the head ${p.moreMetal > 0 ? '+' : ''}${p.moreMetal} % over its net volume`, p.ringRatio && `outer diameter of the rings ${p.ringRatio} times the insert`, ...Object.entries(p.fitMore || {}).map(([k, v]) => `interference of the ${{ extrude: 'extrusion die', cone: 'cone punch', finish: 'finish punch', heading: 'heading die' }[k]} ${Math.round(100 * v)} % of the rule`)].filter(Boolean);
+  function findPart() {
+    const f = found && found.key === checkKey() ? found : null, l = special(part), log = checking && checking.find ? checking.log || [] : f ? f.log : [];
+    return [
+      l.length ? el('div', { id: 'ptfSpecial', class: 'fs-row', style: 'flex-wrap:wrap;margin:4px 0;' }, [el('span', {}, `Set by the search: ${l.join('; ')}.`), el('button', { id: 'ptfRules', disabled: Boolean(checking), onclick: () => { part = { ...part }; for (const k of ['headPocket', 'splitInsert', 'moreMetal', 'ringRatio', 'fitMore', 'edgeR']) delete part[k]; render(); writeStamp(); } }, 'Back to the rules')]) : null,
+      before && !checking ? el('div', { class: 'fs-row' }, [el('button', { id: 'ptfBefore', onclick: () => { part = before; before = null; render(); writeStamp(); } }, 'Back to my plan before the search')]) : null,
+      checking && checking.find ? el('div', { class: 'fs-card-d' }, 'Each plan is pressed, and what did not hold decides the next change. Changed so far:') : null,
+      f ? el('div', { id: 'ptfFound', class: `fs-banner ${f.held ? 'pass' : 'risk'}`, style: 'padding:6px 8px;margin:6px 0;font-weight:600;' }, f.held ? (f.same ? 'This plan holds in all five cases. Nothing has to be changed.' : 'Found: a plan whose limits hold in all five cases, by calculation. Not proven on the press.') : f.same ? 'No change that Cadora knows makes this plan hold. It needs closer tolerances of wire and cut length, softer wire, another material, a wider tolerance or another shape of the part.' : 'No plan was found that holds in every case. This is the best of those that were pressed; what still stands against it is listed below.') : null,
+      log.length || (checking && checking.find) ? el('ol', { id: 'ptfFindLog', class: 'fs-checks', style: 'margin:2px 0;' }, log.map((q) => el('li', {}, q.said.join('; ')))) : null,
+      f && !f.held ? el('ul', { id: 'ptfFoundLeft', class: 'fs-checks', style: 'margin:2px 0;' }, f.gate.rows.filter((r) => r.state === 'RISK' || r.state === 'OPEN').map((r) => el('li', {}, `${r.at ? `Station ${r.at}, ` : ''}${r.what}: ${r.has}${r.of ? `, limit ${r.of}` : ''} (${r.from.toLowerCase()})`))) : null,
+      f && !f.same ? el('div', { class: 'fs-row' }, [el('button', { id: 'ptfFindUse', class: 'fs-pri', onclick: takeFound }, 'Use this plan'), el('span', {}, `Wire Ø${f.plan.best.dWire} × ${f.plan.best.lBlank} mm, ${f.plan.best.stations} stations`)]) : null];
   }
   /* the answer into the sheets that are drawn already */
   function writeStamp() {
@@ -487,7 +516,8 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       el('div', { class: 'fs-card-d' }, 'Presses the same tools five times: as planned, and with the hardest and the softest wire, the most and the least rubbing and metal. The worst of all counts.'),
       el('div', { class: 'fs-row', style: 'flex-wrap:wrap;margin:6px 0;' }, [put('ptfCk_rmFrom', 'Wire certificate, tensile from ', 'Lowest tensile strength in the certificates of your wire, MPa', n(Math.round(s.tensile[0]))), put('ptfCk_rmTo', 'to MPa ', 'Highest tensile strength in the certificates of your wire', n(Math.round(s.tensile[1]))), put('ptfCk_muFrom', 'Friction from ', 'Least rubbing that you expect', n(s.mu[0])), put('ptfCk_muTo', 'to ', 'Most rubbing that you expect: worn coating, little oil', n(s.mu[1])), put('ptfCk_dD', 'Wire Ø ± ', 'Tolerance of the wire, mm', n(s.dD)), put('ptfCk_dL', 'Cut length ± ', 'Tolerance of the cut piece, mm', n(s.dL)), put('ptfCk_head', 'Head Ø ± ', 'Tolerance from the drawing of the part, mm. Empty: general tolerance, middle class', n(s.head))]),
       s.odd ? el('div', { class: 'fs-banner risk', style: 'padding:4px 8px;' }, 'The tensile strength does not fit this material. Enter both values in MPa, the lower one first, or choose the right material.') : null,
-      el('div', { class: 'fs-row' }, [checking ? el('button', { id: 'ptfCheckStop', onclick: () => { stopCheck(); checkNote = 'The check was cancelled.'; render(); } }, 'Cancel') : el('button', { id: 'ptfCheckGo', class: 'fs-pri', onclick: runCheck }, 'Check the limits'), el('span', { id: 'ptfCheckRun' }, checking ? 'Starting...' : check && !g ? 'Something was changed: check again.' : checkNote || (g ? '' : 'Takes some minutes. Until then the sheets say NOT RELEASED.'))]),
+      el('div', { class: 'fs-row' }, [checking ? el('button', { id: 'ptfCheckStop', onclick: () => { const q = checking && checking.find; stopCheck(); checkNote = q ? 'The search was cancelled.' : 'The check was cancelled.'; render(); } }, 'Cancel') : el('button', { id: 'ptfCheckGo', class: 'fs-pri', onclick: runCheck }, 'Check the limits'), !checking && getPS() ? el('button', { id: 'ptfFind', title: 'Changes wire, extrusion steps, metal, inserts and rings, presses every new plan and stops when all limits hold. The part itself is never changed. Takes several minutes', onclick: runFind }, 'Find a plan that holds') : null, el('span', { id: 'ptfCheckRun' }, checking ? 'Starting...' : check && !g ? 'Something was changed: check again.' : checkNote || (g ? '' : 'Takes some minutes. Until then the sheets say NOT RELEASED.'))]),
+      ...findPart(),
       ...(g ? [el('div', { id: 'ptfCheckSays', class: `fs-banner ${g.ready ? 'pass' : 'risk'}`, style: 'padding:6px 8px;margin:6px 0;font-weight:600;' }, g.ready ? 'READY FOR A TRIAL by calculation: all limits hold in all five cases. Not proven on the press.' : `NOT RELEASED: ${g.reasons.length} point(s) open. Do not make these tools yet.`),
         ...list('What stands against it', g.reasons), ...list('To watch in the trial', g.notes), el('div', { class: 'fs-lbl', style: 'margin-top:6px;' }, 'The worst case of every limit'),
         el('div', { style: 'overflow-x:auto;' }, [el('table', { id: 'ptfCheckTable', style: 'border-collapse:collapse;width:100%;background:#fff;color:#111;' }, [el('tr', {}, ['', 'Station', 'What', 'Worst', 'Limit', 'In which case'].map((t) => el('th', { style: td }, t))), ...g.rows.map((r) => el('tr', {}, [el('td', { style: td }, [badge(r.state || 'PASS')]), ...[r.at, r.what, r.has, r.of, r.from].map((t) => el('td', { style: td }, String(t || '')))]))])])] : []),
@@ -690,7 +720,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
   function refuse(why) { trouble = why; render(); }
   /* a part that was read (auto-stage.js) */
   function take(r) {
-    stopCheck(); check = null; checkNote = ''; give = {}; if (run) stopRun(); part = { ...sanitizePart(DEFAULT_PART), recess: null, outline: null, ...r.h.part, name: r.name || 'Forged Part', thread: r.thread.name || '', threadL: 0, matKey: r.material || part.matKey, maxPressKN: part.maxPressKN, friction: part.friction, processMode: r.warm ? 'warm' : 'closed', tempC: r.warm || 20, reviewNote: '' };
+    stopCheck(); check = null; checkNote = ''; give = {}; found = null; before = null; if (run) stopRun(); part = { ...sanitizePart(DEFAULT_PART), recess: null, outline: null, ...r.h.part, name: r.name || 'Forged Part', thread: r.thread.name || '', threadL: 0, matKey: r.material || part.matKey, maxPressKN: part.maxPressKN, friction: part.friction, processMode: r.warm ? 'warm' : 'closed', tempC: r.warm || 20, reviewNote: '' };
     origin = r; made = null; chosen = r.catalog ? pressable(part) : 0; sim = null; simNote = trouble = ''; openModal(); if (auto) makeAll();
   }
   /* the best wire whose blows can also be calculated: 0 = the best score itself */
