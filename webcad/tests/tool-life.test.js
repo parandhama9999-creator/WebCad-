@@ -17,7 +17,7 @@ ok('nonsense is not learnt', L.learn([null, {}, { eq: -1, crackedAfter: 5 }, { w
 { const t = { name: 'Finish punch', kind: 'finish', cycle: { top: 1900, low: 0 }, slide: { work: 4000, at: [6, 3] } }, a = L.told(t, null).map((q) => q[1]).join(' '); ok('the page gives a band and names its source', /between .* and .* blows/.test(a) && /strength tests of carbide/.test(a) && /factor from the literature/.test(a), a); ok('a note asks for a record', /only a wide band, not a promise/.test(L.note(null))); }
 
 /* materials */
-const more = FM.billetKeys().filter((k) => FM.DB[k].use); ok('59 aerospace and automotive alloys more', more.length === 59, more.length);
+const more = FM.billetKeys().filter((k) => FM.DB[k].use); ok('60 aerospace and automotive alloys more', more.length === 60, more.length);
 ok('none of them is called published', more.every((k) => !FM.DB[k].published)); ok('every curve has the tensile strength of its row', more.every((k) => { const m = FM.DB[k]; return Math.abs((m.K * Math.pow(m.n / Math.E, m.n)) / m.uts - 1) < 0.01; }));
 ok('every value a calculation needs is a number', more.every((k) => { const r = FM.flowRow(k); return ['E', 'nu', 'K', 'n', 'density', 'cp', 'k', 'alpha', 'yieldMPa', 'A', 'B', 'jcn', 'C', 'm', 'Tm', 'Ccrit', 'hv'].every((q) => Number.isFinite(r[q]) && r[q] > 0); }));
 for (const [t, k] of [['MATL: 17-4 PH', 'SS174PH'], ['ALLOY 625', 'N06625'], ['WASPALOY', 'N07001'], ['MP35N', 'R30035'], ['23MnB4', '23MnB4'], ['MAT 34CrMo4', '34CrMo4'], ['SCM435', 'SCM435'], ['7075-T6', 'Al7075T6'], ['Ti-45Nb', 'Ti45Nb'], ['TI-6AL-4V', 'Ti6Al4V'], ['A286', 'A286']]) ok(`read from a drawing: ${t}`, AS.materialIn([t]) === k, AS.materialIn([t]));

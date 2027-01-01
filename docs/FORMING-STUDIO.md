@@ -101,6 +101,20 @@ The records hold for the same carbide, surface, coating and lubricant. A crack a
   - It stops and says why when a change of shape is too large, or a tool detail is finer than the bricks. The bricks refuse a workpiece with a hole.
   - Under `Calculation` choose `Tet 3D` for a ring, a cup or any other closed solid, and for large changes of shape: the body is divided anew on the way. Quick takes one to several minutes, fine 10 minutes and more. When a punch goes deep the load curve jumps: read its middle.
 
+### A sliding punch or a floating die on a spring
+
+One drawn tool may slide along Z on a spring while the rest moves as usual. It needs `Tet 3D`.
+
+  1. Draw the workpiece, the pin (the punch), the die and, as a solid of its own, the sleeve round the pin. Leave 0.02 to 0.05 mm clearance between pin and sleeve. Draw the sleeve open, its face some millimetres above the die.
+  2. Page `Dies`: give the sleeve the role `Sliding Tool (spring)`.
+  3. Page `3D Preview`: choose how it is pushed.
+     - *Sleeve: the spring pushes it down, it goes with the punch* (sliding punch). The sleeve meets the die first, then the pin drives the metal into it.
+     - *Floating die: the spring holds it up from below.* It comes down with the metal and needs its travel.
+  4. Type the preload in N and the spring rate in N/mm (0 for a gas spring), and the travel in mm if it is limited. Press `Press it`.
+  5. Read the lines below the load: whether the sleeve stays on the die, by how much it opens, how hard the metal pushes it and what spring holds it with 20 % reserve. A sleeve that opens lets metal out as flash: take the stronger spring and press again.
+
+  The load curve of a sliding punch holds the force of the spring, because the press has to give it too. Only one tool can slide. The stress in the sliding tool is not calculated.
+
 ### Stress in the tools, spring back, folds
 
 After the last blow completes, Cadora solves elastic tool stresses and post-forming defects:

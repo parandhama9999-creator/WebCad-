@@ -42,7 +42,7 @@ eq('buckling', [[1, 2], [1, 3], [1, 5], [2, 3.6], [2, 4.6], [2, 10], [3, 4], [3,
 
 /* material rows agree with themselves and with the other two lists */
 for (const [k, m] of Object.entries(FS.MATERIALS)) { if (m.uts) { near(`${k}: tensile strength of the curve`, m.K * (m.n / Math.E) ** m.n, m.uts, 0.2); say(m.yieldMPa < m.uts, `${k}: yield below tensile strength`, ''); } for (const [n, o] of [['solver', FD.ELASTIC_PROPS[k]], ['database', FM.DB[k]]]) eq(`${k}: same curve in the ${n} list`, [o.K, o.n], [m.K, m.n]); eq(`${k}: same yield for the solver`, FD.ELASTIC_PROPS[k].yieldMPa, m.yieldMPa); }
-eq('the tensile strength is given for these', Object.values(FS.MATERIALS).filter((m) => m.uts).length, 73);
+eq('the tensile strength is given for these', Object.values(FS.MATERIALS).filter((m) => m.uts).length, 74);
 
 /* the material that is picked is the material that is calculated: with the same n the load goes with K, and no two materials share a load */
 const load = (matKey) => FS.calcMultiStage({ ...FS.defaultProject('heading'), matKey }).stages[0].peakForceKN, loads = Object.keys(FS.MATERIALS).map(load);
@@ -66,7 +66,7 @@ eq('a certificate that cannot be is refused', [{ rm: 300, rp: 310 }, { rp: 200 }
   const key = () => js('forming-checks.js').stageKey({ d0: 10, matKey: 'OWN' }), k1 = key(); FS.sanitizeProject(as({ K: 901, n: 0.3 })); eq('a solved stage no longer counts when the own material changes', key() === k1, false);
   eq('the report names it and says where it comes from', /Own: Bar 7/.test(FS.reportCSV(as({ how: 'strengths' }))) && /up to 30 % higher/.test(FS.reportCSV(as({ how: 'strengths' }))), true);
   FS.sanitizeProject(as({ name: '<img src=x onerror=alert(1)>' })); eq('no markup in the name', /[<>]/.test(FM.DB.OWN.name), false);
-  eq('nonsense is not taken', [FS.sanitizeProject(as({ K: -5 })).matKey, FM.DB.OWN], ['C1018', undefined]); eq('the list has no own material now', FM.billetKeys().length, 109); }
+  eq('nonsense is not taken', [FS.sanitizeProject(as({ K: -5 })).matKey, FM.DB.OWN], ['C1018', undefined]); eq('the list has no own material now', FM.billetKeys().length, 110); }
 
 /* solver files */
 const deck = (o) => FD.buildAxisymDeck({ d0: 10, l0: 15, matKey: 'C1018', reduction: 0.4, ...o });

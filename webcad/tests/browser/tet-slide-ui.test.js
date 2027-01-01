@@ -1,0 +1,30 @@
+// Copyright (C) 2026 Parandama. All Rights Reserved. Commercial software — see LICENSE.
+/* Forming Studio in the real app: a sleeve on a spring beside a pin. The inputs come with the role, what is missing is asked for, and the card says whether the sleeve stays shut.
+ * Run with: node webcad/tests/browser/tet-slide-ui.test.js */
+'use strict';
+const { chromium } = require('playwright'); const fs = require('fs'); const path = require('path');
+const ROOT = path.join(__dirname, '..', '..'), MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' };
+let fails = 0; const ok = (n, c, d = '') => { console.log(`${c ? 'PASS' : 'FAIL'} ${n}${d ? `  (${d})` : ''}`); if (!c) fails++; };
+(async () => {
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] }), page = await b.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: process.env.SHOT ? 2 : 1 }), errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  await page.route('http://webcad.test/**', (r) => { const p = path.join(ROOT, decodeURIComponent(new URL(r.request().url()).pathname)); return fs.existsSync(p) ? r.fulfill({ contentType: MIME[path.extname(p)] || 'application/octet-stream', body: fs.readFileSync(p) }) : r.fulfill({ status: 404, body: '' }); });
+  await page.goto('http://webcad.test/index.html'); await page.waitForFunction(() => window.WebCAD && window.FormingStudio && typeof Commands !== 'undefined' && !!Commands.defs.FORMINGSTUDIO, null, { timeout: 60000 });
+  const go = async (t) => { await page.click(`#fsNav button:has-text("${t}")`); await page.waitForTimeout(120); }, text = (s) => page.locator(s).innerText(), set = async (s, v) => { await page.fill(s, String(v)); await page.dispatchEvent(s, 'change'); }, press = async () => { await page.click('#fsPressRun'); await page.waitForSelector('#fsPressRun', { timeout: 240000 }); await page.waitForFunction(() => document.querySelector('#fsPressRun') && (document.querySelector('#fsPressErr') || document.querySelector('#fsPressOut')), null, { timeout: 240000 }); };
+  /* wire 4.5 x 16, die plate, pin in a sleeve whose face stands 2 above the die, with a cone from 7.6 to 4.56 over 9 */
+  await page.evaluate(() => { for (const t of ['CYLINDER', '0,0,0', '2.25', '16', 'CYLINDER', '0,0,-8', '13', '8', 'CYLINDER', '0,0,16.01', '2.26', '24', 'CYLINDER', '0,0,2', '10', '26', 'CYLINDER', '0,0,1', '2.28', '30', 'CONE', '0,0,2', '3.8', '22.5']) WebCAD.submit(t); }); await page.waitForTimeout(300);
+  await page.evaluate(() => { window.__s = WebCAD.doc.entities.filter((e) => e.type === 'solid').map((e) => e.id); WebCAD.submit('SUBTRACT'); WebCAD._int.step([window.__s[3]]); }); await page.waitForTimeout(100); await page.evaluate(() => WebCAD._int.step([window.__s[4], window.__s[5]])); await page.waitForFunction(() => WebCAD.doc.entities.filter((e) => e.type === 'solid').length === 4, null, { timeout: 20000 });
+  await page.evaluate(() => WebCAD.submit('FORMINGSTUDIO')); await page.waitForSelector('#formingModal'); await go('Dies'); await page.click('#fsMain button:has-text("Import 3D Solids")'); await page.waitForTimeout(200);
+  const roles = ['Workpiece / Billet', 'Lower Die Insert', 'Upper Punch', 'Sliding Tool (spring)'];
+  for (let i = 0; i < 4; i++) await page.evaluate(([n, role]) => { const s = [...document.querySelectorAll('#fsMain select')].filter((q) => [...q.options].some((o) => o.value === 'Workpiece / Billet'))[n]; s.value = role; s.dispatchEvent(new Event('change')); }, [i, roles[i]]);
+  await go('3D Preview'); ok('the spring is asked for when a solid slides', (await page.locator('#fsPressPre').count()) === 1 && (await page.locator('#fsPressRate').count()) === 1 && (await page.locator('#fsPressTravel').count()) === 1); ok('no word of meshes in the card', !/mesh/i.test(await text('#fsPress')));
+  await page.selectOption('#fsPressTools', 'none'); await set('#fsPressStroke', 3); await press(); ok('the bricks say: choose Tet 3D', /needs Tet 3D/.test(await text('#fsPressErr')));
+  await page.selectOption('#fsPressSize', 'tet'); await press(); ok('a missing preload is asked for', /preload of the spring/.test(await text('#fsPressErr')));
+  await set('#fsPressPre', 4000); await set('#fsPressRate', 100); await press(); const good = (await page.locator('#fsPressSlide').count()) ? await text('#fsPressSlide') : await text('#fsPressErr'); ok('a strong spring: the sleeve stays on the die', /PASS · Sliding tool: it stays on the die/.test(good), good.replace(/\n/g, ' | '));
+  if (process.env.SHOT) await page.locator('#fsPress').screenshot({ path: `${process.env.SHOT}-good.png` });
+  /* the other answers: the pressing behind them is checked in tet-slide.test.js */
+  const words = (q) => page.evaluate((q) => SolidPressCard.slideLines({ slide: { travel: 9, block: '', under: 2, closed: true, opened: 0, mostKN: 0, rateNmm: 10, ...q } }).map((l) => l.join(' · ')).join(' | '), q);
+  const bad = await words({ down: true, preloadN: 150, opened: 0.58, mostKN: 0.18, curve: [[2, 2, 0.15, 0], [5, 1.4, 0.18, 0.18]] }); ok('a sleeve that opens: how far, and a stronger spring', /RISK · Sliding tool: the metal lifts it off the die by 0\.58 mm.*Try a preload of 300 N/.test(bad), bad);
+  const near = await words({ down: true, preloadN: 1000, mostKN: 1, curve: [[1, 1, 1, 1], [2, 2, 1, 0.2], [5, 2, 1.03, 1]] }); ok('too little reserve: the preload that gives it', /WARN .*little reserve.*preload of 1200 N/.test(near), near);
+  const stop = await words({ down: false, preloadN: 500, travel: 3, block: 'bed', curve: [[5, 3, 0.53, 0.9]] }); ok('a floating die on its stop', /takes it down by 3\.00 mm/.test(stop) && /WARN · Sliding tool: it stands on its lower stop/.test(stop), stop);
+  ok('no error in the page', !errs.length, errs.join(' | ')); await b.close(); console.log(fails ? `${fails} FAILED` : 'tet-slide-ui: all passed'); process.exit(fails ? 1 : 0);
+})().catch((e) => { console.log('FAIL', e.stack); process.exit(1); });

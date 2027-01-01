@@ -95,6 +95,7 @@ const FeaMaterials = (() => {
     ['S45500', 'Stainless', 'Stainless S45500 (annealed)', 790, 1000, 0.04, 200, 7.78, 18, 460, 10.6, 1420, 0.4, 13, 'Aero'],
     ['SS347', 'Stainless', 'Stainless 347 (annealed)', 240, 620, 0.42, 193, 8.00, 16.1, 500, 16.6, 1398, 0.62, 4.6, 'Aero'],
     ['SS305', 'Stainless', 'Stainless 305 (CHQ)', 230, 580, 0.41, 193, 8.00, 16.3, 500, 17.3, 1400, 0.72, 3.8, 'Aero'],
+    ['SS204Cu', 'Stainless', 'Stainless 204Cu, S20430 (CHQ)', 330, 650, 0.36, 200, 7.80, 15, 500, 17.2, 1400, 0.65, 2.9, 'Auto'],
     ['SS384', 'Stainless', 'Stainless 384 (CHQ)', 210, 510, 0.38, 193, 8.00, 16.2, 500, 17.3, 1400, 0.76, 4.4, 'Auto'],
     ['SS431', 'Stainless', 'Stainless 431 (annealed)', 655, 860, 0.09, 200, 7.80, 20.2, 460, 10.2, 1427, 0.4, 3.9, 'Aero'],
     ['S21800', 'Stainless', 'Stainless S21800 (annealed)', 415, 710, 0.34, 180, 7.62, 15, 500, 15.8, 1375, 0.5, 9, 'Aero'],

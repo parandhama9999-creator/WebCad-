@@ -28,7 +28,7 @@ const FormingStudio = (() => {
   /* the user's own material can come, change and go; it is saved with the study (ownMat) */
   Object.defineProperty(MATERIALS, 'OWN', { enumerable: false, get: () => (Mats.DB.OWN ? Mats.flowRow('OWN') : undefined) });
   const matKeys = () => (Mats.DB.OWN ? ['OWN', ...MAT_KEYS] : MAT_KEYS);
-  const TOOLING_ROLES = ['Upper Punch', 'Lower Die Insert', 'Shrink Ring', 'Ejector Pin', 'Workpiece / Billet', 'Unassigned'];
+  const TOOLING_ROLES = ['Upper Punch', 'Lower Die Insert', 'Sliding Tool (spring)', 'Shrink Ring', 'Ejector Pin', 'Workpiece / Billet', 'Unassigned'];
 
   const TEMPLATES = {
     heading: {
@@ -87,6 +87,7 @@ const FormingStudio = (() => {
       dExit: clamp(num(s.dExit, 8), 1, 500),
       pushFrac: clamp(num(s.pushFrac, 0.5), 0.05, 1),
       ...(s.wire == null || s.wire === '' ? {} : { wire: clamp(num(s.wire, 0), 0, 1500) }),
+      ...(num(s.dieAngle, 0) > 0 ? { dieAngle: clamp(num(s.dieAngle, 15), 3, 60) } : {}), ...(num(s.dieLand, 0) > 0 ? { dieLand: clamp(num(s.dieLand, 1), 0.05, 100) } : {}),
       anneal: s.anneal === true,
       friction: clamp(num(s.friction, 0.10), 0.0, 0.50),
       pressType,
@@ -199,9 +200,10 @@ const FormingStudio = (() => {
    * cone and on the land, bending in and out. long: length of the wire that is held in the die (needed above 25 % reduction, or it would thicken before it goes
    * in). It fills the bore after a strain of about 0.01 and rubs on all of its length, so the pressure grows with exp(4 mu L / D) (slab method). long = 0: a free
    * wire that touches the cone and the land only. Compared with the own solver: see tests/part-to-forge.test.js */
-  function wirePressure(mat, mu, from, to, long, eps0 = 0) {
+  function wirePressure(mat, mu, from, to, long, eps0 = 0, die = {}) {
+    const slope = Math.tan((clamp(num(die.angle, 15), 3, 60) * Math.PI) / 180), land = num(die.land, 0) > 0 ? num(die.land, 0) / to : 0.15;      // a steeper cone rubs less and shears the metal more
     const eps = 2 * Math.log(from / to), up = (e) => (mat.K * Math.pow(e, 1 + mat.n)) / (1 + mat.n), mean = (up(eps0 + eps) - up(eps0)) / eps;
-    const out = mean * (eps * (1 + mu / Math.tan((15 * Math.PI) / 180)) + 0.2) + 0.6 * mu * mat.K * Math.pow(eps0 + eps, mat.n), first = mat.K * Math.pow(eps0 + 0.01, mat.n);
+    const out = mean * (eps * (1 + mu / slope) + (0.2 * slope) / Math.tan(Math.PI / 12)) + 4 * land * mu * mat.K * Math.pow(eps0 + eps, mat.n), first = mat.K * Math.pow(eps0 + 0.01, mat.n);
     return out <= first || !(long > 0) ? out : first + (out - first) * Math.exp(Math.min(20, (4 * mu * long) / from));
   }
 
@@ -246,7 +248,7 @@ const FormingStudio = (() => {
       const headLen = l0 - travelMm;
       const shankLen = travelMm * (area0 / area1);
       /* wire: cold wire instead of a billet in a container, with the length of it that rubs (0: free) */
-      const wire = p.wire != null && tempC <= 100, held = wire ? Math.max(0, num(p.wire, 0)) : 0, pressure = (L) => (wire ? wirePressure(mat, mu, d0, d1, held > 0 ? Math.max(1e-3, held - (l0 - L)) : 0, eps0) : ramPressure(yMean, epsFull, mu, L, d0));
+      const wire = p.wire != null && tempC <= 100, held = wire ? Math.max(0, num(p.wire, 0)) : 0, pressure = (L) => (wire ? wirePressure(mat, mu, d0, d1, held > 0 ? Math.max(1e-3, held - (l0 - L)) : 0, eps0, { angle: p.dieAngle, land: p.dieLand }) : ramPressure(yMean, epsFull, mu, L, d0));
       const ram = pressure(headLen);
       const forceKN = ((ram * area0) / 1000) * Math.min(1, f / 0.04);
       let workKJ = 0;
@@ -334,7 +336,7 @@ const FormingStudio = (() => {
         reduction: st.reduction,
         dExit: extrude ? Math.min(st.dExit, seg.d * 0.98) : seg.d,
         pushFrac: st.pushFrac,
-        wire: st.wire,
+        wire: st.wire, dieAngle: st.dieAngle, dieLand: st.dieLand,
         friction: st.friction,
       };
       const kCal = Number.isFinite(proj.kFactor) && proj.kFactor > 0 ? proj.kFactor : 1.0;

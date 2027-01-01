@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.2.204
+**Sliding punch and floating die on a spring.**
+
+- **Forming Studio, `Press any shape in 3D`:** one drawn tool can now slide on a spring. Give it the role `Sliding Tool (spring)`, choose sleeve (pushed down with the punch) or floating die (held up from below), and type preload, spring rate and travel. It moves in the calculation as the forces tell it. Needs `Tet 3D`.
+- **Warnings:** when the metal lifts the sleeve off the die, by how much, and which preload would hold it; when a floating die stands on its stop; when the travel is used up.
+- **Auto Stages and `PARTTOFORGE`:** new choice *sliding cone punch (spring)* for the first cone blow. A sleeve holds the wire on the die while a pin drives it in, so that a long free wire bends less easily. The report names preload, rate and way of the spring, and the stress of the sleeve. The sheets show sleeve, pin and spring with their sizes.
+- One sliding tool at a time. In the Forming Studio the stress in the sliding tool itself is not calculated. Calculated, not proven on a press.
+
+**Open and trap extrusion, by name and by choice.**
+
+- **New choice `Extrusion`** in Auto Stages and `PARTTOFORGE`: *Automatic* (trap above 25 % reduction of area, as before), *Open extrusion* (up to three smaller steps) or *Trap extrusion* (the whole wire held in the die). Tools, sheets and report now name the kind. Open extrusion with too large a reduction is refused as a risk.
+- **Your own extrusion die:** half angle, land, relief, radius from the bore to the cone and from the cone to the land. Empty fields are chosen by Cadora. The drawing, the calculation of the press and the stress in the die use the same outline. Until now the die was calculated and drawn without radii, so loads and stresses differ a little from before.
+- **Own wire diameter** and **number of extrusion steps** (1 to 3) can be given too.
+- **New material:** Stainless 204Cu (S20430), with typical values that are not confirmed by a published curve. Type the values of your certificate for a decision.
+- **New tool drawing:** the extrusion punch, with diameter, clearance in the bore, working length, head and radii. After the calculation its pressure is compared with 2200 MPa for high speed steel, and bending is checked, by formula.
+- **Corrected:** the press layout called the tool of a first heading blow without a cone an extrusion punch. It is a flat punch now.
+- **Corrected:** the hardness of the pressed head was always that of steel 1018, whatever material was chosen. It now follows the material.
+- **Corrected:** the die of a second trapped extrusion had no room for the thick end of the wire. It now has a wider bore above, and the window says how much wire stands there without a wall and may thicken.
+
 ## v1.2.203
 **Choose a head, and the rest runs by itself: twenty kinds of screws, bolts and rivets for cars and aircraft.**
 

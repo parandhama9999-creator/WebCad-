@@ -97,16 +97,36 @@ const ForgeTools = (() => {
   const punchOf = (q) => (q.punch ? () => [[q.outer, 0], ...q.punch] : Head().headPunch(q)), dieOf = (q) => (q.die ? [...q.die, [q.outer, q.seat]] : null);
 
   /* up to this area reduction the wire may stand free in front of the die; above it would thicken before it goes in, so the whole length is held */
-  const OPEN = 0.25, same = (segs, d) => segs.filter((g) => Math.abs(g.d - d) < 0.02 * d).reduce((m, g) => m + g.l, 0);      // length of the pieces with this diameter
+  /* wire that the cone of the die takes up, as a length of the thicker piece */
+  const above = (a, b, w) => ((a - b) / 2 / Math.tan(rad(w))) * ((a * a + a * b + b * b) / 3 - b * b) / (a * a - b * b);
+  /* corner p of an outline with a radius, as points from the side of a to the side of c. room: the most that the radius may take of each side */
+  function arc(a, p, c, R, room = Infinity, n = 6) {
+    const u = [a[0] - p[0], a[1] - p[1]], v = [c[0] - p[0], c[1] - p[1]], lu = Math.hypot(...u), lv = Math.hypot(...v), cos = (u[0] * v[0] + u[1] * v[1]) / lu / lv, w = Math.acos(Math.max(-1, Math.min(1, cos))) / 2; if (!(R > 0) || w > 1.5707) return [p];
+    const t = Math.min(R / Math.tan(w), 0.9 * lu, 0.9 * lv, room), r = t * Math.tan(w), m = [u[0] / lu + v[0] / lv, u[1] / lu + v[1] / lv], lm = Math.hypot(...m), C = [p[0] + (m[0] / lm) * (r / Math.sin(w)), p[1] + (m[1] / lm) * (r / Math.sin(w))], A = [p[0] + (u[0] / lu) * t, p[1] + (u[1] / lu) * t], E = [p[0] + (v[0] / lv) * t, p[1] + (v[1] / lv) * t], a0 = Math.atan2(A[1] - C[1], A[0] - C[0]); let d = Math.atan2(E[1] - C[1], E[0] - C[0]) - a0; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI;
+    return Array.from({ length: n + 1 }, (_, i) => [C[0] + r * Math.cos(a0 + (d * i) / n), C[1] + r * Math.sin(a0 + (d * i) / n)]);
+  }
+  /* radii of an extrusion die that fit on its cone and its land: the smaller of what is wanted and what has room */
+  function radii(bore, exit, angle, land, R, r) { const cone = (bore - exit) / 2 / Math.sin(rad(angle)), k = Math.tan(rad(angle) / 2), b = Math.min(r, (0.5 * land) / k, (0.4 * cone) / k); return [Math.max(0.05, Math.min(R, (0.9 * cone) / k - b)), Math.max(0.05, b)]; }
+  /* PUSH: pressure that a punch of high speed steel usually bears, MPa */
+  const PUSH = 2200, same = (segs, d) => segs.filter((g) => Math.abs(g.d - d) < 0.02 * d).reduce((m, g) => m + g.l, 0);      // length of the pieces with this diameter
   const room = (g) => (g.rolled ? 0.01 : 0.05);      // the shank fills the bore in the blow: where a thread is rolled later the bore must not make it thicker
   function tools(res) {
     const c = res.best, part = res.part, fit = (r, p, least) => PTF().optimizeShrinkFit(r, p, least), out = [], S = c.stages;
     S.forEach((s, i) => {
       if (s.kind === 'extrude') {
-        const from = S[i - 1].segs.at(-1).d, to = s.segs.at(-1).d, half = 15, deep = s.segs.at(-1).l, red = 1 - (to / from) ** 2, long = same(S[i - 1].segs, from);
-        out.push({ station: s.station, kind: 'extrude', name: `Extrusion die, station ${s.station}`, bore: r2(from + 0.03), exit: r2(to), halfAngle: half, land: r2(Math.max(0.5, to * 0.15)), relief: r2(to + 0.2), red: r2(100 * red), closed: red > OPEN, entry: r2(red > OPEN ? long : Math.max(5, from)), below: r2(Math.max(8, deep)), forceKN: s.forceKN, ...pick(fit(from / 2, s.meanMPa)) });
+        const from = S[i - 1].segs.at(-1).d, to = s.segs.at(-1).d, half = part.dieAngle || 15, deep = s.segs.at(-1).l, red = 1 - (to / from) ** 2, long = same(S[i - 1].segs, from);
+        /* trap: the whole wire stands in the die and the punch goes into the bore. Where a thicker piece is above, it runs in a wider bore over the one that holds the wire, and the wire
+         * that goes in has no wall round it on its first way */
+        const trap = PTF().trapped(part, red), before = S[i - 1].segs, thick = before.filter((g) => g.d > from * 1.02), push = (deep * to ** 2) / from ** 2 + above(from, to, half), up = trap && thick.length ? { d: r2(Math.max(...thick.map((g) => g.d)) + 0.03), l: r2(thick.reduce((m, g) => m + g.l, 0) + push) } : null, stand = up ? up.d - 0.03 : from;
+        const d = trap ? r2((up ? up.d : from + 0.03) - Math.max(0.03, 0.004 * stand)) : r2(stand + 3), work = trap ? r2(push + Math.max(4, 0.5 * stand)) : r2(Math.max(10, 1.5 * stand));
+        const land = r2(part.dieLand || Math.max(0.5, to * 0.15)), [coneR, landR] = radii(from + 0.03, to, half, land, part.dieR || Math.max(0.3, 0.1 * from), part.dieLandR || Math.max(0.3, 0.1 * to));
+        out.push({ station: s.station, kind: 'extrude', trap, name: `${trap ? 'Trap' : 'Open'} extrusion die, station ${s.station}`, ...(up ? { upper: up, held: r2(long), slack: r2(push) } : {}), bore: r2(from + 0.03), exit: r2(to), halfAngle: half, land, coneR: r2(coneR), landR: r2(landR), relief: r2(to + 2 * (part.dieRelief || 0.1)), red: r2(100 * red), closed: trap, entry: r2(up ? Math.max(1, long - push) : trap ? long : thick.length ? Math.min(Math.max(5, from), Math.max(1, long - push)) : Math.max(5, from)), below: r2(Math.max(8, deep)), forceKN: s.forceKN, ...pick(fit(from / 2, s.meanMPa, up ? 1.2 * up.d : undefined)) });
+        out.push({ station: s.station, kind: 'pin', push: true, trap, name: `${trap ? 'Trap' : 'Open'} extrusion punch, station ${s.station}`, wide: r2(stand), d, clear: trap ? r2((up ? up.d : from + 0.03) - d) : 0, goes: r2(push), long: work, headD: r2(Math.max(1.6 * d, d + 4)), headH: r2(Math.max(4, 0.5 * d)), edgeR: r2(Math.max(0.2, 0.02 * d)), limit: PUSH, pressureMPa: r2((s.forceKN * 1000) / ((Math.PI / 4) * stand ** 2)), forceKN: s.forceKN, insertOD: r2(Math.max(1.6 * d, d + 4)), ringOD: 0 });
       }
-      if (s.kind === 'preform' && s.cone) out.push({ station: s.station, kind: 'cone', name: `Cone punch, station ${s.station}`, big: s.cone.big, small: s.cone.small, depth: r2(s.cone.h - 0.3), gap: 0.3, mouthR: 0.5, bottomR: 0.5, angle: r2((Math.atan((s.cone.big - s.cone.small) / 2 / s.cone.h) * 180) / Math.PI), forceKN: s.forceKN, ...pick(fit(s.cone.big / 2, s.meanMPa)) });
+      if (s.kind === 'preform' && s.cone && part.slideCone && !S.slice(0, i).some((q) => q.cone)) {
+        /* sliding cone punch: a sleeve with the cone stands on the die face under a spring, a pin in it drives the wire in. Only for the first cone: the next sleeve would not go over a cone that is there */
+        const high = c.headVol / (Math.PI * (c.dWire / 2) ** 2), guide = r2(Math.max(10, 1.5 * c.dWire)); out.push({ station: s.station, kind: 'cone', sliding: true, name: `Sliding cone punch, station ${s.station}`, big: s.cone.big, small: s.cone.small, depth: s.cone.h, gap: 0, guide, pinD: r2(s.cone.small - 0.03), travel: r2(high - s.cone.h), wire: r2(high), bottomR: 0.3, angle: r2((Math.atan((s.cone.big - s.cone.small) / 2 / s.cone.h) * 180) / Math.PI), forceKN: s.forceKN, ...pick(fit(s.cone.big / 2, s.meanMPa)) });
+      } else if (s.kind === 'preform' && s.cone) out.push({ station: s.station, kind: 'cone', name: `Cone punch, station ${s.station}`, big: s.cone.big, small: s.cone.small, depth: r2(s.cone.h - 0.3), gap: 0.3, mouthR: 0.5, bottomR: 0.5, angle: r2((Math.atan((s.cone.big - s.cone.small) / 2 / s.cone.h) * 180) / Math.PI), forceKN: s.forceKN, ...pick(fit(s.cone.big / 2, s.meanMPa)) });
       if (s.kind === 'finish') {
         const q = cavity(part, c.headVol), wide = Math.max(q.corner, q.flangeD); out.push({ station: s.station, kind: 'finish', name: `Finish punch, station ${s.station}`, cavity: q, depth: r2(q.depth), forceKN: s.forceKN, ...pick(fit(wide / 2, s.meanMPa * (c.hexFill ? c.hexFill.cornerFactor : 1))) });
         if (part.shankL > 0.5) out.push({ station: s.station, kind: 'heading', name: 'Heading die', bore: r2(part.shankD + room(part.steps[0])), rootR: r2(Math.max(0.2, part.shankD * 0.05)), long: r2(part.shankL), steps: part.steps.map((g) => [r2(g.d + room(g)), r2(g.l)]), seat: q.die ? { line: q.die, deep: q.seat, wide: q.flangeD } : null, forceKN: s.forceKN, ...pick(fit((part.shankD + 0.05) / 2, s.meanMPa, wide * 0.6)) });
@@ -120,18 +140,21 @@ const ForgeTools = (() => {
   const pinText = (q) => (q.kind === 'hex' ? `hexagon ${q.af} across flats` : q.kind === 'poly' ? `${q.n} sides, ${q.af} across flats` : q.kind === 'round' ? `Ø${q.d}` : `section of ${q.area || '?'} mm², Ø${q.d} outside`);
   const words = (t) => {
     if (t.kind === 'mandrel') return `${t.name}: bore Ø${t.d}, ${t.long} long`;
+    if (t.push) return `${t.name}: Ø${t.d}, ${t.trap ? `${t.clear.toFixed(2)} mm clearance in the bore, goes ${t.goes} mm in` : `flat, stays above the die, way ${t.goes} mm`}, working length ${t.long}, head Ø${t.headD} × ${t.headH}; about ${Math.round(t.pressureMPa)} of ${t.limit} MPa by formula`;
     if (t.kind === 'pin') return `${t.name}: ${pinText(t.shape)}, goes ${t.shape.depth} deep, ${t.face ? 'round it the punch has the form of the finished head, ' : ''}head held in Ø${t.guide}; about ${Math.round(t.pressureMPa)} MPa by a rule of thumb`;
     const fit = `insert Ø${t.insertOD}, ring Ø${t.ringOD}, interference ${t.fitDia.toFixed(3)} mm on the diameter (${t.fitRadius.toFixed(3)} on the radius)${t.status === 'SAFE' ? '' : `, ${t.status}: see the die note`}`;
-    if (t.kind === 'extrude') return `${t.name}: bore Ø${t.bore}, exit Ø${t.exit}, half angle ${t.halfAngle}°, land ${t.land}, behind it Ø${t.relief}, ${t.closed ? `the whole wire is held (${t.entry} deep), because ${Math.round(t.red)} % is more than a free wire stands` : `wire held ${t.entry} deep`}; ${fit}`;
+    if (t.kind === 'extrude') return `${t.name}: bore Ø${t.bore}, exit Ø${t.exit}, half angle ${t.halfAngle}°, radius ${t.coneR} from the bore to the cone and ${t.landR} from the cone to the land, land ${t.land}, behind it Ø${t.relief}, ${t.upper ? `above it Ø${t.upper.d}, ${t.upper.l} deep, for the thick end; ${t.slack} mm of the thin wire stand in it without a wall and may thicken` : t.closed ? `the whole wire is held (${t.entry} deep)${t.red > 25 ? `, because ${Math.round(t.red)} % is more than a free wire stands` : ''}` : `wire held ${t.entry} deep`}; ${fit}`;
+    if (t.sliding) return `${t.name}: sleeve Ø${t.big} to Ø${t.small}, ${t.depth} deep, side ${t.angle}°, pin Ø${t.pinD} in it; the sleeve stands on the die, the pin goes ${t.travel} mm on; ${fit}`;
     if (t.kind === 'cone') return `${t.name}: Ø${t.big} to Ø${t.small}, ${t.depth} deep, side ${t.angle}°; ${fit}`;
     if (t.kind === 'heading') return `${t.name}: bore ${t.steps.map(([d, l]) => `Ø${d} × ${l}`).join(', then ')}${t.seat ? `, seat of the head ${r2(t.seat.deep)} deep, Ø${t.seat.wide}` : `, radius ${t.rootR} at the head`}; ${fit}`;
     const q = t.cavity; if (q.pot) return `${t.name}: flat, in a die Ø${q.size}, stops ${r2(q.gap)} above the bottom; ${fit}`; if (q.flat) return `${t.name}: flat, stops ${r2(q.gap)} above the bottom of the head; ${fit}`; if (q.pre) return `${t.name}: makes the head for the socket, Ø${q.size} at its rim, ${q.depth} deep, ${q.sunk || q.domed ? '' : `chamfer ${r2(q.punch[1][0] - q.punch[2][0])} × 45°, `}stops ${r2(q.gap)} above the die, so this head is ${r2(q.depth + q.gap)} high at most; ${fit}`; if (q.shaped) return `${t.name}: shaped like the top of the head, Ø${q.flangeD} at its rim, ${q.depth} deep, stops ${r2(q.gap)} above the bottom of the head${q.full ? '. THE CAVITY IS TOO SMALL FOR THE METAL' : ''}; ${fit}`; return `${t.name}: ${q.hex ? `hexagon ${q.size} across flats, edges R${q.edgeR} (Ø${q.corner} sharp)` : `Ø${q.size}`}, ${t.depth} deep${q.flangeD ? `, flange pocket Ø${q.flangeD} × ${r2(q.rim)}${q.cone ? ` with ${r2(q.cone)}° cone` : ''}` : ''}, stops ${r2(q.gap)} above the die${q.full ? '. THE CAVITY IS TOO SMALL FOR THE METAL' : ''}; ${fit}`;
   };
 
   /* ---------------- the drawing: every tool cut in half, working side up ---------------- */
-  function half(t) {      // inner outline [r, y] of the insert from the working face downwards
-    if (t.kind === 'extrude') { const a = (t.bore - t.exit) / 2 / Math.tan(rad(t.halfAngle)), y1 = -t.entry, y2 = y1 - a, y3 = y2 - t.land; return [[t.bore / 2, 0], [t.bore / 2, y1], [t.exit / 2, y2], [t.exit / 2, y3], [t.relief / 2, y3], [t.relief / 2, y3 - t.below]]; }
+  function half(t, sharp) {      // inner outline [r, y] of the insert from the working face downwards
+    if (t.kind === 'extrude') { const a = (t.bore - t.exit) / 2 / Math.tan(rad(t.halfAngle)), u = t.upper ? t.upper.l : 0, y1 = -u - t.entry, y2 = y1 - a, y3 = y2 - t.land; const B = t.bore / 2, E = t.exit / 2, one = [B, y1], two = [E, y2]; return [...(u ? [[t.upper.d / 2, 0], [t.upper.d / 2, -u]] : []), [B, -u], ...(sharp ? [one, two] : [...arc([B, -u], one, two, t.coneR), ...arc(one, two, [E, y3], t.landR)]), [E, y3], [t.relief / 2, y3], [t.relief / 2, y3 - t.below]]; }
     if (t.kind === 'heading') { const o = []; let y = 0; if (t.seat) { for (const [r, z] of t.seat.line.slice(1).reverse()) o.push([r, z - t.seat.deep]); y = -t.seat.deep; } for (const [d, l] of t.steps) { o.push([d / 2, y]); y -= l; o.push([d / 2, y]); } return o.filter((q, i) => !i || Math.abs(q[0] - o[i - 1][0]) + Math.abs(q[1] - o[i - 1][1]) > 1e-3); }
+    if (t.sliding) return [[t.big / 2, 0], [t.small / 2, -t.depth], [t.small / 2, -t.depth - t.guide]];
     if (t.kind === 'cone') return [[t.big / 2, 0], [t.small / 2, -t.depth], [0, -t.depth]];
     const q = t.cavity, p = q.punch || Head().headPunch({ ...q, rootR: 0, outer: 1000 })(0).slice(1); return p.map(([r, z]) => [r, -z]);
   }
@@ -142,6 +165,12 @@ const ForgeTools = (() => {
     const dia = (cx, d, y, oy) => out.push({ type: 'dim', layer: 'DIMS', dimstyle: style, rot: 0, text: '%%c<>', x1: cx - d / 2, y1: y, x2: cx + d / 2, y2: y, ox: cx, oy });
     const deep = (px, y1, y2, ox) => out.push({ type: 'dim', layer: 'DIMS', dimstyle: style, rot: Math.PI / 2, text: '', x1: px, y1, x2: px, y2, ox, oy: (y1 + y2) / 2 });
     for (const t of list) {
+      if (t.push) {
+        /* the punch of an extrusion: working end up */
+        const w = t.d / 2, H = t.headD / 2, cx = x + H + 22 * k, low = y0 - t.long, foot = low - t.headH; out.push({ type: 'pline', layer: 'INSERT', closed: true, pts: [[-w, y0], [w, y0], [w, low], [H, low], [H, foot], [-H, foot], [-H, low], [-w, low]].map(([r, y]) => ({ x: cx + r, y })) }, { type: 'line', layer: 'CENTER', x1: cx, y1: y0 + 5 * k, x2: cx, y2: foot - 5 * k });
+        dia(cx, t.d, y0, y0 + 8 * k); dia(cx, t.headD, foot, foot - 8 * k); deep(cx + w, y0, low, cx + H + 8 * k); deep(cx + H, y0, foot, cx + H + 15 * k);
+        let y = foot - 20 * k; for (const q of [t.name.toUpperCase(), t.trap ? `CLEARANCE ${t.clear.toFixed(2)} IN THE BORE, GOES ${t.goes} IN` : `STAYS ABOVE THE DIE, WAY ${t.goes}`, `EDGE R${t.edgeR}, R${r2(Math.max(0.5, t.d * 0.1))} UNDER THE HEAD`, `HIGH SPEED STEEL, ABOUT ${Math.round(t.pressureMPa)} OF ${t.limit} MPA`, 'START VALUES BY RULES AND FORMULAS. NOT PROVEN.']) { text(cx - H, y, q); y -= 4.5 * k; } x = cx + Math.max(H + 14 * k, 60 * k); continue;
+      }
       if (t.kind === 'pin') {
         /* a domed head: the punch round the pin has the form of the head and runs in the bore that holds its rim */
         const face = t.face, R = face ? face[face.length - 1][0] : t.insertOD / 2, w = t.wide / 2, cx = x + R + 22 * k, top = y0, foot = y0 - (face ? face[0][1] : t.long), low = Math.min(foot, y0 - (face ? Math.max(...face.map((q) => q[1])) : 0)) - Math.max(8, t.insertOD * 0.5), side = face ? face.map(([r, z]) => [r, y0 - z]) : [[w, foot], [R, foot]];
@@ -149,7 +178,7 @@ const ForgeTools = (() => {
         out.push({ type: 'dim', layer: 'DIMS', dimstyle: style, rot: 0, text: t.shape.kind === 'hex' ? '' : '%%c<>', x1: cx - w, y1: top, x2: cx + w, y2: top, ox: cx, oy: y0 + 8 * k }); deep(cx + w, top, foot, cx + R + 8 * k); dia(cx, 2 * R, low, low - 8 * k); if (face) deep(cx + R, top, side[side.length - 1][1], cx + R + 15 * k);
         let y = low - 20 * k; for (const q of [t.name.toUpperCase(), pinText(t.shape).toUpperCase().replace('HEXAGON', 'HEX') + `, ${t.shape.depth} DEEP IN THE HEAD`, ...(face ? ['ROUND THE PIN THE FORM OF THE FINISHED HEAD'] : []), `HEAD HELD IN Ø${t.guide}, PRESSURE ABOUT ${Math.round(t.pressureMPa)} MPA`, 'START VALUES BY RULES AND FORMULAS. NOT PROVEN.']) { text(cx - R, y, q); y -= 4.5 * k; } x = cx + Math.max(R + 14 * k, 60 * k); continue;
       }
-      const p = half(t), low = Math.min(...p.map((q) => q[1])), closed = p.at(-1)[0] === 0, bottom = closed ? low - Math.max(6, t.insertOD * 0.3) : low, R = t.ringOD / 2, I = t.insertOD / 2, cx = x + R + 22 * k, at = (r, y) => ({ x: cx + r, y: y0 + y });
+      const p = half(t), key = half(t, true), low = Math.min(...p.map((q) => q[1])), closed = p.at(-1)[0] === 0, bottom = closed ? low - Math.max(6, t.insertOD * 0.3) : low, R = t.ringOD / 2, I = t.insertOD / 2, cx = x + R + 22 * k, at = (r, y) => ({ x: cx + r, y: y0 + y });
       const poly = (pts, layer) => out.push({ type: 'pline', layer, closed: true, pts });
       if (closed) poly([at(-I, 0), ...p.map(([r, y]) => at(-r, y)), ...p.slice(0, -1).reverse().map(([r, y]) => at(r, y)), at(I, 0), at(I, bottom), at(-I, bottom)], 'INSERT');
       else for (const s of [-1, 1]) poly([at(s * I, 0), ...p.map(([r, y]) => at(s * r, y)), at(s * I, bottom)], 'INSERT');
@@ -158,14 +187,15 @@ const ForgeTools = (() => {
       let up = y0 + 8 * k; const D = (d, y) => { dia(cx, d, y0 + y, up); up += 7 * k; };
       if (t.kind === 'finish' && t.cavity.shaped) { if (!t.cavity.flat) D(t.cavity.flangeD, 0); }
       else if (t.kind === 'finish') { const q = t.cavity, foot = q.flangeD ? q.rim + ((q.flangeD - q.size) / 2) * Math.tan(rad(q.cone)) : 0; out.push({ type: 'dim', layer: 'DIMS', dimstyle: style, rot: 0, text: q.hex ? 'HEX <>' : '%%c<>', x1: cx - q.size / 2, y1: y0 - foot, x2: cx + q.size / 2, y2: y0 - foot, ox: cx, oy: up }); up += 7 * k; if (q.flangeD) D(q.flangeD, 0); }
+      else if (t.sliding) { dia(cx, t.small, y0 + low, y0 + bottom - 8 * k); D(t.big, 0); deep(cx - t.big / 2, y0, y0 - t.depth, cx - R - 8 * k); }
       else if (t.kind === 'cone') { dia(cx, t.small, y0 - t.depth, y0 + bottom - 8 * k); D(t.big, 0); }
       else if (t.kind === 'heading') { if (t.seat) D(t.seat.wide, 0); let y = t.seat ? -t.seat.deep : 0; t.steps.forEach(([d, l], i) => { if (i === t.steps.length - 1 && i) dia(cx, d, y0 + low, y0 + bottom - 8 * k); else D(d, y); if (t.steps.length > 1 || t.seat) deep(cx - d / 2, y0 + y, y0 + y - l, cx - R - 8 * k); y -= l; }); }
-      else { D(t.bore, 0); if (t.kind === 'extrude') dia(cx, t.exit, y0 + p[3][1], y0 + bottom - 8 * k); }
-      const inner = t.kind === 'extrude' ? p[1][1] : low, two = low < -0.05 && inner > bottom + 0.01; if (two) deep(cx + p[0][0], y0, y0 + inner, cx + R + 8 * k); deep(cx + R, y0, y0 + bottom, cx + R + (two ? 15 : 8) * k); D(t.insertOD, 0); D(t.ringOD, 0);
+      else { D(t.bore, t.upper ? -t.upper.l : 0); if (t.upper) { D(t.upper.d, 0); deep(cx - t.upper.d / 2, y0, y0 - t.upper.l, cx - R - 8 * k); } if (t.kind === 'extrude') dia(cx, t.exit, y0 + key[t.upper ? 5 : 3][1], y0 + bottom - 8 * k); }
+      const inner = t.kind === 'extrude' ? key[t.upper ? 3 : 1][1] : low, two = low < -0.05 && inner > bottom + 0.01; if (two) deep(cx + p[0][0], y0, y0 + inner, cx + R + 8 * k); deep(cx + R, y0, y0 + bottom, cx + R + (two ? 15 : 8) * k); D(t.insertOD, 0); D(t.ringOD, 0);
       if (t.kind === 'finish' && t.cavity.flangeD && t.cavity.rim) deep(cx - t.cavity.flangeD / 2, y0, y0 - t.cavity.rim, cx - R - 8 * k);
       const left = cx - R; let y = y0 + bottom - 20 * k; const say = (s) => { text(left, y, s); y -= 4.5 * k; };
       say(t.name.toUpperCase()); say(`INTERFERENCE ${t.fitDia.toFixed(3)} ON DIAMETER (${t.fitRadius.toFixed(3)} ON RADIUS)`);
-      if (t.kind === 'extrude') say(`HALF ANGLE ${t.halfAngle}°, LAND ${t.land}, RELIEF Ø${t.relief}`); if (t.kind === 'cone') say(`SIDE ${t.angle}°, R${t.mouthR} AT THE MOUTH, R${t.bottomR} INSIDE`); if (t.kind === 'heading') say(t.seat ? `SEAT OF THE HEAD ${r2(t.seat.deep)} DEEP` : `R${t.rootR} AT THE HEAD`); if (t.kind === 'extrude' && t.closed) say(`THE WHOLE WIRE IS HELD: ${Math.round(t.red)} % REDUCTION`);
+      if (t.kind === 'extrude') [`HALF ANGLE ${t.halfAngle}°, LAND ${t.land}, RELIEF Ø${t.relief}`, `R${t.coneR} BORE TO CONE, R${t.landR} CONE TO LAND`].forEach(say); if (t.sliding) { say(`SLEEVE ON A SPRING. SIDE ${t.angle}°, R${t.bottomR} AT THE TOP OF THE CONE`); say(`PIN Ø${t.pinD} RUNS IN IT, SPRING TRAVEL ${r2(t.travel + 1.5)} OR MORE`); } else if (t.kind === 'cone') say(`SIDE ${t.angle}°, R${t.mouthR} AT THE MOUTH, R${t.bottomR} INSIDE`); if (t.kind === 'heading') say(t.seat ? `SEAT OF THE HEAD ${r2(t.seat.deep)} DEEP` : `R${t.rootR} AT THE HEAD`); if (t.kind === 'extrude') say(t.upper ? `TRAP EXTRUSION: ${Math.round(t.red)} % REDUCTION, ${t.slack} OF WIRE WITHOUT A WALL` : t.closed ? `TRAP EXTRUSION, THE WHOLE WIRE IS HELD: ${Math.round(t.red)} % REDUCTION` : `OPEN EXTRUSION: ${Math.round(t.red)} % REDUCTION`);
       if (t.kind === 'finish') { if (t.cavity.hex) say(`EDGES R${t.cavity.edgeR}, Ø${t.cavity.corner} SHARP`); if (t.cavity.cone) say(`FLANGE CONE ${r2(t.cavity.cone)}°`); say(`STOPS ${r2(t.cavity.gap)} ABOVE THE DIE`); }
       say('START VALUES BY RULES AND FORMULAS. NOT PROVEN.'); x = cx + Math.max(R + 14 * k, 60 * k);
     }
@@ -180,10 +210,9 @@ const ForgeTools = (() => {
     if (why) return { why }; const q = cavity(part, c.headVol); if (q.full && part.processMode !== 'open_flash') return { why: 'the cavity is too small for the metal' };
     const wide = Math.max(q.corner, q.flangeD, ...cones.map((s) => s.cone.big)), outer = r2(wide / 2 + Math.max(2.5, wide * 0.25) + (q.flashLand || 0)), blows = [], list = tools(res), last = (g) => g[g.length - 1];
     /* the shoulder lies partly in the thick piece (stage-sheet.js draws it so): the wire that stands on the cone at first goes in by that much more */
-    const above = (a, b, w) => ((a - b) / 2 / Math.tan(rad(w))) * ((a * a + a * b + b * b) / 3 - b * b) / (a * a - b * b);
     S.forEach((s, i) => {
-      if (s.kind === 'extrude') { const t = list.find((x) => x.kind === 'extrude' && x.station === s.station), was = last(S[i - 1].segs), now = last(s.segs); blows.push({ kind: 'extrude', name: s.name, station: s.station, from: was.d, eps0: 2 * Math.log(c.dWire / was.d), bore: t.bore, exit: now.d, angle: t.halfAngle, land: t.land, relief: t.relief, entry: t.entry, free: !t.closed, push: r2((now.l * now.d ** 2) / was.d ** 2 + above(was.d, now.d, t.halfAngle)), long: same(S[i - 1].segs, was.d), tip: now.l }); }
-      if (s.cone) blows.push({ kind: 'cone', name: cones.length > 1 ? `Cone preform ${cones.indexOf(s) + 1}` : 'Cone preform', station: s.station, ...s.cone, depth: s.cone.h - 0.3, gap: 0.3, mouth: 0.5, bottom: 0.5, outer });
+      if (s.kind === 'extrude') { const t = list.find((x) => x.kind === 'extrude' && x.station === s.station), was = last(S[i - 1].segs), now = last(s.segs); blows.push({ kind: 'extrude', name: s.name, station: s.station, from: was.d, eps0: 2 * Math.log(c.dWire / was.d), bore: t.bore, exit: now.d, angle: t.halfAngle, land: t.land, coneR: t.coneR, landR: t.landR, relief: t.relief, entry: t.held || t.entry, free: !t.closed, ...(t.slack ? { slack: t.slack } : {}), push: r2((now.l * now.d ** 2) / was.d ** 2 + above(was.d, now.d, t.halfAngle)), long: same(S[i - 1].segs, was.d), tip: now.l }); }
+      if (s.cone) blows.push({ kind: 'cone', name: cones.length > 1 ? `Cone preform ${cones.indexOf(s) + 1}` : 'Cone preform', station: s.station, ...(list.some((t) => t.sliding && t.station === s.station) ? { sliding: true, high: c.headVol / (Math.PI * (c.dWire / 2) ** 2) } : {}), ...s.cone, depth: s.cone.h - 0.3, gap: 0.3, mouth: 0.5, bottom: 0.5, outer });
       if (s.kind === 'finish') blows.push({ kind: 'finish', name: 'Finish blow', station: s.station, ...q, outer });
       if (s.kind === 'recess') { const rec = s.recess || part.recess; if (rec && (rec.af || rec.d) && rec.depth > 0) blows.push({ ...rec, recessKind: rec.kind, kind: 'recess', name: 'Recess punch', station: s.station, hex: rec.kind === 'hex' || rec.kind === 'polygon', potR: r2(Math.max(q.corner, q.flangeD || 0) / 2), ...(part.recess && q.shaped && !q.pot && (q.die || q.domed || (!q.pre && !q.flat)) ? { held: holder(part, c.headVol) } : {}), outer }); }
     });
@@ -195,6 +224,8 @@ const ForgeTools = (() => {
   const keyOf = (res) => JSON.stringify([res.part, res.best.dWire]);
   /* outlines of the tools of one blow, at the height where they stand at the end; z = 0 is the lower end of the calculated metal */
   function outlines(b) {
+    /* sliding: the sleeve stands on the die and is taken as held there; the force that wants to lift it is added up afterwards (springOf) */
+    if (b.sliding) { const top = b.high + 2; return { punch: () => [[b.small / 2, 0], [0, 0]], die: [[0, 0], [b.big / 2, 0], [b.small / 2, b.h], [b.small / 2, top], [b.outer, top]], depth: 0, gap: b.h }; }
     if (b.kind === 'cone') return { punch: Head().conePunch(b), die: null, depth: b.depth, gap: b.gap };
     if (b.kind === 'finish') return { punch: punchOf(b), die: dieOf(b), depth: b.depth, gap: b.gap };
     if (b.kind === 'recess' && b.held) { const q = b.held, top = q.seat + 20; return { punch: pinIn(b), die: [...(q.die || [[0, 0]]), [q.R, q.die ? q.seat : 0], [q.R, top], [b.outer, top]].filter((p, i, l) => !i || Math.hypot(p[0] - l[i - 1][0], p[1] - l[i - 1][1]) > 1e-6), depth: 0, gap: 0.5 }; }
@@ -203,7 +234,19 @@ const ForgeTools = (() => {
     /* free: a wire that is not held stays below its yield point and does not touch the bore. The calculation knows no elastic metal, there it creeps outwards by thousandths and would
      * rub; so its bore is a hundredth wider, the cone goes on up to it */
     const above = b.long > b.entry + 1 ? [[wall, top]] : [[B, low + h + b.long + 1], [wall, low + h + b.long + 1]];      // a free wire stands out of the die; a held one never does
-    return { punch: () => [[b.from / 2, 0], [0, 0]], die: [[rel, 0], [rel, low - b.land - 0.05], [E, low - b.land], [E, low], [B, low + h + up], ...(b.long > b.entry + 1 ? [[B, top]] : []), ...above], depth: 0, gap: low + h + b.long - b.push, start: low + h, outer: wall, tail: low - b.land };
+    return { punch: () => [[b.from / 2, 0], [0, 0]], die: [[rel, 0], [rel, low - b.land - 0.05], [E, low - b.land], ...arc([E, low - b.land], [E, low], [B, low + h + up], b.landR || 0), ...arc([E, low], [B, low + h + up], [B, top + 1], b.coneR || 0), ...(b.long > b.entry + 1 ? [[B, top]] : []), ...above], depth: 0, gap: low + h + b.long - b.push, start: low + h, outer: wall, tail: low - b.land };
+  }
+  /* force of the metal on the cone of a sleeve along the axis, in kN: what its spring has to hold. Rubbing holds a steep sleeve down, but oil may take that away: so the pressure alone
+   * counts where it gives more */
+  function lift(f, b) {
+    const S = (f.body.nr + 1) * (f.body.nz + 1), a = Math.atan((b.big - b.small) / 2 / b.h); let real = 0, bare = 0; for (const c of f.touch || []) { const q = c.f && c.f[1]; if (!q || !(c.p[1] > 0)) continue; const z = f.body.planes[Math.floor(c.a / S)].p[c.a % S][1], wall = q[2] < 0 || Math.hypot(q[0], q[1]) > 0.7 * q[2]; if (!wall || z > b.h) continue; real -= q[2]; bare += c.p[1] * Math.sin(a); }
+    return (12 * Math.max(0, real, bare)) / 1000;
+  }
+  /* the spring of a sliding punch. wantN: preload, endN: at the end of the way; both with a reserve over the calculated force, rate between them */
+  function springOf(run, b) {
+    const way = run.frames.filter((f) => f.touch).map((f) => [f.way, lift(f, b)]); if (!way.length) return null; const S = run.stroke, most = way.reduce((m, q) => Math.max(m, q[1]), 0), early = way.filter((q) => q[0] <= 0.955 * S).reduce((m, q) => Math.max(m, q[1]), 0), up = (v, n) => Math.ceil(v / n) * n;
+    /* at every place of the way the spring must be stronger; a linear spring from the preload on */
+    const F0 = up(Math.max(200, 1200 * early), 100), rate = up(Math.max(0, ...way.map(([x, f]) => (x > 0.01 * S ? (1200 * f - F0) / x : 0))), 10); return { curve: way.map(([x, f]) => [+x.toFixed(3), +f.toFixed(3)]), earlyKN: early, mostKN: most, preloadN: F0, rateNmm: rate, endN: Math.round(F0 + rate * S), travel: r2(S + 1.5), stroke: r2(S), press: rate > 0 ? r2(F0 / rate + S) : null, high: b.high };
   }
   /* the factor from trials on the own press (shop-cal.js) */
   const strength = (m, k) => (k > 0 && k !== 1 ? { ...m, K: m.K * k } : m);
@@ -226,11 +269,11 @@ const ForgeTools = (() => {
         body = F.coolDwell(body, { dwellSec: job.dwellSec, reheatC: job.reheatC, mat: set.mat });
       }
       prevHead = true;
-      if (b.kind === 'cone') full = Math.max(full, job.volume / H.room(T.punch, b.gap, b.big / 2));
+      if (b.kind === 'cone') full = Math.max(full, job.volume / (b.sliding ? (Math.PI * b.h * (b.big ** 2 + b.big * b.small + b.small ** 2)) / 12 : H.room(T.punch, b.gap, b.big / 2)));
       let curGap = T.gap, curDie = T.die;
       if (b.kind === 'recess' && b.held) { const need = H.volume(body) * 1.015, top = Math.max(...body.planes.flatMap((pl) => pl.p.map((q) => q[1]))); curGap = Math.max(0.15, 0.5 * (top - b.depth)); while (H.room(T.punch, curGap, b.held.R, T.die) < need && curGap < top + b.depth) curGap += 0.005; }
       else if (b.kind === 'recess') { const H_head = Math.max(...body.planes.flatMap((pl) => pl.p.map((q) => q[1]))), R_pot = Math.max(b.potR || 5, Math.max(...body.planes.flatMap((pl) => pl.p.map((q) => q[0])))); /* the metal that the pin drives away makes the head higher: the punch stops where all of it has room */ const need = H.volume(body) * 1.005; curGap = Math.max(0.4, need / (Math.PI * R_pot * R_pot) - b.depth); while (H.room(T.punch, curGap, R_pot) < need && curGap < H_head) curGap += 0.005; curDie = [[0, 0], [R_pot, 0], [R_pot, H_head + 1.5], [b.outer, H_head + 1.5]]; }
-      const r = await H.blow(body, T.punch, T.depth, curGap, { ...set, ...(curDie ? { die: curDie } : {}), ...(b.kind === 'recess' ? { corners: true } : b.flashLand ? { corners: 'side' } : {}), ...(b.kind === 'cone' ? { cone: true } : {}) }, solve, tell); runs.push({ kind: b.kind, name: b.name, station: b.station, gap: curGap, ...r }); body = r.body; if (r.reached < 0.999) return out({ full });
+      const r = await H.blow(body, T.punch, T.depth, curGap, { ...set, ...(curDie ? { die: curDie } : {}), ...(b.kind === 'recess' ? { corners: true } : b.flashLand ? { corners: 'side' } : {}), ...(b.kind === 'cone' ? { cone: true } : {}) }, solve, tell); runs.push({ kind: b.kind, name: b.name, station: b.station, gap: curGap, ...(b.sliding ? { sliding: springOf(r, b) } : {}), ...r }); body = r.body; if (r.reached < 0.999) return out({ full });
     }
     const head = runs.find((r) => r.kind === 'finish'), flashR = job.flashRadiusMm || 0;
     let flashVolMm3 = 0, flashWidthMm = 0;
@@ -239,7 +282,7 @@ const ForgeTools = (() => {
       const L = head.body.planes.length - 1, width = (pl) => Math.max(...pl.p.map((q) => q[0])) - flashR, outside = (pl) => { const o = H.outline(head.body, pl); let v = 0; for (let i = 1; i < o.length; i++) for (let k = 0; k < 8; k++) { const r = o[i - 1][0] + ((o[i][0] - o[i - 1][0]) * (k + 0.5)) / 8; v += Math.PI * Math.max(0, r * r - flashR * flashR) * ((o[i][1] - o[i - 1][1]) / 8); } return Math.abs(v); };
       const w = Math.max(...head.body.planes.map(width)); if (w > 0.005) { flashWidthMm = r2(w); flashVolMm3 = r2(head.body.planes.reduce((m, pl, j) => m + outside(pl) * (j && j < L ? 1 : 0.5), 0) / L); }
     }
-    const end = out({ full, done: true, size: H.measure(head, job.head), lost: 1 - H.volume(body) / job.volume, ...(flashWidthMm ? { flashVolMm3, flashWidthMm } : {}) });
+    const end = out({ full, done: true, size: H.measure(head, { ...job.head, matKey: job.matKey }), lost: 1 - H.volume(body) / job.volume, ...(flashWidthMm ? { flashVolMm3, flashWidthMm } : {}) });
     if (!solve && After()) { end.after = After().all(end, job, outlines, set.mat, say); for (const r of runs) for (const f of r.frames) delete f.touch; } return end;
   }
   /* the same beside the window with Cadora's own solver. Answers { result, stop } */
@@ -254,7 +297,8 @@ const ForgeTools = (() => {
     const out = [];
     for (const r of sim.runs) {
       const at = r.reached > 0.999 ? '' : `, STOPPED at ${(100 * r.reached).toFixed(0)}% of the stroke`;
-      if (r.kind === 'extrude') { const m = share(r, 0.95, 0.3); out.push(`${r.name}: ${m.length ? `about ${(m.reduce((x, y) => x + y, 0) / m.length).toFixed(0)} kN on the way, ` : ''}${r.peak.toFixed(0)} kN at most${at}.`); const b = job.blows.find((q) => q.station === r.station), pr = b ? (r.peak * 1000) / ((Math.PI / 4) * b.from ** 2) : 0; if (pr > 2200) out.push(`That is ${(Math.round(pr / 50) * 50)} MPa on the extrusion punch, more than high speed steel usually bears (2200 MPa): it would break. Less friction, a thinner wire or smaller steps help.`); }
+      if (r.kind === 'extrude') { const m = share(r, 0.95, 0.3); out.push(`${r.name}: ${m.length ? `about ${(m.reduce((x, y) => x + y, 0) / m.length).toFixed(0)} kN on the way, ` : ''}${r.peak.toFixed(0)} kN at most${at}.`); const b = job.blows.find((q) => q.station === r.station); if (b && b.slack) out.push(`In this blow ${b.slack} mm of the thin wire stand in the wider bore without a wall. The calculation holds them as if they had one; in the press they may thicken. Safer: the whole reduction in the first die, or a smaller step here.`); const pr = b ? (r.peak * 1000) / ((Math.PI / 4) * b.from ** 2) : 0; if (pr > 2200) out.push(`That is ${(Math.round(pr / 50) * 50)} MPa on the extrusion punch, more than high speed steel usually bears (2200 MPa): it would break. Less friction, a thinner wire or smaller steps help.`); }
+      if (r.sliding) { const q = r.sliding, n = (v) => `${Math.round(v)} N`; out.push(`Sliding cone punch: the metal presses the sleeve up with ${q.earlyKN.toFixed(1)} kN until 95% of the stroke, ${q.mostKN.toFixed(1)} kN at its end. Spring: preload ${n(q.preloadN)}${q.rateNmm ? `, ${q.rateNmm} N/mm, ${n(q.endN)} at the end` : ' or more'}, way ${q.travel} mm or more (20% reserve; rubbing, which would help to hold the sleeve, is not counted).${q.press ? ` A steel spring is pressed in by ${q.press} mm in all; that should be at most 75% of its possible way.` : ''}${q.endN > 20000 ? ' So much force needs a gas spring or a hydraulic cushion.' : ''} The press gives this force on top of the load below. The calculation holds the sleeve on the die: with a weaker spring it opens and flash comes out.`); }
       if (r.kind === 'cone') { out.push(`${r.name}: ${r.peak.toFixed(0)} kN${at}.`); if (r === sim.cone && sim.full > 0.995) out.push('The room in the cone punch is no larger than the metal, so its load shoots up in the last hundredths of a millimetre. Set the press to stop a little earlier.'); }
     }
     if (!sim.head) { out.push('The blows after this one were not calculated.'); return out; }

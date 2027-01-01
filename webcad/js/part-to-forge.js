@@ -131,6 +131,10 @@ const PartToForge = (() => {
       spm: clamp(num(r.spm, 90), 5, 400),
       dwellSec: clamp(num(r.dwellSec, 0.4), 0, 120),
       reheatC: clamp(num(r.reheatC, 0), 0, 1150),
+      ...(r.slideCone ? { slideCone: true } : {}),
+      /* the extrusion die: half angle of the cone, land, relief on each side, radius from the bore to the cone and from the cone to the land. Left out: Cadora chooses */
+      ...Object.fromEntries([['wireD', 1, 400], ['dieAngle', 5, 45], ['dieLand', 0.1, 50], ['dieRelief', 0.02, 5], ['dieR', 0.1, 50], ['dieLandR', 0.1, 50]].filter(([k]) => num(r[k], 0) > 0).map(([k, lo, hi]) => [k, clamp(num(r[k], lo), lo, hi)])),
+      ...(['open', 'trap'].includes(r.extrudeHold) ? { extrudeHold: r.extrudeHold } : {}), ...([1, 2, 3].includes(+r.extrudeSteps) ? { extrudeSteps: +r.extrudeSteps } : {}),
       coupledDie: r.coupledDie !== false,
       elementKill: r.elementKill !== false,
       kFactor: clamp(num(r.kFactor, 1.0), 0.5, 2.0),
@@ -234,7 +238,9 @@ const PartToForge = (() => {
 
   /* HSS_MPA: what a punch of high speed steel usually bears. Above a reduction of FREE the wire must be held in the die, or it would thicken before it goes in */
   const HSS_MPA = 2200, FREE = 0.25;
-  const heldPressure = (mat, mu, from, to, long, eps0 = 0, held = true) => getFS().wirePressure(mat, mu, from, to, held ? long : 0, eps0);
+  /* trapped: the whole wire stands in the die. Chosen by the reduction, or by the user */
+  const trapped = (part, red) => (part.extrudeHold === 'trap' ? true : part.extrudeHold === 'open' ? false : red > FREE);
+  const heldPressure = (mat, mu, from, to, long, eps0 = 0, held = true, die = {}) => getFS().wirePressure(mat, mu, from, to, held ? long : 0, eps0, die);
   /* One wire diameter: the studio project that makes the part, and what it needs */
   function evaluateCandidate(part, vols, mat, dWire) {
     const FS = getFS(), aWire = Math.PI * (dWire * 0.5) ** 2, lBlank = vols.vGross / aWire, massG = (vols.vGross / 1000) * mat.density;
@@ -244,7 +250,7 @@ const PartToForge = (() => {
     const headMaxD = Math.max(effHeadD, part.flangeD || 0), dieHeadBoreD = Math.max(vols.acrossCorners || headMaxD, part.flangeD || 0);
     const hEnd = (vols.vGross - vols.vShank) / (Math.PI * (headMaxD / 2) ** 2), headH = part.headH + part.flangeH;
     /* every diameter of the shank that is thinner than the metal that arrives is pushed through a die, from the head end to the tip; more than 65 % in two dies */
-    const tipD = part.steps[part.steps.length - 1].d, passes = [], share = (i) => part.steps.slice(i).reduce((m, q) => m + q.d * q.d * q.l, 0); if (part.shankL > 0.5) { let cur = dWire, held = 0; part.steps.forEach((q, i) => { if (!(cur > q.d + (q.rolled ? 0.015 : 0.05))) return; const n = 1 - (q.d / cur) ** 2 <= 0.65 ? 1 : 2, from = cur; for (let k = 1; k <= n; k++) { passes.push({ to: from * Math.pow(q.d / from, k / n), red: 1 - Math.pow(q.d / from, 2 / n), push: share(i) / share(held) }); held = i; } cur = q.d; }); }
+    const tipD = part.steps[part.steps.length - 1].d, passes = [], share = (i) => part.steps.slice(i).reduce((m, q) => m + q.d * q.d * q.l, 0); if (part.shankL > 0.5) { let cur = dWire, held = 0; part.steps.forEach((q, i) => { if (!(cur > q.d + (q.rolled ? 0.015 : 0.05))) return; const all = 1 - (q.d / cur) ** 2, n = part.extrudeSteps || (part.extrudeHold === 'open' ? clamp(Math.ceil(Math.log(1 - all) / Math.log(1 - FREE) - 1e-6), 1, 3) : all <= 0.65 ? 1 : 2), from = cur; for (let k = 1; k <= n; k++) { passes.push({ to: from * Math.pow(q.d / from, k / n), red: 1 - Math.pow(q.d / from, 2 / n), push: share(i) / share(held) }); held = i; } cur = q.d; }); }
     const totalExtRed = passes.length ? 1 - (tipD / dWire) ** 2 : 0, extPasses = passes.length, recess = part.recess ? 1 : 0;
     const minBlowsForHex = (['hex', 'bihex'].includes(part.headShape) && (dieHeadBoreD / dWire > 1.38 || part.flangeD > 0)) ? 2 : 1;
     const guided = part.partKind !== 'headed' && !(part.shankL > 0.5) && !(part.flangeD > part.headD) && dWire >= 0.79 * part.headD;      // the die wall stands close round the whole wire: it cannot bend, one blow is enough
@@ -256,7 +262,7 @@ const PartToForge = (() => {
     const coneAt = (h) => { const small = dWire * 1.03, q = (12 * headVol) / (Math.PI * h) - small * small; return { big: +((-small + Math.sqrt(small * small + 4 * q)) / 2).toFixed(2), small: +small.toFixed(2), h: +h.toFixed(2) }; };
     /* length of the wire that rubs in the die: all of it at first, afterwards the piece that the die before has made */
     let tip = lShank, from = dWire; for (const [k, q] of passes.entries()) { q.from = from; q.long = k ? tip : lBlank; tip *= q.push * (from / q.to) ** 2; from = q.to; }
-    passes.forEach((q, k) => plan.push({ ...press, name: `Forward Extrude ${k + 1}`, mode: 'extrude', kind: 'extrude', dExit: q.to, pushFrac: q.push, wire: q.red > FREE ? q.long : 0 }));      // the shank alone is pushed, the head end goes on filling the bore of a held wire
+    passes.forEach((q, k) => plan.push({ ...press, name: `Forward Extrude ${k + 1}`, mode: 'extrude', kind: 'extrude', dExit: q.to, pushFrac: q.push, wire: trapped(part, q.red) ? q.long : 0, dieAngle: part.dieAngle, dieLand: part.dieLand }));      // the shank alone is pushed, the head end goes on filling the bore of a held wire
     for (let k = 1; k <= headBlows; k++) plan.push({ ...press, name: k === headBlows ? (part.headShape === 'bihex' ? 'Finish 12-Point Heading' : part.headShape === 'hex' ? 'Finish Hex Heading' : 'Finish Heading') : (['hex', 'bihex'].includes(part.headShape) && k === headBlows - 1 ? 'Button Preform (Hex)' : `Preform Cone ${k}`), mode: k === headBlows ? 'heading' : 'upset', kind: k === headBlows ? 'finish' : 'preform', reduction: reds[k - 1], cone: k < headBlows && coneEnd ? coneAt(highs[k]) : null });
     const project = { name: `${part.name} (proposal)`, template: headBlows >= 2 ? 'twoBlow' : 'heading', d0: dWire, l0: lBlank, heldMm: lShank, matKey: part.matKey, tempC: part.tempC, tooling: [], stages: plan.map(({ cone, ...q }) => q) };
     const sum = FS.calcMultiStage(project), stages = [{ station: 1, name: 'Cutoff Blank', kind: 'cutoff', d: +dWire.toFixed(2), h: +lBlank.toFixed(2), segs: [{ d: dWire, l: lBlank }], forceKN: 0, pressureMPa: 0 }];
@@ -274,7 +280,7 @@ const PartToForge = (() => {
     const violations = [];
     if (utilPct > 100) violations.push(`Press overload (${utilPct.toFixed(0)}%)`);
     if (totalExtRed > 0.85) violations.push(`Extrusion reduction ${(totalExtRed * 100).toFixed(0)}% > 85%`);
-    if (part.tempC <= 100) passes.forEach((q, i) => { const pr = sum.stages[i].diePressureMPa, long = q.long; if (q.red > FREE && pr > HSS_MPA) violations.push(`Extrusion ${i + 1}: about ${Math.round(pr / 50) * 50} MPa on the punch, because ${long.toFixed(0)} mm of wire rub in the die; ${HSS_MPA} MPa is usual at most. Less friction, a thinner wire or smaller steps help`); });
+    if (part.tempC <= 100) passes.forEach((q, i) => { const pr = sum.stages[i].diePressureMPa, long = q.long; if (!trapped(part, q.red) && q.red > FREE + 1e-6) violations.push(`Extrusion ${i + 1}: open, but ${Math.round(100 * q.red)}% reduction. Above about ${100 * FREE}% a free wire thickens before it goes in: choose trap extrusion, or a thinner wire`); if (trapped(part, q.red) && pr > HSS_MPA) violations.push(`Extrusion ${i + 1}: about ${Math.round(pr / 50) * 50} MPa on the punch, because ${long.toFixed(0)} mm of wire rub in the die; ${HSS_MPA} MPa is usual at most. Less friction, a thinner wire or smaller steps help`); });
     if (upsetRatio > 6.5) violations.push(`Upset ratio ${upsetRatio.toFixed(2)} > 6.5`);
     if (red > 0.85) violations.push(`Height reduction ${(red * 100).toFixed(0)}% in one blow > 85%`);
     if (hEnd > lHead) violations.push('The wire is thicker than the head');
@@ -310,6 +316,7 @@ const PartToForge = (() => {
       for (const w of opts.wires) if (w >= 1) wireSet.add(+Number(w).toFixed(2));
     } else {
       if (!loose) wireSet.add(+part.shankD.toFixed(2));
+      if (part.wireD) wireSet.add(+part.wireD.toFixed(2));
       for (const w of STD_WIRES) if (w >= minW && w <= maxW) wireSet.add(w);
       if (wireSet.size < 3) {
         if (loose) for (const k of [0.85, 0.9, 0.94, 0.97]) wireSet.add(+(part.headD * k).toFixed(2)); else for (let k = 0; k < 5; k++) wireSet.add(+(part.shankD + k * Math.max(1, part.shankD * 0.12)).toFixed(1));
@@ -318,6 +325,7 @@ const PartToForge = (() => {
 
     const candidates = [...wireSet].sort((a, b) => a - b).map((dw) => evaluateCandidate(part, vols, mat, dw));
     candidates.sort((a, b) => a.score - b.score);
+    const own = part.wireD && !(Array.isArray(opts.wires) && opts.wires.length) ? candidates.find((q) => q.dWire === +part.wireD.toFixed(2)) : null; if (own) candidates.unshift(...candidates.splice(candidates.indexOf(own), 1));      // the wire the user wants comes first
     const best = candidates[0] || null;
     const feasibleCount = candidates.filter((c) => c.violations.length === 0).length;
 
@@ -335,7 +343,7 @@ const PartToForge = (() => {
       part,
       volumes: vols,
       material: { key: mat.key, name: mat.name, K: mat.K, n: mat.n, rho: mat.density },
-      best,
+      best, ...(own ? { chosen: true } : {}),
       candidates: candidates.slice(0, 8),
       feasibleCount,
       warnings,
@@ -456,6 +464,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
   const objectOf = (id) => W().doc.entities.find((e) => e.id === id);
   function writeLoads() {
     const w = W(), s = shownSim(); if (w && w.busy) { setTimeout(writeLoads, 700); return; }      // a command that is running is not broken off for this
+    if (made && s && made.key === s.key && w && w.doc === made.doc && made.ids.layout && !made.spring && s.runs.some((r) => r.sliding)) { drawSheets(['layout']); made.spring = true; }      // the spring of a sliding punch is known now
     if (!made || !made.calc || !s || made.key !== s.key || !w || w.doc !== made.doc) return; const jobs = lastRes.best.stages.map((q) => [made.calc.get(q.station), getSS().calcText(q, s)]).filter(([id, t]) => { const e = objectOf(id); return t && e && e.text !== t; });
     if (jobs.length) w.recordChange(() => { for (const [id, t] of jobs) { const e = objectOf(id); w.doc.entities[w.doc.entities.indexOf(e)] = { ...e, text: t }; } });
   }
@@ -696,7 +705,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     if (!modal) return;
     const fm = getFM();
     const matKeys = fm.billetKeys();
-    lastRes = withWire(optimizeForging(part), chosen); if (!lastRes.chosen) chosen = 0;
+    lastRes = withWire(optimizeForging(part), chosen); if (lastRes.best.dWire !== chosen) chosen = 0;
     const b = lastRes.best;
     const body = modal.querySelector('#ptfBody');
     body.innerHTML = '';
@@ -734,11 +743,16 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       threadBlank(part.thread) ? el('span', {}, `Shank Ø ${lastRes.part.shankD} (from the thread)`) : numIn('Shank Ø ', 'shankD'), numIn('Shank L ', 'shankL'), threadBlank(part.thread) ? numIn('Thread L ', 'threadL') : '',
       numIn('Temp °C ', 'tempC', '10'), numIn('Dwell s ', 'dwellSec', '0.1'), numIn('Reheat °C ', 'reheatC', '25'), numIn('Press SPM ', 'spm', '5'),
       numIn('Press kN ', 'maxPressKN', '50'), numIn('Friction μ ', 'friction', '0.01'), numIn('Strength factor ', 'kFactor', '0.01'),
+      el('label', { title: 'Open: the wire stands free above the die. Trap: the whole wire is held in the die. Automatic: trap above 25% reduction of area' }, ['Extrusion ', el('select', { id: 'ptfHold', onchange: (e) => { part.extrudeHold = e.target.value; render(); } }, [['', 'Automatic'], ['open', 'Open extrusion'], ['trap', 'Trap extrusion']].map(([v, l]) => el('option', { value: v, selected: (part.extrudeHold || '') === v }, l)))]),
+      el('label', { title: 'How many dies make one thinner diameter. More steps: less pressure on the punch, one more station each' }, ['Steps ', el('select', { id: 'ptfSteps', onchange: (e) => { if (e.target.value) part.extrudeSteps = +e.target.value; else delete part.extrudeSteps; render(); } }, [['', 'Automatic'], ['1', '1'], ['2', '2'], ['3', '3']].map(([v, l]) => el('option', { value: v, selected: String(part.extrudeSteps || '') === v }, l)))]),
+      ...[['wireD', 'Own wire Ø ', '0.1', 'The wire you have. Automatic: the best score of the usual sizes'], ['dieAngle', 'Die half angle ° ', '1', 'Slope of the cone in the extrusion die to the axis. Automatic: 15'], ['dieLand', 'Land ', '0.1', 'Length of the narrowest bore of the extrusion die. Automatic: 0.15 times its diameter'], ['dieRelief', 'Relief / side ', '0.05', 'How much wider the die is behind the land, on each side. Automatic: 0.1'], ['dieR', 'R bore to cone ', '0.1', 'Radius between the bore and the cone. Automatic: a tenth of the bore'], ['dieLandR', 'R cone to land ', '0.1', 'Radius between the cone and the land. Automatic: a tenth of the exit']].map(([k, label, step, title]) => el('label', { title }, [label, el('input', { id: `ptf_${k}`, type: 'number', min: '0', step, placeholder: 'auto', style: 'width:64px;', value: part[k] || '', onchange: (e) => { const v = parseFloat(e.target.value); if (v > 0) part[k] = v; else delete part[k]; render(); } })])),
+      el('label', { title: 'The first cone preform is made with a spring-loaded sleeve that holds the wire on the die' }, [el('input', { id: 'ptfSlide', type: 'checkbox', checked: Boolean(part.slideCone), onchange: (e) => { part.slideCone = e.target.checked; render(); } }), ' sliding cone punch (spring)']),
       el('label', { title: 'Coupled elastic radial ring expansion during cavity filling' }, [el('input', { type: 'checkbox', checked: part.coupledDie !== false, onchange: (e) => { part.coupledDie = e.target.checked; render(); } }), ' coupled die']),
       el('label', { title: 'Elements whose damage passes the limit lose their strength, like cracked metal' }, [el('input', { type: 'checkbox', checked: part.elementKill !== false, onchange: (e) => { part.elementKill = e.target.checked; render(); } }), ' cracked elements give way']),
     ]));
 
     if (origin) body.appendChild(readCard());
+    if (part.slideCone && !(lastRes.best && lastRes.best.stages.some((q) => q.cone))) body.appendChild(el('div', { id: 'ptfSlideNo', class: 'fs-banner', style: 'padding:4px 8px;' }, 'Sliding cone punch: this plan has no cone preform, so nothing slides. It comes with a longer head or a thinner wire.'));
     for (const wmsg of lastRes.warnings) body.appendChild(el('div', { class: 'fs-banner risk', style: 'padding:4px 8px;' }, wmsg));
 
     body.appendChild(el('div', { class: `fs-banner ${b.status.toLowerCase()}` },
@@ -776,7 +790,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       ]));
     }
 
-    const rows = lastRes.candidates.slice(0, 6).map((c, i) => el('tr', { class: c === b ? 'on' : '', title: 'Click to use this wire', style: 'cursor:pointer;', onclick: () => { chosen = c.dWire; render(); } }, [
+    const rows = lastRes.candidates.slice(0, 6).map((c, i) => el('tr', { class: c === b ? 'on' : '', title: 'Click to use this wire', style: 'cursor:pointer;', onclick: () => { chosen = c.dWire; delete part.wireD; render(); } }, [
       el('td', {}, i === 0 ? '★ 1' : String(i + 1)),
       el('td', {}, `Ø${c.dWire}`), el('td', {}, `${c.lBlank}`), el('td', {}, `${c.massG} g`),
       el('td', {}, `${c.stations}`), el('td', {}, `${c.upsetRatio}`),
@@ -837,7 +851,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
   if (typeof Commands !== 'undefined') { Commands.defs.FASTENERSTAGE = [FASTENERSTAGE, 'Screws, bolts and rivets to choose from: a click on a head makes the forging sequence, the drawings and the calculation']; Object.assign(Commands.aliases, { BOLTSTAGE: 'FASTENERSTAGE', SCREWSTAGE: 'FASTENERSTAGE' }); }
 
   const getLastSim = () => (sim && lastRes && getFT() ? { sim, job: getFT().headJob(lastRes), res: lastRes } : null);
-  return { DEFAULT_PART, STD_WIRES, HSS_MPA, heldPressure, shankSteps, threadBlank, coneFor, withWire, sanitizePart, partVolumes, analyzeHexFill, optimizeShrinkFit, optimizeForging, reportCSV, reportHTML, openModal, closeModal, openShelf, take, refuse, getLastSim };
+  return { DEFAULT_PART, STD_WIRES, HSS_MPA, heldPressure, shankSteps, threadBlank, coneFor, withWire, sanitizePart, partVolumes, analyzeHexFill, optimizeShrinkFit, trapped, optimizeForging, reportCSV, reportHTML, openModal, closeModal, openShelf, take, refuse, getLastSim };
 })();
 
 if (typeof module !== 'undefined') module.exports = PartToForge;

@@ -19,10 +19,10 @@ const StageSheet = (() => {
 
   /* ---------------- the metal of one station ---------------- */
   /* shoulder left by an extrusion die between two pieces: a cone, placed so that no metal is won or lost. up, down: how much it takes from the piece above and below */
-  function shoulder(a, b) { if (!(a.d > b.d + 0.01)) return null; const h = (a.d - b.d) / 2 / tan(HALF), up = (h * (a.d ** 2 + a.d * b.d + b.d ** 2) / 3 - h * b.d ** 2) / (a.d ** 2 - b.d ** 2), down = h - up; return up < 0.95 * a.l && down < 0.95 * b.l ? { h, up, down } : null; }
+  function shoulder(a, b, angle = HALF) { if (!(a.d > b.d + 0.01)) return null; const h = (a.d - b.d) / 2 / tan(angle), up = (h * (a.d ** 2 + a.d * b.d + b.d ** 2) / 3 - h * b.d ** 2) / (a.d ** 2 - b.d ** 2), down = h - up; return up < 0.95 * a.l && down < 0.95 * b.l ? { h, up, down } : null; }
   /* pieces from the top down: corner points [r, y] and the straight pieces { d, top, low } */
-  function shank(segs, y0) {
-    const pts = [], flat = []; let y = y0; segs.forEach((g, i) => { const a = i && shoulder(segs[i - 1], g), b = segs[i + 1] && shoulder(g, segs[i + 1]), top = y - (a ? a.down : 0), low = y - g.l + (b ? b.up : 0); pts.push([g.d / 2, top], [g.d / 2, low]); flat.push({ d: g.d, top, low }); y -= g.l; }); return { pts, flat };
+  function shank(segs, y0, angle) {
+    const pts = [], flat = []; let y = y0; segs.forEach((g, i) => { const a = i && shoulder(segs[i - 1], g, angle), b = segs[i + 1] && shoulder(g, segs[i + 1], angle), top = y - (a ? a.down : 0), low = y - g.l + (b ? b.up : 0); pts.push([g.d / 2, top], [g.d / 2, low]); flat.push({ d: g.d, top, low }); y -= g.l; }); return { pts, flat };
   }
   const recessCut = (part) => (part.recess ? part.recessVolMm3 / (part.headShape === 'hex' ? (Math.sqrt(3) / 2) * part.headD ** 2 : (Math.PI / 4) * (part.outline ? 2 * Math.max(...part.outline.map((q) => q[0])) : part.headD) ** 2) : 0);
   /* the head above its seat, [r, z] from the seat to the axis; a hexagon is seen across its corners */
@@ -38,7 +38,7 @@ const StageSheet = (() => {
   }
   /* one station: outline from the axis at the top to the axis at the tip, the tip at y = 0 */
   function shape(s, part) {
-    const head = ['preform', 'finish', 'recess', 'thread'].includes(s.kind), low = head ? s.segs.slice(1) : s.segs, seat = sum(low, (g) => g.l), sh = shank(low, seat), top = head ? headLine(s.kind === 'thread' ? { kind: 'recess' } : s, part).map(([r, z]) => [r, seat + z]) : [];
+    const head = ['preform', 'finish', 'recess', 'thread'].includes(s.kind), low = head ? s.segs.slice(1) : s.segs, seat = sum(low, (g) => g.l), sh = shank(low, seat, part.dieAngle), top = head ? headLine(s.kind === 'thread' ? { kind: 'recess' } : s, part).map(([r, z]) => [r, seat + z]) : [];
     const all = [...top.slice().reverse(), ...sh.pts]; if (!head) all.unshift([0, seat]); all.push([0, 0]); const line = all.filter((q, i) => !i || Math.hypot(q[0] - all[i - 1][0], q[1] - all[i - 1][1]) > 1e-4);
     return { line, seat, flat: sh.flat, head: top, high: Math.max(...line.map((q) => q[1])), wide: Math.max(...line.map((q) => q[0])), hex: ['finish', 'recess', 'thread'].includes(s.kind) && part.headShape === 'hex' };
   }
@@ -85,7 +85,7 @@ const StageSheet = (() => {
   function facts(s, res, i, sim) {
     const b = res.best, part = res.part, S = b.stages, o = [];
     if (s.kind === 'cutoff') o.push(`WIRE Ø${b.dWire} × ${b.lBlank}`, `${r2(b.massG)} g, ${r2((Math.PI / 4) * b.dWire ** 2 * b.lBlank)} mm³`);
-    if (s.kind === 'extrude') { const a = S[i - 1].segs.at(-1).d, c = s.segs.at(-1).d; o.push(`Ø${r2(a)} TO Ø${r2(c)}, REDUCTION ${Math.round(100 * (1 - (c / a) ** 2))} %`, `SHOULDER ${HALF}° EACH SIDE`); }
+    if (s.kind === 'extrude') { const a = S[i - 1].segs.at(-1).d, c = s.segs.at(-1).d; o.push(`Ø${r2(a)} TO Ø${r2(c)}, REDUCTION ${Math.round(100 * (1 - (c / a) ** 2))} %`, `SHOULDER ${part.dieAngle || HALF}° EACH SIDE`, PTF().trapped(part, 1 - (c / a) ** 2) ? 'TRAP EXTRUSION, WIRE HELD IN THE DIE' : 'OPEN EXTRUSION'); }
     if (s.kind === 'preform' || s.kind === 'finish') o.push(`HEAD VOLUME ${r2(b.headVol)} mm³`); if (s.kind === 'preform' && s.station === S.find((q) => q.kind === 'preform').station) o.push(`FREE WIRE ${b.upsetRatio} × ITS DIAMETER`);
     if (s.kind === 'finish' && FT() && FT().socketed(part)) { const q = shape(s, part).head; o.push(`PRE-HEAD FOR THE SOCKET, CHAMFER ${r2(q[1][0] - q[2][0])} × 45%%d`); }
     if (s.kind === 'recess') o.push(part.recess.kind === 'hex' ? `RECESS HEX ${r2(part.recess.af)}, ${r2(part.recess.depth)} DEEP` : `RECESS Ø${r2(part.recess.d)}, ${r2(part.recess.depth)} DEEP`); if (s.kind === 'thread') o.push(`${s.thread.name}, ROLLED ON Ø${s.thread.blank}`, 'AFTER THE PRESS');
@@ -120,36 +120,42 @@ const StageSheet = (() => {
   const wrap = (s, n) => { const o = []; let l = ''; for (const w of String(s).split(' ')) { if (l && (l + ' ' + w).length > n) { o.push(l); l = w; } else l = l ? `${l} ${w}` : w; } if (l) o.push(l); return o; };
 
   /* ---------------- sheet 2: the tools round the metal ---------------- */
-  function layout(res, { x0 = 0, y0 = 0 } = {}) {
+  function layout(res, { x0 = 0, y0 = 0, sim = null } = {}) {
     const part = res.part, k = letters(part), P = pen(k, styleOf(k)), F = FT(), T = F.tools(res), S = res.best.stages, items = []; let x = x0, up = 0, low = 0; const pin = res.best.tooling.ejectorPinD;
     const item = (name, size, material) => { let i = items.findIndex((q) => q[1] === name && q[2] === size); if (i < 0) i = items.push([0, name, size, material]) - 1; items[i][0] = i + 1; return String(i + 1); };
     S.forEach((s, i) => {
-      if (s.kind === 'cutoff') return; const own = T.filter((t) => t.station === s.station), head = T.find((t) => t.kind === 'heading'), die = s.kind === 'extrude' ? own.find((t) => t.kind === 'extrude') : head && { ...head, seat: s.kind === 'preform' ? null : head.seat }, top = own.find((t) => ['cone', 'finish', 'pin'].includes(t.kind)), q = shape(s, part);
+      if (s.kind === 'cutoff') return; const own = T.filter((t) => t.station === s.station), head = T.find((t) => t.kind === 'heading'), die = s.kind === 'extrude' ? own.find((t) => t.kind === 'extrude') : head && { ...head, seat: s.kind === 'preform' ? null : head.seat }, top = own.find((t) => ['cone', 'finish', 'pin'].includes(t.kind) && !t.push), ram = own.find((t) => t.push), q = shape(s, part);
       const R = Math.max(die ? die.ringOD : 0, top ? top.ringOD || top.insertOD : 0) / 2, cx = x + R, both = (f) => { for (const e of [-1, 1]) f(e); }; const marks = [];
       /* die: insert and ring, its bore goes on below the tip for the pin */
       const seat = die && die.seat ? die.seat.deep : 0; let foot = 0, tip = -q.seat - seat;
       if (die) {
         const o = part.steps && part.steps.length ? Math.max(4 * k, part.steps.at(-1).d) : Math.max(4 * k, part.shankD || 8);
-        const p = F.half(die), end = Math.min(...p.map((a) => a[1])), more = s.kind === 'extrude' ? 0 : o, next = more ? [...p, [p.at(-1)[0], end - more]] : p, I = die.insertOD / 2, Q = die.ringOD / 2; foot = end - more; if (s.kind === 'extrude') { const g = S[i - 1].segs.at(-1), w = s.segs.at(-1), h = shoulder({ d: g.d, l: 1e6 }, { d: w.d, l: 1e6 }); tip = -die.entry - (die.bore - die.exit) / 2 / tan(die.halfAngle) - (w.l - (h ? h.down : 0)); foot = Math.min(foot, tip - 4 * k); next[next.length - 1] = [next.at(-1)[0], foot]; }
+        const p = F.half(die), end = Math.min(...p.map((a) => a[1])), more = s.kind === 'extrude' ? 0 : o, next = more ? [...p, [p.at(-1)[0], end - more]] : p, I = die.insertOD / 2, Q = die.ringOD / 2; foot = end - more; if (s.kind === 'extrude') { const g = S[i - 1].segs.at(-1), w = s.segs.at(-1), h = shoulder({ d: g.d, l: 1e6 }, { d: w.d, l: 1e6 }, part.dieAngle); tip = -(die.upper ? die.upper.l : 0) - die.entry - (die.bore - die.exit) / 2 / tan(die.halfAngle) - (w.l - (h ? h.down : 0)); foot = Math.min(foot, tip - 4 * k); next[next.length - 1] = [next.at(-1)[0], foot]; }
         both((e) => { const a = [[cx + e * I, y0], ...next.map(([r, y]) => [cx + e * r, y0 + y]), [cx + e * I, y0 + foot]], c = [[cx + e * I, y0], [cx + e * Q, y0], [cx + e * Q, y0 + foot], [cx + e * I, y0 + foot]]; P.poly(a, 'INSERT'); P.hatch([a], 0); P.poly(c, 'RING'); P.hatch([c], 90); });
-        marks.push([cx + (I + next.at(-1)[0]) / 2, y0 + foot * 0.6, item(s.kind === 'extrude' ? `EXTRUSION DIE ${s.station}` : `HEADING DIE${die.seat || !head.seat ? '' : ', FLAT FACE'}`, `Ø${die.insertOD}`, 'TUNGSTEN CARBIDE')], [cx + (I + Q) / 2, y0 + foot * 0.35, item('RING OF THE DIE', `Ø${die.ringOD}`, 'HOT WORK STEEL')]);
+        marks.push([cx + (I + next.at(-1)[0]) / 2, y0 + foot * 0.6, item(s.kind === 'extrude' ? `${die.trap ? 'TRAP' : 'OPEN'} EXTR. DIE ${s.station}` : `HEADING DIE${die.seat || !head.seat ? '' : ', FLAT FACE'}`, `Ø${die.insertOD}`, 'TUNGSTEN CARBIDE')], [cx + (I + Q) / 2, y0 + foot * 0.35, item('RING OF THE DIE', `Ø${die.ringOD}`, 'HOT WORK STEEL')]);
         const w = Math.min(pin, 2 * next.at(-1)[0] - 0.1) / 2, b = foot - 10 * k; P.poly([[cx - w, y0 + tip], [cx + w, y0 + tip], [cx + w, y0 + b], [cx - w, y0 + b]], 'TOOLS'); marks.push([cx, y0 + (tip + b) / 2, item('EJECTOR PIN', `Ø${r2(2 * w)}`, 'HIGH SPEED STEEL')]); low = Math.min(low, b);
       }
       metal(P, s, part, cx, y0 + tip); const crown = tip + q.high;
-      if (top && top.kind !== 'pin') {
+      if (top && top.sliding) {
+        /* sleeve on the die face, pin in it at the end of its way, spring above the sleeve between it and the plate of the pin */
+        const I = top.insertOD / 2, Q = top.ringOD / 2, g = (top.small + 0.02) / 2, w = top.pinD / 2, H = top.depth + top.guide, K = H + Math.max(10 * k, top.travel + 6 * k), L = [[top.big / 2, 0.15], [top.small / 2, top.depth], [g, top.depth], [g, H]]; both((e) => { const a = [[I, 0.15], ...L, [I, H]].map(([r, y]) => [cx + e * r, y0 + y]), o = [[I, 0.15], [Q, 0.15], [Q, H], [I, H]].map(([r, y]) => [cx + e * r, y0 + y]); P.poly(a, 'INSERT'); P.hatch([a], 0); P.poly(o, 'RING'); P.hatch([o], 90); const m = (I + Q) / 2, b = Math.max(1.2 * k, (Q - I) * 0.3), n = 7; for (let j = 0; j < n; j++) P.line(cx + e * (m + (j % 2 ? b : -b)), y0 + H + ((K - H) * j) / n, cx + e * (m + (j % 2 ? -b : b)), y0 + H + ((K - H) * (j + 1)) / n, 'TOOLS'); });
+        P.poly([[cx - w, y0 + top.depth], [cx + w, y0 + top.depth], [cx + w, y0 + K], [cx - w, y0 + K]], 'INSERT'); P.hatch([[[cx - w, y0 + top.depth], [cx + w, y0 + top.depth], [cx + w, y0 + K], [cx - w, y0 + K]]], 0); P.poly([[cx - Q, y0 + K], [cx + Q, y0 + K], [cx + Q, y0 + K + 6 * k], [cx - Q, y0 + K + 6 * k]], 'TOOLS');
+        const sp = sim && sim.runs && (sim.runs.find((r) => r.sliding && r.station === s.station) || {}).sliding; marks.push([cx, y0 + K - 2 * k, item(`SLIDING PIN ${s.station}`, `Ø${top.pinD}`, 'TUNGSTEN CARBIDE')], [cx + (I + Q) / 2, y0 + (H + K) / 2, item(`SPRING ${s.station}`, sp ? `${Math.round(sp.preloadN)} N, ${sp.rateNmm} N/mm` : `TRAVEL ${r2(top.travel + 1.5)}`, 'SPRING STEEL OR GAS')], [cx + (I + g) / 2, y0 + H * 0.7, item(`CONE SLEEVE ${s.station}`, `Ø${top.insertOD}`, 'TUNGSTEN CARBIDE')], [cx + (I + Q) / 2, y0 + H * 0.4, item(`RING OF PUNCH ${s.station}`, `Ø${top.ringOD}`, 'HOT WORK STEEL')]); up = Math.max(up, K + 6 * k);
+      } else if (top && top.kind !== 'pin') {
         const c = top.cavity, gap = (top.kind === 'cone' ? top.gap : c.gap) - (c && c.shaped ? c.seat : 0), p = F.half(top).map(([r, y]) => [r, gap - y]), deep = Math.max(...p.map((a) => a[1])), I = top.insertOD / 2, Q = top.ringOD / 2, H = deep + Math.max(6 * k, I * 0.6), a = [[-I, gap], ...p.map(([r, y]) => [-r, y]), ...p.slice(0, -1).reverse(), [I, gap], [I, H], [-I, H]].map(([r, y]) => [cx + r, y0 + y]);
         P.poly(a, 'INSERT'); P.hatch([a], 0); both((e) => { const o = [[I, gap], [Q, gap], [Q, H], [I, H]].map(([r, y]) => [cx + e * r, y0 + y]); P.poly(o, 'RING'); P.hatch([o], 90); }); marks.push([cx + I * 0.8, y0 + H - 2 * k, item(top.kind === 'cone' ? `CONE PUNCH ${s.station}` : `FINISH PUNCH ${s.station}`, `Ø${top.insertOD}`, 'TUNGSTEN CARBIDE')], [cx + (I + Q) / 2, y0 + (gap + H) / 2, item(`RING OF PUNCH ${s.station}`, `Ø${top.ringOD}`, 'HOT WORK STEEL')]); up = Math.max(up, H);
       } else if (top) {
         const G = top.guide / 2, O = top.insertOD / 2, w = top.wide / 2, H = crown + 12 * k, z = crown - part.recess.depth; both((e) => { const o = [[G, 0.2], [O, 0.2], [O, H - 4 * k], [G, H - 4 * k]].map(([r, y]) => [cx + e * r, y0 + y]); P.poly(o, 'RING'); P.hatch([o], 90); }); const f = top.face ? top.face.map(([r, y]) => [Math.min(r, G - 0.05), z + y]) : [[w, crown], [G - 0.05, crown]], o = [[-w, z], [w, z], ...f, [G - 0.05, H], [-G + 0.05, H], ...f.slice().reverse().map(([r, y]) => [-r, y])].map(([r, y]) => [cx + r, y0 + y]); P.poly(o, 'INSERT'); P.hatch([o], 0);
         marks.push([cx, y0 + H - 3 * k, item(`RECESS PIN ${s.station}`, top.shape.kind === 'hex' ? `HEX ${r2(top.shape.af)}` : `Ø${r2(top.shape.d)}`, 'HIGH SPEED STEEL')], [cx + (G + O) / 2, y0 + H / 2, item('GUIDE OF THE HEAD', `Ø${top.guide}`, 'HOT WORK STEEL')]); up = Math.max(up, H);
-      } else { const t = die, w = t.closed ? t.bore / 2 - 0.02 : Math.max(q.wide, t.bore / 2) + 1, H = crown + 14 * k; P.poly([[cx - w, y0 + crown], [cx + w, y0 + crown], [cx + w, y0 + H], [cx - w, y0 + H]], 'TOOLS'); marks.push([cx, y0 + H - 3 * k, item(`EXTRUSION PUNCH ${s.station}`, `Ø${r2(2 * w)}`, 'HIGH SPEED STEEL')]); up = Math.max(up, H); }
+      } else { const w = ram ? ram.d / 2 : q.wide + 1.5, H = crown + Math.max(ram ? ram.long : 0, 14 * k);      // without a cone there is no tool of its own yet: a flat punch
+        P.poly([[cx - w, y0 + crown], [cx + w, y0 + crown], [cx + w, y0 + H], [cx - w, y0 + H]], 'TOOLS'); marks.push([cx, y0 + H - 3 * k, item(ram ? `${ram.trap ? 'TRAP' : 'OPEN'} EXTR. PUNCH ${s.station}` : `FLAT PUNCH ${s.station}`, `Ø${r2(2 * w)}`, 'HIGH SPEED STEEL')]); up = Math.max(up, H); }
       P.line(cx, y0 + foot - 14 * k, cx, y0 + up + 4 * k, 'CENTER');
       /* item numbers on the right, one below the other in the order of their height */
       marks.sort((a, b) => b[1] - a[1]); let last = Infinity; for (const [mx, my, n] of marks) { const ty = Math.min(my + 4 * k, last - 6 * k); P.mark(mx, my, [cx + R + 8 * k, ty], n); last = ty; }
       const title = `STATION ${s.station}: ${s.name.toUpperCase()}`; P.text(cx - R, y0 + low - 10 * k, title, 3 * k); x = cx - R + Math.max(2 * R + 26 * k, (0.7 * 3 * title.length + 4) * k);      // room for its name
     });
     const right = Math.max(x - 8 * k, x0 + 150 * k), ty = y0 + low - 20 * k; for (const e of P.out) if (e.type === 'text' && /^STATION/.test(e.text)) e.y = y0 + low - 10 * k;
-    P.table(x0, ty, [12, 52, 28, 46], [['PARTS LIST', '', '', ''], ['ITEM', 'NAME', 'SIZE', 'MATERIAL'], ...items.map((q) => [String(q[0]), ...q.slice(1)])]); let y = ty - 4 * k; for (const t of ['THE TOOLS STAND AS AT THE END OF EACH BLOW.', 'MATERIALS ARE USUAL CHOICES. HOLDERS, SPRINGS AND KEYS ARE NOT SHOWN.', 'START VALUES BY RULES AND FORMULAS. NOT PROVEN.']) { P.text(x0 + 146 * k, y, t); y -= 4.5 * k; }
+    P.table(x0, ty, [12, 52, 28, 46], [['PARTS LIST', '', '', ''], ['ITEM', 'NAME', 'SIZE', 'MATERIAL'], ...items.map((q) => [String(q[0]), ...q.slice(1)])]); let y = ty - 4 * k; for (const t of ['THE TOOLS STAND AS AT THE END OF EACH BLOW.', `MATERIALS ARE USUAL CHOICES. HOLDERS${T.some((t) => t.sliding) ? '' : ', SPRINGS'} AND KEYS ARE NOT SHOWN.`, 'START VALUES BY RULES AND FORMULAS. NOT PROVEN.']) { P.text(x0 + 146 * k, y, t); y -= 4.5 * k; }
     const box = frame(P, [x0, Math.min(y, ty - (items.length + 2) * 5.5 * k - 2 * k), Math.max(right, x0 + 146 * k + 160 * k), y0 + up + 6 * k], `${part.name.toUpperCase()}: TOOLS IN THE PRESS`); return { ents: P.out, box, items, k, style: styleOf(k) };
   }
 

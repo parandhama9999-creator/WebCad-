@@ -110,18 +110,19 @@ const ForgeAfter = (() => {
   function toolStress(t, blow, T, run, opt = {}) {
     if (t.kind === 'heading') return headingDieStress(t, run, opt);
     if (t.kind === 'pin') return pinStress(t, run, opt);
-    const R0 = opt.R0 || Math.max(0.3, 0.03 * (blow.size || 0)), punch = t.kind !== 'extrude', hex = punch && blow.hex, detail = opt.detail || (hex ? 11 : 20), edge = opt.layers || 9, th = hex ? Array.from({ length: edge + 1 }, (_, j) => SECTOR * (1 - (1 - j / edge) ** 1.8)) : [0, THIN], frames = run.frames.filter((f) => f.touch); if (!frames.length) return null;
+    const R0 = opt.R0 || Math.max(0.3, 0.03 * (blow.size || 0)), punch = t.kind !== 'extrude' && !t.sliding, hex = punch && blow.hex, detail = opt.detail || (hex ? 11 : 20), edge = opt.layers || 9, th = hex ? Array.from({ length: edge + 1 }, (_, j) => SECTOR * (1 - (1 - j / edge) ** 1.8)) : [0, THIN], frames = run.frames.filter((f) => f.touch); if (!frames.length) return null;
     const kN = (f) => run.force.reduce((m, q) => (Math.abs(q[0] - f.way) < Math.abs(m[0] - f.way) ? q : m))[1], hard = frames.reduce((m, f) => (kN(f) > kN(m) ? f : m)), early = frames.filter((f) => f.way <= 0.955 * run.stroke).reduce((m, f) => (!m || kN(f) > kN(m) ? f : m), null) || hard;
-    const thick = Math.max(6, t.insertOD * 0.3), mesh = punch ? punchMesh((a) => { const l = T.punch(a); return l; }, th, t, thick, detail, R0) : dieMesh([...T.die.slice(0, -1)], th, t, detail), joint = t.insertOD / 2;
-    const model = { ...mesh, mats: [CARBIDE, { ...STEEL, small: t.fitRadius / joint }] }, on = (x) => frames.reduce((m, f) => (Math.abs(f.way / run.stroke - x) < Math.abs(m.way / run.stroke - x) ? f : m)), way = opt.grow ? [0.3, 0.5, 0.7, 0.85].map(on).filter((f, i, l) => l.indexOf(f) === i && f !== hard && f !== early) : [], put2 = [hard, early].map((f) => { const q = put(mesh, f, punch ? 0 : 1, punch ? f.rim : 0, kN(f) * 1000); return { ...q, kN: kN(f), way: f.way }; });
-    const scaled = put2.map((q) => { const k = q.k > 0.5 && q.k < 2 ? q.k : 0; return k ? [...q.forces].map(([a, f]) => [a, f.map((v) => v * k)]) : null; }); if (scaled.some((q) => !q)) return { why: 'the pressure on the tool and the load do not agree', share: put2.map((q) => q.k) };
+    const thick = Math.max(6, t.insertOD * 0.3), mesh = punch ? punchMesh((a) => { const l = T.punch(a); return l; }, th, t, thick, detail, R0) : dieMesh(t.sliding ? [...T.die.slice(1, 3), [t.small / 2, t.depth + t.guide]] : [...T.die.slice(0, -1)], th, t, detail), joint = t.insertOD / 2;
+    if (t.sliding) mesh.hold = (i, k) => k === mesh.nz;
+    const model = { ...mesh, mats: [CARBIDE, { ...STEEL, small: t.fitRadius / joint }] }, on = (x) => frames.reduce((m, f) => (Math.abs(f.way / run.stroke - x) < Math.abs(m.way / run.stroke - x) ? f : m)), way = opt.grow ? [0.3, 0.5, 0.7, 0.85].map(on).filter((f, i, l) => l.indexOf(f) === i && f !== hard && f !== early) : [], put2 = [hard, early].map((f) => { const q = put(mesh, f, punch ? 0 : 1, punch ? f.rim : 0, kN(f) * 1000); return { ...q, ...(t.sliding ? { k: 1 } : {}), kN: kN(f), way: f.way }; });      // the sleeve carries only a part of the load of the blow: its pressures are taken as they are
+    const scaled = put2.map((q) => { const k = t.sliding ? 1 : q.k > 0.5 && q.k < 2 ? q.k : 0; return k ? [...q.forces].map(([a, f]) => [a, f.map((v) => v * k)]) : null; }); if (scaled.some((q) => !q)) return { why: 'the pressure on the tool and the load do not agree', share: put2.map((q) => q.k) };
     /* on the way: places where pressure and load do not agree yet are left out */
-    const ups = way.map((f) => { const q = put(mesh, f, punch ? 0 : 1, punch ? f.rim : 0, kN(f) * 1000); return q.k > 0.5 && q.k < 2 ? { way: f.way, load: [...q.forces].map(([a, v]) => [a, v.map((x) => x * q.k)]) } : null; }).filter(Boolean);
+    const ups = way.map((f) => { const q = put(mesh, f, punch ? 0 : 1, punch ? f.rim : 0, kN(f) * 1000); const k = t.sliding ? 1 : q.k; return k > 0.5 && k < 2 ? { way: f.way, load: [...q.forces].map(([a, v]) => [a, v.map((x) => x * k)]) } : null; }).filter(Boolean);
     const ans = Elastic().solve(model, [[], ...scaled, ...ups.map((q) => q.load)]), [rest, full, soon, ...rise] = numbers(model, ans), high = (q) => Math.max(0, q.insert.tension);
     const grow = opt.grow ? [[0, high(rest)], ...ups.map((q, i) => [q.way / run.stroke, high(rise[i])]), ...(early === hard ? [] : [[early.way / run.stroke, high(soon)]]), [hard.way / run.stroke, high(full)]].sort((p, q) => p[0] - q[0]).filter((q, i, l) => !i || q[0] > l[i - 1][0]) : null;
     /* how far the cavity opens where the metal leaves it: movement outwards of the wall from rest to load */
     let open = 0; if (punch) { const w = hex ? blow.size / 2 : null, z0 = blow.depth * 0.5; let near = Infinity; mesh.face.forEach(([i]) => { const [r, z] = mesh.planes[0][i]; if ((!w || Math.abs(r - w) < 0.02) && Math.abs(z - z0) < near && z > 0.02) { near = Math.abs(z - z0); open = ans[1].u[3 * i] - ans[0].u[3 * i]; } }); }
-    return { station: t.station, kind: t.kind, name: t.name, kN: put2[0].kN, kNearly: put2[1].kN, share: put2.map((q) => q.k), pressure: put2[0].top * put2[0].k, rest, full, soon, cycle: cycle(model, ans[0], ans[1]), ...(grow ? { grow, cycleSoon: cycle(model, ans[0], ans[2]) } : {}), slide: Life() ? Life().slide(run, punch ? 0 : 1) : null, open, corner: punch ? R0 : 0, ...(opt.keep ? { model, ans } : {}) };
+    return { station: t.station, kind: t.kind, ...(t.sliding ? { sliding: true } : {}), name: t.name, kN: put2[0].kN, kNearly: put2[1].kN, share: put2.map((q) => q.k), pressure: put2[0].top * put2[0].k, rest, full, soon, cycle: cycle(model, ans[0], ans[1]), ...(grow ? { grow, cycleSoon: cycle(model, ans[0], ans[2]) } : {}), slide: Life() ? Life().slide(run, punch ? 0 : 1) : null, open, corner: punch ? R0 : 0, ...(opt.keep ? { model, ans } : {}) };
   }
 
   /* heading die bore + under-head clamping pressure via shrink-fit carbide + steel sleeve elastic model */
@@ -154,10 +155,10 @@ const ForgeAfter = (() => {
     const w = Math.max(0.5, t.wide || (t.shape && (t.shape.af || t.shape.d)) || 4), area = Math.PI * (w / 2) ** 2, L = Math.max(w, t.long || 6);
     /* the shoulder of the punch presses the top of the head flat at the end: only what stands on the pin itself loads the pin */
     const deep = (t.shape && t.shape.depth) || 0, onPin = (f) => { if (!(deep > 0) || !Number.isFinite(f.rim)) return 1; const b = f.body, S = (b.nr + 1) * (b.nz + 1); let pin = 0, whole = 0; for (const c of f.touch) { const q = c.f && c.f[0] ? Math.abs(c.f[0][2]) : 0, at = b.planes[Math.floor(c.a / S)].p[c.a % S]; whole += q; if (at[1] < f.rim + 0.6 * deep) pin += q; } return whole > 0 ? pin / whole : 1; };
-    const load = (f) => kN(f) * onPin(f), worst = frames.reduce((m, f) => (load(f) > load(m) ? f : m)), sigPeak = (load(worst) * 1000) / area, sigEarly = (load(early) * 1000) / area, kt = 1.25;
+    const load = (f) => kN(f) * onPin(f), worst = frames.reduce((m, f) => (load(f) > load(m) ? f : m)), sigPeak = (load(worst) * 1000) / area, sigEarly = (load(early) * 1000) / area, kt = t.push ? 1 : 1.25;
     const rGyr = w / 4, sEuler = (Math.PI * Math.PI * 210000) / Math.pow((0.85 * L) / Math.max(0.2, rGyr), 2), sfBuckle = sEuler / Math.max(1, sigPeak);
     const fake = (s) => ({ insert: { tension: s * 0.18 * kt, mises: s * kt, low: -s * kt, at: [w / 2, L, 0] }, ring: { tension: 0, mises: 0, low: 0, at: [0, 0, 0] } });
-    return { station: t.station, kind: t.kind, name: t.name, kN: kN(hard), kNearly: kN(early), share: [1, 1], onPinKN: +load(worst).toFixed(2), pressure: sigPeak, rest: fake(0), full: fake(sigPeak), soon: fake(sigEarly), open: 0, corner: 0, stroke: run.stroke, grow: frames.map((f) => [f.way / run.stroke, (load(f) * 1000 * kt) / area]).filter((q, i, l) => !i || i === l.length - 1 || Math.floor(40 * q[0]) > Math.floor(40 * l[i - 1][0])).map((q) => [+q[0].toFixed(4), Math.round(q[1])]), sfBuckle: +sfBuckle.toFixed(2), compMPa: Math.round(sigPeak * kt) };
+    return { station: t.station, kind: t.kind, ...(t.push ? { push: true } : {}), limit: t.limit || ASSUMED.pinComp, name: t.name, kN: kN(hard), kNearly: kN(early), share: [1, 1], onPinKN: +load(worst).toFixed(2), pressure: sigPeak, rest: fake(0), full: fake(sigPeak), soon: fake(sigEarly), open: 0, corner: 0, stroke: run.stroke, grow: frames.map((f) => [f.way / run.stroke, (load(f) * 1000 * kt) / area]).filter((q, i, l) => !i || i === l.length - 1 || Math.floor(40 * q[0]) > Math.floor(40 * l[i - 1][0])).map((q) => [+q[0].toFixed(4), Math.round(q[1])]), sfBuckle: +sfBuckle.toFixed(2), compMPa: Math.round(sigPeak * kt) };
   }
 
   /* ---------------- spring back ---------------- */
@@ -205,7 +206,7 @@ const ForgeAfter = (() => {
   const ASSUMED = { tension: 1000, ringYield: 1200, pinComp: 2400 };
   function all(sim, job, outlines, mat, say = () => {}) {
     const tools = [], fold = [], last = sim.runs.at(-1), list = job.tools || [];
-    const runFor = (t) => sim.runs.find((r) => r.station === t.station && r.kind === (t.kind === 'pin' ? 'recess' : t.kind)) || (t.kind === 'heading' ? sim.runs.find((r) => r.kind === 'finish') || sim.runs.find((r) => r.kind === 'cone') : null);
+    const runFor = (t) => sim.runs.find((r) => r.station === t.station && r.kind === (t.push ? 'extrude' : t.kind === 'pin' ? 'recess' : t.kind)) || (t.kind === 'heading' ? sim.runs.find((r) => r.kind === 'finish') || sim.runs.find((r) => r.kind === 'cone') : null);
     for (const run of sim.runs) {
       const f = folds(run); if (f) fold.push({ name: run.name, ...f });
     }
@@ -213,7 +214,7 @@ const ForgeAfter = (() => {
       const run = runFor(t); if (!run || !(run.reached > 0.999)) continue;
       const b = job.blows.find((q) => q.station === run.station) || job.head || {};
       say({ blow: `Stress in the tools, ${t.name.toLowerCase()}`, way: 1, after: true });
-      try { const s = toolStress(t, b, outlines(b), run, { keep: true, grow: Boolean(Advice()) }); if (!s || s.why) { tools.push({ name: t.name, kind: t.kind, why: s ? s.why : 'no pressures' }); continue; } const { model, ans, ...rest } = s; if (Advice()) { rest.tries = Advice().study(t, b, outlines(b), run, rest); rest.wearStop = Advice().wearStop(run, ['extrude', 'heading'].includes(t.kind) ? 1 : 0); } tools.push({ ...rest, ...(model && ans ? { view: section(model, ans[1]) } : {}) }); } catch (e) { tools.push({ name: t.name, kind: t.kind, why: String((e && e.message) || e) }); }
+      try { const s = toolStress(t, b, outlines(b), run, { keep: true, grow: Boolean(Advice()) }); if (!s || s.why) { tools.push({ name: t.name, kind: t.kind, why: s ? s.why : 'no pressures' }); continue; } const { model, ans, ...rest } = s; if (Advice()) { rest.tries = Advice().study(t, b, outlines(b), run, rest); rest.wearStop = Advice().wearStop(run, ['extrude', 'heading'].includes(t.kind) || t.sliding ? 1 : 0); } tools.push({ ...rest, ...(model && ans ? { view: section(model, ans[1]) } : {}) }); } catch (e) { tools.push({ name: t.name, kind: t.kind, why: String((e && e.message) || e) }); }
     }
     let spring = null; if (last && last.reached > 0.999) try { const q = springBack(last, mat); if (q) spring = { high: q.high, wide: q.wide, flats: q.flats }; } catch (e) { spring = null; }
     const maxCL = Math.max(0, ...sim.runs.map((r) => (r.damage ? r.damage.cl : 0))), maxOy = Math.max(0, ...sim.runs.map((r) => (r.damage ? r.damage.oyane : 0)));
@@ -249,15 +250,15 @@ const ForgeAfter = (() => {
   function section(model, r) {
     const N = model.nr + 1, S = N * (model.nz + 1), j = model.th.length - 1, E = Elastic(), v = (m) => Array.from({ length: S }, (_, q) => (r.used[m][j * S + q] ? +E.main(r.s[m], 6 * (j * S + q)).top.toFixed(1) : 0)); return { nr: model.nr, nz: model.nz, joint: model.joint, p: model.planes[j].map((q) => [+q[0].toFixed(4), +q[1].toFixed(4)]), insert: v(0), ring: v(1) };
   }
-  const state = (t) => (t.why ? 'OPEN' : t.kind === 'heading' ? (t.full.insert.tension > ASSUMED.tension || t.full.ring.mises > ASSUMED.ringYield ? 'WARN' : '') : t.kind === 'pin' ? (t.compMPa > ASSUMED.pinComp || (t.sfBuckle && t.sfBuckle < 1.2) ? 'RISK' : t.compMPa > 1800 ? 'WARN' : 'PASS') : (t.full.insert.tension > ASSUMED.tension || t.full.ring.mises > ASSUMED.ringYield ? 'RISK' : t.full.insert.tension > 300 || t.full.ring.mises > ASSUMED.ringYield / 1.1 ? 'WARN' : 'PASS'));
+  const state = (t) => (t.why ? 'OPEN' : t.kind === 'heading' ? (t.full.insert.tension > ASSUMED.tension || t.full.ring.mises > ASSUMED.ringYield ? 'WARN' : '') : t.kind === 'pin' ? (t.compMPa > (t.limit || ASSUMED.pinComp) || (t.sfBuckle && t.sfBuckle < 1.2) ? 'RISK' : t.compMPa > 1800 ? 'WARN' : 'PASS') : (t.full.insert.tension > ASSUMED.tension || t.full.ring.mises > ASSUMED.ringYield ? 'RISK' : t.full.insert.tension > 300 || t.full.ring.mises > ASSUMED.ringYield / 1.1 ? 'WARN' : 'PASS'));
   /* sentences for the page and the report: [status, text] */
   function told(a, job, own = Life() ? Life().mine() : null) {
     const out = [], R = (v) => (Math.round(v / 10) * 10).toFixed(0), near = (v) => (Math.abs(v) < 0.0005 ? '0.000' : v.toFixed(3));
     for (const t of a.tools) {
       if (t.why) { out.push(['OPEN', `${t.name}: stress not worked out (${t.why}).`]); continue; }
       const s = state(t), f = t.full.insert;
-      if (t.kind === 'pin') { out.push([s, `${t.name}: compression about ${R(t.compMPa)} MPa of ${ASSUMED.pinComp} taken as the limit, ${t.sfBuckle} times safe against bending; by formula from the calculated load, not from an element calculation.`]); continue; }
-      const where = ['extrude', 'heading'].includes(t.kind) ? `at Ø${(2 * f.at[0]).toFixed(1)}` : `at Ø${(2 * f.at[0]).toFixed(1)}, ${Math.max(0, f.at[1]).toFixed(1)} deep`;
+      if (t.kind === 'pin') { out.push([s, `${t.name}: compression about ${R(t.compMPa)} MPa of ${t.limit || ASSUMED.pinComp} taken as the limit, ${t.sfBuckle} times safe against bending; by formula from the calculated load, not from an element calculation.`]); continue; }
+      const where = ['extrude', 'heading'].includes(t.kind) || t.sliding ? `at Ø${(2 * f.at[0]).toFixed(1)}` : `at Ø${(2 * f.at[0]).toFixed(1)}, ${Math.max(0, f.at[1]).toFixed(1)} deep`;
       out.push([s, `${t.name}: highest tension in the carbide ${R(f.tension)} MPa ${where}${t.kNearly < 0.97 * t.kN ? `, ${R(t.soon.insert.tension)} at 95% of the stroke` : ''}; ring ${R(t.full.ring.mises)} of ${ASSUMED.ringYield} MPa.${f.tension > ASSUMED.tension ? ` That is above the ${ASSUMED.tension} MPa taken as the limit: the insert is likely to crack early. Less load, a larger radius in the cavity or an insert split at that place helps.` : ''}${t.kind === 'heading' ? ' Rough: the pressure of the shank on the bore is assumed, not calculated.' : ''}`]);
     }
     if (a.tools.some((t) => t.corner)) out.push(['', `Inner corners of the cavities are taken with R${Math.max(...a.tools.map((t) => t.corner || 0)).toFixed(2)}: a sharper corner has more tension.`]);

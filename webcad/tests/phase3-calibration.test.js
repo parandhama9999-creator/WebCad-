@@ -30,7 +30,7 @@ function ok(name, cond, detail = '') {
 (async () => {
   /* 1. 50+ Billet Alloys & AutoStage */
   const billets = Mats.billetKeys();
-  ok('109 billet alloys loaded in FeaMaterials', billets.length === 109, `got ${billets.length}`);
+  ok('110 billet alloys loaded in FeaMaterials', billets.length === 110, `got ${billets.length}`);
   const addedAlloys = ['C1008', 'C1015', 'C1038', '10B38', '15B25', '16MnCr5', '20MnCr5', '42CrMo4', 'AISI5140', 'AISI52100', 'SS321', 'SS410', 'SS420', 'Inconel718', 'Al5052O', 'CuZn37'];
   ok('all 16 Phase 3 alloys have valid J-C/damage/HV parameters', addedAlloys.every((k) => {
     const r = Mats.flowRow(k);

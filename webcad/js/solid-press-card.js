@@ -3,12 +3,12 @@
 'use strict';
 
 const SolidPressCard = (() => {
-  const ROLE = { billet: 'Workpiece / Billet', punch: 'Upper Punch', die: 'Lower Die Insert' };
+  const ROLE = { billet: 'Workpiece / Billet', punch: 'Upper Punch', die: 'Lower Die Insert', slide: 'Sliding Tool (spring)' };
   const FIELDS = { peeq: ['Plastic strain', '', 2], temp: ['Temperature', '°C', 0], damage: ['Damage (crack risk from 1)', '', 2], stays: ['Stress that stays', 'MPa', 0], tension: ['Tension that stays', 'MPa', 0], spring: ['Spring back', 'mm', 3] }, TOOL = { punch: 'Tension in the punch at the highest load, large pieces', die: 'Tension in the die at the highest load, large pieces' };
-  const S = { src: 'drawn', lx: 0, ly: 0, lz: 0, stroke: '', size: 'coarse', tools: 'ring', od: '', fit: '', field: 'peeq', busy: false, said: '', error: '', out: null, stop: null, of: '' };
+  const S = { src: 'drawn', lx: 0, ly: 0, lz: 0, stroke: '', size: 'coarse', tools: 'ring', od: '', fit: '', push: 'down', preload: '', rate: '', travel: '', field: 'peeq', busy: false, said: '', error: '', out: null, stop: null, of: '' };
   const num = (v) => { const x = parseFloat(v); return Number.isFinite(x) && x > 0 ? x : 0; };
 
-  /* solids of the drawing by their role, in millimetres. One solid for each role: the calculation knows a workpiece, a punch and a die */
+  /* solids of the drawing by their role, in millimetres. One solid for each role: the calculation knows a workpiece, a punch, a die and one tool on a spring */
   function drawn(project) {
     const ents = new Map(window.WebCAD.doc.entities.filter((e) => e.type === 'solid' && e.mesh).map((e) => [String(e.id), e])), out = {};
     for (const [k, role] of Object.entries(ROLE)) {
@@ -17,10 +17,16 @@ const SolidPressCard = (() => {
     }
     if (!out.billet) throw new Error(`no solid has the role "${ROLE.billet}". Take the solids in on the page with the tools and give each one its role, or choose a plain billet here`); return out;
   }
+  /* does a solid of the drawing have the role of the sliding tool */
+  const sliding = (project) => S.src === 'drawn' && project.tooling.some((t) => t.role === ROLE.slide && window.WebCAD.doc.entities.some((e) => e.type === 'solid' && String(e.id) === String(t.id)));
   function specOf(project, stage) {
     const p = stage.params, plain = S.src !== 'drawn', part = plain ? null : drawn(project); let h = S.lz || p.l0;
     if (part) { let lo = Infinity, hi = -Infinity; for (let i = 2; i < part.billet.v.length; i += 3) { lo = Math.min(lo, part.billet.v[i]); hi = Math.max(hi, part.billet.v[i]); } h = hi - lo; }
     const bodies = plain ? { billet: { shape: S.src, lx: S.lx || p.d0, ly: S.src === 'cylinder' ? S.lx || p.d0 : S.ly || p.d0, lz: h }, punch: null, die: null } : { billet: { mesh: part.billet }, punch: part.punch || null, die: part.die || null };
+    if (part && part.slide) {
+      if (!/^tet/.test(S.size)) throw new Error('a sliding tool needs Tet 3D: choose it under Calculation'); if (!num(S.preload)) throw new Error('give the preload of the spring in N'); if (S.push === 'up' && !num(S.travel)) throw new Error('a floating tool needs its travel in mm');
+      bodies.slide = { mesh: part.slide, push: S.push, preloadN: num(S.preload), rateNmm: num(S.rate), ...(num(S.travel) ? { travel: num(S.travel) } : {}) };
+    }
     const tools = plain || S.tools === 'none' ? null : { ring: S.tools === 'ring' ? { od: num(S.od), ...(num(S.fit) ? { fitDia: num(S.fit) } : {}) } : false };
     return { ...bodies, tools, matKey: p.matKey, tempC: p.tempC, friction: p.friction, size: { tet: 'coarse', tetfine: 'medium' }[S.size] || S.size, tet: /^tet/.test(S.size), stroke: num(S.stroke) || Math.min(0.75, p.reduction) * h };
   }
@@ -50,16 +56,32 @@ const SolidPressCard = (() => {
     l.push(`Checks: metal ${r.volumeOff >= 0 ? '+' : ''}${n(100 * r.volumeOff, 2)} %${Math.abs(r.meshOff) > 0.035 ? `, the ${r.tets ? 'tetrahedra' : 'bricks'} are a rough picture of this workpiece (${n(100 * Math.abs(r.meshOff), 0)} % of the metal had to be made up)` : ''}, metal in the tools ${n(Math.max(r.deep, r.overlap || 0), 2)} mm`);
     return l;
   }
+  /* the tool on the spring: did it stay closed, how hard the metal pushes it, and the spring that holds it */
+  function slideLines(r) {
+    const q = r.slide, n = (x, d) => x.toFixed(d), N = (x) => `${Math.round(x)} N`, l = []; if (!q || !q.curve.length) return l; const last = q.curve[q.curve.length - 1], far = Math.abs(last[1]);
+    if (q.down) {
+      const shut = q.curve.slice(q.curve.findIndex(([, y]) => y > q.under - 0.005) + 1), early = q.closed ? Math.ceil(Math.max(0, ...shut.map(([, , spring, metal]) => 1200 * metal - (1000 * spring - q.preloadN))) / 100) * 100 : 0;
+      if (!q.closed) l.push(['WARN', `Sliding tool: it came down ${n(far, 2)} mm and did not reach the die, so the metal is not closed in.`]);
+      else if (q.opened > 0.02) l.push(['RISK', `Sliding tool: the metal lifts it off the die by ${n(q.opened, 2)} mm. The spring is too weak and flash comes out. The metal pushes with ${n(q.mostKN, 2)} kN, as much as the spring holds; held shut it would be more. Try a preload of ${N(Math.max(early, 2 * q.preloadN))} and press again.`]);
+      else if (q.mostKN < 0.01) l.push(['PASS', `Sliding tool: it stays on the die. ${last[3] < -0.05 ? `Rubbing in its bore even pulls it down with ${n(-last[3], 1)} kN, so the metal` : 'The metal'} does not press it up yet, and this says nothing about the spring that a longer stroke needs; the spring gives ${n(last[2], 2)} kN at the end.`]);
+      else if (early > q.preloadN) l.push(['WARN', `Sliding tool: it stays on the die, but with little reserve: the metal pushes it up with up to ${n(q.mostKN, 2)} kN, the spring gives ${n(last[2], 2)} kN at the end. A preload of ${N(early)} at the same rate gives 20 % reserve on the whole way.`]);
+      else l.push(['PASS', `Sliding tool: it stays on the die. The metal pushes it up with up to ${n(q.mostKN, 2)} kN, the spring gives ${n(last[2], 2)} kN at the end. With 20 % reserve a preload of ${N(Math.max(100, early))} at the same rate would do.`]);
+    } else l.push(['', `Sliding tool: the metal takes it down by ${n(far, 2)} mm${q.travel && !q.block ? ` of ${n(q.travel, 2)} mm` : ''}; the spring pushes up with ${n(last[2], 2)} kN at the end.`]);
+    if (q.block === 'bed') l.push(['WARN', 'Sliding tool: it stands on its lower stop at the end and does not float any more. Give it more travel or a stronger spring.']);
+    if (q.block === 'punch') l.push(['WARN', 'Sliding tool: its travel is used up and the punch stands on it. From there it is pressed like a solid punch.']);
+    const press = q.rateNmm > 0 ? q.preloadN / q.rateNmm + (q.down ? Math.max(0, last[0] - far) : far) : 0;
+    l.push(['', `${q.down ? 'The load above holds the force of the spring, which the press has to give too. ' : ''}${press ? `A steel spring is pressed in by ${n(press, 1)} mm in all: that should be at most 75 % of its possible way. ` : ''}${q.down ? 'Rubbing in its bore is counted and helps to hold it: with slipperier oil it needs a stronger spring. ' : ''}The stress in the sliding tool itself is not calculated.`]); return l;
+  }
   /* stress and life of the drawn tools */
   function toolLines(r) {
     const T = window.ToolStress, L = window.ToolLife; if (!r.tools || !r.tools.length || !T) return []; const own = L ? L.mine() : null, l = r.tools.flatMap((t) => T.told(t, own)); if (r.reached <= 0.9999) l.unshift(['WARN', `The pressing stopped at ${Math.round(100 * r.reached)} % of the stroke: stress and wear below hold up to there only.`]); if (r.tools.some((t) => t.cycle) && L) l.push(['', L.note(own)]); return l;
   }
   function card(el, project, stage, render) {
-    const p = stage.params, plain = S.src !== 'drawn', field = (id, label, key, def) => el('label', {}, [label, el('input', { id, type: 'number', min: '0.1', step: '0.1', style: 'width:70px;', disabled: S.busy, value: String(S[key] || def), onchange: (e) => { S[key] = num(e.target.value); } })]), pick = (id, key, list, then) => el('select', { id, disabled: S.busy && key !== 'field', onchange: (e) => { S[key] = e.target.value; if (then) then(); } }, list.map(([k, t]) => el('option', { value: k, selected: S[key] === k }, t))), r = S.out;
+    const more = sliding(project), p = stage.params, plain = S.src !== 'drawn', field = (id, label, key, def) => el('label', {}, [label, el('input', { id, type: 'number', min: '0.1', step: '0.1', style: 'width:70px;', disabled: S.busy, value: String(S[key] || def), onchange: (e) => { S[key] = num(e.target.value); } })]), pick = (id, key, list, then) => el('select', { id, disabled: S.busy && key !== 'field', onchange: (e) => { S[key] = e.target.value; if (then) then(); } }, list.map(([k, t]) => el('option', { value: k, selected: S[key] === k }, t))), r = S.out;
     const cv = r ? el('canvas', { id: 'fsPressCv', width: 420, height: 170, class: 'fs-cv', style: 'margin-top:6px;' }) : null; if (r) curve(cv, r);
     return el('div', { class: 'fs-card', id: 'fsPress', style: 'margin-top:8px;cursor:default;' }, [
       el('div', { class: 'fs-card-t' }, 'Press any shape in 3D (Cadora\'s own element calculation)'),
-      el('div', { class: 'fs-card-d' }, 'The whole workpiece, without symmetry, between stiff tools; the punch goes down along Z. Material, temperature and friction come from the stage above. A role without a solid becomes a flat plate. Checked against theory, not yet against a press. Bricks need a full workpiece with flat ends and stay the same on the way. Tet 3D takes any closed solid, also with holes and undercuts, and divides the body anew on the way. After the pressing the drawn punch and die are calculated as elastic carbide: tension, ring, life. Flash thinner than its pieces and very fine details stop both, and that is said.'),
+      el('div', { class: 'fs-card-d' }, 'The whole workpiece, without symmetry, between stiff tools; the punch goes down along Z. Material, temperature and friction come from the stage above. A role without a solid becomes a flat plate. Checked against theory, not yet against a press. Bricks need a full workpiece with flat ends and stay the same on the way. Tet 3D takes any closed solid, also with holes and undercuts, and divides the body anew on the way. One drawn tool can slide on a spring: give it the role Sliding Tool (spring). After the pressing the drawn punch and die are calculated as elastic carbide: tension, ring, life. Flash thinner than its pieces and very fine details stop both, and that is said.'),
       el('div', { class: 'fs-row', style: 'margin-top:6px;flex-wrap:wrap;gap:6px;' }, [
         el('label', {}, ['Workpiece ', pick('fsPressSrc', 'src', [['drawn', 'Solids of the drawing, by role'], ['cylinder', 'Round billet, flat plates'], ['block', 'Block, flat plates'], ['ellipse', 'Oval billet, flat plates']], render)]),
         plain ? field('fsPressX', S.src === 'cylinder' ? 'Ø mm ' : 'X mm ', 'lx', p.d0) : null, plain && S.src !== 'cylinder' ? field('fsPressY', 'Y mm ', 'ly', p.d0) : null, plain ? field('fsPressZ', 'Height mm ', 'lz', p.l0) : null,
@@ -67,16 +89,19 @@ const SolidPressCard = (() => {
         el('label', {}, ['Calculation ', pick('fsPressSize', 'size', [['coarse', 'Bricks, quick (about a minute)'], ['medium', 'Bricks, fine (many minutes)'], ['tet', 'Tet 3D, quick (any shape, minutes)'], ['tetfine', 'Tet 3D, fine (any shape, long)']])]),
         plain ? null : el('label', {}, ['Stress in the drawn tools ', pick('fsPressTools', 'tools', [['ring', 'Carbide in a steel ring'], ['alone', 'Carbide without a ring'], ['none', 'Not calculated']], render)]),
         ...(!plain && S.tools === 'ring' ? [['fsPressOD', 'Ring Ø mm ', 'od', '2 × tool'], ['fsPressFit', 'Too small by, on Ø, mm ', 'fit', '0.45 % of Ø']].map(([id, label, key, hint]) => el('label', {}, [label, el('input', { id, type: 'number', min: '0', step: '0.01', style: 'width:115px;', disabled: S.busy, value: S[key], placeholder: hint, onchange: (e) => { S[key] = e.target.value; } })])) : []),
+        ...(more ? [el('label', {}, ['Sliding tool ', pick('fsPressPush', 'push', [['down', 'Sleeve: the spring pushes it down, it goes with the punch'], ['up', 'Floating die: the spring holds it up from below']], render)]),
+          ...[['fsPressPre', 'Preload N ', 'preload', 'needed'], ['fsPressRate', 'Spring rate N/mm ', 'rate', '0 = gas spring'], ['fsPressTravel', 'Travel mm ', 'travel', S.push === 'up' ? 'needed' : 'free']].map(([id, label, key, hint]) => el('label', {}, [label, el('input', { id, type: 'number', min: '0', step: '1', style: 'width:105px;', disabled: S.busy, value: S[key], placeholder: hint, onchange: (e) => { S[key] = e.target.value; } })]))] : []),
         S.busy ? el('button', { id: 'fsPressStop', onclick: () => S.stop && S.stop() }, 'Stop') : el('button', { id: 'fsPressRun', class: 'fs-pri', onclick: () => run(project, stage, render) }, 'Press it'),
         S.busy ? el('span', { id: 'fsPressSay', class: 'fs-stat' }, S.said) : null,
       ]),
       S.error ? el('div', { id: 'fsPressErr', class: 'fs-card-d', style: 'margin-top:6px;color:#b42318;' }, `Not pressed: ${S.error}`) : null,
       r ? el('div', { id: 'fsPressOut', class: 'fs-card-d', style: 'margin-top:6px;' }, told(r).map((t) => el('div', {}, t))) : null, cv,
+      r && r.slide ? el('div', { id: 'fsPressSlide', class: 'fs-card-d', style: 'margin-top:6px;' }, slideLines(r).map(([s, t]) => el('div', { style: 'margin-top:3px;' }, [s ? el('b', { style: `color:${{ PASS: '#166534', WARN: '#92400e', RISK: '#b42318' }[s] || '#444'};` }, `${s} · `) : null, t]))) : null,
       r && toolLines(r).length ? el('div', { id: 'fsPressTool', class: 'fs-card-d', style: 'margin-top:6px;' }, toolLines(r).map(([s, t]) => el('div', { style: 'margin-top:3px;' }, [s ? el('b', { style: `color:${{ PASS: '#166534', WARN: '#92400e', RISK: '#b42318' }[s] || '#444'};` }, `${s} · `) : null, t]))) : null,
       r ? el('div', { class: 'fs-row', style: 'margin-top:6px;' }, [pick('fsPressField', 'field', Object.entries(FIELDS).filter(([k]) => r.values[k]).map(([k, [t, u, d]]) => [k, `${t}, up to ${r.max[k].toFixed(d)}${u ? ` ${u}` : ''}`]).concat((r.tools || []).filter((t) => t.view).map((t) => [t.kind, TOOL[t.kind]])), () => { if (window.View3D && window.View3D.hasFeaMesh && window.View3D.hasFeaMesh()) show(); }), el('button', { id: 'fsPressShow', onclick: show }, 'Show in 3D')]) : null,
     ]);
   }
-  return { card, state: S };
+  return { card, slideLines, state: S };
 })();
 
 if (typeof window !== 'undefined') window.SolidPressCard = SolidPressCard;
