@@ -56,6 +56,9 @@ const StageSheet = (() => {
   /* frame round what the pen has drawn from index n on; box: what is known of its size */
   const frame = (P, b, name) => { const m = 8 * P.k; P.poly([[b[0] - m, b[1] - m], [b[2] + m, b[1] - m], [b[2] + m, b[3] + m + 9 * P.k], [b[0] - m, b[3] + m + 9 * P.k]], 'FRAME'); P.text(b[0], b[3] + 7 * P.k, name, 4 * P.k, 'FRAME'); return [b[0] - m, b[1] - m, b[2] + m, b[3] + m + 9 * P.k]; };
 
+  /* whether the tools may be made (robust-check.js), in the lower left corner of the sheet */
+  const mark = (P, box, text) => { if (text) P.text(box[0] + 3 * P.k, box[1] + 2.5 * P.k, text, 3 * P.k, 'FRAME'); };
+
   /* the metal of a station at (cx, y0): outline, edges, centre line. half: only edges of steps, for the tool layout */
   function metal(P, s, part, cx, y0, layer = 'PART') {
     const q = shape(s, part), L = q.line, right = L.map(([r, y]) => [cx + r, y0 + y]), left = L.slice(1, -1).reverse().map(([r, y]) => [cx - r, y0 + y]); P.poly([...right, ...left], layer);
@@ -93,7 +96,7 @@ const StageSheet = (() => {
   }
 
   /* ---------------- sheet 1: the sequence ---------------- */
-  function sequence(res, { x0 = 0, y0 = 0, sim = null, notes = [], date = '' } = {}) {
+  function sequence(res, { x0 = 0, y0 = 0, sim = null, notes = [], date = '', release = '' } = {}) {
     const part = res.part, k = letters(part), P = pen(k, styleOf(k)), S = stations(res), calc = new Map(), cols = S.map((s) => shape(s, part)), tallest = Math.max(...cols.map((q) => q.high)); const deep = 8 * k + 7 * k * Math.max(...cols.map((q) => new Set(q.flat.map((g) => g.d.toFixed(3))).size)); let x = x0, low = y0, up = y0;
     S.forEach((s, i) => {
       const q = cols[i], room = 27 * k, wide = Math.max(2 * q.wide + room, 66 * k), cx = x + Math.max(q.wide + 9 * k, (wide - room) / 2); metal(P, s, part, cx, y0); P.line(cx, y0 - 4 * k, cx, y0 + q.high + 4 * k, 'CENTER');
@@ -115,12 +118,12 @@ const StageSheet = (() => {
     });
     const b = res.best, right = Math.max(x - 8 * k, x0 + 250 * k), rows = [['FORGING SEQUENCE', ''], ['PART', part.name], ['MATERIAL', res.material.name], ['WIRE', `Ø${b.dWire} × ${b.lBlank}`], ['MASS', `${r2(b.massG)} g`], ['STATIONS', `${b.stations}${PTF().threadBlank(part.thread) ? ' + THREAD ROLLING' : ''}`], ['PRESS', `${part.maxPressKN} kN, HIGHEST LOAD BY RULE ${b.peakForceKN} kN`], ...(date ? [['DATE', date]] : [])], ty = low - 4 * k, high = rows.length * 5.5 * k + 2 * k; P.table(right - 122 * k, ty, [30, 92], rows);
     const told = ['SIZES IN MILLIMETRES, COLD METAL.', 'PROPOSAL BY RULES AND FORMULAS. NOT PROVEN: MAKE A TRIAL BEFORE TOOLS ARE ORDERED.', 'SHOULDERS KEEP THE VOLUME. FREE EDGES COME OUT ROUND.', ...notes]; let y = ty - 4 * k; for (const t of told) { for (const w of wrap(t, Math.max(40, Math.floor((right - 130 * k - x0) / (2.3 * k))))) { P.text(x0, y, w); y -= 4.5 * k; } }
-    const box = frame(P, [x0, Math.min(ty - high, y), right, up], `${part.name.toUpperCase()}: FORGING SEQUENCE`); return { ents: P.out, box, calc, k, style: styleOf(k) };
+    const box = frame(P, [x0, Math.min(ty - high, y), right, up], `${part.name.toUpperCase()}: FORGING SEQUENCE`); mark(P, box, release); return { ents: P.out, box, calc, k, style: styleOf(k) };
   }
   const wrap = (s, n) => { const o = []; let l = ''; for (const w of String(s).split(' ')) { if (l && (l + ' ' + w).length > n) { o.push(l); l = w; } else l = l ? `${l} ${w}` : w; } if (l) o.push(l); return o; };
 
   /* ---------------- sheet 2: the tools round the metal ---------------- */
-  function layout(res, { x0 = 0, y0 = 0, sim = null } = {}) {
+  function layout(res, { x0 = 0, y0 = 0, sim = null, release = '' } = {}) {
     const part = res.part, k = letters(part), P = pen(k, styleOf(k)), F = FT(), T = F.tools(res), S = res.best.stages, items = []; let x = x0, up = 0, low = 0; const pin = res.best.tooling.ejectorPinD;
     const item = (name, size, material) => { let i = items.findIndex((q) => q[1] === name && q[2] === size); if (i < 0) i = items.push([0, name, size, material]) - 1; items[i][0] = i + 1; return String(i + 1); };
     S.forEach((s, i) => {
@@ -156,14 +159,14 @@ const StageSheet = (() => {
     });
     const right = Math.max(x - 8 * k, x0 + 150 * k), ty = y0 + low - 20 * k; for (const e of P.out) if (e.type === 'text' && /^STATION/.test(e.text)) e.y = y0 + low - 10 * k;
     P.table(x0, ty, [12, 52, 28, 46], [['PARTS LIST', '', '', ''], ['ITEM', 'NAME', 'SIZE', 'MATERIAL'], ...items.map((q) => [String(q[0]), ...q.slice(1)])]); let y = ty - 4 * k; for (const t of ['THE TOOLS STAND AS AT THE END OF EACH BLOW.', `MATERIALS ARE USUAL CHOICES. HOLDERS${T.some((t) => t.sliding) ? '' : ', SPRINGS'} AND KEYS ARE NOT SHOWN.`, 'START VALUES BY RULES AND FORMULAS. NOT PROVEN.']) { P.text(x0 + 146 * k, y, t); y -= 4.5 * k; }
-    const box = frame(P, [x0, Math.min(y, ty - (items.length + 2) * 5.5 * k - 2 * k), Math.max(right, x0 + 146 * k + 160 * k), y0 + up + 6 * k], `${part.name.toUpperCase()}: TOOLS IN THE PRESS`); return { ents: P.out, box, items, k, style: styleOf(k) };
+    const box = frame(P, [x0, Math.min(y, ty - (items.length + 2) * 5.5 * k - 2 * k), Math.max(right, x0 + 146 * k + 160 * k), y0 + up + 6 * k], `${part.name.toUpperCase()}: TOOLS IN THE PRESS`); mark(P, box, release); return { ents: P.out, box, items, k, style: styleOf(k) };
   }
 
   /* ---------------- sheet 3: every tool with its sizes ---------------- */
-  function details(res, { x0 = 0, y0 = 0 } = {}) {
+  function details(res, { x0 = 0, y0 = 0, release = '' } = {}) {
     const k = letters(res.part), P = pen(k, styleOf(k)), list = FT().tools(res); P.out.push(...FT().draw(list, x0 - 12 * k, y0, k, styleOf(k))); const b = [x0, Infinity, -Infinity, -Infinity], see = (x, y) => { b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); };
     for (const e of P.out) { if (e.pts) for (const q of e.pts) see(q.x, q.y); else if (e.type === 'text') see(e.x + e.text.length * 2.2 * k, e.y); else if (e.type === 'dim') { see(e.x1, e.oy); see(e.rot ? e.ox : e.x2, e.y2); } }
-    const box = frame(P, [b[0], b[1] - 2 * k, b[2], b[3] + 3 * k], `${res.part.name.toUpperCase()}: TOOL DRAWINGS`); return { ents: P.out, box, k, style: styleOf(k) };
+    const box = frame(P, [b[0], b[1] - 2 * k, b[2], b[3] + 3 * k], `${res.part.name.toUpperCase()}: TOOL DRAWINGS`); mark(P, box, release); return { ents: P.out, box, k, style: styleOf(k) };
   }
 
   /* moves an object up by d */

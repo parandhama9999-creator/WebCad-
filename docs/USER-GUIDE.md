@@ -333,6 +333,13 @@ Switch to the **3D Modeling** workspace (or choose a 3D view from the Orientatio
   4. **Save sheets as PDF** makes one page of each sheet. Drawing a sheet a second time replaces it. One `U` takes a drawing step back.
   - **It plans** headed parts in cold metal: round or hexagon head, with or without flange, shank with several diameters, extrusions, up to three head blows. **It does not plan yet** nuts, sleeves and other hollow parts, washers, plain pins, twelve-point heads and heads that are not round about the axis; then it says why. A recess gets a station of its own, and this blow is pressed by calculation too. For a flat head with a socket the blow before it makes a pre-head: a little thinner than the finished head, with a chamfer, so that it goes into the next die and leaves room for the metal that the pin drives up.
   - Closing the window stops a calculation that is running. The sheets stay in the drawing.
+- **First time right (`Check the limits`, in Auto Stages and Part to forge):** before tools are ordered, see whether they still work with other wire and other friction.
+  1. Press the plan once (*Press the head*) and look at its warnings.
+  2. Type the lowest and the highest tensile strength from your wire certificates, in MPa. Without them the answer is always *NOT RELEASED*.
+  3. Set friction from and to, wire Ø, cut length and head tolerance if you know them; grey figures are usual values.
+  4. Click `Check the limits` and wait some minutes. The same tools are pressed five times.
+  5. *NOT RELEASED*: read *What stands against it*, change the plan (more steps, another wire, angle, radius, better coating) and check again. *READY FOR A TRIAL*: make one trial, measure the loads and sizes and compare them. The sheets carry the same words.
+
 - **Part to forge (`PARTTOFORGE`):** the same window with sizes typed by hand. Type a thread such as M8 to get the diameter for rolling, click a row to take another wire, *Draw Tools in 2D* for the tools of every station, *Press the head* (no other program needed) to see how the head fills. A wire that would need more than about 2200 MPa on an extrusion punch is marked as a risk. It proposes wire, blank length, stages and die ring for a headed part, worked out with the same formulas as Forming Studio. It is a proposal to start from, not a checked design: open it in Forming Studio and prove it with a trial.
 - **Gear Generator (`GEAR`):** Spur, helical, internal, rack, gear pair, bevel, worm, and sprocket profiles.
 - **Disciplines Ribbon Tab:** Quick mechanical (`WELDSYM`, GD&T), electrical (`WIRE`, `WIRENUM`), and civil/survey drafting tools.

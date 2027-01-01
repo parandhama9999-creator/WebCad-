@@ -368,7 +368,7 @@ const PartToForge = (() => {
     return lines.join('\r\n');
   }
 
-  function reportHTML(res, sim) {
+  function reportHTML(res, sim, gate = null) {
     const FT = getFT(), toolRows = FT ? FT.tools(res).map((t) => `<li>${esc(FT.words(t))}</li>`).join('') : '';
     const simHtml = sim && FT && sim.key === FT.keyOf(res) ? `<h3>Head pressed step by step (calculated by ${esc(sim.solver)})</h3><ul>${FT.told(sim, FT.headJob(res)).map((q) => `<li>${esc(q)}</li>`).join('')}</ul>${sim.after && getTA() ? `<h3>Weak places, the first to fail on top, and what makes them last longer</h3><ul>${getTA().weak(sim.after, sim).map((q) => `<li>${q.state ? `<b>${q.state}</b> ` : ''}${esc(getTA().line(q))}</li>`).join('')}</ul><p>${esc(getTA().NOTE)}</p>` : ''}${sim.after && getFA() ? `<h3>Stress in the tools, spring back, folds</h3><ul>${getFA().told(sim.after, FT.headJob(res)).map(([s, t]) => `<li>${s ? `<b>${s}</b> ` : ''}${esc(t)}</li>`).join('')}</ul>` : ''}` : '';
     const rows = res.candidates.map((c, i) => `
@@ -377,6 +377,7 @@ const PartToForge = (() => {
         <td>${c.stations}</td><td>${c.upsetRatio}</td><td>${c.peakForceKN} kN</td>
         <td>${c.utilPct}%</td><td>${c.tooling.safetyRing}</td><td>${esc(c.status)}</td><td>${c.score}</td>
       </tr>`).join('');
+    const gateHtml = `<h3>Release for a trial</h3><p><b>${gate && gate.ready ? 'Ready for a trial by calculation. Not proven on the press.' : 'NOT RELEASED.'}</b></p><ul>${(gate ? [...gate.reasons, ...gate.notes.map((q) => `To watch: ${q}`)] : ['The limits were not checked.']).map((q) => `<li>${esc(q)}</li>`).join('')}</ul>`;
     const stages = res.best.stages.map((s) => `<li><b>Station ${s.station} — ${esc(s.name)}:</b> ${sizeOf(s)}${s.forceKN ? ` (${s.forceKN} kN, ${s.pressureMPa} MPa)` : ''}</li>`).join('');
     const hexHtml = res.best.hexFill
       ? `<h3>Hex Corner-Filling Notes (AC Ø${res.best.hexFill.acrossCornersMm} mm · ${esc(res.best.hexFill.cornerFillStatus.replace(/_/g, ' '))})</h3><ul>${res.best.hexFill.solutions.map((q) => `<li>${esc(q)}</li>`).join('')}</ul>`
@@ -388,7 +389,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
 <h1>${esc(res.part.name)} — Forging Plan (proposal)</h1>
 <p>Material: <b>${esc(res.material.name)}</b> · ${res.chosen ? 'Chosen wire' : 'Wire with the best score'}: <b>Ø${res.best.dWire} × ${res.best.lBlank} mm</b> (${res.best.massG} g) · Stations: <b>${res.best.stations}</b> · Tooling: WC-Co ID Ø${res.best.tooling.insertID}/OD Ø${res.best.tooling.insertOD} + H13 Ring Ø${res.best.tooling.ringOD}, Interference <b>${res.best.tooling.interferenceMm} mm on the radius (${res.best.tooling.interferenceDiaMm} mm on the diameter)</b></p>
 <div class="note"><b>Disclaimer:</b> ${esc(res.disclaimer)}</div>
-<h3>Stations</h3><ul>${stages}</ul><h3>Tools</h3><ul>${toolRows}</ul>${simHtml}${hexHtml}
+<h3>Stations</h3><ul>${stages}</ul><h3>Tools</h3><ul>${toolRows}</ul>${gateHtml}${simHtml}${hexHtml}
 <h3>Ranked Candidates</h3><table><thead><tr><th>#</th><th>Wire</th><th>Blank l₀</th><th>Mass</th><th>Stations</th><th>Upset</th><th>Peak Load</th><th>Press %</th><th>Ring SF</th><th>Status</th><th>Score</th></tr></thead><tbody>${rows}</tbody></table>
 <footer style="margin-top:20px;border-top:1px solid #cbd5e1;padding-top:8px;font-size:11px;color:#475569;">Copyright (C) 2026 Parandama, trading as Parandama Systems. Generated offline by Cadora.</footer></body></html>`;
   }
@@ -448,7 +449,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
   function drawSheets(which) {
     const w = W(), SS = getSS(); if (!w || !w.doc || !lastRes || !lastRes.best || !SS || typeof Ent === 'undefined') return null;
     const doc = w.doc, k = 1 / Ent.mm(), gone = new Set(made && made.doc === doc ? which.flatMap((n) => made.ids[n] || []) : []), old = doc.entities.filter((e) => gone.has(e.id)); let low = 0; for (const e of doc.entities) { if (gone.has(e.id)) continue; const b = Ent.bbox(e); if (b && Number.isFinite(b.y1)) low = Math.min(low, b.y1); }
-    const notes = [...(k === 1 ? [] : ['DIMENSION LINES IN THE UNIT OF THIS DRAWING, TEXTS IN MILLIMETRES.']), ...lastRes.part.undercut.map((q) => `CUT AFTERWARDS: ${q}`), ...(origin ? origin.h.left.map((q) => `NOT IN THE PLAN: ${q.toUpperCase()}`) : [])], o = { sim: shownSim(), date: today(), notes, unit: k === 1 ? 'mm' : '' }; let top = low / k - (doc.entities.length > old.length ? 40 : 0); const out = { doc, key: getFT().keyOf(lastRes), ids: { ...(made && made.doc === doc ? made.ids : {}) }, calc: null, box: { ...(made && made.doc === doc ? made.box : {}) } };
+    const notes = [...(k === 1 ? [] : ['DIMENSION LINES IN THE UNIT OF THIS DRAWING, TEXTS IN MILLIMETRES.']), ...lastRes.part.undercut.map((q) => `CUT AFTERWARDS: ${q}`), ...(origin ? origin.h.left.map((q) => `NOT IN THE PLAN: ${q.toUpperCase()}`) : [])], o = { sim: shownSim(), date: today(), notes, unit: k === 1 ? 'mm' : '', release: getRC() ? getRC().stamp(shownCheck(), today()) : '' }; let top = low / k - (doc.entities.length > old.length ? 40 : 0); const out = { doc, key: getFT().keyOf(lastRes), ids: { ...(made && made.doc === doc ? made.ids : {}) }, calc: null, box: { ...(made && made.doc === doc ? made.box : {}) } };
     w.recordChange(() => {
       if (gone.size) doc.entities = doc.entities.filter((e) => !gone.has(e.id)); for (const [n, [c, lt]] of Object.entries(SS.LAYERS)) if (!w.api.layerExists(n)) w.api.allLayers().push({ ...w.newLayer(n, c), ...(lt ? { lt } : {}) });
       for (const n of which) {
@@ -460,6 +461,38 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     if (w.log) w.log(`Drew ${which.map((n) => ({ sequence: 'the forging sequence', layout: 'the tools in the press', details: 'every tool with its sizes' })[n]).join(', ')}. They are start values by rules and formulas: check them before making a tool.`); return ids;
   }
   const shownSim = () => (sim && lastRes && getFT() && sim.key === getFT().keyOf(lastRes) ? sim : null);
+  /* ---------------- do the limits hold with another wire and other rubbing? (robust-check.js) ---------------- */
+  const getRC = () => (typeof window !== 'undefined' ? window.RobustCheck : null); let check = null, checking = null, checkNote = '', give = {};
+  const checkKey = () => JSON.stringify([getFT().keyOf(lastRes), give]), shownCheck = () => (check && lastRes && getFT() && check.key === checkKey() ? check.gate : null);
+  function stopCheck() { const me = checking; if (!me) return; checking = null; me.stop = true; for (const end of me.ends) end(); }
+  async function runCheck() {
+    const RC = getRC(), FT = getFT(), res = lastRes, job = FT.headJob(res); if (checking || job.why || !RC) return; const me = checking = { stop: false, ends: new Set(), say: {}, done: 0 }, key = checkKey(), had = shownSim(); check = null; checkNote = '';
+    const s = RC.spread(job, give), list = RC.cases(job, s, { length: res.best.lBlank, d: res.best.dWire }), want = { part: res.part, head: s.head }, out = []; render();
+    const tell = () => { if (checking !== me) return; const n = modal && modal.querySelector('#ptfCheckRun'); if (n) n.textContent = `${me.done} of ${list.length} cases done. ${Object.values(me.say).join(' · ')}`; };
+    const one = async (c, i) => { let end = null; try { let r; if (i === 0 && had && had.solver === 'Cadora' && had.after) r = had; else { const a = FT.apart(c.job, 'coarse', (q) => { me.say[c.id] = `${c.name}: ${q.blow}${q.after ? '' : ` ${(100 * q.way).toFixed(0)}%`}`; tell(); }); end = a.stop; me.ends.add(end); r = await a.result; } out[i] = { id: c.id, name: c.name, rows: RC.judge(r, c.job, want) }; if (i === 0 && r !== had && !me.stop && lastRes && FT.keyOf(lastRes) === r.key) { sim = r; simNote = ''; } } catch (e) { out[i] = { id: c.id, name: c.name, error: e && e.message ? e.message : String(e) }; } if (end) me.ends.delete(end); delete me.say[c.id]; me.done++; tell(); };
+    let next = 0; const line = async () => { while (next < list.length && !me.stop) { const i = next++; await one(list[i], i); } }, many = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)); await Promise.all(Array.from({ length: many }, line));
+    if (me.stop || checking !== me) return; checking = null; const undercut = res.part.undercut || [], slack = job.blows.filter((b) => b.slack).map((b) => `station ${b.station}: ${b.slack} mm of wire stand without a wall and may thicken; measure this first in the trial`);
+    check = { key, list: out, spread: s, gate: RC.gate(out, { cert: s.cert, left: origin ? origin.h.left : [], slack: [...slack, ...undercut.map((q) => `cut afterwards: ${q}`), ...(res.best.violations || []).map((q) => `rule: ${q}`)] }) }; render(); writeLoads(); writeStamp();
+  }
+  /* the answer into the sheets that are drawn already */
+  function writeStamp() {
+    const w = W(), RC = getRC(); if (w && w.busy) { setTimeout(writeStamp, 700); return; } if (!made || !w || w.doc !== made.doc || made.key !== getFT().keyOf(lastRes)) return; const ids = new Set(Object.values(made.ids).flat()), t = RC.stamp(shownCheck(), today()), old = w.doc.entities.filter((e) => ids.has(e.id) && e.type === 'text' && RC.isStamp(e.text) && e.text !== t);
+    if (old.length) w.recordChange(() => { for (const e of old) w.doc.entities[w.doc.entities.indexOf(e)] = { ...e, text: t }; });
+  }
+  function checkCard() {
+    const RC = getRC(), job = getFT().headJob(lastRes); if (!RC) return null; const card = (l) => el('div', { class: 'fs-card', id: 'ptfCheck', style: 'margin-bottom:8px;cursor:default;' }, [el('div', { class: 'fs-card-t' }, 'First time right: do the limits hold?'), ...l]); if (job.why) return card([el('div', { class: 'fs-banner risk', style: 'padding:4px 8px;' }, `NOT RELEASED. This plan cannot be calculated: ${job.why}.`)]);
+    const s = RC.spread(job, give), g = shownCheck(), td = 'padding:4px 8px;border-bottom:1px solid #e2e8f0;vertical-align:top;font-size:11.5px;text-align:left;', put = (id, label, hint, usual) => el('label', { title: hint }, [label, el('input', { id, type: 'text', inputmode: 'decimal', disabled: Boolean(checking), value: give[id.slice(6)] || '', placeholder: usual, style: 'width:58px;', onchange: (e) => { give = { ...give, [id.slice(6)]: e.target.value.trim() }; render(); writeStamp(); } })]), n = (v) => String(+v.toFixed(3));
+    const badge = (t) => el('span', { class: `fs-badge ${t.toLowerCase()}` }, t), list = (t, l) => (l.length ? [el('div', { class: 'fs-lbl', style: 'margin-top:6px;' }, t), el('ul', { class: 'fs-checks', style: 'margin:2px 0;' }, l.map((q) => el('li', {}, q)))] : []);
+    return card([
+      el('div', { class: 'fs-card-d' }, 'Presses the same tools five times: as planned, and with the hardest and the softest wire, the most and the least rubbing and metal. The worst of all counts.'),
+      el('div', { class: 'fs-row', style: 'flex-wrap:wrap;margin:6px 0;' }, [put('ptfCk_rmFrom', 'Wire certificate, tensile from ', 'Lowest tensile strength in the certificates of your wire, MPa', n(Math.round(s.tensile[0]))), put('ptfCk_rmTo', 'to MPa ', 'Highest tensile strength in the certificates of your wire', n(Math.round(s.tensile[1]))), put('ptfCk_muFrom', 'Friction from ', 'Least rubbing that you expect', n(s.mu[0])), put('ptfCk_muTo', 'to ', 'Most rubbing that you expect: worn coating, little oil', n(s.mu[1])), put('ptfCk_dD', 'Wire Ø ± ', 'Tolerance of the wire, mm', n(s.dD)), put('ptfCk_dL', 'Cut length ± ', 'Tolerance of the cut piece, mm', n(s.dL)), put('ptfCk_head', 'Head Ø ± ', 'Tolerance from the drawing of the part, mm. Empty: general tolerance, middle class', n(s.head))]),
+      s.odd ? el('div', { class: 'fs-banner risk', style: 'padding:4px 8px;' }, 'The tensile strength does not fit this material. Enter both values in MPa, the lower one first, or choose the right material.') : null,
+      el('div', { class: 'fs-row' }, [checking ? el('button', { id: 'ptfCheckStop', onclick: () => { stopCheck(); checkNote = 'The check was cancelled.'; render(); } }, 'Cancel') : el('button', { id: 'ptfCheckGo', class: 'fs-pri', onclick: runCheck }, 'Check the limits'), el('span', { id: 'ptfCheckRun' }, checking ? 'Starting...' : check && !g ? 'Something was changed: check again.' : checkNote || (g ? '' : 'Takes some minutes. Until then the sheets say NOT RELEASED.'))]),
+      ...(g ? [el('div', { id: 'ptfCheckSays', class: `fs-banner ${g.ready ? 'pass' : 'risk'}`, style: 'padding:6px 8px;margin:6px 0;font-weight:600;' }, g.ready ? 'READY FOR A TRIAL by calculation: all limits hold in all five cases. Not proven on the press.' : `NOT RELEASED: ${g.reasons.length} point(s) open. Do not make these tools yet.`),
+        ...list('What stands against it', g.reasons), ...list('To watch in the trial', g.notes), el('div', { class: 'fs-lbl', style: 'margin-top:6px;' }, 'The worst case of every limit'),
+        el('div', { style: 'overflow-x:auto;' }, [el('table', { id: 'ptfCheckTable', style: 'border-collapse:collapse;width:100%;background:#fff;color:#111;' }, [el('tr', {}, ['', 'Station', 'What', 'Worst', 'Limit', 'In which case'].map((t) => el('th', { style: td }, t))), ...g.rows.map((r) => el('tr', {}, [el('td', { style: td }, [badge(r.state || 'PASS')]), ...[r.at, r.what, r.has, r.of, r.from].map((t) => el('td', { style: td }, String(t || '')))]))])])] : []),
+      el('div', { class: 'fs-card-d', style: 'margin-top:6px;' }, RC.NOT)]);
+  }
   /* the calculated loads into the sequence sheet that was drawn before */
   const objectOf = (id) => W().doc.entities.find((e) => e.id === id);
   function writeLoads() {
@@ -657,7 +690,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
   function refuse(why) { trouble = why; render(); }
   /* a part that was read (auto-stage.js) */
   function take(r) {
-    if (run) stopRun(); part = { ...sanitizePart(DEFAULT_PART), recess: null, outline: null, ...r.h.part, name: r.name || 'Forged Part', thread: r.thread.name || '', threadL: 0, matKey: r.material || part.matKey, maxPressKN: part.maxPressKN, friction: part.friction, processMode: r.warm ? 'warm' : 'closed', tempC: r.warm || 20, reviewNote: '' };
+    stopCheck(); check = null; checkNote = ''; give = {}; if (run) stopRun(); part = { ...sanitizePart(DEFAULT_PART), recess: null, outline: null, ...r.h.part, name: r.name || 'Forged Part', thread: r.thread.name || '', threadL: 0, matKey: r.material || part.matKey, maxPressKN: part.maxPressKN, friction: part.friction, processMode: r.warm ? 'warm' : 'closed', tempC: r.warm || 20, reviewNote: '' };
     origin = r; made = null; chosen = r.catalog ? pressable(part) : 0; sim = null; simNote = trouble = ''; openModal(); if (auto) makeAll();
   }
   /* the best wire whose blows can also be calculated: 0 = the best score itself */
@@ -767,7 +800,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     ]));
     if (getFT()) {
       body.appendChild(el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [el('div', { class: 'fs-card-t' }, 'Tools of every station (start values)'), el('ul', { class: 'fs-checks', style: 'margin:4px 0 0;' }, getFT().tools(lastRes).map((t) => el('li', {}, getFT().words(t))))]));
-      body.appendChild(headCard(b));
+      body.appendChild(headCard(b)); const ck = checkCard(); if (ck) body.appendChild(ck);
     }
     if (b.hexFill) {
       body.appendChild(el('div', { class: 'fs-card', style: 'margin-bottom:8px;cursor:default;' }, [
@@ -815,13 +848,13 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
         }
       } }, 'Open in FORMINGSTUDIO'),
       el('button', { onclick: () => downloadFile('cadora-forge-opt.csv', reportCSV(lastRes), 'text/csv;charset=utf-8') }, 'Export CSV'),
-      el('button', { onclick: () => downloadFile('cadora-forge-opt.html', reportHTML(lastRes, sim), 'text/html;charset=utf-8') }, 'Export HTML'),
+      el('button', { onclick: () => downloadFile('cadora-forge-opt.html', reportHTML(lastRes, sim, shownCheck()), 'text/html;charset=utf-8') }, 'Export HTML'),
     ]));
 
     setTimeout(() => drawStageStrip(cv, lastRes), 0);
   }
 
-  function closeModal() { stopRun(); stopPlay(); stopProbe3D(); if (modal) { modal.remove(); modal = null; } }
+  function closeModal() { stopCheck(); stopRun(); stopPlay(); stopProbe3D(); if (modal) { modal.remove(); modal = null; } }
   function openModal() {
     if (modal) { render(); return; }
     const hd = el('div', { class: 'fs-hd' }, [

@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.205
+**First time right: do the limits hold?**
+
+- **New button `Check the limits`** in Auto Stages, `FASTENERSTAGE` and `PARTTOFORGE`: the same tools are pressed five times, as planned and with the hardest and softest wire, the most and least friction and the most and least metal. The worst of the five counts.
+- **You give the range:** lowest and highest tensile strength from the wire certificates, friction from and to, tolerance of wire diameter, cut length and head. Empty fields take usual values (strength 10 % both ways, friction from 0.7 to 1.5 times the planned one).
+- **What is judged:** end of every stroke, load on the press, width over the corners, flange or head diameter, tension in the carbide, ring and punch stress, cracks, folds, bending aside. The table names the worst value, its limit, its station and the case.
+- **Release:** *Ready for a trial by calculation* only when every limit holds in all five cases, the wire certificate was entered and nothing of the part was left out of the plan. Otherwise *NOT RELEASED*, with the reasons. What could not be calculated never counts as good.
+- **On the sheets and in the report:** all three sheets say *NOT RELEASED* until the check is passed, and again as soon as a size is changed.
+- Expect many first plans to be *not released*. The tools are not improved by themselves yet. The check takes some minutes. It is a calculation: a trial on the press is still needed.
+
 ## v1.2.204
 **Sliding punch and floating die on a spring.**
 
