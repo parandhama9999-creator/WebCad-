@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.2.203
+**Choose a head, and the rest runs by itself: twenty kinds of screws, bolts and rivets for cars and aircraft.**
+
+- **New command `FASTENERSTAGE`** (*Fasteners & Tools*, *Cold Forming*, *Choose a Fastener*; also the button `Choose screw or bolt…` in Auto Stages): choose automotive or aerospace, size, length, drive and wire, then click a picture. Wire, blows, tools and the three sheets are made at once, and every blow is pressed by calculation.
+- **The kinds:** hexagon, hexagon flange, thin hexagon, 12-point flange, external six-lobe, socket cap, low cap, button, button with collar, countersunk 90° and 100°, raised countersunk, pan, cheese, truss, round and square heads, headed pins, solid rivets with domed and countersunk head.
+- **Sizes:** thread, spanner and key widths are the usual ones. All other sizes are start values by proportions of Cadora, not those of a standard. Compare them with the drawing of your customer.
+- **Simplified:** six-lobe and cross drives are pressed as a round pin of about the same section, external six-lobe and square heads as a round head of the same section. The window says so. Titanium is planned warm.
+- **Not in the list yet:** set screws, studs, T-heads, square necks, wheel bolts with a cone or ball seat, blind rivets and lockbolts. For a few large flange bolts (from about M14, in strong alloys) the plan is drawn, but the pressing is not calculated, and the window says why.
+
+**Where the tools fail first, and what makes them last longer**
+
+- **New after every pressing** in `PARTTOFORGE` and Auto Stages: a list of the weak places, the first to fail on top, with tool, diameter, depth and kind of failure. The same numbers stand in the coloured picture of the tools.
+- **New graph:** how the stress of every tool grows over the stroke, in percent of its limit.
+- **What helps:** each punch and extrusion die is calculated again with an earlier stop, a larger corner radius and a tighter fit. The list says what lengthens the life, about how much, and what is of no use. The same list is in the report.
+- The limits are assumed values and the gains are rough. Not proven with real tools.
+
+**Better plans and calculations for heads with a socket**
+
+- The blow before the socket now makes a **pre-head** that is a little thinner than the finished head, so that it goes into the next die and the pin has room to drive the metal out. Before, the head could bulge to more than its final diameter under a flat punch.
+- Domed and countersunk heads keep their form while the pin goes in; the drawing of the recess punch shows this form.
+- Corrected in the calculation of the socket blow: it could stop early or lose metal round the corner of the pin, and the stress of the pin counted load that the face of the punch carries.
+- Calculated, not proven on a press.
+
 ## v1.2.202
 **Corrected: the stress of a drawn punch or die could be far too high beside a round wall.**
 

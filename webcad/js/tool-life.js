@@ -80,7 +80,7 @@ const ToolLife = (() => {
   function forget() { try { store().removeItem(KEY); } catch (e) { /* nothing kept */ } }
   const mine = () => learn(records());
   const note = (own) => (own && (own.s7 || own.k) ? `Tool life is set to your own records: ${own.cracks} cracked, ${own.worn} worn tool(s). It holds for the same carbide, surface and lubricant.` : 'Tool life without a record of your own tools is only a wide band, not a promise. Enter how many parts a tool of yours made until it cracked or how much it wore, then the band becomes narrow.');
-  return { CARBIDE, WEAR, equal, blows, strengthFrom, fits, crack, wear, depth, factorFrom, learn, slide, told, note, round, records, record, forget, mine };
+  return { CARBIDE, WEAR, equal, blows, strengthFrom, fits, crack, wear, depth, factorFrom, learn, slide, told, note, round, span, records, record, forget, mine };
 })();
 if (typeof module !== 'undefined') module.exports = ToolLife;
 if (typeof window !== 'undefined') window.ToolLife = ToolLife;

@@ -44,6 +44,7 @@ const FeaHead = (() => {
     return [...flash, [F, 0], [F, q.rim], ...arc([F, q.rim], foot, wall, rR), wall, ...end, [0, q.depth]];
   };
   /* recess punch: z = 0 is the pin tip, z = q.depth is the flat clamping guide face */
+  const TIP = 0.25 * Math.SQRT2 + 0.01;      // longest chamfer at the tip of a recess pin (ch in recessPunch)
   const recessPunch = (q) => (t) => {
     const kind = q.recessKind || q.kind, round = kind === 'round', draft = Math.max(0, q.draftDeg || 1.5) * Math.PI / 180, w0 = round ? q.d / 2 : hexR(q.af || q.d, q.edgeR || 0.15, t);
     const wTip = Math.max(0.25, w0 - Math.tan(draft) * q.depth), ch = Math.min(0.25, 0.15 * wTip), shoulder = q.rootR == null ? 0.2 : q.rootR;
@@ -150,6 +151,9 @@ const FeaHead = (() => {
   }
   function lay(b, size, want, lines, steep, tail, corners) {
     const layers = b.planes.length - 1, th = angles(layers), rIn = b.rIn || 0, own = b.planes.map((pl) => ringVol(outline(b, pl))), part = (l) => l.reduce((q, x, j) => q + (j && j < layers ? x : x / 2), 0) / layers, all = want / part(own);
+    /* the corner of a pin may lie a little inside the metal in one plane and just on its surface in the next. Once the pin has gone in, both count: otherwise the planes are divided differently and elements turn over */
+    const tipSize = corners === true ? Math.max(size, TIP) : size;      // with small elements the chamfer of the tip is longer than one of them and would no longer count as one corner
+    const sunk = corners === true && b.planes.some((pl, j) => { const c = convex(lines(th[j])[0], tipSize).slice(-1)[0]; return c && c[1] < Math.max(...outline(b, pl).map((q) => q[1])) - 0.5 * size; });
     const shaped = b.planes.map((pl, j) => {
       const L = lines(th[j]);
       /* a ring: its bore stays on or outside the mandrel; what is too much or too little is given at the outside */
@@ -157,11 +161,18 @@ const FeaHead = (() => {
       let o = ends ? [...ends.bottom, ...ends.side.slice(1), ...ends.top.slice(0, -1).reverse()] : outline(b, pl), pins = null; const vol = (q) => (ends ? ringVol([...q, ...inn.slice(1, -1).reverse(), q[0]]) : ringVol(q));
       const fix = (q) => q.map((p, i) => { if (pins && pins.has(i)) return pins.get(i); let r = p; for (const l of L) r = outOf(r, l); if (!ends && (i === 0 || i === q.length - 1)) r = [0, r[1]]; return [Math.max(low, r[0]), Math.max(0, r[1])]; }); o = fix(o);
       /* sharp corners of a pin that stand in the metal become points of the outline, so that no element cuts them off */
-      if (corners) { pins = new Map(); for (const c of convex(L[0], size).slice(-1)) { if (!within([...o, [0, 0]], c)) continue; let at = 1, d = Infinity; for (let i = 1; i < o.length; i++) { const w = apartFrom(c, o[i - 1], o[i]); if (w < d) { d = w; at = i; } } if (d > 1.5 * size) continue; o = [...o.slice(0, at).filter((q, i) => !i || Math.hypot(q[0] - c[0], q[1] - c[1]) > 0.2 * size), c, ...o.slice(at).filter((q, i, l) => i === l.length - 1 || Math.hypot(q[0] - c[0], q[1] - c[1]) > 0.2 * size)]; pins.set(o.indexOf(c), c); } }
+      if (corners) { pins = new Map(); for (const c of convex(L[0], tipSize).slice(-1)) { const inside = within([...o, [0, 0]], c); if (!inside && !sunk) continue; let at = 1, d = Infinity; for (let i = 1; i < o.length; i++) { const w = apartFrom(c, o[i - 1], o[i]); if (w < d) { d = w; at = i; } } if (d > (inside ? 1.5 : 0.25) * size) continue; o = [...o.slice(0, at).filter((q, i) => !i || Math.hypot(q[0] - c[0], q[1] - c[1]) > 0.2 * size), c, ...o.slice(at).filter((q, i, l) => i === l.length - 1 || Math.hypot(q[0] - c[0], q[1] - c[1]) > 0.2 * size)]; pins.set(o.indexOf(c), c); } }
       const hang = tail === undefined ? 0 : (() => { const l = o.filter((q) => q[1] < tail), r = Math.max(0, ...l.map((q) => q[0])), deep = tail - Math.min(tail, ...l.map((q) => q[1])); return deep > 0.4 * r ? Math.PI * r * r * deep : 0; })();
       if (hang) { const longer = (goal) => { for (let n = 0; n < 12; n++) { const v = ringVol(o), l = o.filter((q) => q[1] < tail), now = Math.max(1e-9, ringVol([...o.filter((q) => q[1] < tail), [0, tail]])), k = 1 + (goal - v) / now; if (!l.length || Math.abs(goal / v - 1) < 1e-6) break; o = o.map(([r, z]) => [r, z < tail ? Math.max(0, tail - (tail - z) * Math.max(0.8, Math.min(1.25, k))) : z]); } return ringVol(o); }; return { grow: longer, line: () => o, v: longer(own[j] * all) }; }
       if (tail !== undefined) return { grow: () => ringVol(o), line: () => o, v: ringVol(o) };
-      const grow = (goal) => { for (let n = 0; n < 40; n++) { const v = vol(o), k = goal / v; if (Math.abs(k - 1) < 2e-5) break; const q = fix(o.map(([r, z]) => [Math.sqrt(Math.max(0, low * low + (r * r - low * low) * k)), z])); if ((vol(q) - v) * (goal - v) <= 1e-6 * v * Math.abs(goal - v)) break; o = q; } return vol(o); };
+      const grow = (goal) => { for (let n = 0; n < 40; n++) { const v = vol(o), k = goal / v; if (Math.abs(k - 1) < 2e-5) break; const q = fix(o.map(([r, z]) => [Math.sqrt(Math.max(0, low * low + (r * r - low * low) * k)), z])); if ((vol(q) - v) * (goal - v) <= 1e-6 * v * Math.abs(goal - v)) break; o = q; }
+        /* round a pin in a head that the die already holds there is no room at the outside: the metal goes where no tool touches it, square to its surface */
+        if (corners === true && !ends) for (let n = 0; n < 40; n++) {
+          const v = vol(o), miss = goal - v; if (Math.abs(miss) < 2e-5 * goal) break; const unit = o.map((p, i) => { const a = o[Math.max(0, i - 1)], c = o[Math.min(o.length - 1, i + 1)], x = c[0] - a[0], y = c[1] - a[1], l = Math.hypot(x, y) || 1; return [y / l, -x / l]; });
+          const move = (d) => fix(o.map((p, i) => [p[0] + d * unit[i][0], p[1] + d * unit[i][1]])), d0 = Math.sign(miss) * 1e-3 * size, gain = (vol(move(d0)) - v) / d0; if (!(gain > 1e-6)) break;
+          const q = move(Math.max(-0.05 * size, Math.min(0.05 * size, miss / gain))); if (!((vol(q) - v) * miss > 0)) break; o = q;
+        }
+        return vol(o); };
       return { grow, line: () => o, inn, pins, v: grow(own[j] * all) };
     });
     for (let n = 0; n < 12; n++) { const k = want / part(shaped.map((q) => q.v)); if (Math.abs(k - 1) < 1e-5) break; for (const q of shaped) { const f = Math.max(0.98, Math.min(1.02, 1 + (k - 1) * 1.5)); q.v = q.grow(q.v * (Math.abs(k - 1) < 1e-3 ? k : f)); } }
@@ -324,7 +335,8 @@ const FeaHead = (() => {
       if (done < 0.3) done = 0;
       if (!done) { fails++; step *= 0.5; say({ way: s / stroke, failed: true, why }); continue; }
       if (done < 1 && left - done * dz < 0.35 * big && step > 0.008) { step *= 0.5; say({ way: s / stroke, again: true }); continue; }      // no tiny rest: its load would come out too low
-      const next = moved(now, D, res.nodes, res); if (job.own && skew(next) < 5 && dz > 0.0045 * high) { step = (0.5 * dz) / high; say({ way: s / stroke, again: true }); continue; }
+      /* round a pin in a domed head one corner of the grid lies on the smooth surface and is flat from the start: shorter steps do not help it, only what gets worse counts */
+      const next = moved(now, D, res.nodes, res); if (job.own && skew(next) < (job.corners === true ? Math.min(5, 0.7 * skew(now)) : 5) && dz > 0.0045 * high) { step = (0.5 * dz) / high; say({ way: s / stroke, again: true }); continue; }
       b = next; for (const [t, kN] of res.force) if (t <= done + 1e-6) force.push([s + t * dz, kN * COPIES]); s += done * dz; frames.push({ way: s, body: b, ...(res.contact ? { touch: res.contact, rim: top - depth - s } : {}) }); worst = skew(b); fails = 0; step = done > 0.999 ? Math.min(job.own ? 0.035 : 0.06, step * 1.25) : Math.max(0.008, step * 0.6);
       say({ way: s / stroke, force: force.length ? force[force.length - 1][1] : 0, elements: now.nr * now.nz * (now.planes.length - 1), skew: worst, steps: n });
     }

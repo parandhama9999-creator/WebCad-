@@ -18,6 +18,7 @@ browser `localStorage`; no external data file is loaded at runtime.
 | --- | --- |
 | `webcad/js/fastlib.js` | Default ISO size tables (`DEFAULT_TABLES`), generic part builders, tooling and upset-stage planner, the ISO/DIN exclusion switch. |
 | `webcad/js/fasteners.js` | Thread tables, additional ISO/DIN/automotive/aerospace builders and the MS/AN/NAS dash-number tables. |
+| `webcad/js/fastener-catalog.js` | Kinds of heads to choose from in Auto Stages. Spanner and key widths as single numbers per diameter; every other size by proportions of our own. No standard numbers and no standard tables. |
 | `webcad/js/fastlib3d.js` | 3D geometry for a subset of the same part types; no independent dimensional data. |
 
 ## Risk flags
@@ -68,6 +69,7 @@ can generate an open-ended range from user-entered dimensions, so the count is n
 | Key-locking insert (Keensert type, MS51830, NAS1394) | `fasteners.js` (`keyInsert`) | 1 builder | Parametric, representative proportions | Generic key-locking insert; Keensert is a brand | **CHECK-SOURCE** — do not copy catalogue dimensions; verify MS/NAS claims. |
 | MS/NAS nut, washer, clevis-pin and cotter-pin tags | `fasteners.js` (`nutx`, `washerx`, `clevisPin`, `cotterPin`) | 4 builders | Parametric formulas plus identifiers | Generic builders; MS21042, NAS1291, NAS1149, AN960, MS15795, MS20392, NAS1610, MS24665 | **CHECK-SOURCE** — these are part-number tags, not embedded standard tables; verify any conformity claim. |
 | Cold-heading dies, heading punch, extrusion die, ejector pin and upset planner | `fastlib.js` | 5 tool families | Original parametric formulas | Original implementation | **LIKELY-PUBLIC** — assumed original. If any tooling dimensions were copied from a manufacturer catalogue, reclassify as CHECK-SOURCE. |
+| Heads in Auto Stages | `fastener-catalog.js` | 20 kinds | Own proportions of the diameter, plus the widths of spanners and keys in common use | Original; widths are facts of the trade, entered from general knowledge and not checked against a standard | **CHECK-SOURCE** — have the widths checked; do not claim conformity with a standard. |
 
 ## Verbatim-text and catalogue-layout flags
 

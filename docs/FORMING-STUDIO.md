@@ -32,6 +32,16 @@ Use this for every alloy that is not in the list, and for every decision: open *
 
 *Kind* sets stiffness, density and heat values. The formulas, both solvers and `PARTTOFORGE` then use this material, it is saved with the study in the drawing, and the report says where K and n came from. Damage and the Johnson–Cook curve are not shown for it, because nothing is known about them.
 
+## Weak places, and how to make the tools last longer
+
+After the pressing in `PARTTOFORGE` or Auto Stages the window shows *Weak places, the first to fail on top*:
+
+1. **The picture of the tools** is coloured by tension. The red circle is the highest tension, the black numbers are the places of the list.
+2. **The graph** shows how the stress of every tool grows over its stroke, in percent of the limit taken for it. A line above 100 is a tool that is overloaded.
+3. **The list** says for every place: which tool, diameter and depth, what happens (crack, overloaded pin, wear, crack in the part), from where in the stroke it grows, and what helps. For punches and extrusion dies Cadora calculates the tool again with an earlier stop, a corner radius 1.5 times as large and a fit 1.25 times as tight, and tells which of them gives a longer life and which is of no use.
+
+The limits (1000 MPa tension in the carbide, 2400 MPa pressure on the pin, 1200 MPa in the ring) are assumed values. The gains are rough, because the pressure of the metal is kept the same. The recess pin is worked out by formula. Change one thing at a time, press again, and prove it with a trial.
+
 ## Life of the tools, set to your shop
 
 After `Press the head` in `PARTTOFORGE` or Auto Stages the list *Stress and life of the tools* says for every carbide tool how many blows it may last until a crack, and until 0.05 mm is worn off. Without your own records this is a very wide band and not a promise.

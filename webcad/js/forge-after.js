@@ -8,7 +8,7 @@
 
 const ForgeAfter = (() => {
   const load = (g, f) => { if (typeof window !== 'undefined' && window[g]) return window[g]; try { if (typeof require !== 'undefined') return require(f); } catch (e) { /* not there */ } return null; };
-  const Head = () => load('FeaHead', './fea-head.js'), Elastic = () => load('ElasticSolver', './elastic-solver.js'), Coupled = () => load('CoupledToolFea', './coupled-tool-fea.js'), Life = () => load('ToolLife', './tool-life.js');
+  const Head = () => load('FeaHead', './fea-head.js'), Elastic = () => load('ElasticSolver', './elastic-solver.js'), Coupled = () => load('CoupledToolFea', './coupled-tool-fea.js'), Life = () => load('ToolLife', './tool-life.js'), Advice = () => load('ToolAdvice', './tool-advice.js');
   const CARBIDE = { E: 540000, nu: 0.22 }, STEEL = { E: 210000, nu: 0.3 }, SECTOR = Math.PI / 6, THIN = Math.PI / 90, lerp = (a, b, t) => a + (b - a) * t;
 
   /* ---------------- pressure of the metal on a tool ----------------
@@ -113,12 +113,15 @@ const ForgeAfter = (() => {
     const R0 = opt.R0 || Math.max(0.3, 0.03 * (blow.size || 0)), punch = t.kind !== 'extrude', hex = punch && blow.hex, detail = opt.detail || (hex ? 11 : 20), edge = opt.layers || 9, th = hex ? Array.from({ length: edge + 1 }, (_, j) => SECTOR * (1 - (1 - j / edge) ** 1.8)) : [0, THIN], frames = run.frames.filter((f) => f.touch); if (!frames.length) return null;
     const kN = (f) => run.force.reduce((m, q) => (Math.abs(q[0] - f.way) < Math.abs(m[0] - f.way) ? q : m))[1], hard = frames.reduce((m, f) => (kN(f) > kN(m) ? f : m)), early = frames.filter((f) => f.way <= 0.955 * run.stroke).reduce((m, f) => (!m || kN(f) > kN(m) ? f : m), null) || hard;
     const thick = Math.max(6, t.insertOD * 0.3), mesh = punch ? punchMesh((a) => { const l = T.punch(a); return l; }, th, t, thick, detail, R0) : dieMesh([...T.die.slice(0, -1)], th, t, detail), joint = t.insertOD / 2;
-    const model = { ...mesh, mats: [CARBIDE, { ...STEEL, small: t.fitRadius / joint }] }, put2 = [hard, early].map((f) => { const q = put(mesh, f, punch ? 0 : 1, punch ? f.rim : 0, kN(f) * 1000); return { ...q, kN: kN(f), way: f.way }; });
+    const model = { ...mesh, mats: [CARBIDE, { ...STEEL, small: t.fitRadius / joint }] }, on = (x) => frames.reduce((m, f) => (Math.abs(f.way / run.stroke - x) < Math.abs(m.way / run.stroke - x) ? f : m)), way = opt.grow ? [0.3, 0.5, 0.7, 0.85].map(on).filter((f, i, l) => l.indexOf(f) === i && f !== hard && f !== early) : [], put2 = [hard, early].map((f) => { const q = put(mesh, f, punch ? 0 : 1, punch ? f.rim : 0, kN(f) * 1000); return { ...q, kN: kN(f), way: f.way }; });
     const scaled = put2.map((q) => { const k = q.k > 0.5 && q.k < 2 ? q.k : 0; return k ? [...q.forces].map(([a, f]) => [a, f.map((v) => v * k)]) : null; }); if (scaled.some((q) => !q)) return { why: 'the pressure on the tool and the load do not agree', share: put2.map((q) => q.k) };
-    const ans = Elastic().solve(model, [[], ...scaled]), [rest, full, soon] = numbers(model, ans);
+    /* on the way: places where pressure and load do not agree yet are left out */
+    const ups = way.map((f) => { const q = put(mesh, f, punch ? 0 : 1, punch ? f.rim : 0, kN(f) * 1000); return q.k > 0.5 && q.k < 2 ? { way: f.way, load: [...q.forces].map(([a, v]) => [a, v.map((x) => x * q.k)]) } : null; }).filter(Boolean);
+    const ans = Elastic().solve(model, [[], ...scaled, ...ups.map((q) => q.load)]), [rest, full, soon, ...rise] = numbers(model, ans), high = (q) => Math.max(0, q.insert.tension);
+    const grow = opt.grow ? [[0, high(rest)], ...ups.map((q, i) => [q.way / run.stroke, high(rise[i])]), ...(early === hard ? [] : [[early.way / run.stroke, high(soon)]]), [hard.way / run.stroke, high(full)]].sort((p, q) => p[0] - q[0]).filter((q, i, l) => !i || q[0] > l[i - 1][0]) : null;
     /* how far the cavity opens where the metal leaves it: movement outwards of the wall from rest to load */
     let open = 0; if (punch) { const w = hex ? blow.size / 2 : null, z0 = blow.depth * 0.5; let near = Infinity; mesh.face.forEach(([i]) => { const [r, z] = mesh.planes[0][i]; if ((!w || Math.abs(r - w) < 0.02) && Math.abs(z - z0) < near && z > 0.02) { near = Math.abs(z - z0); open = ans[1].u[3 * i] - ans[0].u[3 * i]; } }); }
-    return { station: t.station, kind: t.kind, name: t.name, kN: put2[0].kN, kNearly: put2[1].kN, share: put2.map((q) => q.k), pressure: put2[0].top * put2[0].k, rest, full, soon, cycle: cycle(model, ans[0], ans[1]), slide: Life() ? Life().slide(run, punch ? 0 : 1) : null, open, corner: punch ? R0 : 0, ...(opt.keep ? { model, ans } : {}) };
+    return { station: t.station, kind: t.kind, name: t.name, kN: put2[0].kN, kNearly: put2[1].kN, share: put2.map((q) => q.k), pressure: put2[0].top * put2[0].k, rest, full, soon, cycle: cycle(model, ans[0], ans[1]), ...(grow ? { grow, cycleSoon: cycle(model, ans[0], ans[2]) } : {}), slide: Life() ? Life().slide(run, punch ? 0 : 1) : null, open, corner: punch ? R0 : 0, ...(opt.keep ? { model, ans } : {}) };
   }
 
   /* heading die bore + under-head clamping pressure via shrink-fit carbide + steel sleeve elastic model */
@@ -149,10 +152,12 @@ const ForgeAfter = (() => {
     const kN = (f) => run.force.reduce((m, q) => (Math.abs(q[0] - f.way) < Math.abs(m[0] - f.way) ? q : m))[1], hard = frames.reduce((m, f) => (kN(f) > kN(m) ? f : m));
     const early = frames.filter((f) => f.way <= 0.955 * run.stroke).reduce((m, f) => (!m || kN(f) > kN(m) ? f : m), null) || hard;
     const w = Math.max(0.5, t.wide || (t.shape && (t.shape.af || t.shape.d)) || 4), area = Math.PI * (w / 2) ** 2, L = Math.max(w, t.long || 6);
-    const sigPeak = (kN(hard) * 1000) / area, sigEarly = (kN(early) * 1000) / area, kt = 1.25;
+    /* the shoulder of the punch presses the top of the head flat at the end: only what stands on the pin itself loads the pin */
+    const deep = (t.shape && t.shape.depth) || 0, onPin = (f) => { if (!(deep > 0) || !Number.isFinite(f.rim)) return 1; const b = f.body, S = (b.nr + 1) * (b.nz + 1); let pin = 0, whole = 0; for (const c of f.touch) { const q = c.f && c.f[0] ? Math.abs(c.f[0][2]) : 0, at = b.planes[Math.floor(c.a / S)].p[c.a % S]; whole += q; if (at[1] < f.rim + 0.6 * deep) pin += q; } return whole > 0 ? pin / whole : 1; };
+    const load = (f) => kN(f) * onPin(f), worst = frames.reduce((m, f) => (load(f) > load(m) ? f : m)), sigPeak = (load(worst) * 1000) / area, sigEarly = (load(early) * 1000) / area, kt = 1.25;
     const rGyr = w / 4, sEuler = (Math.PI * Math.PI * 210000) / Math.pow((0.85 * L) / Math.max(0.2, rGyr), 2), sfBuckle = sEuler / Math.max(1, sigPeak);
     const fake = (s) => ({ insert: { tension: s * 0.18 * kt, mises: s * kt, low: -s * kt, at: [w / 2, L, 0] }, ring: { tension: 0, mises: 0, low: 0, at: [0, 0, 0] } });
-    return { station: t.station, kind: t.kind, name: t.name, kN: kN(hard), kNearly: kN(early), share: [1, 1], pressure: sigPeak, rest: fake(0), full: fake(sigPeak), soon: fake(sigEarly), open: 0, corner: 0, sfBuckle: +sfBuckle.toFixed(2), compMPa: Math.round(sigPeak * kt) };
+    return { station: t.station, kind: t.kind, name: t.name, kN: kN(hard), kNearly: kN(early), share: [1, 1], onPinKN: +load(worst).toFixed(2), pressure: sigPeak, rest: fake(0), full: fake(sigPeak), soon: fake(sigEarly), open: 0, corner: 0, stroke: run.stroke, grow: frames.map((f) => [f.way / run.stroke, (load(f) * 1000 * kt) / area]).filter((q, i, l) => !i || i === l.length - 1 || Math.floor(40 * q[0]) > Math.floor(40 * l[i - 1][0])).map((q) => [+q[0].toFixed(4), Math.round(q[1])]), sfBuckle: +sfBuckle.toFixed(2), compMPa: Math.round(sigPeak * kt) };
   }
 
   /* ---------------- spring back ---------------- */
@@ -200,7 +205,7 @@ const ForgeAfter = (() => {
   const ASSUMED = { tension: 1000, ringYield: 1200, pinComp: 2400 };
   function all(sim, job, outlines, mat, say = () => {}) {
     const tools = [], fold = [], last = sim.runs.at(-1), list = job.tools || [];
-    const runFor = (t) => sim.runs.find((r) => r.station === t.station && r.kind === t.kind) || (t.kind === 'heading' ? sim.runs.find((r) => r.kind === 'finish') || sim.runs.find((r) => r.kind === 'cone') : null);
+    const runFor = (t) => sim.runs.find((r) => r.station === t.station && r.kind === (t.kind === 'pin' ? 'recess' : t.kind)) || (t.kind === 'heading' ? sim.runs.find((r) => r.kind === 'finish') || sim.runs.find((r) => r.kind === 'cone') : null);
     for (const run of sim.runs) {
       const f = folds(run); if (f) fold.push({ name: run.name, ...f });
     }
@@ -208,7 +213,7 @@ const ForgeAfter = (() => {
       const run = runFor(t); if (!run || !(run.reached > 0.999)) continue;
       const b = job.blows.find((q) => q.station === run.station) || job.head || {};
       say({ blow: `Stress in the tools, ${t.name.toLowerCase()}`, way: 1, after: true });
-      try { const s = toolStress(t, b, outlines(b), run, { keep: true }); if (!s || s.why) { tools.push({ name: t.name, kind: t.kind, why: s ? s.why : 'no pressures' }); continue; } const { model, ans, ...rest } = s; tools.push({ ...rest, ...(model && ans ? { view: section(model, ans[1]) } : {}) }); } catch (e) { tools.push({ name: t.name, kind: t.kind, why: String((e && e.message) || e) }); }
+      try { const s = toolStress(t, b, outlines(b), run, { keep: true, grow: Boolean(Advice()) }); if (!s || s.why) { tools.push({ name: t.name, kind: t.kind, why: s ? s.why : 'no pressures' }); continue; } const { model, ans, ...rest } = s; if (Advice()) { rest.tries = Advice().study(t, b, outlines(b), run, rest); rest.wearStop = Advice().wearStop(run, ['extrude', 'heading'].includes(t.kind) ? 1 : 0); } tools.push({ ...rest, ...(model && ans ? { view: section(model, ans[1]) } : {}) }); } catch (e) { tools.push({ name: t.name, kind: t.kind, why: String((e && e.message) || e) }); }
     }
     let spring = null; if (last && last.reached > 0.999) try { const q = springBack(last, mat); if (q) spring = { high: q.high, wide: q.wide, flats: q.flats }; } catch (e) { spring = null; }
     const maxCL = Math.max(0, ...sim.runs.map((r) => (r.damage ? r.damage.cl : 0))), maxOy = Math.max(0, ...sim.runs.map((r) => (r.damage ? r.damage.oyane : 0)));
@@ -272,7 +277,7 @@ const ForgeAfter = (() => {
     out.push(['', 'Stress, damage, spring back, folds and tool life follow from the calculated load.']); return out;
   }
   /* the tools cut through the edge of the hexagon, coloured by the highest tension */
-  function paint(cv, a, colour) {
+  function paint(cv, a, colour, weak = []) {
     const l = a.tools.filter((t) => t.view), g = cv.getContext('2d'), w = cv.width, top = 20, foot = 26, col = w / Math.max(1, l.length), max = ASSUMED.tension, size = l.map(({ view: v }) => [Math.max(...v.p.map((q) => q[0])), Math.min(...v.p.map((q) => q[1])), Math.max(...v.p.map((q) => q[1]))]), k = Math.min(...size.map((s) => Math.min((col - 16) / (2 * s[0]), 240 / (s[2] - s[1])))), h = Math.round(Math.max(...size.map((s) => (s[2] - s[1]) * k)) + top + foot); if (cv.height !== h) cv.height = h; g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
     l.forEach((t, n) => {
       const v = t.view, N = v.nr + 1, cx = col * (n + 0.5), z1 = size[n][2], P = (q, s) => [cx + s * v.p[q][0] * k, top + (z1 - v.p[q][1]) * k];
@@ -280,9 +285,11 @@ const ForgeAfter = (() => {
         g.strokeStyle = '#111'; g.lineWidth = 1; g.beginPath(); for (let j = 0; j <= v.nz; j++) (j ? g.lineTo(...P(v.joint + j * N, s)) : g.moveTo(...P(v.joint + j * N, s))); g.stroke(); }
       /* the highest place is small: a mark and its value */
       { const [r, z] = t.full.insert.at, x = cx + r * k, y = top + (z1 - z) * k; g.strokeStyle = '#e11d48'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 6, 0, 2 * Math.PI); g.stroke(); const up = y > 48 ? 0 : 38; g.beginPath(); g.moveTo(x + 4, y + (up ? 4 : -4)); g.lineTo(x + 16, y + (up ? 16 : -16)); g.stroke(); const s = `${(Math.round(t.full.insert.tension / 10) * 10).toFixed(0)} MPa`; g.font = 'bold 11px system-ui'; g.textAlign = 'left'; const wd = g.measureText(s).width; g.fillStyle = '#fff'; g.fillRect(x + 14, y - 28 + up, wd + 8, 15); g.fillStyle = '#111'; g.fillText(s, x + 18, y - 17 + up); }
+      /* numbers of the list of weak places */
+      weak.filter((q) => q.tool === a.tools.indexOf(t) && q.at).forEach((q, m) => { const x = cx - q.at[0] * k, y = Math.max(top + 8, top + (z1 - q.at[1]) * k), side = m % 2 ? 1 : -1, bx = Math.max(10, x + side * 20), by = y + 14; g.strokeStyle = '#111'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y); g.lineTo(bx, by); g.stroke(); g.fillStyle = '#111'; g.beginPath(); g.arc(x, y, 2.5, 0, 7); g.fill(); g.beginPath(); g.arc(bx, by, 8, 0, 7); g.fill(); g.fillStyle = '#fff'; g.font = 'bold 11px system-ui'; g.textAlign = 'center'; g.fillText(`${q.no}`, bx, by + 4); });
       g.fillStyle = '#111'; g.font = 'bold 12px system-ui'; g.textAlign = 'center'; g.fillText(t.name, cx, 14, col - 6);
     });
-    for (let i = 0; i < 120; i++) { g.fillStyle = colour(i / 120); g.fillRect(12 + i, h - 15, 1.5, 8); } g.fillStyle = '#111'; g.font = '11px system-ui'; g.textAlign = 'left'; g.fillText(`tension 0 to ${max} MPa at the highest load · black line: joint of insert and ring · circle: highest tension in the insert`, 140, h - 7);
+    for (let i = 0; i < 120; i++) { g.fillStyle = colour(i / 120); g.fillRect(12 + i, h - 15, 1.5, 8); } g.fillStyle = '#111'; g.font = '11px system-ui'; g.textAlign = 'left'; g.fillText(`tension 0 to ${max} MPa at the highest load · black line: joint of insert and ring · circle: highest tension${weak.length ? ' · numbers: list below' : ' in the insert'}`, 140, h - 7);
   }
 
   return { ASSUMED, all, state, told, paint, rounded, toolStress, springBack, folds, pressures, punchMesh, dieMesh, put, numbers, inTri, direction };

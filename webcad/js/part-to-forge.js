@@ -125,7 +125,7 @@ const PartToForge = (() => {
       headVolMm3: clamp(num(r.headVolMm3, 0), 0, 5e7),
       outline: headShape === 'round' ? headLine(r.outline) : null,
       recessVolMm3: clamp(num(r.recessVolMm3, 0), 0, 5e6),
-      recess: r.recess && num(r.recessVolMm3, 0) > 0 ? { kind: ['hex', 'round', 'poly', 'wavy', 'bihex'].includes(r.recess.kind) ? r.recess.kind : 'other', n: clamp(Math.round(num(r.recess.n, 0)), 0, 60), af: clamp(num(r.recess.af, 0), 0, 250), d: clamp(num(r.recess.d, 1), 0.2, 250), depth: clamp(num(r.recess.depth, 1), 0.1, 400) } : null,
+      recess: r.recess && num(r.recessVolMm3, 0) > 0 ? { kind: ['hex', 'round', 'poly', 'wavy', 'bihex'].includes(r.recess.kind) ? r.recess.kind : 'other', n: clamp(Math.round(num(r.recess.n, 0)), 0, 60), af: clamp(num(r.recess.af, 0), 0, 250), d: clamp(num(r.recess.d, 1), 0.2, 250), depth: clamp(num(r.recess.depth, 1), 0.1, 400), ...(num(r.recess.draftDeg, 0) > 0 ? { draftDeg: clamp(num(r.recess.draftDeg, 1.5), 0.05, 10) } : {}) } : null,
       processMode,
       tempC: processMode === 'warm' ? clamp(num(r.tempC, 650), 250, 1150) : clamp(num(r.tempC, 20), -40, 1150),
       spm: clamp(num(r.spm, 90), 5, 400),
@@ -362,7 +362,7 @@ const PartToForge = (() => {
 
   function reportHTML(res, sim) {
     const FT = getFT(), toolRows = FT ? FT.tools(res).map((t) => `<li>${esc(FT.words(t))}</li>`).join('') : '';
-    const simHtml = sim && FT && sim.key === FT.keyOf(res) ? `<h3>Head pressed step by step (calculated by ${esc(sim.solver)})</h3><ul>${FT.told(sim, FT.headJob(res)).map((q) => `<li>${esc(q)}</li>`).join('')}</ul>${sim.after && getFA() ? `<h3>Stress in the tools, spring back, folds</h3><ul>${getFA().told(sim.after, FT.headJob(res)).map(([s, t]) => `<li>${s ? `<b>${s}</b> ` : ''}${esc(t)}</li>`).join('')}</ul>` : ''}` : '';
+    const simHtml = sim && FT && sim.key === FT.keyOf(res) ? `<h3>Head pressed step by step (calculated by ${esc(sim.solver)})</h3><ul>${FT.told(sim, FT.headJob(res)).map((q) => `<li>${esc(q)}</li>`).join('')}</ul>${sim.after && getTA() ? `<h3>Weak places, the first to fail on top, and what makes them last longer</h3><ul>${getTA().weak(sim.after, sim).map((q) => `<li>${q.state ? `<b>${q.state}</b> ` : ''}${esc(getTA().line(q))}</li>`).join('')}</ul><p>${esc(getTA().NOTE)}</p>` : ''}${sim.after && getFA() ? `<h3>Stress in the tools, spring back, folds</h3><ul>${getFA().told(sim.after, FT.headJob(res)).map(([s, t]) => `<li>${s ? `<b>${s}</b> ` : ''}${esc(t)}</li>`).join('')}</ul>` : ''}` : '';
     const rows = res.candidates.map((c, i) => `
       <tr${c === res.best ? ' style="background:#e0f2fe;font-weight:600;"' : ''}>
         <td>${i + 1}</td><td>Ø${c.dWire}</td><td>${c.lBlank} mm</td><td>${c.massG} g</td>
@@ -602,11 +602,18 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
       pathCv,
     ];
   }
+  const getTA = () => { if (typeof window !== 'undefined' && window.ToolAdvice) return window.ToolAdvice; try { if (typeof require !== 'undefined') return require('./tool-advice.js'); } catch (e) { /* ignore */ } return null; };
+  /* where it gives up first and what makes it last longer (tool-advice.js) */
+  function weakCard(a, weak) {
+    const TA = getTA(); if (!TA || !weak.length) return []; const cv = a.tools.some((t) => t.grow) ? el('canvas', { id: 'ptfGrow', width: 800, height: 280, class: 'fs-cv', style: 'margin:6px 0;max-width:100%;' }) : null; if (cv) setTimeout(() => TA.paintGrowth(cv, a), 0); const td = 'padding:5px 8px;border-bottom:1px solid #e2e8f0;vertical-align:top;font-size:11.5px;', small = (t) => el('div', { style: 'color:#475569;' }, t);
+    return [el('div', { class: 'fs-lbl', style: 'margin-top:8px;' }, 'Weak places, the first to fail on top, and what makes them last longer'), ...(cv ? [cv] : []), el('div', { style: 'overflow-x:auto;' }, [el('table', { id: 'ptfWeak', style: 'border-collapse:collapse;width:100%;background:#fff;color:#111;' }, [el('tr', {}, ['', 'Where', 'What happens', 'What helps'].map((t) => el('th', { style: `${td}text-align:left;` }, t))),
+      ...weak.map((q) => el('tr', {}, [el('td', { style: `${td}white-space:nowrap;` }, [el('b', {}, `${q.no} `), q.state ? el('span', { class: `fs-badge ${q.state.toLowerCase()}` }, q.state) : '']), el('td', { style: td }, [el('b', {}, q.name), small(q.where)]), el('td', { style: td }, [q.what, ...(q.when ? [small(`grows from ${q.when}`)] : [])]), el('td', { style: td }, [...q.help.map((t) => el('div', {}, `• ${t}`)), ...q.not.map((t) => small(`no use: ${t}`)), ...(q.help.length || q.not.length ? [] : [q.state ? 'nothing needed' : '–'])])]))])]), el('div', { class: 'fs-card-d', style: 'margin:4px 0 8px;' }, TA.NOTE)];
+  }
   /* stress in the tools, spring back and folds (forge-after.js) */
   function afterwards(job) {
-    const FA = getFA(), a = sim && sim.after; if (!FA || !a) return []; const out = [el('div', { class: 'fs-lbl', style: 'margin-top:8px;' }, 'Stress and life of the tools, spring back, folds')];
-    if (a.tools.some((t) => t.view)) { const cv = el('canvas', { id: 'ptfTools', width: 800, height: 280, class: 'fs-cv', style: 'margin:6px 0;max-width:100%;' }); out.push(cv); setTimeout(() => FA.paint(cv, a, getFT().colour), 0); }
-    out.push(el('div', { id: 'ptfAfter', class: 'fs-checklist' }, FA.told(a, job).map(([s, t]) => el('div', { style: 'display:flex;gap:8px;align-items:baseline;margin:3px 0;font-size:11.5px;' }, [el('span', { class: s ? `fs-badge ${s.toLowerCase()}` : '', style: 'flex:0 0 58px;box-sizing:border-box;text-align:center;' }, s), el('span', {}, t)])))); out.push(...ownTools(a)); return out;
+    const FA = getFA(), a = sim && sim.after; if (!FA || !a) return []; const TA = getTA(), weak = TA ? TA.weak(a, sim) : [], out = [el('div', { class: 'fs-lbl', style: 'margin-top:8px;' }, 'Stress and life of the tools, spring back, folds')];
+    if (a.tools.some((t) => t.view)) { const cv = el('canvas', { id: 'ptfTools', width: 800, height: 280, class: 'fs-cv', style: 'margin:6px 0;max-width:100%;' }); out.push(cv); setTimeout(() => FA.paint(cv, a, getFT().colour, weak), 0); }
+    out.push(...weakCard(a, weak)); out.push(el('div', { id: 'ptfAfter', class: 'fs-checklist' }, FA.told(a, job).map(([s, t]) => el('div', { style: 'display:flex;gap:8px;align-items:baseline;margin:3px 0;font-size:11.5px;' }, [el('span', { class: s ? `fs-badge ${s.toLowerCase()}` : '', style: 'flex:0 0 58px;box-sizing:border-box;text-align:center;' }, s), el('span', {}, t)])))); out.push(...ownTools(a)); return out;
   }
   /* what a tool of the shop really lasted: it sets the calculated life (tool-life.js) */
   function ownTools(a) {
@@ -641,14 +648,43 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
   function refuse(why) { trouble = why; render(); }
   /* a part that was read (auto-stage.js) */
   function take(r) {
-    if (run) stopRun(); part = { ...sanitizePart(DEFAULT_PART), recess: null, outline: null, ...r.h.part, name: r.name || 'Forged Part', thread: r.thread.name || '', threadL: 0, matKey: r.material || part.matKey, maxPressKN: part.maxPressKN, friction: part.friction, processMode: 'closed', tempC: 20, reviewNote: '' };
-    origin = r; made = null; chosen = 0; sim = null; simNote = trouble = ''; openModal(); if (auto) makeAll();
+    if (run) stopRun(); part = { ...sanitizePart(DEFAULT_PART), recess: null, outline: null, ...r.h.part, name: r.name || 'Forged Part', thread: r.thread.name || '', threadL: 0, matKey: r.material || part.matKey, maxPressKN: part.maxPressKN, friction: part.friction, processMode: r.warm ? 'warm' : 'closed', tempC: r.warm || 20, reviewNote: '' };
+    origin = r; made = null; chosen = r.catalog ? pressable(part) : 0; sim = null; simNote = trouble = ''; openModal(); if (auto) makeAll();
   }
+  /* the best wire whose blows can also be calculated: 0 = the best score itself */
+  function pressable(p) { const res = optimizeForging(p), why = (d) => getFT().headJob(withWire(res, d)).why; if (!why(0)) return 0; const c = res.candidates.find((q) => q.status !== 'RISK' && !why(q.dWire)); return c ? c.dWire : 0; }
+
+  /* ---------------- a screw, bolt or rivet from the list (fastener-catalog.js) ---------------- */
+  const getFC = () => (typeof window !== 'undefined' ? window.FastenerCatalog : null); let shelf = { open: false, field: 'auto', size: {}, L: {}, threadL: 0, drive: '', material: {}, kind: '' };
+  const shelfKey = (f) => (f && f.rivet ? 'rivet' : shelf.field), shelfSize = (f) => { const l = getFC().sizes(f, shelf.field), v = shelf.size[shelfKey(f)]; return l.includes(v) ? v : f.rivet ? '5/32 in' : shelf.field === 'aero' ? '1/4-28 UNF' : 'M8'; };
+  const shelfLen = (f) => shelf.L[shelfKey(f)] || (f.rivet ? 12 : 30), shelfMat = (f) => { const l = getFC().materials(f, shelf.field), v = shelf.material[shelfKey(f)]; return l.includes(v) ? v : l[0]; };
+  function choose(f) {
+    shelf.kind = f.id; const r = getFC().make({ kind: f.id, field: shelf.field, size: shelfSize(f), L: shelfLen(f), threadL: f.plain ? 0 : shelf.threadL, drive: shelf.drive, material: shelfMat(f) }); if (!r.ok) { refuse(r.why); return; } take(r);
+  }
+  function tile(f) {
+    const cv = el('canvas', { width: 220, height: 176, style: 'width:110px;height:88px;display:block;margin:0 auto;' }), q = getFC().picture(f.id, f.drives.includes(shelf.drive) ? shelf.drive : ''), g = cv.getContext('2d'), k = 6.6, X = (r) => 110 + r * k, Y = (z) => 12 + (11.5 - z) * k; g.lineJoin = 'round';
+    const line = (l, c, w, dash = []) => { g.strokeStyle = c; g.lineWidth = w; g.setLineDash(dash); g.beginPath(); l.forEach(([r, z], i) => (i ? g.lineTo(X(r), Y(z)) : g.moveTo(X(r), Y(z)))); g.stroke(); };
+    g.beginPath(); [...q.o, ...q.o.slice().reverse().map(([r, z]) => [-r, z])].forEach(([r, z], i) => (i ? g.lineTo(X(r), Y(z)) : g.moveTo(X(r), Y(z)))); g.closePath(); g.fillStyle = '#dbe3ec'; g.fill(); g.setLineDash([]); g.strokeStyle = '#1e293b'; g.lineWidth = 3; g.stroke();
+    for (const l of q.face) for (const m of [1, -1]) line(l.map(([r, z]) => [m * r, z]), '#1e293b', 2); if (q.thread) for (let z = -2; z > q.low; z -= 1.3) line([[-5, z], [5, z - 0.65]], '#64748b', 1.5); if (q.dr) line([[-q.dr.w, q.top], [-q.dr.w, q.dr.z], [q.dr.w, q.dr.z], [q.dr.w, q.top]], '#b91c1c', 2, [7, 5]);
+    return el('button', { class: 'ptfKind', 'data-kind': f.id, title: `${f.label}: starts at once with the size and length above`, style: `width:136px;padding:4px;text-align:center;white-space:normal;line-height:1.25;background:#fff;color:#111;border:${shelf.kind === f.id ? '2px solid #2563eb' : '1px solid #cbd5e1'};border-radius:6px;cursor:pointer;`, onclick: () => choose(f) }, [cv, el('span', { style: 'font-size:11.5px;' }, f.label)]);
+  }
+  function shelfCard() {
+    const C = getFC(), list = C.list(shelf.field), screws = list.filter((f) => !f.rivet), rivets = list.filter((f) => f.rivet), pick = (id, label, l, v, on, name = (x) => x) => el('label', {}, [label, el('select', { id, onchange: (e) => { on(e.target.value); render(); } }, l.map((x) => el('option', { value: x, selected: x === v }, name(x))))]), numb = (id, label, v, on, hint = '') => el('label', { title: hint }, [label, el('input', { id, type: 'number', min: 0, step: 1, value: String(v), style: 'width:70px;', onchange: (e) => { on(num(e.target.value, v)); render(); } })]);
+    const group = (l, thread) => { const f = l[0]; if (!f) return []; const key = shelfKey(f), fm = getFM(), id = thread ? '' : 'R'; return [
+      el('div', { class: 'fs-row', style: 'margin:6px 0 4px;' }, [el('b', {}, thread ? 'Screws and bolts' : 'Rivets'), pick(`ptfSize${id}`, 'Size ', C.sizes(f, shelf.field), shelfSize(f), (v) => { shelf.size[key] = v; }), numb(`ptfLen${id}`, 'Length mm ', shelfLen(f), (v) => { shelf.L[key] = v; }, 'Under the head; for countersunk heads over all'),
+        ...(thread ? [numb('ptfThr', 'Thread length mm ', shelf.threadL, (v) => { shelf.threadL = v; }, '0: threaded up to the head'), pick('ptfDrive', 'Drive ', ['', 'hex', 'lobe', 'cross'], shelf.drive, (v) => { shelf.drive = v; }, (x) => (x ? C.DRIVES[x] : 'the usual one'))] : []), pick(`ptfMat${id}`, 'Wire ', C.materials(f, shelf.field), shelfMat(f), (v) => { shelf.material[key] = v; }, (x) => fm.DB[x].name)]),
+      el('div', { style: 'display:flex;flex-wrap:wrap;gap:6px;' }, l.map(tile))]; };
+    return el('div', { class: 'fs-card', id: 'ptfShelf', style: 'margin-bottom:8px;cursor:default;' }, [
+      el('div', { class: 'fs-row' }, [el('div', { class: 'fs-card-t' }, 'Choose a head: the rest runs by itself'), ...[['auto', 'Automotive'], ['aero', 'Aerospace']].map(([v, l]) => el('button', { id: `ptfField-${v}`, class: `fs-tab${shelf.field === v ? ' on' : ''}`, onclick: () => { shelf.field = v; render(); } }, l))]),
+      el('div', { class: 'fs-card-d' }, 'Set size, length and wire first, then click a picture. Wire, blows, drawings, tools and the pressing follow. Thread and key widths are the usual ones; the other sizes are start values by proportion, not those of a standard.'),
+      ...group(screws, true), ...group(rivets, false), el('div', { class: 'fs-card-d', style: 'margin-top:6px;' }, C.NOT)]);
+  }
+  function openShelf() { shelf.open = true; openModal(); }
   /* what was read, what is not in the plan, what a solid cannot tell */
   function readCard() {
-    const h = origin.h, ask = []; if (!origin.material) ask.push('The material is not in the file: choose it above. All loads follow from it.'); ask.push(`Press: ${lastRes.part.maxPressKN} kN is a start value, set the press that you have.`); if (origin.thread.odd) ask.push('Thread: the modelled one fits no standard size.'); const like = !part.thread && origin.thread.maybe;
+    const h = origin.h, ask = []; if (origin.catalog) ask.push('The wire is the one from the list: change it above if yours is another.'); else if (!origin.material) ask.push('The material is not in the file: choose it above. All loads follow from it.'); ask.push(`Press: ${lastRes.part.maxPressKN} kN is a start value, set the press that you have.`); if (origin.thread.odd) ask.push('Thread: the modelled one fits no standard size.'); const like = !part.thread && origin.thread.maybe;
     return el('div', { class: 'fs-card', id: 'ptfRead', style: 'margin-bottom:8px;cursor:default;' }, [
-      el('div', { class: 'fs-card-t' }, `Read from ${origin.name || 'the solid'}${origin.changed ? ' (some sizes were changed by hand since)' : ''}`),
+      el('div', { class: 'fs-card-t' }, `${origin.catalog ? 'Chosen' : 'Read from'}${origin.catalog ? ':' : ''} ${origin.name || 'the solid'}${origin.changed ? ' (some sizes were changed by hand since)' : ''}`),
       el('ul', { class: 'fs-checks', style: 'margin:4px 0;' }, [...getAS().words(h), ...h.note.map((q) => q[0].toUpperCase() + q.slice(1)), ...origin.notes].map((q) => el('li', {}, q))),
       h.left.length ? el('div', { class: 'fs-banner risk', style: 'padding:4px 8px;margin:4px 0;' }, `Not in the plan: ${h.left.join('; ')}.`) : null,
       el('div', { class: 'fs-card-d' }, `Please check: ${ask.join(' ')}`), like ? el('div', { class: 'fs-row', style: 'margin-top:4px;' }, [el('span', {}, `The shank Ø${+origin.thread.at.toFixed(2)} has the size of a thread ${like}. With a thread it is forged thinner and rolled afterwards.`), el('button', { id: 'ptfLike', onclick: () => { part.thread = like; if (auto) { render(); if (run) stopRun(); makeAll(); } else render(); } }, `Yes, thread ${like}`)]) : null,
@@ -677,7 +713,8 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     body.appendChild(el('div', { class: 'fs-row', style: 'margin-bottom:6px;' }, [
       el('button', { id: 'ptfFile', class: 'fs-pri', title: 'The finished part as a STEP file, or its drawing as a PDF', onclick: () => getAS().open({ pick: true }) }, 'Open STEP or PDF…'),
       el('button', { id: 'ptfTake', title: 'Reads the solid that is selected in the drawing, or the only one there is', onclick: takeSolid }, 'Read 3D solid'),
-      el('label', { title: 'As soon as a part was read: all sheets are drawn and every blow is calculated' }, [el('input', { id: 'ptfAuto', type: 'checkbox', checked: auto, onchange: (e) => { auto = e.target.checked; } }), ' draw and press by itself']),
+      getFC() ? el('button', { id: 'ptfShelfOpen', class: 'fs-pri', title: 'Heads of screws, bolts and rivets for cars and aircraft: a click on one starts everything', onclick: () => { shelf.open = !shelf.open; render(); } }, shelf.open ? 'Close the list' : 'Choose screw or bolt…') : '',
+      el('label', { title: 'As soon as a part was read or chosen: all sheets are drawn and every blow is calculated' }, [el('input', { id: 'ptfAuto', type: 'checkbox', checked: auto, onchange: (e) => { auto = e.target.checked; } }), ' draw and press by itself']),
       el('label', {}, ['Material ', el('select', { onchange: (e) => { part.matKey = e.target.value; if (origin) origin.material = part.matKey; render(); } },
         matKeys.map((k) => el('option', { value: k, selected: part.matKey === k }, fm.DB[k].name)))]),
       el('label', {}, ['Head ', el('select', { onchange: (e) => { setSize('headShape', e.target.value); render(); } },
@@ -688,6 +725,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
         [['headed', 'Bolt / Screw'], ['nut', 'Nut (Hollow)'], ['sleeve', 'Sleeve / Bushing'], ['washer', 'Washer'], ['pin', 'Plain Pin']].map(([v, l]) => el('option', { value: v, selected: (part.partKind || 'headed') === v }, l)))]),
     ]));
 
+    if (shelf.open && getFC()) body.appendChild(shelfCard());
     body.appendChild(el('div', { class: 'fs-row', style: 'margin-bottom:6px;' }, [
       numIn('Head Ø ', 'headD'), numIn('Head H ', 'headH'),
       numIn('Flange Ø ', 'flangeD'), numIn('Flange H ', 'flangeH'), numIn('Flange cone ° ', 'flangeConeDeg', '5'),
@@ -793,8 +831,13 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
     Object.assign(Commands.aliases, { AUTOFORGE: 'PARTTOFORGE', FORGEOPT: 'PARTTOFORGE', BLANKOPT: 'PARTTOFORGE' });
   }
 
+  function* FASTENERSTAGE(api) {
+    openShelf(); api.log('FASTENERSTAGE: set size and length, then click a head. Wire, blows, drawings and the pressing follow by themselves.');
+  }
+  if (typeof Commands !== 'undefined') { Commands.defs.FASTENERSTAGE = [FASTENERSTAGE, 'Screws, bolts and rivets to choose from: a click on a head makes the forging sequence, the drawings and the calculation']; Object.assign(Commands.aliases, { BOLTSTAGE: 'FASTENERSTAGE', SCREWSTAGE: 'FASTENERSTAGE' }); }
+
   const getLastSim = () => (sim && lastRes && getFT() ? { sim, job: getFT().headJob(lastRes), res: lastRes } : null);
-  return { DEFAULT_PART, STD_WIRES, HSS_MPA, heldPressure, shankSteps, threadBlank, coneFor, withWire, sanitizePart, partVolumes, analyzeHexFill, optimizeShrinkFit, optimizeForging, reportCSV, reportHTML, openModal, closeModal, take, refuse, getLastSim };
+  return { DEFAULT_PART, STD_WIRES, HSS_MPA, heldPressure, shankSteps, threadBlank, coneFor, withWire, sanitizePart, partVolumes, analyzeHexFill, optimizeShrinkFit, optimizeForging, reportCSV, reportHTML, openModal, closeModal, openShelf, take, refuse, getLastSim };
 })();
 
 if (typeof module !== 'undefined') module.exports = PartToForge;

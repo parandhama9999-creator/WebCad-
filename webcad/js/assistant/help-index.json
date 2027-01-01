@@ -1586,6 +1586,15 @@
     ]
   },
   {
+    "name": "FASTENERSTAGE",
+    "aliases": [
+      "BOLTSTAGE",
+      "SCREWSTAGE"
+    ],
+    "description": "Screws, bolts and rivets to choose from: a click on a head makes the forging sequence, the drawings and the calculation",
+    "options": []
+  },
+  {
     "name": "FASTLIB",
     "aliases": [
       "FL",
