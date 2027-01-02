@@ -1,18 +1,18 @@
 # Cadora
 
-Cadora is a commercial, AutoCAD-style 2D/3D CAD program. It runs as a native desktop app built
+Cadora is a commercial 2D/3D CAD program with planning and calculation of cold and warm forming. It runs as a native desktop app built
 with Rust and Tauri 2.
 
 - **Desktop version:** `webcad-desktop/` — native windows, file dialogs, recent files, crash
   recovery, single-instance file opening and Rust 3D CSG / T2D engines.
-- **Version:** 1.2.193
+- **Version:** 1.2.209
 - **User Guide:** See [docs/USER-GUIDE.md](docs/USER-GUIDE.md) or the packaged interactive guide in [`webcad/user-guide.html`](webcad/user-guide.html) (`Help -> User Guide...` / `USERGUIDE`).
 - **Licence:** Commercial End-User License Agreement (EULA). See `LICENSE`,
   `NOTICE` and `THIRD_PARTY_LICENSES.md`.
 
 ## Features
 
-The AutoCAD 2027-aligned ribbon and command line expose 460+ command definitions and 215+ aliases. Highlights:
+Ribbon and command line offer more than 400 commands. Highlights:
 
 ### Drawing and editing
 
@@ -48,6 +48,9 @@ The AutoCAD 2027-aligned ribbon and command line expose 460+ command definitions
 
 - Mesh & OpenCascade/replicad 3D modeling: primitives, extrude, revolve, sweep, loft, helix, booleans (Rust BSP CSG on desktop), slice, shell, fillet/chamfer edges, NURBS/mesh surfaces, 3D move/rotate/scale/mirror/array, visual styles, Orientation Cube, orbit, `VIEWBASE`/`VIEWSECTION`/`VIEWDETAIL`, one-click dimensioned drawings (`3DTO2D`), `FLATSHOT`, mass properties, STEP/IGES/STL/OBJ output.
 - `AUTOSTAGE`: the finished screw as a STEP file or PDF drawing in, forging sequence, tool drawings and the calculated load of every blow out (headed parts in cold metal; estimates, to be proved by a trial)
+- `FASTENERSTAGE`: choose one of twenty kinds of heads from pictures; wire, blows, tools, drawings and the calculated load follow
+- `PARTTOFORGE`: the same with typed sizes; stress and life of the tools, `Check the limits` (the same tools with hard and soft wire, more and less metal) and `Find a plan that holds`
+- `FORMINGSTUDIO`: upsetting, extrusion, heading and own tool shapes with Cadora's own solver (see [docs/FORMING-STUDIO.md](docs/FORMING-STUDIO.md) and [what was checked](docs/FEA-VALIDATION.md))
 - `PDFTO3D`: a PDF drawing becomes editable 2D in real size on layers and, for turned parts, parts with several views and flat parts, a 3D solid, in one click
 - `TRACEIMAGE`: a scanned or photographed drawing becomes lines, arcs and circles on layers, with dimensions that are measured and compared with the numbers in the picture; doubtful places are marked in red; a drawing that is not to scale shows its written numbers; where the views are clear, a 3D solid is made from them, offline
 - `AIDRAWING` (optional, with your own API key or a local model): an AI service reads a scanned drawing and proposes the solid and a dimensioned sheet; Cadora asks before every picture is sent and compares the result with its own trace
@@ -125,7 +128,9 @@ webcad/                 shared desktop frontend source (plain HTML/CSS/JS), load
   vendor/               OpenCascade/replicad, acad-ts, pdf.js, three.js
 webcad-desktop/         Tauri 2 desktop wrapper (Rust)
   src-tauri/            Rust backend and Tauri configuration
-docs/                   agreement and invoice templates
+docs/                   user guide, forming guide, validation, install guide, agreement and invoice templates
+tools/                  licence key generator and development tools
+CHANGELOG.md            what changed in each version
 LICENSE                 Commercial End-User License Agreement (EULA)
 NOTICE                  copyright, third-party, ODA and trademark notice
 THIRD_PARTY_LICENSES.md full third-party licence inventory

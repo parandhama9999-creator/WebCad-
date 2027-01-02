@@ -133,6 +133,8 @@ Cadora's own elastic solver (`elastic-solver.js`, `forge-after.js`). The exact c
 - **The highest tension depends on the mesh and on the corner radius.** With three meshes the same punch gave 1626, 1779 and 1847 MPa. Read it to about 15 %, without the uncertainty of the load.
 - CalculiX was given the same forces. The comparison proves the elastic solver, not the pressure of the metal on the tool.
 - The forces on the tool come from the skin of the metal and are scaled to the load of the blow. That scale was 0.90 to 0.99 in the parts tried; outside 0.5 to 2 no stress is given.
+- **The thickness round a socket** is pure geometry. `webcad/tests/recess-wall.test.js` compares it with distances worked out by hand for a cylinder head and a 45° cone. The limit of 0.12 of the shank diameter is a rule of thumb and was not compared with broken heads.
+- **Shrink rings:** the stress of one ring is calculated and held against an assumed 1200 MPa. Two rings are not calculated by the app. For high loads the app will show RISK for a single ring, whatever its outer diameter.
 - **Nothing here was compared with a broken tool, a measured spring back or a cut part with a fold.**
 
 ## Self-test with friction

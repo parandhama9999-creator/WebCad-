@@ -1,23 +1,9 @@
 # Cadora Desktop (Rust + Tauri)
 
-**This is the main Cadora product:** a commercial, AutoCAD-style 2D/3D CAD and fastener-tooling desktop application for Windows, macOS and Linux.
+**This is the main Cadora product:** a commercial 2D/3D CAD and fastener-tooling desktop application for Windows, macOS and Linux.
 
-## Cadora Desktop Overview
-
-| | Cadora Desktop | AutoCAD |
-|---|---|---|
-| Licensing | **Commercial licence (per-seat / site)** | Subscription |
-| Installer size | **Small footprint** | Several GB |
-| Linux | **Native app** | Not supported |
-| Startup | **Fast native startup** | Slower |
-| Offline operation | **Fully offline desktop app** | Cloud/login checks |
-| Crash protection | Backs up every unsaved drawing each minute and offers recovery after a crash | Autosave and backup files (.sv$, .bak) |
-| 2D drafting tools | Most everyday tools (see `../webcad/README.md`) | Complete |
-| DWG | Built-in DWG ↔ DXF converter (DWG R2000–2018+, MIT); optional external converter fallback | Native |
-| 3D | **3D solids, surfaces & mesh:** primitives, extrude, revolve, sweep, loft, helix, Rust BSP booleans, slice, shell, fillet/chamfer edges, NURBS/mesh, views, visual styles, Orientation Cube, orbit, `VIEWBASE`/`FLATSHOT`, mass properties, STEP/IGES/STL/OBJ | Full ACIS solids, rendering, assemblies |
-| Automation & Guide | **AutoLISP (`APPLOAD`/`VLISP`), JS `cad.*` scripts, `.scr`, Dynamic params (`BPARAMETER2`), AI/T2D, Packaged User Guide (`USERGUIDE`)** | Full ObjectARX / .NET / cloud |
-
-Cadora is a fast commercial alternative for 2D/3D CAD drafting and fastener engineering. Verify critical production and aerospace geometries against governing specifications.
+Small installers, a native window on all three systems, no account, and everything except the optional AI services works
+without internet. Verify critical production and aerospace geometry against the governing specifications.
 
 Cadora Desktop runs the full Cadora interface from [`../webcad`](../webcad) in a native window.
 A small Rust backend adds the things a browser can't do:
@@ -55,7 +41,11 @@ The plan view (Top + *2D Wireframe*) is the normal 2D drafting canvas. Pick any 
 | **Output** | `FLATSHOT` (2D drawing of the current view as a block, visible and hidden lines on their own layers), `MASSPROP` (volume, mass with `DENSITY`, area, bounding box, centroid, moments and products of inertia, radii of gyration), `STLOUT` (binary STL for 3D printing). DXF export writes solids as 3DFACEs |
 | **Library in 3D** | Tick **3D solid** in the Fastener & Tool library: every part (bolts, screws, nuts, washers, rivets, Hi-Lok type pins, lockbolts, blind rivets, wheel bolts, U-bolts, pins, circlips, coil inserts, dies, punches, upset stages…) is placed as a solid in the same position as its 2D drawing. Scripts: `cad.part3d('hexBolt', {size: 'M12', L: 50}, x, y)`, plus `cad.box`, `cad.cylinder`, `cad.sphere`, `cad.extrude`, `cad.revolve`, `cad.boolean`, `cad.view` |
 
-**How the 3D compares with AutoCAD.** Cadora solids are accurate triangle meshes (64 facets per circle by default), not ACIS solids. Volumes, booleans and mass properties are exact for flat-faced shapes and within faceting error for curved ones. Missing: edge fillets and chamfers on solids (`FILLETEDGE`), shell/press-pull face editing, surfaces, `LOFT`, solid history, rendering with materials and lights, and DWG/STEP export of true solids. Threads on library parts are cosmetic, as in most CAD libraries.
+**What the solids are.** Simple solids are triangle meshes (64 facets per circle by default): flat faces are exact, round ones within the facets. Solids from STEP files, and those made by the built-in modelling kernel, keep their true round faces. Also available: `LOFT`, `SHELL`, `PRESSPULL`, `FILLETEDGE`, `CHAMFEREDGE`, `EMBOSS`, `ENGRAVE`, surfaces and meshes, `STEPIN`, `STEPOUT` and `IGESOUT`. Threads on library parts are cosmetic.
+
+## Forming and tool design
+
+`FASTENERSTAGE` (choose a head), `AUTOSTAGE` (STEP or PDF in) and `PARTTOFORGE` (type the sizes) plan the stations of a headed part, draw the sequence and the tools, and press every blow by calculation. `Check the limits` repeats it with other wire, friction and metal volume; `Find a plan that holds` changes the plan. `FORMINGSTUDIO` is for single operations and own tool shapes. No other program is needed. The results are estimates: see [`../docs/FORMING-STUDIO.md`](../docs/FORMING-STUDIO.md) and [`../docs/FEA-VALIDATION.md`](../docs/FEA-VALIDATION.md).
 
 ## Fastener & Tool Library (ribbon tab "Fasteners & Tools", `FASTLIB`)
 
@@ -180,7 +170,10 @@ webcad-desktop/
         │                     ai_call, ai_set_key, ai_allow_host, backups / recovery
         ├── ai.rs             AI providers: address allow-list, keys and headers (+ tests)
         ├── csg.rs            3D solid booleans (BSP CSG, iterative) used by mesh_boolean (+ tests)
-        └── dwg.rs            converter detection and DWG ⇄ DXF conversion (+ tests)
+        ├── dwg.rs            converter detection and DWG ⇄ DXF conversion (+ tests)
+        ├── forming_solver.rs, fea.rs    forming calculation
+        ├── licence.rs        licence check
+        └── safe_write.rs     saving without losing the old file
 ```
 
 The frontend side is [`../webcad/js/desktop.js`](../webcad/js/desktop.js). It switches itself on only when it runs inside Tauri,
