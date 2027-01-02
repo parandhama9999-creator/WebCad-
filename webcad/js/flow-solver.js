@@ -9,6 +9,7 @@ const FlowSolver = (() => {
   const load = (g, f) => { if (typeof window !== 'undefined' && window[g]) return window[g]; try { if (typeof require !== 'undefined') return require(f); } catch (e) { /* optional */ } return null; };
   const SECTOR = Math.PI / 6, G = 1 / Math.sqrt(3), CORNER = [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]];
   /* shape functions and slopes at the eight points */
+  const PULL = 2.4; // highest mean tension over flow stress: slip line field in front of a sharp crack
   const SHAPE = CORNER.map((g) => CORNER.map((c) => { const [x, y, z] = g.map((q) => q * G); return [((1 + c[0] * x) * (1 + c[1] * y) * (1 + c[2] * z)) / 8, (c[0] * (1 + c[1] * y) * (1 + c[2] * z)) / 8, (c[1] * (1 + c[0] * x) * (1 + c[2] * z)) / 8, (c[2] * (1 + c[0] * x) * (1 + c[1] * y)) / 8]; }));
 
   /* largest principal stress of a symmetric Cauchy stress tensor via deviatoric trigonometric cubic */
@@ -203,9 +204,11 @@ const FlowSolver = (() => {
         let e0 = 0; for (let k = 0; k < 8; k++) e0 += SHAPE[g][k][0] * E0[e[k]]; gd.push(e0);
       }
       for (let k = 0; k < 8; k++) for (let d = 0; d < 3; d++) div += (mean[3 * k + d] / vol) * Un[3 * e[k] + d];
-      const sm = bulk * div;      // mean stress of the brick: the volume penalty is what keeps it in balance, so it is taken in the very places the balance was found in
+      const smAll = bulk * div;      // mean stress of the brick: the volume penalty is what keeps it in balance, so it is taken in the very places the balance was found in
       for (let g = 0; g < 8; g++) {
         const [xx, yy, zz, xy, yz, zx] = gx[g], t = (xx + yy + zz) / 3, v = Math.sqrt((2 / 3) * ((xx - t) ** 2 + (yy - t) ** 2 + (zz - t) ** 2 + 2 * (xy * xy + yz * yz + zx * zx))), sg = fRate * sig0(gd[g] + v);
+        /* tension on all sides above PULL times the flow stress does not exist in yielding metal (the highest is that in front of a sharp crack): more is a brick that swells for one step in a corner */
+        const sm = Math.min(smAll, PULL * sg);
         const sc = v > 1e-9 ? (2 / 3) * sg / Math.sqrt(v * v + eps * eps) : 0, s1 = maxPrincipal(sc * (xx - t) + sm, sc * (yy - t) + sm, sc * (zz - t) + sm, sc * xy, sc * yz, sc * zx);
         const dCL = (Math.max(0, s1) / Math.max(1, sg)) * v, dOy = Math.max(0, 1 + 3.0 * (sm / Math.max(1, sg))) * v, dT = (0.9 * sg * v) / rhoCp, det = jW[g];
         const qi = e[g]; add[qi] += v * det; addCL[qi] += dCL * det; addOy[qi] += dOy * det; addDT[qi] += dT * det; addS1[qi] += s1 * det; addSm[qi] += sm * det; cnt[qi] += det;

@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.2.208
+**Screws with a socket: the head is held in the die insert at every blow, and countersunk heads get a better preform.**
+
+- **Socket head cap screws:** the preform is now pressed in a pocket of the die insert, a little narrower than the finished head so that it drops into the next die. The punch gives only the chamfer at the top.
+- **Socket die:** the blow with the pin has a die of its own. The head stands in its insert up to the top and the body of the punch runs in the same pocket. Until now the sheets showed a loose guide ring there. Insert, ring and interference are sized, drawn and listed. For straight pockets the insert is split at the floor of the pocket, because one piece would crack in that corner.
+- **Guide dent:** the preform of cap screws and countersunk screws with a hexagon or six-lobe gets a shallow cone in the middle. It leads the pin to the centre, and in the sizes calculated the stress of the pin at its first contact was roughly halved. The highest stress at the end of the blow does not change with it. Button heads and cross recesses do not get it yet.
+- **Stress of these dies:** tension in the insert, load of the ring and life are worked out from the calculated pressure of the metal on the pocket, and `Check the limits` judges them. What the shank presses on its bore is not in it.
+- **Less load on the socket pin:** cap screws get a little less metal in the head, and the pin stops while the upper edge of the head is still slightly open. In an M6 example of 10B21 the pin came down from about 2800 to 2250 MPa. With too much metal in hard wire it came down from about 3090 to 2460 MPa, which is still a little above the limit of 2400; an M8 example is near 2550. So check every plan. The upper edge of the head comes out rounder.
+- Warm countersunk heads with a socket no longer get extra metal by default, because it stops the pin.
+- **Corrected:** for heads with a domed punch, the load of the whole punch face was counted as load of the pin, which gave far too high a stress.
+- **New preform:** the blow before the socket now makes a cone-shaped crown that stays well inside the rim. Until now it made a flat head of nearly the full size; with 5 % more metal in a hard wire its rim was caught between punch and die, and in three of four sizes calculated for comparison the socket could then not be pressed. With the new preform all four go to the end, and this blow needs roughly half the load. Plans for countersunk heads with a socket made before should be calculated again.
+- The upper edge of the head comes out a little rounder than before, more so on large heads. `Check the limits` shows it.
+- **Corrected:** the drawing of the heading die gave the diameter of the preform as the width of the countersunk seat. It now gives the width of the seat itself. Check drawings made before.
+- **Corrected:** the carbide insert of that die was sized from the shank only and left too thin a wall round the seat. It follows the seat now.
+- **Corrected:** the crack figure could jump to senseless values (thousands of percent) when a small element swelled for one step in a corner. Tension that yielding metal cannot carry is no longer counted. The figure still depends on the size of the elements: take it as a warning, not as proof.
+- **Corrected (scans):** an edge that came out of a scan a little past its corner could be taken for a centre mark. Then no 3D part was made from a drawing that can be read. Such edges now end at the corner.
+- The sheets call this blow `PREFORM OF THE HEAD` and give the floor of the punch pocket. The report gives the smallest and the largest head diameter when they differ.
+
 ## v1.2.207
 **The pressed part looks like a part, and the corners of the hexagon are checked over their whole height.**
 

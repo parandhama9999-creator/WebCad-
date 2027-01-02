@@ -64,7 +64,7 @@ const ToolLife = (() => {
   const span = (l) => (l.high < 10 ? 'only the first blows' : l.low >= MOST ? 'after more than 100 million blows' : `between ${l.low < 10 ? 'the first few' : round(l.low)} and ${round(l.high)} blows`);
   /* the lines of one tool for page and report. t: tool of forge-after.js, own: learn(...) */
   function told(t, own) {
-    if (!t || t.why || t.kind === 'pin') return []; const c = crack(t.cycle, own), w = wear(t.slide && t.slide.work, own), rough = t.kind === 'heading', out = [];
+    if (!t || t.why || t.kind === 'pin') return []; const c = crack(t.cycle, own), w = wear(t.slide && t.slide.work, own), rough = t.kind === 'heading' && !t.pocket, out = [];
     if (c) out.push([c.own ? (c.mid < 1e4 ? 'RISK' : c.mid < 1e5 ? 'WARN' : 'PASS') : c.high < 1e4 ? 'RISK' : '', `${t.name}: crack in the carbide ${span(c)}${c.own ? `${c.mid < 10 ? '' : `, about ${round(c.mid)}`}, set to your own tools` : ', from strength tests of carbide'}. Stress goes from ${Math.round(t.cycle.low / 10) * 10} to ${Math.round(t.cycle.top / 10) * 10} MPa in every blow.${rough ? ' Rough: the pressure on the bore is assumed.' : ''}`]);
     if (w) out.push(['', `${t.name}: ${w.limit} mm worn off ${span(w)}${w.own ? `, about ${round(w.mid)}, set to your own tools` : ', with a wear factor from the literature'}; fastest at Ø${(2 * t.slide.at[0]).toFixed(1)}${['extrude', 'heading'].includes(t.kind) || t.sliding ? '' : `, ${Math.max(0, t.slide.at[1]).toFixed(1)} deep`}. Without coating.`]);
     return out;

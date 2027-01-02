@@ -162,6 +162,9 @@ const PartToForge = (() => {
     D = Math.min(D, limit); return high(D) < lHead * 0.98 ? { big: D, small, h: high(D) } : null;
   }
 
+  /* heads with a recess, pressed in a die that holds them all round. A cylinder: its upper edge stays a little open, so it needs less metal than its sharp-edged form. A warm countersunk head:
+   * what comes on top would stop the pin */
+  const headOf = (p) => (p.recess && p.recessVolMm3 > 0 && getFT() && getFT().socketed ? getFT() : null), openTop = (p) => { const F = headOf(p); return Boolean(F && !['hex', 'bihex'].includes(p.headShape) && F.socketed(p) && !['pin', 'sleeve', 'washer'].includes(p.partKind)); }, sunkTop = (p) => { const F = headOf(p); return Boolean(F && p.processMode === 'warm' && F.sunkSocket(p)); };
   function partVolumes(spec) {
     const p = sanitizePart(spec);
     const hexArea = (Math.sqrt(3) / 2) * p.headD * p.headD;
@@ -173,7 +176,7 @@ const PartToForge = (() => {
     const vHead = p.headVolMm3 > 0 ? Math.max(1, p.headVolMm3 + p.recessVolMm3 - vFlange) : headSec * p.headH;
     const vShank = p.steps.reduce((m, q) => m + Math.PI * (q.d / 2) ** 2 * q.l, 0);
     const vNet = Math.max(10, vHead + vFlange + vShank - p.recessVolMm3 - (p.headVolMm3 > 0 ? 0 : vBore));
-    const flashPct = p.moreMetal != null && p.processMode !== 'open_flash' ? p.moreMetal / 100 : p.processMode === 'open_flash' ? 0.10 : p.processMode === 'warm' ? 0.04 : 0.02;
+    const flashPct = p.moreMetal != null && p.processMode !== 'open_flash' ? p.moreMetal / 100 : p.processMode === 'open_flash' ? 0.10 : openTop(p) ? -0.02 : sunkTop(p) ? 0 : p.processMode === 'warm' ? 0.04 : 0.02;
     const vHeadTotal = Math.max(1, vHead + vFlange - p.recessVolMm3 - (p.headVolMm3 > 0 ? 0 : vBore)), vGross = vNet + flashPct * (p.processMode === 'open_flash' ? vNet : vHeadTotal);      // in closed tools the shank has its size already: what is added there would all go into the head
     const acrossCorners = ['hex', 'bihex'].includes(p.headShape) ? +(p.headD * 2 / Math.sqrt(3)).toFixed(2) : p.headD;
     const equivHeadD = ['hex', 'bihex'].includes(p.headShape) ? +Math.sqrt((4 * headSec) / Math.PI).toFixed(2) : p.headD;
