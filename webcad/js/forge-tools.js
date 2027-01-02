@@ -233,6 +233,7 @@ const ForgeTools = (() => {
   function headJob(res) {
     const c = res.best, part = res.part, S = c.stages, cones = S.filter((s) => s.kind === 'preform' && s.cone), flat = S.filter((s) => s.kind === 'preform' && !s.cone);
     const why = flat.length ? 'the wire is too thick for a cone preform, and without one the calculation has no shape for the first blow' : '';
+    const skin = part.recess && PTF() && PTF().recessWall ? PTF().recessWall(part) : null; if (skin && skin.through) return { why: 'the recess breaks through the head, make it smaller or less deep' };
     if (why) return { why }; const q = cavity(part, c.headVol); if (q.full && part.processMode !== 'open_flash') return { why: 'the cavity is too small for the metal' };
     const wide = Math.max(q.corner, q.flangeD, ...cones.map((s) => s.cone.big)), outer = r2(wide / 2 + Math.max(2.5, wide * 0.25) + (q.flashLand || 0)), blows = [], list = tools(res), last = (g) => g[g.length - 1];
     /* the shoulder lies partly in the thick piece (stage-sheet.js draws it so): the wire that stands on the cone at first goes in by that much more */

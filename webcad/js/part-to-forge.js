@@ -165,6 +165,16 @@ const PartToForge = (() => {
   /* heads with a recess, pressed in a die that holds them all round. A cylinder: its upper edge stays a little open, so it needs less metal than its sharp-edged form. A warm countersunk head:
    * what comes on top would stop the pin */
   const headOf = (p) => (p.recess && p.recessVolMm3 > 0 && getFT() && getFT().socketed ? getFT() : null), openTop = (p) => { const F = headOf(p); return Boolean(F && !['hex', 'bihex'].includes(p.headShape) && F.socketed(p) && !['pin', 'sleeve', 'washer'].includes(p.partKind)); }, sunkTop = (p) => { const F = headOf(p); return Boolean(F && p.processMode === 'warm' && F.sunkSocket(p)); };
+  /* What the recess leaves of the head: the least metal between its lowest corner and the outside, in mm; below zero it breaks through. least: thinner than that is a risk, by rule of thumb.
+   * null without a recess. The outside is the line from the shank over the underside of the head to its rim; above the rim the level way to the outside counts */
+  function recessWall(p) {
+    const q = p.recess; if (!q || !(q.depth > 0) || !(q.d > 0) || !(p.shankD > 0)) return null;
+    const wide = p.flangeD > p.headD && p.flangeH > 0, head = p.outline && p.outline.length > 1 ? p.outline : [...(wide ? [[p.flangeD / 2, 0], [p.flangeD / 2, p.flangeH]] : []), [p.headD / 2, wide ? p.flangeH : 0], [p.headD / 2, (wide ? p.flangeH : 0) + p.headH]];
+    const H = head[head.length - 1][1], W = Math.max(...head.map((a) => a[0])), R = p.shankD / 2, rc = Math.max(0.05, q.d / 2 - q.depth * Math.tan(((q.draftDeg || 0) * Math.PI) / 180)), z = H - q.depth, line = [[R, -Math.max(p.shankL || 0, 1)], [R, 0], ...head.slice(0, head.findIndex((a) => a[0] > W - 2e-3) + 1)];
+    const out = (y) => { if (y < 0) return R; let r = 0; for (let i = 1; i < head.length; i++) { const [a, b] = [head[i - 1], head[i]]; if (y >= Math.min(a[1], b[1]) - 1e-9 && y <= Math.max(a[1], b[1]) + 1e-9) r = Math.max(r, b[1] === a[1] ? Math.max(a[0], b[0]) : a[0] + ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1])); } return r || W; };
+    const level = out(z) - rc; let wall = Infinity; for (let i = 1; i < line.length; i++) { const [a, b] = [line[i - 1], line[i]], dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy; if (l < 1e-12) continue; const t = Math.max(0, Math.min(1, ((rc - a[0]) * dx + (z - a[1]) * dy) / l)); wall = Math.min(wall, Math.hypot(rc - a[0] - t * dx, z - a[1] - t * dy)); }
+    wall = level < 0 ? Math.max(level, -wall) : Math.min(level, wall); return { wall, least: 0.12 * p.shankD, floor: z, through: wall <= 0.03 * p.shankD };
+  }
   function partVolumes(spec) {
     const p = sanitizePart(spec);
     const hexArea = (Math.sqrt(3) / 2) * p.headD * p.headD;
@@ -340,6 +350,7 @@ const PartToForge = (() => {
     if (part.undercut.length) warnings.push(`The shank grows thicker again below ${part.undercut.join(' and ')}: this undercut is not in the blows, it has to be cut afterwards.`);
     if (part.boreD > 0) warnings.push('The bore is not in the blows: the calculation starts with a ring that has its bore already. How the bore is made (indenting and piercing, or tube) has to be planned separately.');
     if (part.recess) warnings.push('The recess is planned as a station of its own after the head. Its load in the plan is a rule of thumb.');
+    const skin = recessWall(part); if (skin && skin.wall < skin.least) { const size = `${part.recess.kind === 'hex' ? `hexagon ${+part.recess.af.toFixed(2)}` : `Ø${+part.recess.d.toFixed(2)}`} × ${+part.recess.depth.toFixed(2)} deep`; warnings.unshift(skin.through ? `The recess does not fit into this head: with ${size} its corners break through the head${skin.floor < 0 ? ', it goes on into the shank' : ''}. Make it smaller or less deep. The blows are not calculated.` : `Thin head: with ${size} only ${skin.wall.toFixed(2)} mm of metal are left between the corners of the recess and the outside. Below ${skin.least.toFixed(2)} mm (0.12 of the shank, a rule of thumb) the head can crack or come off. Make the recess smaller or less deep.`); }
     if (feasibleCount === 0) warnings.push('No candidate met all constraints — increase press capacity or switch to warm forging.');
     if (part.reviewNote) warnings.push(part.reviewNote);
     const tb = threadBlank(part.thread); if (tb) warnings.push(`${tb.name}: ${part.threadOn ? `it goes on the piece Ø${part.threadOn.d} × ${part.threadOn.l}${part.threadOn.core ? ', which is drawn at its core' : ''} (with another length, write it under Thread L). This piece` : part.steps.length > 1 ? 'the threaded end' : 'the shank'} is taken as Ø${tb.blank}, the diameter to roll the thread from (pitch diameter ${tb.d2}, metric tolerance 6g, without plating).${part.steps.length > 1 ? '' : ' If a part of the shank has no thread, give the length of the thread.'}`); else if (part.thread) warnings.push(`The thread "${part.thread}" was not understood: write for example M8, M8x1 or 1/4-20 UNC.`);
@@ -919,7 +930,7 @@ table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;}th,td{bo
   if (typeof Commands !== 'undefined') { Commands.defs.FASTENERSTAGE = [FASTENERSTAGE, 'Screws, bolts and rivets to choose from: a click on a head makes the forging sequence, the drawings and the calculation']; Object.assign(Commands.aliases, { BOLTSTAGE: 'FASTENERSTAGE', SCREWSTAGE: 'FASTENERSTAGE' }); }
 
   const getLastSim = () => (sim && lastRes && getFT() ? { sim, job: getFT().headJob(lastRes), res: lastRes } : null);
-  return { DEFAULT_PART, STD_WIRES, HSS_MPA, heldPressure, shankSteps, threadBlank, coneFor, withWire, sanitizePart, partVolumes, analyzeHexFill, optimizeShrinkFit, trapped, optimizeForging, reportCSV, reportHTML, openModal, closeModal, openShelf, take, refuse, getLastSim };
+  return { DEFAULT_PART, STD_WIRES, HSS_MPA, heldPressure, shankSteps, threadBlank, coneFor, withWire, sanitizePart, partVolumes, recessWall, analyzeHexFill, optimizeShrinkFit, trapped, optimizeForging, reportCSV, reportHTML, openModal, closeModal, openShelf, take, refuse, getLastSim };
 })();
 
 if (typeof module !== 'undefined') module.exports = PartToForge;

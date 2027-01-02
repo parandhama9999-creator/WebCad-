@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.209
+**A warning when the recess leaves too little metal in the head.**
+
+- Auto Stages, `FASTENERSTAGE` and `PARTTOFORGE` now measure the metal between the lowest corners of the recess and the outside of the head and shank. Until now a hexagon that was too large or too deep for its head was planned without a word.
+- **It breaks through:** the message says so first, and the blows are not calculated.
+- **Too thin:** below 0.12 of the shank diameter a warning gives the thickness that is left, and `Check the limits` counts it as a risk. The limit is a rule of thumb, not a standard. Every screw of the fastener list is above it.
+- **The sequence sheet of a warm forging names the temperature of the metal.** Until now it only said "cold metal" for the sizes, which could be misread.
+
 ## v1.2.208
 **Screws with a socket: the head is held in the die insert at every blow, and countersunk heads get a better preform.**
 

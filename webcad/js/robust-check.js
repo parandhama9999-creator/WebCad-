@@ -10,7 +10,7 @@
 
 const RobustCheck = (() => {
   const load = (name, file) => { if (typeof window !== 'undefined' && window[name]) return window[name]; try { if (typeof require !== 'undefined') return require(file); } catch (e) { /* browser */ } return null; };
-  const FT = () => load('ForgeTools', './forge-tools.js'), After = () => load('ForgeAfter', './forge-after.js'), Head = () => load('FeaHead', './fea-head.js');
+  const FT = () => load('ForgeTools', './forge-tools.js'), PTF = () => load('PartToForge', './part-to-forge.js'), After = () => load('ForgeAfter', './forge-after.js'), Head = () => load('FeaHead', './fea-head.js');
   const val = (v) => { const x = Number(String(v == null ? '' : v).trim().replace(',', '.')); return Number.isFinite(x) ? x : 0; }, clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v)), RANK = { PASS: 0, '': 0, WARN: 1, OPEN: 2, RISK: 3 };
   const TENSILE = (m) => (m.uts > 0 ? m.uts : m.K * Math.pow(m.n / Math.E, m.n));      // tensile strength that belongs to the curve K e^n
   /* ISO 2768-m, the general tolerance when the drawing of the part gives none */
@@ -38,6 +38,7 @@ const RobustCheck = (() => {
     const out = [], put = (state, what, has, of, at = '', fact = null) => out.push({ state, what, has, of, at, ...(fact ? { fact } : {}) }), r0 = (v) => String(Math.round(v)), A = After(), part = want.part;
     for (const r of sim.runs) if (!(r.reached > 0.999)) put('RISK', `${r.name} stops before its end`, `${r0(100 * r.reached)} %`, '100 %', r.station, { stop: r.kind });
     const most = sim.runs.reduce((m, r) => (r.peak > m.peak ? r : m), { peak: 0 }); if (job.press > 0) put(most.peak > job.press ? 'RISK' : most.peak > 0.75 * job.press ? 'WARN' : 'PASS', 'Load on the press', `${r0(most.peak)} kN`, `${r0(job.press)} kN`, most.station, { press: most.peak });
+    const skin = part.recess && PTF() && PTF().recessWall ? PTF().recessWall(part) : null; if (skin) put(skin.wall < skin.least ? 'RISK' : skin.wall < 1.2 * skin.least ? 'WARN' : 'PASS', 'Metal left round the recess', skin.through ? 'breaks through' : `${skin.wall.toFixed(2)} mm`, `${skin.least.toFixed(2)} mm or more`);
     if (!sim.done) { put('OPEN', 'Finished shape', 'not reached', 'the whole part'); return out; }
     const F = widest(sim), q = job.head, s = sim.size;
     if (q.hex && s && !job.recess) { const need = part.headShape === 'bihex' ? 0.97 * s.cavity : 1.106 * part.headD; put(s.corners >= need ? 'PASS' : 'RISK', 'Width over the corners', `${s.corners.toFixed(2)} mm`, `${need.toFixed(2)} mm or more`, q.station, { size: 'corners', v: s.corners, least: need });
